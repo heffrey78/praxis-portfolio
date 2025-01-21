@@ -1,4 +1,4 @@
-# AudioVideo Compression Toolkit Summarizer Frontend Migration to Vite + TypeScript + Tailwind CSS
+# AudioVideo Compression Toolkit Frontend Migration to Vite + TypeScript + Tailwind CSS
 
 Project structure:
 
