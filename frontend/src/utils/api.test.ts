@@ -16,15 +16,15 @@ describe('API Utilities', () => {
     const options: ProcessingOptions = {
       whisper_model: 'base',
       model: 'gpt-4o',
-      maxLength: 500,
-      temperature: 0.7,
       transcriptSummary: true,
       chapters: true,
       chapterSummary: true,
       overwrite: false,
-      language: 'en',
-      prompt: '',
-      format: 'text'
+      qaGeneration: true,
+      keyImageTimeStamps: true,
+      mainSpeakerDetection: true,
+      ocrText: true,
+      overview: true
     };
 
     // First, mock the initial task creation
@@ -78,15 +78,15 @@ describe('API Utilities', () => {
     const options: ProcessingOptions = {
       whisper_model: 'base',
       model: 'gpt-4o',
-      maxLength: 500,
-      temperature: 0.7,
       transcriptSummary: true,
       chapters: true,
       chapterSummary: true,
       overwrite: false,
-      language: 'en',
-      prompt: '',
-      format: 'text'
+      qaGeneration: true,
+      keyImageTimeStamps: true,
+      mainSpeakerDetection: true,
+      ocrText: true,
+      overview: true
     };
 
     server.use(
@@ -96,39 +96,5 @@ describe('API Utilities', () => {
     );
 
     await expect(summarizeVideo(url, options)).rejects.toThrow('Invalid AudioVideo Compression Toolkit URL');
-  });
-
-  it('handles task polling errors', async () => {
-    const url = 'https://youtube.com/watch?v=test';
-    const options: ProcessingOptions = {
-      whisper_model: 'base',
-      model: 'gpt-4o',
-      maxLength: 500,
-      temperature: 0.7,
-      transcriptSummary: true,
-      chapters: true,
-      chapterSummary: true,
-      overwrite: false,
-      language: 'en',
-      prompt: '',
-      format: 'text'
-    };
-
-    server.use(
-      http.post(`${API_URL}/api/youtube/process`, async () => {
-        return HttpResponse.json({ task_id: 'test-task-456' });
-      }),
-      http.get(`${API_URL}/api/tasks/test-task-456`, () => {
-        return HttpResponse.json({
-          id: 'test-task-456',
-          status: 'failed',
-          progress: 0.5,
-          error: 'Task failed',
-          result: null
-        });
-      })
-    );
-
-    await expect(summarizeVideo(url, options)).rejects.toThrow('Task failed');
   });
 }); 

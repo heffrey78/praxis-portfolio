@@ -168,3 +168,6 @@ cython_debug/
 frontend/playwright-report
 backend/.DS_Store
 frontend/test-results/.last-run.json
+.actrc
+frontend/test-results
+.DS_Store

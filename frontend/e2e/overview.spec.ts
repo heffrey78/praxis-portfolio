@@ -1,6 +1,5 @@
 import { test, expect } from '@playwright/test'
 
-let devServer: any
 
 test.describe('Overview Page', () => {
   test.beforeEach(async ({ page }) => {
@@ -10,9 +9,9 @@ test.describe('Overview Page', () => {
     })
 
     // Log all console messages
-    page.on('console', msg => {
-      console.log(`Browser Console [${msg.type()}]:`, msg.text())
-    })
+    // page.on('console', msg => {
+    //   console.log(`Browser Console [${msg.type()}]:`, msg.text())
+    // })
 
     // Log all requests
     page.on('request', request => {
@@ -67,21 +66,4 @@ test.describe('Overview Page', () => {
       await expect(page.getByText(question)).toBeVisible()
     }
   })
-})
-
-// Ensure cleanup after all tests
-test.afterAll(async ({}, testInfo) => {
-  if (testInfo.project.name === 'chromium') {
-    // Only run cleanup once, from chromium project
-    console.log('Cleaning up test environment...')
-    
-    // Close all browser contexts
-    const contexts = test.info().project.context
-    if (contexts) {
-      await Promise.all(contexts.map(context => context.close()))
-    }
-    
-    // Give the system a moment to release ports
-    await new Promise(resolve => setTimeout(resolve, 1000))
-  }
 })

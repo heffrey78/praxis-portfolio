@@ -1,8 +1,9 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
 import Home from './Home';
-import { summarizeVideo } from '../utils/api';
+import { summarizeVideo, type TaskResponse } from '../utils/api';
 
 vi.mock('../utils/api', () => ({
   summarizeVideo: vi.fn(),
@@ -11,25 +12,15 @@ vi.mock('../utils/api', () => ({
 }));
 
 describe('Home Page', () => {
-  it('shows processing state while generating summary', async () => {
+  it('should show loading indicator and disable form while processing video', async () => {
+    // Given: A mocked video processing response
     const user = userEvent.setup();
-    
-    // Mock the summarizeVideo function to simulate polling with delay
     vi.mocked(summarizeVideo).mockImplementation(async (_, __, onProgress) => {
-      // Simulate initial delay
+      if (onProgress) onProgress(0.5);
       await new Promise(resolve => setTimeout(resolve, 100));
-      
-      // Simulate progress updates
-      if (onProgress) {
-        onProgress(0.5);
-      }
-
-      // Simulate API delay
-      await new Promise(resolve => setTimeout(resolve, 100));
-      
       return {
         id: 'test-123',
-        status: 'processing' as const,
+        status: 'processing',
         progress: 0.5,
         error: null,
         result: {
@@ -39,29 +30,26 @@ describe('Home Page', () => {
           chapters_path: '/api/download/test_video/chapters.json',
           chapter_summaries_path: '/api/download/test_video/chapter_summaries.json',
           metadata_path: '/api/download/test_video/metadata.json',
-          screenshots_metadata: '/api/download/test_video/screenshots.json'
+          screenshots_metadata: '/api/download/test_video/screenshots.json',
+          overview_path: '/api/download/test_video/overview.json'
         }
-      };
+      } as TaskResponse;
     });
 
-    render(<Home />);
-
-    // Fill in the URL
-    const urlInput = screen.getByRole('textbox', { name: /youtube url/i });
+    // When: We render the component and submit a URL
+    render(<MemoryRouter><Home /></MemoryRouter>);
+    
+    const urlInput = screen.getByRole('textbox', { name: /audiovideo compression toolkit url/i });
     await user.type(urlInput, 'https://youtube.com/test');
-
-    // Submit the form
-    const submitButton = screen.getByRole('button', { name: /submit url for processing/i });
+    
+    const submitButton = screen.getByRole('button', { name: /submit url/i });
     await user.click(submitButton);
 
-    // Wait for loading state
+    // Then: The loading state should be visible and form should be disabled
     await waitFor(() => {
-      const form = screen.getByRole('form');
-      expect(form).toHaveAttribute('data-loading', 'true');
-      expect(form).toHaveAttribute('aria-disabled', 'true');
+      expect(screen.getByRole('progressbar')).toBeInTheDocument();
+      expect(submitButton).toBeDisabled();
+      expect(urlInput).toBeDisabled();
     });
-
-    // Verify the submit button is disabled
-    expect(submitButton).toBeDisabled();
   });
 }); 

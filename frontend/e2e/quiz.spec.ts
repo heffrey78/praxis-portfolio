@@ -1,12 +1,12 @@
 import { test, expect } from '@playwright/test'
 
 test.describe('Quiz Functionality', () => {
-  test.beforeEach(async ({ page }) => {
-    // Log all console messages
-    page.on('console', msg => {
-      console.log(`Browser Console [${msg.type()}]:`, msg.text())
-    })
-  })
+  // test.beforeEach(async ({ page }) => {
+  //   // Log all console messages
+  //   page.on('console', msg => {
+  //     console.log(`Browser Console [${msg.type()}]:`, msg.text())
+  //   })
+  // })
 
   test('should handle basic quiz flow', async ({ page }) => {
     console.log('=== Starting Quiz Test ===')
