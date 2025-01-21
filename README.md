@@ -1,5 +1,8 @@
 # AudioVideo Compression Toolkit Content Optimizer
 
+![E2E Tests](https://github.com/avcompressiontoolkit/avct/actions/workflows/playwright.yml/badge.svg)
+![Unit Tests](https://github.com/avcompressiontoolkit/avct/actions/workflows/unit-tests.yml/badge.svg)
+
 A comprehensive suite of tools for optimizing AudioVideo Compression Toolkit content for different learning styles and accessibility needs. This package transforms video content into rich, multi-modal learning experiences tailored to individual learning preferences.
 
 ## Features
