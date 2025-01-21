@@ -1,0 +1,42 @@
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      cache_from:
+        - avct-backend:latest
+    image: avct-backend:latest
+    ports:
+      - "8888:8888"
+    volumes:
+      - ./backend/downloads:/app/backend/downloads
+    env_file:
+      - .env
+    environment:
+      - FLASK_ENV=development
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        - VITE_API_URL=http://localhost:8888
+    ports:
+      - "3000:80"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+  # playwright:
+  #   build:
+  #     context: ./frontend_vite
+  #     dockerfile: Dockerfile.playwright
+  #   volumes:
+  #     - ./frontend_vite/tests:/app/tests
+  #     - ./frontend_vite/playwright-report:/app/playwright-report
+  #   depends_on:
+  #     - frontend
+  #   environment:
+  #     - CI=true
+  #     - BASE_URL=http://frontend-vite

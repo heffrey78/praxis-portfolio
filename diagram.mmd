@@ -1,0 +1,66 @@
+---
+title: AudioVideo Compression Toolkit Optimizer Architecture
+---
+classDiagram
+    direction TB
+
+    class YouTubeOptimizer {
+        +ai_client: OpenAIClient
+        +audio_extractor: AudioExtractor
+        +visual_extractor: VisualExtractor
+        +summarization_processor: ContentSummarizer
+        +interactive_processor: InteractiveContentProcessor
+        +optimize_video(video_url, learning_style, output_dir)
+        -merge_segments(audio_segments, visual_segments)
+        -save_results(segments, quiz, output_dir)
+        -generate_markdown_summary(results)
+    }
+
+    class OpenAIClient {
+        +api_key: str
+    }
+
+    class VideoSegment {
+        +start_time: datetime
+        +end_time: datetime
+        +transcript: str
+        +summary: str
+        +screenshot_path: str
+        +key_points: List
+        +visual_description: str
+    }
+
+    class LearningStyle
+
+    class AudioExtractor {
+        +extract(video_url)
+    }
+
+    class VisualExtractor {
+        +extract(video_url)
+    }
+
+    class ContentSummarizer {
+        +process(segments, learning_style)
+    }
+
+    class InteractiveContentProcessor {
+        +process(segments, learning_style)
+    }
+
+    class QuizGenerator {
+        +generate_quiz(segments)
+    }
+
+    YouTubeOptimizer --> OpenAIClient
+    YouTubeOptimizer --> AudioExtractor
+    YouTubeOptimizer --> VisualExtractor
+    YouTubeOptimizer --> ContentSummarizer
+    YouTubeOptimizer --> InteractiveContentProcessor
+    YouTubeOptimizer --> QuizGenerator
+    AudioExtractor --> OpenAIClient
+    AudioExtractor ..> VideoSegment
+    VisualExtractor ..> VideoSegment
+    ContentSummarizer ..> VideoSegment
+    InteractiveContentProcessor ..> VideoSegment
+    QuizGenerator ..> VideoSegment
