@@ -1,10 +1,9 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { ArrowBack as ArrowBackIcon } from '@mui/icons-material';
 import { ChapterList } from './ChapterList';
 import { QuizQuestion } from './QuizQuestion';
 import { QuizProgress } from './QuizProgress';
 import { useQuiz } from '../../hooks/useQuiz';
-import { useQuizNavigation } from '../../hooks/useQuizNavigation';
 import type { QuizQuestion as QuizQuestionType } from '../../types/quiz';
 
 interface QuizContainerProps {
@@ -16,18 +15,12 @@ export function QuizContainer({ questions, onBack }: QuizContainerProps) {
   const {
     state,
     selectChapter,
-    setCurrentQuestion,
     handleAnswer,
-    getChapterProgress,
+    goToNextQuestion,
     resetProgress,
-  } = useQuiz();
-
-  const {
-    currentQuestionIndex,
-    selectedChapter,
-    setCurrentQuestionIndex,
-    setSelectedChapter
-  } = useQuizNavigation();
+    resetChapterProgress,
+    goBackToChapters,
+  } = useQuiz(questions);
 
   const [selectedAnswer, setSelectedAnswer] = useState<string | null>(null);
   const [isAnswered, setIsAnswered] = useState(false);
@@ -49,100 +42,87 @@ export function QuizContainer({ questions, onBack }: QuizContainerProps) {
 
   // Get questions for selected chapter
   const chapterQuestions = questions.filter(
-    q => q.chapter_title === selectedChapter
+    q => q.chapter_title === state.selectedChapter
   );
 
-  const handleChapterSelect = (chapterTitle: string) => {
-    console.group('HANDLE CHAPTER SELECT');
-    console.log('Selecting chapter:', chapterTitle);
-
-    // First update the chapter selection
-    setSelectedChapter(chapterTitle);
-    selectChapter(chapterTitle);
+  const handleAnswerSubmit = (answer: string, isFirstAttempt: boolean = true) => {
+    if (!state.currentQuestion) return;
     
-    // Always start from the first question after a reset
-    const chapterProgress = state.progress.chapterProgress[chapterTitle];
-    if (!chapterProgress) {
-      console.log('No progress found, starting from first question');
-      setCurrentQuestionIndex(0);
-    } else {
-      console.log('Found progress:', chapterProgress);
-      setCurrentQuestionIndex(chapterProgress.currentQuestionIndex || 0);
-    }
-
-    // Reset question state
-    setSelectedAnswer(null);
-    setIsAnswered(false);
-    setIsCorrect(false);
-
-    console.groupEnd();
-  };
-
-  const handleAnswerSubmit = (answer: string, isFirstAttempt: boolean) => {
-    const currentQuestion = chapterQuestions[currentQuestionIndex];
     setSelectedAnswer(answer);
     
-    if (currentQuestion.type === 'MULTIPLE_CHOICE') {
-      const correct = currentQuestion.options?.find(
+    if (state.currentQuestion.type === 'MULTIPLE_CHOICE') {
+      const correct = state.currentQuestion.options?.find(
         opt => opt.answer === answer
       )?.isCorrect || false;
       
       setIsCorrect(correct);
       
+      // Always mark the question as answered and update progress
+      setIsAnswered(true);
+      handleAnswer(answer, correct, isFirstAttempt);
+      
+      // Only allow retries if incorrect on first attempt
       if (!correct && isFirstAttempt) {
-        handleAnswer(answer, false, true, currentQuestionIndex);
         setIsAnswered(false);
-      } else if (correct) {
-        setIsAnswered(true);
-        handleAnswer(answer, true, isFirstAttempt, currentQuestionIndex);
       }
+    } else {
+      // For open-ended questions, mark as completed on first attempt
+      // even if incorrect, just like multiple choice
+      setIsAnswered(true);
+      handleAnswer(answer, false, isFirstAttempt);
     }
   };
 
-  const handleEvaluatedAnswer = (answer: string, isCorrect: boolean, isFirstAttempt: boolean) => {
+  const handleEvaluatedAnswer = (answer: string, isCorrect: boolean, isFirstAttempt: boolean = true) => {
+    setSelectedAnswer(answer);
     setIsCorrect(isCorrect);
     setIsAnswered(true);
     handleAnswer(answer, isCorrect, isFirstAttempt);
   };
 
   const handleNextQuestion = () => {
-    if (currentQuestionIndex < chapterQuestions.length - 1) {
-      setCurrentQuestionIndex(currentQuestionIndex + 1);
-      setSelectedAnswer(null);
-      setIsAnswered(false);
-    } else {
-      setSelectedChapter('');
-    }
+    goToNextQuestion();
+    setSelectedAnswer(null);
+    setIsAnswered(false);
+    setIsCorrect(false);
   };
 
-  useEffect(() => {
-    if (selectedChapter && currentQuestionIndex !== undefined) {
-      const filteredQuestions = questions.filter(q => q.chapter_title === selectedChapter);
-      if (filteredQuestions.length > 0) {
-        const questionToShow = filteredQuestions[currentQuestionIndex];
-        console.log('Setting current question:', questionToShow);
-        setCurrentQuestion(questionToShow);
-      }
-    }
-  }, [selectedChapter, currentQuestionIndex, questions]);
+  const handleChapterSelect = (chapterTitle: string) => {
+    selectChapter(chapterTitle);
+    setSelectedAnswer(null);
+    setIsAnswered(false);
+    setIsCorrect(false);
+  };
 
-  const calculateChapterScore = (chapterTitle: string) => {
-    console.group('CALCULATE CHAPTER SCORE');
+  const handleBackToChapters = () => {
+    goBackToChapters();
+    setSelectedAnswer(null);
+    setIsAnswered(false);
+    setIsCorrect(false);
+  };
+
+  const getChapterProgress = (chapterTitle: string) => {
     const progress = state.progress.chapterProgress[chapterTitle];
+    const totalQuestions = questions.filter(q => q.chapter_title === chapterTitle).length;
     
-    // Don't show any score for first question or if no progress
-    if (!progress || progress.completedQuestions < 2) {
-      console.log('Not showing score - less than 2 questions completed');
-      return null; // Return null instead of 0 or 1
+    if (!progress) {
+      return {
+        completedQuestions: 0,
+        correctAnswers: 0,
+        totalQuestions,
+        score: 0
+      };
     }
 
-    const score = (progress.correctAnswers / progress.completedQuestions) * 100;
-    console.log('Score calculation:', {
-      correctAnswers: progress.correctAnswers,
+    // Calculate percentage of correct answers out of total questions
+    const score = Math.round((progress.correctAnswers / totalQuestions) * 100);
+    
+    return {
       completedQuestions: progress.completedQuestions,
-      score
-    });
-    return score;
+      correctAnswers: progress.correctAnswers,
+      totalQuestions,
+      score: Math.min(Math.max(score, 0), 100)
+    };
   };
 
   return (
@@ -159,33 +139,39 @@ export function QuizContainer({ questions, onBack }: QuizContainerProps) {
         </div>
       )}
 
-      {!selectedChapter ? (
+      {!state.selectedChapter ? (
         <ChapterList
           chapters={chapters}
           progress={state.progress.chapterProgress}
           onChapterSelect={handleChapterSelect}
-          onReset={resetProgress}
+          onReset={(chapter: string) => {
+            resetChapterProgress(chapter);
+            // Force a re-render by updating local state
+            setSelectedAnswer(null);
+            setIsAnswered(false);
+            setIsCorrect(false);
+          }}
         />
       ) : (
         <div className="space-y-4">
           <QuizProgress
-            current={currentQuestionIndex + 1}
+            current={state.currentQuestionIndex + 1}
             total={chapterQuestions.length}
             streak={state.progress.currentStreak}
           />
           
-          {chapterQuestions.length > 0 && currentQuestionIndex !== undefined && (
+          {state.currentQuestion && (
             <QuizQuestion
-              question={chapterQuestions[currentQuestionIndex]}
+              question={state.currentQuestion}
               onAnswer={handleAnswerSubmit}
               handleAnswer={handleEvaluatedAnswer}
               isAnswered={isAnswered}
               selectedAnswer={selectedAnswer || undefined}
               isCorrect={isCorrect}
-              onBack={() => setSelectedChapter('')}
-              currentQuestion={currentQuestionIndex + 1}
+              onBack={handleBackToChapters}
+              currentQuestion={state.currentQuestionIndex + 1}
               totalQuestions={chapterQuestions.length}
-              chapterScore={calculateChapterScore(selectedChapter)}
+              chapterProgress={getChapterProgress(state.selectedChapter)}
             />
           )}
 
@@ -195,7 +181,7 @@ export function QuizContainer({ questions, onBack }: QuizContainerProps) {
                 onClick={handleNextQuestion}
                 className="w-full px-4 py-3 text-white bg-blue-500 rounded-lg hover:bg-blue-600 transition-colors"
               >
-                {currentQuestionIndex < chapterQuestions.length - 1
+                {state.currentQuestionIndex < chapterQuestions.length - 1
                   ? 'Next Question'
                   : 'Finish Chapter'}
               </button>

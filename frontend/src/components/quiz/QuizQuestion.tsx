@@ -1,7 +1,25 @@
 import { useState, useEffect } from 'react';
 import { ArrowBack as ArrowBackIcon } from '@mui/icons-material';
-import type { QuizQuestionProps } from '../../types/quiz';
+import type { QuizQuestion } from '../../types/quiz';
 import { getApiUrl } from '../../utils/env';
+
+interface QuizQuestionProps {
+  question: QuizQuestion;
+  onAnswer: (answer: string, isFirstAttempt?: boolean) => void;
+  handleAnswer: (answer: string, isCorrect: boolean, isFirstAttempt?: boolean) => void;
+  isAnswered: boolean;
+  selectedAnswer?: string;
+  isCorrect: boolean;
+  onBack: () => void;
+  currentQuestion: number;
+  totalQuestions: number;
+  chapterProgress: {
+    completedQuestions: number;
+    correctAnswers: number;
+    totalQuestions: number;
+    score: number;
+  };
+}
 
 export function QuizQuestion({ 
   question, 
@@ -11,7 +29,9 @@ export function QuizQuestion({
   selectedAnswer,
   isCorrect,
   onBack,
-  chapterScore
+  currentQuestion,
+  totalQuestions,
+  chapterProgress
 }: QuizQuestionProps) {
   const [answer, setAnswer] = useState('');
   const [shake, setShake] = useState(false);
@@ -75,7 +95,7 @@ export function QuizQuestion({
         
         // Consider score >= 65 as correct
         const isCorrectAnswer = result.score >= 65;
-        handleAnswer(selectedAnswer, isCorrectAnswer);
+        handleAnswer(selectedAnswer, isCorrectAnswer, isFirstAttempt);
       } catch (error) {
         console.error('Error evaluating answer:', error);
         setEvaluationError(error instanceof Error ? error.message : 'Failed to evaluate answer');
@@ -86,29 +106,35 @@ export function QuizQuestion({
   };
 
   return (
-    <div className="max-w-2xl mx-auto p-4">
-      <div className="flex items-center mb-4">
-        <button 
+    <div className="max-w-2xl mx-auto px-4">
+      <div className="flex items-center justify-between mb-6">
+        <button
           onClick={onBack}
           className="inline-flex items-center text-gray-600 hover:text-gray-900 transition-colors text-sm"
         >
           <ArrowBackIcon className="w-4 h-4 mr-1" />
           Back to chapters
         </button>
-      </div>
-
-      <div className="bg-white rounded-xl shadow-lg p-8">
-        <div className="mb-8">
-          <div className="flex justify-between items-center mb-4">
-            <h2 className="text-lg font-semibold text-gray-700">
-              {question.chapter_title}
-            </h2>
-            {chapterScore !== null && (
-              <span className="text-sm font-medium bg-blue-50 text-blue-600 px-3 py-1 rounded-full">
-                Score: {chapterScore.toFixed(0)}%
-              </span>
-            )}
+        <div className="flex items-center space-x-4">
+          <div className="text-sm text-gray-600">
+            Question {currentQuestion} of {totalQuestions}
           </div>
+          <div className="flex flex-col items-end">
+            <div className="text-sm font-medium">
+              Progress: {chapterProgress.completedQuestions} / {chapterProgress.totalQuestions} completed
+            </div>
+            <div className="text-sm text-gray-600">
+              {chapterProgress.correctAnswers} correct ({chapterProgress.score}%)
+            </div>
+          </div>
+        </div>
+      </div>
+      
+      <div className="bg-white rounded-lg shadow-sm p-6">
+        <div className="flex justify-between items-start mb-4">
+          <h2 className="text-xl font-semibold text-gray-900">
+            {question.chapter_title}
+          </h2>
         </div>
 
         <h3 className="text-2xl font-bold text-gray-900 mb-10">

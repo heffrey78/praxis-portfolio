@@ -17,6 +17,9 @@ export interface ChapterProgress {
   completedQuestions: number;
   correctAnswers: number;
   lastAttempted?: Date;
+  isReset?: boolean;
+  currentQuestionIndex?: number;
+  lastQuestionCompleted?: boolean;
 }
 
 export interface QuizProgress {

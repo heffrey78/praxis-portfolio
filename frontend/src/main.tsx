@@ -7,6 +7,7 @@ import './index.css';
 async function enableMocking() {
   console.log('=== Checking MSW Initialization ===')
   console.log('NODE_ENV:', process.env.NODE_ENV)
+  console.log('VITE_NODE_ENV:', import.meta.env.MODE)
   
   if (process.env.NODE_ENV === 'test') {
     console.log('=== Starting MSW Worker ===')
@@ -16,7 +17,7 @@ async function enableMocking() {
     return result
   }
 
-  console.log('=== Skipping MSW Worker (not in test env) ===')
+  console.log('=== Skipping MSW Worker (production) ===')
   return Promise.resolve()
 }
 

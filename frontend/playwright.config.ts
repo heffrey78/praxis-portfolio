@@ -1,4 +1,11 @@
 import { defineConfig, devices } from '@playwright/test';
+import path from 'path';
+import { fileURLToPath } from 'url';
+
+// Ensure NODE_ENV is set to test
+process.env.NODE_ENV = 'test';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 export default defineConfig({
   testDir: './e2e',
@@ -8,9 +15,8 @@ export default defineConfig({
   workers: process.env.CI ? 1 : undefined,
   reporter: 'html',
   use: {
-    baseURL: 'http://localhost:5173',
+    baseURL: 'http://localhost:5174',
     trace: 'on-first-retry',
-    video: 'on-first-retry',
   },
   projects: [
     {
@@ -27,12 +33,17 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: 'NODE_ENV=test npm run dev',
-    url: 'http://localhost:5173',
-    reuseExistingServer: !process.env.CI,
+    command: 'lsof -t -i:5174 | xargs -r kill -9 || true; VITE_TEST=1 npm run dev -- --port 5174',
+    url: 'http://localhost:5174',
+    reuseExistingServer: false,
+    timeout: 180 * 1000, // 3 minutes
+    stdout: 'pipe',
+    stderr: 'pipe',
     env: {
       NODE_ENV: 'test',
-      VITE_API_URL: 'http://localhost:8888'
-    }
+      VITE_NODE_ENV: 'development',
+      VITE_API_URL: 'http://localhost:8888',
+      PORT: '5174'
+    },
   },
 }); 

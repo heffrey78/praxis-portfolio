@@ -1,35 +1,35 @@
 import { http, HttpResponse } from 'msw'
 
 const API_URL = typeof process !== 'undefined' 
-? process.env.VITE_API_URL || 'http://localhost:8888'
-: import.meta.env.VITE_API_URL || 'http://localhost:8888'
+  ? process.env.VITE_API_URL || 'http://localhost:8888'
+  : import.meta.env.VITE_API_URL || 'http://localhost:8888'
 
 console.log('=== MSW Handlers Initialized ===')
 console.log('API_URL:', API_URL)
 
 export const handlers = [
-  // Mock the initial task status check without delays for tests
-  http.get(`${API_URL}/api/tasks/:taskId`, () => {
-    console.log('=== MSW Intercepted: /api/tasks/:taskId ===')
+  // Mock the initial task status check
+  http.get(`${API_URL}/api/tasks/:taskId`, ({ params }) => {
+    console.log('=== MSW Intercepted: /api/tasks/:taskId ===', params)
     return HttpResponse.json({
-      id: 'test-video-id',
+      id: params.taskId,
       status: 'completed',
       progress: 1.0,
       result: {
         name: 'test_video',
-        transcript_path: '/api/download/test-video-id_video/transcript.txt',
-        summary_path: '/api/download/test-video-id_video/summary.txt',
-        chapters_path: '/api/download/test-video-id_video/chapters.json',
-        chapter_summaries_path: '/api/download/test-video-id_video/chapter_summaries.json',
-        overview_path: '/api/download/test-video-id_video/overview.json'
-      },
-      error: null
+        transcript_path: `/api/download/${params.taskId}/transcript.txt`,
+        summary_path: `/api/download/${params.taskId}/summary.txt`,
+        chapters_path: `/api/download/${params.taskId}/chapters.json`,
+        overview_path: `/api/download/${params.taskId}/overview.json`,
+        qa_pairs_path: `/api/download/${params.taskId}/qa_pairs.json`,
+        video_metadata_path: `/api/download/${params.taskId}/video_metadata.json`
+      }
     })
   }),
 
   // Mock overview.json response
-  http.get(`${API_URL}/api/download/test-video-id_video/overview.json`, () => {
-    console.log('=== MSW Intercepted: /api/download/test-video-id_video/overview.json ===')
+  http.get(`${API_URL}/api/download/:videoId/overview.json`, ({ params }) => {
+    console.log('=== MSW Intercepted: /overview.json ===', params)
     return HttpResponse.json({
       overview: "A comprehensive introduction to artificial intelligence and machine learning concepts.",
       key_points: [
@@ -45,63 +45,120 @@ export const handlers = [
     })
   }),
 
-  // Mock other file downloads with empty content for now
-  http.get(`${API_URL}/api/download/test-video-id_video/summary.txt`, () => {
-    console.log('=== MSW Intercepted: /api/download/test-video-id_video/summary.txt ===')
-    return new HttpResponse("Mock summary content", {
-      headers: {
-        'Content-Type': 'text/plain',
-        'Access-Control-Allow-Origin': '*'
-      }
-    })
+  // Mock summary.txt response
+  http.get(`${API_URL}/api/download/:videoId/summary.txt`, () => {
+    return new HttpResponse("Mock summary content")
   }),
 
-  http.get(`${API_URL}/api/download/test-video-id_video/transcript.txt`, () => {
-    console.log('=== MSW Intercepted: /api/download/test-video-id_video/transcript.txt ===')
-    return new HttpResponse("Mock transcript content", {
-      headers: {
-        'Content-Type': 'text/plain',
-        'Access-Control-Allow-Origin': '*'
-      }
-    })
+  // Mock transcript.txt response
+  http.get(`${API_URL}/api/download/:videoId/transcript.txt`, () => {
+    return new HttpResponse("Mock transcript content")
   }),
 
-  http.get(`${API_URL}/api/download/test-video-id_video/chapters.json`, () => {
-    console.log('=== MSW Intercepted: /api/download/test-video-id_video/chapters.json ===')
-    return HttpResponse.json([], {
-      headers: {
-        'Access-Control-Allow-Origin': '*'
+  // Mock chapters.json response
+  http.get(`${API_URL}/api/download/:videoId/chapters.json`, () => {
+    return HttpResponse.json([
+      {
+        id: 1,
+        title: 'Test Chapter',
+        start_time: 0,
+        end_time: 300
       }
-    })
+    ])
   }),
 
-  http.get(`${API_URL}/api/download/test-video-id_video/qa_pairs.json`, () => {
-    console.log('=== MSW Intercepted: /api/download/test-video-id_video/qa_pairs.json ===')
-    return HttpResponse.json([], {
-      headers: {
-        'Access-Control-Allow-Origin': '*'
+  // Mock qa_pairs.json response
+  http.get(`${API_URL}/api/download/:videoId/qa_pairs.json`, () => {
+    return HttpResponse.json([
+      {
+        type: "MULTIPLE_CHOICE",
+        question: "What is 1 + 1?",
+        chapter_title: "Test Chapter",
+        options: [
+          {
+            answer: "2",
+            isCorrect: true,
+            explanation: "Basic arithmetic"
+          },
+          {
+            answer: "1",
+            isCorrect: false,
+            explanation: "Incorrect"
+          },
+          {
+            answer: "3",
+            isCorrect: false,
+            explanation: "Incorrect"
+          },
+          {
+            answer: "4",
+            isCorrect: false,
+            explanation: "Incorrect"
+          }
+        ],
+        chapter_start: 0
+      },
+      {
+        type: "MULTIPLE_CHOICE",
+        question: "What color is the sky?",
+        chapter_title: "Test Chapter",
+        options: [
+          {
+            answer: "Blue",
+            isCorrect: true,
+            explanation: "The sky appears blue due to light scattering"
+          },
+          {
+            answer: "Red",
+            isCorrect: false,
+            explanation: "Incorrect"
+          },
+          {
+            answer: "Green",
+            isCorrect: false,
+            explanation: "Incorrect"
+          },
+          {
+            answer: "Yellow",
+            isCorrect: false,
+            explanation: "Incorrect"
+          }
+        ],
+        chapter_start: 0
+      },
+      {
+        type: "MULTIPLE_CHOICE",
+        question: "Which planet is closest to the sun?",
+        chapter_title: "Test Chapter",
+        options: [
+          {
+            answer: "Mercury",
+            isCorrect: true,
+            explanation: "Mercury is the first planet from the sun"
+          },
+          {
+            answer: "Venus",
+            isCorrect: false,
+            explanation: "Venus is the second planet from the sun"
+          },
+          {
+            answer: "Earth",
+            isCorrect: false,
+            explanation: "Earth is the third planet from the sun"
+          },
+          {
+            answer: "Mars",
+            isCorrect: false,
+            explanation: "Mars is the fourth planet from the sun"
+          }
+        ],
+        chapter_start: 0
       }
-    })
+    ])
   }),
 
-  http.get(`${API_URL}/api/download/test-video-id_video/video_metadata.json`, () => {
-    console.log('=== MSW Intercepted: /api/download/test-video-id_video/video_metadata.json ===')
-    return HttpResponse.json({}, {
-      headers: {
-        'Access-Control-Allow-Origin': '*'
-      }
-    })
-  }),
-
-  // Handle CORS preflight
-  http.options('*', () => {
-    console.log('=== MSW Intercepted: CORS Preflight ===')
-    return new HttpResponse(null, {
-      headers: {
-        'Access-Control-Allow-Origin': '*',
-        'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-        'Access-Control-Allow-Headers': '*'
-      }
-    })
+  // Mock video_metadata.json response
+  http.get(`${API_URL}/api/download/:videoId/video_metadata.json`, () => {
+    return HttpResponse.json({})
   })
 ] 

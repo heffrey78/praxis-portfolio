@@ -1,7 +1,14 @@
 import { Paper, Typography, LinearProgress, Box } from '@mui/material';
 import { CheckCircle as CheckCircleIcon, PlayArrow as PlayArrowIcon } from '@mui/icons-material';
-import type { ChapterListProps } from '../../types/quiz';
+import type { ChapterProgress } from '../../types/quiz';
 import { useQuiz } from '../../hooks/useQuiz';
+
+interface ChapterListProps {
+  chapters: { title: string; questionCount: number }[];
+  progress: Record<string, ChapterProgress>;
+  onChapterSelect: (chapter: string) => void;
+  onReset: (chapter: string) => void;
+}
 
 export function ChapterList({ chapters, progress, onChapterSelect, onReset }: ChapterListProps) {
   const { resetChapterProgress } = useQuiz();
@@ -13,13 +20,13 @@ export function ChapterList({ chapters, progress, onChapterSelect, onReset }: Ch
       const isComplete = completedQuestions === questionCount;
 
       if (isComplete) {
-        const confirmed = window.confirm(
+        const confirmed = confirm(
           `You have already completed "${chapterTitle}". Do you want to retake it? This will reset your progress for this chapter.`
         );
         if (!confirmed) {
           return;
         }
-        await resetChapterProgress(chapterTitle);
+        onReset(chapterTitle);
       }
     }
 
@@ -28,7 +35,7 @@ export function ChapterList({ chapters, progress, onChapterSelect, onReset }: Ch
 
   return (
     <div className="max-w-2xl mx-auto p-4">
-      <div className="mb-8 overflow-x-auto">
+      {/* <div className="mb-8 overflow-x-auto">
         <table className="min-w-full text-sm border-collapse border border-gray-300">
           <thead>
             <tr className="bg-gray-100">
@@ -64,7 +71,7 @@ export function ChapterList({ chapters, progress, onChapterSelect, onReset }: Ch
             })}
           </tbody>
         </table>
-      </div>
+      </div> */}
 
       <Typography variant="h4" component="h1" className="mb-6 text-center">
         Quiz Chapters
@@ -135,7 +142,7 @@ export function ChapterList({ chapters, progress, onChapterSelect, onReset }: Ch
       </div>
 
       <button 
-        onClick={onReset}
+        onClick={() => onReset(chapters[0].title)}
         className="mt-8 text-center w-full text-gray-500 text-sm hover:text-gray-700 transition-colors"
       >
         Reset Quiz Progress
