@@ -1,6 +1,28 @@
 # React + TypeScript + Vite
 
+![E2E Tests](https://github.com/avcompressiontoolkit/avct/actions/workflows/playwright.yml/badge.svg)
+![Unit Tests](https://github.com/avcompressiontoolkit/avct/actions/workflows/unit-tests.yml/badge.svg)
+
 This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+
+## Testing
+
+The project uses two types of tests:
+
+1. **Unit Tests**: Using Vitest and React Testing Library
+   ```bash
+   npm run test        # Run tests in watch mode
+   npm run test run    # Run tests once
+   ```
+
+2. **E2E Tests**: Using Playwright
+   ```bash
+   npm run test:e2e   # Run E2E tests
+   ```
+
+Test reports are automatically generated and uploaded as artifacts in GitHub Actions.
+
+## Development
 
 Currently, two official plugins are available:
 

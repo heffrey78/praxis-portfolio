@@ -5,18 +5,21 @@ import { fileURLToPath } from 'url';
 // Ensure NODE_ENV is set to test
 process.env.NODE_ENV = 'test';
 
+const CI = process.env.CI === 'true';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 export default defineConfig({
   testDir: './e2e',
-  fullyParallel: true,
-  forbidOnly: !!process.env.CI,
-  retries: process.env.CI ? 2 : 0,
-  workers: process.env.CI ? 1 : undefined,
-  reporter: 'html',
+  fullyParallel: !CI,
+  forbidOnly: !!CI,
+  retries: CI ? 2 : 0,
+  workers: CI ? 1 : undefined,
+  reporter: CI ? [['html'], ['github']] : 'html',
   use: {
     baseURL: 'http://localhost:5174',
-    trace: 'on-first-retry',
+    trace: CI ? 'retain-on-failure' : 'on-first-retry',
+    video: CI ? 'retain-on-failure' : 'on-first-retry',
+    screenshot: CI ? 'only-on-failure' : 'on',
   },
   projects: [
     {
@@ -35,7 +38,7 @@ export default defineConfig({
   webServer: {
     command: 'lsof -t -i:5174 | xargs -r kill -9 || true; VITE_TEST=1 npm run dev -- --port 5174',
     url: 'http://localhost:5174',
-    reuseExistingServer: false,
+    reuseExistingServer: !CI,
     timeout: 180 * 1000, // 3 minutes
     stdout: 'pipe',
     stderr: 'pipe',
