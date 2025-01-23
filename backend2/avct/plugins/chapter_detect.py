@@ -117,7 +117,7 @@ Here is the text to analyze{' (part ' + str(chunk_index+1) + '/' + str(total_chu
 {chunk}"""
 
     try:
-        response = await client.achat(
+        response = await client.chat(
             messages=[
                 {"role": "system", "content": "You are a precise and knowledgeable assistant specializing in detecting logical breaks and transitions in content. You MUST return ONLY valid JSON with NO additional text."},
                 {"role": "user", "content": prompt}

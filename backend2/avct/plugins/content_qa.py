@@ -103,7 +103,7 @@ Output format:
 ]"""
 
     try:
-        response = await client.achat(
+        response = await client.chat(
             messages=[
                 {"role": "system", "content": "You are a precise and knowledgeable assistant specializing in generating educational questions. You MUST return ONLY valid JSON with NO additional text."},
                 {"role": "user", "content": prompt}
@@ -338,3 +338,23 @@ class ContentQAPlugin(PluginBase):
         except Exception as e:
             logger.error(f"Failed to generate Q&A: {str(e)}")
             raise
+
+async def generate_qa_pairs(client: OpenAIClient, transcript: str) -> List[Dict[str, str]]:
+    """Generate Q&A pairs from the transcript."""
+    try:
+        response = await client.chat(
+            messages=[
+                {"role": "system", "content": "You are a skilled content analyzer. Generate insightful Q&A pairs from the content."},
+                {"role": "user", "content": f"Please generate 3-5 Q&A pairs from this transcript. Return them in a JSON array format:\n\n{transcript}"}
+            ],
+            temperature=0.3,
+            response_format={"type": "json_object"}
+        )
+        
+        if not response or "content" not in response:
+            return []
+            
+        return json.loads(response["content"])["qa_pairs"]
+    except Exception as e:
+        logging.error(f"Failed to generate Q&A pairs: {e}")
+        return []

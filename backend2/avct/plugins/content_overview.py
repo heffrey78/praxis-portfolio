@@ -30,86 +30,62 @@ class ContentOverviewer(Protocol):
         ...
 
 # Pure functions for overview generation
-async def generate_overview_summary(client: OpenAIClient, transcript: str) -> str:
-    """Generate a high-level overview of the content."""
-    prompt = f"""Create a high-level overview of this content that captures its essence in 2-3 paragraphs.
-Focus on the main purpose, key themes, and overall significance.
-
-Content:
-{transcript}"""
-
+async def generate_summary(client: OpenAIClient, transcript: str) -> str:
+    """Generate a concise overview summary of the transcript."""
     try:
-        response = await client.achat(
+        response = await client.chat(
             messages=[
-                {"role": "system", "content": "You are a precise assistant that creates clear content overviews."},
-                {"role": "user", "content": prompt}
+                {"role": "system", "content": "You are a concise and accurate summarizer. Provide a clear, high-level overview of the content."},
+                {"role": "user", "content": f"Please provide a concise overview summary of this transcript:\n\n{transcript}"}
             ],
-            temperature=0.3
+            temperature=0.3,
+            response_format={"type": "json_object"}
         )
         
-        if response and "content" in response:
-            return response["content"].strip()
-        return ""
-        
+        if not response or "content" not in response:
+            return ""
+            
+        return json.loads(response["content"])["summary"]
     except Exception as e:
-        logging.error(f"Failed to generate overview summary: {e}")
+        logging.error(f"Failed to generate summary: {e}")
         return ""
 
-async def generate_key_points(client: OpenAIClient, transcript: str) -> List[str]:
-    """Extract key points from the content."""
-    prompt = f"""Extract 5-7 key points that capture the most important aspects of this content.
-Each point should be a clear, standalone statement.
-
-Content:
-{transcript}"""
-
+async def extract_key_points(client: OpenAIClient, transcript: str) -> List[str]:
+    """Extract key points from the transcript."""
     try:
-        response = await client.achat(
+        response = await client.chat(
             messages=[
-                {"role": "system", "content": "You are a precise assistant that identifies key points in content."},
-                {"role": "user", "content": prompt}
+                {"role": "system", "content": "You are a precise content analyzer. Extract the most important points from the content."},
+                {"role": "user", "content": f"Please extract 3-5 key points from this transcript. Return them in a JSON array format:\n\n{transcript}"}
             ],
-            temperature=0.3
+            temperature=0.3,
+            response_format={"type": "json_object"}
         )
         
-        if response and "content" in response:
-            # Split into lines and clean up
-            points = [p.strip().lstrip('•-*').strip() for p in response["content"].split('\n')]
-            # Filter out empty lines
-            return [p for p in points if p]
-        return []
-        
+        if not response or "content" not in response:
+            return []
+            
+        return json.loads(response["content"])["key_points"]
     except Exception as e:
-        logging.error(f"Failed to generate key points: {e}")
+        logging.error(f"Failed to extract key points: {e}")
         return []
 
 async def generate_key_questions(client: OpenAIClient, transcript: str) -> List[str]:
-    """Generate key questions raised by the content."""
-    prompt = f"""Generate 3-5 thought-provoking questions that this content raises or addresses.
-Questions should:
-- Encourage critical thinking
-- Address core concepts
-- Highlight important implications
-
-Content:
-{transcript}"""
-
+    """Generate key questions that the content answers."""
     try:
-        response = await client.achat(
+        response = await client.chat(
             messages=[
-                {"role": "system", "content": "You are a precise assistant that generates insightful questions about content."},
-                {"role": "user", "content": prompt}
+                {"role": "system", "content": "You are a skilled content analyzer. Generate key questions that this content answers."},
+                {"role": "user", "content": f"Please generate 2-3 key questions that this content answers. Return them in a JSON array format:\n\n{transcript}"}
             ],
-            temperature=0.3
+            temperature=0.3,
+            response_format={"type": "json_object"}
         )
         
-        if response and "content" in response:
-            # Split into lines and clean up
-            questions = [q.strip().lstrip('•-*?').strip() + '?' for q in response["content"].split('\n')]
-            # Filter out empty lines
-            return [q for q in questions if q and len(q) > 1]
-        return []
-        
+        if not response or "content" not in response:
+            return []
+            
+        return json.loads(response["content"])["questions"]
     except Exception as e:
         logging.error(f"Failed to generate key questions: {e}")
         return []
@@ -133,8 +109,8 @@ def create_mock_overview(config: OverviewConfig) -> OverviewResult:
 async def generate_overview(client: OpenAIClient, config: OverviewConfig) -> OverviewResult:
     """Generate complete content overview."""
     overview_summary, key_points, key_questions = await asyncio.gather(
-        generate_overview_summary(client, config.transcript),
-        generate_key_points(client, config.transcript),
+        generate_summary(client, config.transcript),
+        extract_key_points(client, config.transcript),
         generate_key_questions(client, config.transcript)
     )
     

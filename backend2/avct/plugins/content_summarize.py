@@ -40,105 +40,61 @@ class ContentSummarizer(Protocol):
 # Pure functions for summarization
 async def generate_summary(client: OpenAIClient, config: SummarizeConfig) -> str:
     """Generate a concise summary of the transcript."""
-    prompt = f"""Analyze this transcript and provide a clear, concise summary that captures the main points and key takeaways.
-Focus on the most important information and maintain a neutral, informative tone.
-
-Transcript:
-{config.transcript}"""
-
     try:
-        response = await client.achat(
+        response = await client.chat(
             messages=[
-                {"role": "system", "content": "You are a precise and knowledgeable assistant specializing in content summarization."},
-                {"role": "user", "content": prompt}
+                {"role": "system", "content": "You are a concise and accurate summarizer. Provide a clear summary of the content."},
+                {"role": "user", "content": f"Please provide a concise summary of this transcript:\n\n{config.transcript}"}
             ],
-            temperature=config.temperature
+            temperature=config.temperature,
+            response_format={"type": "json_object"}
         )
         
-        if response and "content" in response:
-            return response["content"].strip()
-        return ""
-        
+        if not response or "content" not in response:
+            return ""
+            
+        return json.loads(response["content"])["summary"]
     except Exception as e:
         logging.error(f"Failed to generate summary: {e}")
         return ""
 
 async def generate_key_points(client: OpenAIClient, config: SummarizeConfig) -> List[str]:
     """Extract key points from the transcript."""
-    prompt = f"""Analyze this transcript and extract the most important key points.
-Each key point should be a clear, standalone statement that captures a significant idea or fact.
-Limit to {config.max_points} key points.
-
-Transcript:
-{config.transcript}"""
-
     try:
-        response = await client.achat(
+        response = await client.chat(
             messages=[
-                {"role": "system", "content": "You are a precise assistant that extracts key points from content."},
-                {"role": "user", "content": prompt}
-            ],
-            temperature=config.temperature
-        )
-        
-        if response and "content" in response:
-            # Split into lines and clean up
-            points = [p.strip().lstrip('•-*').strip() for p in response["content"].split('\n')]
-            # Filter out empty lines and limit to max_points
-            return [p for p in points if p][:config.max_points]
-        return []
-        
-    except Exception as e:
-        logging.error(f"Failed to generate key points: {e}")
-        return []
-
-async def generate_themes(client: OpenAIClient, config: SummarizeConfig) -> List[Theme]:
-    """Identify main themes in the transcript."""
-    prompt = f"""Analyze this transcript and identify the main themes or topics discussed.
-For each theme, provide:
-1. A short title (2-3 words)
-2. A brief description (1-2 sentences)
-3. Key terms or concepts associated with this theme
-
-Limit to {config.max_themes} main themes.
-Format as JSON array.
-
-Transcript:
-{config.transcript}"""
-
-    try:
-        response = await client.achat(
-            messages=[
-                {"role": "system", "content": "You are a precise assistant that identifies themes in content. Return only valid JSON."},
-                {"role": "user", "content": prompt}
+                {"role": "system", "content": "You are a precise content analyzer. Extract the most important points from the content."},
+                {"role": "user", "content": f"Please extract {config.max_points} key points from this transcript. Return them in a JSON array format:\n\n{config.transcript}"}
             ],
             temperature=config.temperature,
             response_format={"type": "json_object"}
         )
         
-        if response and "content" in response:
-            try:
-                themes_data = json.loads(response["content"])
-                if isinstance(themes_data, dict) and "themes" in themes_data:
-                    themes_data = themes_data["themes"]
-                elif not isinstance(themes_data, list):
-                    return []
-                
-                # Limit to max_themes
-                themes_data = themes_data[:config.max_themes]
-                
-                return [
-                    Theme(
-                        title=t["title"],
-                        description=t["description"],
-                        key_terms=t.get("key_terms", [])
-                    )
-                    for t in themes_data
-                ]
-            except json.JSONDecodeError:
-                return []
+        if not response or "content" not in response:
+            return []
+            
+        return json.loads(response["content"])["key_points"]
+    except Exception as e:
+        logging.error(f"Failed to extract key points: {e}")
         return []
+
+async def generate_themes(client: OpenAIClient, config: SummarizeConfig) -> List[Theme]:
+    """Identify main themes in the transcript."""
+    try:
+        response = await client.chat(
+            messages=[
+                {"role": "system", "content": "You are a skilled content analyzer. Identify the main themes and their importance."},
+                {"role": "user", "content": f"Please identify {config.max_themes} main themes from this transcript. For each theme, provide a title and explanation. Return them in a JSON array format:\n\n{config.transcript}"}
+            ],
+            temperature=config.temperature,
+            response_format={"type": "json_object"}
+        )
         
+        if not response or "content" not in response:
+            return []
+            
+        themes_data = json.loads(response["content"])["themes"]
+        return [Theme(title=t["title"], explanation=t["explanation"]) for t in themes_data]
     except Exception as e:
         logging.error(f"Failed to generate themes: {e}")
         return []
@@ -232,27 +188,61 @@ Main Themes:
     context.save_artifact("summary.txt", text_content)
 
 class ContentSummarizePlugin(PluginBase):
+    """Plugin for generating content summaries."""
+    
+    # Default configuration values
+    DEFAULT_TEMPERATURE = 0.3
+    DEFAULT_MAX_POINTS = 7
+    DEFAULT_MAX_THEMES = 5
+    
     def __init__(
         self,
         openai_client=None,
         artifact_manager=None,
         config=None,
-        temperature: float = 0.3,
-        max_points: int = 7,
-        max_themes: int = 5,
+        temperature: float = DEFAULT_TEMPERATURE,
+        max_points: int = DEFAULT_MAX_POINTS,
+        max_themes: int = DEFAULT_MAX_THEMES,
         mock_mode: bool = False
     ):
-        super().__init__(openai_client, artifact_manager, config)
-        self.temperature = temperature
-        self.max_points = max_points
-        self.max_themes = max_themes
-        self.mock_mode = mock_mode
+        """Initialize the plugin.
         
-        if config:
-            self.mock_mode = config.get("mock_mode", self.mock_mode)
-            self.temperature = config.get("temperature", self.temperature)
-            self.max_points = config.get("max_points", self.max_points)
-            self.max_themes = config.get("max_themes", self.max_themes)
+        Args:
+            openai_client: OpenAI client for API calls
+            artifact_manager: Manager for saving/loading artifacts
+            config: Configuration dictionary that overrides constructor parameters
+            temperature: Temperature for OpenAI API calls (0.0-1.0)
+            max_points: Maximum number of key points to generate
+            max_themes: Maximum number of themes to identify
+            mock_mode: Whether to use mock data for testing
+        """
+        super().__init__(openai_client, artifact_manager, config)
+        
+        # Set initial values from constructor parameters
+        self._temperature = temperature
+        self._max_points = max_points
+        self._max_themes = max_themes
+        self._mock_mode = mock_mode
+    
+    @property
+    def temperature(self) -> float:
+        """Get the temperature value, preferring config over constructor parameter."""
+        return self.get_config("temperature", self._temperature)
+    
+    @property
+    def max_points(self) -> int:
+        """Get the max_points value, preferring config over constructor parameter."""
+        return self.get_config("max_points", self._max_points)
+    
+    @property
+    def max_themes(self) -> int:
+        """Get the max_themes value, preferring config over constructor parameter."""
+        return self.get_config("max_themes", self._max_themes)
+    
+    @property
+    def mock_mode(self) -> bool:
+        """Get the mock_mode value, preferring config over constructor parameter."""
+        return self.get_config("mock_mode", self._mock_mode)
             
     async def run(self, context: AVCTContext) -> None:
         """Run the content summarization plugin."""
