@@ -141,11 +141,15 @@ class DAGExecutor:
                 self.logger.warning(f"  - {step_name}: {str(error)}")
 
     def _build_graph(self, steps: List[StepConfig]) -> Dict[str, List[str]]:
-        """Build adjacency list representation of the DAG."""
+        """Build adjacency list representation of the DAG where edges point from dependency to dependent step."""
         graph = defaultdict(list)
+        
+        # Build graph from step configs with reversed direction
         for step in steps:
             for dep in step.depends_on:
-                graph[step.name].append(dep)
+                # Edge direction: dependency → dependent step
+                graph[dep].append(step.name)
+                
         return graph
 
     def _has_cycle(self, graph: Dict[str, List[str]]) -> bool:
