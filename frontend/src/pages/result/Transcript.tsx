@@ -1,7 +1,8 @@
-import { Box, Typography, CircularProgress } from '@mui/material';
-import { useOutletContext } from 'react-router-dom';
+import { useOutletContext, useSearchParams } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
 import type { ProcessedContent, Result } from '../../types/result';
 import MarkdownContent from '../../components/MarkdownContent';
+import { Typography, CircularProgress } from '@mui/material';
 
 interface ResultContext {
   result: Result;
@@ -9,8 +10,77 @@ interface ResultContext {
   getDownloadLink: (path: string) => string;
 }
 
+const formatTranscriptTimestamp = (line: string) => {
+  // Match timestamp pattern [HH:MM:SS.XXXXXX] or [MM:SS.XXXXXX] or [H:MM:SS] or [M:SS]
+  const timestampMatch = line.match(/^\[(\d{1,2}:)?(\d{1,2}:\d{2})(?:\.\d+)?\]/);
+  if (!timestampMatch) return { timestamp: null, text: line };
+
+  // Extract the timestamp without milliseconds
+  const timestamp = timestampMatch[0]
+    .replace(/\.\d+]$/, ']')  // Remove milliseconds
+    .replace(/^\[(\d{1}):/, '[0$1:')  // Pad single-digit hour
+    .replace(/^\[(\d{1}:\d{2})/, '[0$1')  // Pad single-digit minute
+    .replace(/\:(\d{1})]$/, ':0$1]');  // Pad single-digit second
+
+  // Get the rest of the line
+  const text = line.slice(timestampMatch[0].length).trim();
+  
+  return { timestamp, text };
+};
+
+const normalizeTimestamp = (timestamp: string) => {
+  // Remove brackets and clean up
+  let clean = timestamp.replace(/[\[\]]/g, '').replace(/\.\d+$/, '');
+  
+  // Split into parts
+  const parts = clean.split(':');
+  
+  // Handle different formats
+  if (parts.length === 2) {
+    // MM:SS format - pad minutes
+    return `${parts[0].padStart(2, '0')}:${parts[1].padStart(2, '0')}`;
+  } else if (parts.length === 3) {
+    // HH:MM:SS format - pad all parts
+    const [hours, minutes, seconds] = parts;
+    return `${hours.padStart(2, '0')}:${minutes.padStart(2, '0')}:${seconds.padStart(2, '0')}`;
+  }
+  return clean;
+};
+
+interface TranscriptLineProps {
+  line: string;
+  highlight?: boolean;
+}
+
+function TranscriptLine({ line, highlight }: TranscriptLineProps) {
+  const { timestamp, text } = formatTranscriptTimestamp(line);
+  if (!text) return null;
+
+  const normalizedTimestamp = timestamp ? normalizeTimestamp(timestamp.slice(1, -1)) : null;
+
+  return (
+    <div 
+      className={`flex items-baseline mb-4 transition-colors duration-500 ${
+        highlight ? 'bg-yellow-100 hover:bg-yellow-100' : 'hover:bg-gray-50'
+      }`}
+      id={normalizedTimestamp ? `timestamp-${normalizedTimestamp}` : undefined}
+      data-highlighted={highlight ? 'true' : undefined}
+    >
+      <span className="text-gray-400 font-mono text-xs text-right pr-4 select-none whitespace-nowrap">
+        {timestamp}
+      </span>
+      <span className="text-gray-900 flex-1 text-[1.05rem] leading-loose tracking-wide whitespace-pre-wrap">
+        {text}
+      </span>
+    </div>
+  );
+}
+
 export default function Transcript() {
   const { processedContent } = useOutletContext<ResultContext>();
+  const [searchParams] = useSearchParams();
+  const transcriptRef = useRef<HTMLDivElement>(null);
+  const [highlightedTimestamp, setHighlightedTimestamp] = useState<string | null>(null);
 
   // Handle loading state
   if (!processedContent || !processedContent.result) {
@@ -30,11 +100,11 @@ export default function Transcript() {
     );
   }
 
-  // Check if this is YouTube content by looking for video metadata
-  const isYouTubeContent = processedContent.result.overview?.overview?.includes('YouTube') || false;
+  // Check if this is timestamped content by looking for timestamp patterns
+  const hasTimestamps = processedContent.result.transcript.match(/^\[\d{1,2}:\d{2}:\d{2}/m);
 
-  // For web content, display the markdown transcript
-  if (!isYouTubeContent) {
+  // For web content (no timestamps), display the markdown transcript
+  if (!hasTimestamps) {
     return (
       <div className="max-w-4xl mx-auto px-4 py-8 lg:px-8">
         <article className="prose prose-lg max-w-none
@@ -57,36 +127,54 @@ export default function Transcript() {
     );
   }
 
-  // For YouTube content, parse and format with timestamps
-  const lines = processedContent.result.transcript.split('\n').filter(Boolean);
+  useEffect(() => {
+    const timestamp = searchParams.get('t');
+    if (!timestamp) {
+      setHighlightedTimestamp(null);
+      return;
+    }
 
-  function formatTimestamp(timestamp: string): string {
-    const [minutes, seconds] = timestamp.split(':').map(Number);
-    return `${minutes}:${seconds.toString().padStart(2, '0')}`;
-  }
+    const normalizedTimestamp = normalizeTimestamp(timestamp);
+    console.log('URL timestamp:', timestamp);
+    console.log('Normalized timestamp:', normalizedTimestamp);
+    setHighlightedTimestamp(normalizedTimestamp);
 
-  function renderTranscriptLine(line: string) {
-    const match = line.match(/\[(\d+:\d+)\] (.*)/);
-    if (!match) return null;
+    setTimeout(() => {
+      const element = document.getElementById(`timestamp-${normalizedTimestamp}`);
+      console.log('Looking for element:', `timestamp-${normalizedTimestamp}`);
+      console.log('Found element:', element);
+      if (element) {
+        element.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }, 100);
+  }, [searchParams]);
 
-    const [, timestamp, text] = match;
+  const renderTranscriptLine = (line: string, index: number) => {
+    const { timestamp } = formatTranscriptTimestamp(line);
+    if (!timestamp) return null;
+    
+    // Extract timestamp without brackets for comparison
+    const lineTimestamp = timestamp.slice(1, -1);
+    const shouldHighlight = highlightedTimestamp === lineTimestamp;
+    
+    if (shouldHighlight) {
+      console.log('Found matching line:', line);
+      console.log('Line timestamp:', lineTimestamp);
+      console.log('Highlighted timestamp:', highlightedTimestamp);
+    }
+    
     return (
-      <div key={timestamp} className="flex items-start mb-4 group">
-        <div className="text-sm font-mono text-gray-500 w-16 flex-shrink-0 group-hover:text-blue-600 transition-colors">
-          {formatTimestamp(timestamp)}
-        </div>
-        <div className="flex-1 text-gray-700 leading-relaxed">
-          {text}
-        </div>
-      </div>
+      <TranscriptLine 
+        key={index} 
+        line={line}
+        highlight={shouldHighlight}
+      />
     );
-  }
+  };
 
   return (
-    <div className="max-w-4xl mx-auto px-4 py-8 lg:px-8">
-      <div className="space-y-1">
-        {lines.map((line: string) => renderTranscriptLine(line))}
-      </div>
+    <div className="px-4 py-2" ref={transcriptRef}>
+      {processedContent.result.transcript.split('\n').map(renderTranscriptLine)}
     </div>
   );
 } 

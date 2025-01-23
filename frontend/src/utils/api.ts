@@ -1,5 +1,5 @@
 import axios from 'axios';
-import type { ProcessingOptions, URLType } from '../types';
+import type { ProcessingOptions } from '../types';
 import { getApiUrl } from './env';
 
 const API_URL = getApiUrl();
@@ -24,7 +24,7 @@ export interface TaskResponse {
   error: string | null;
 }
 
-const POLL_INTERVAL = 2000; // 2 seconds
+const POLL_INTERVAL = 5000; // 5 seconds
 const MAX_POLL_TIME = 7200000; // 2 hours
 
 async function pollTaskStatus(
