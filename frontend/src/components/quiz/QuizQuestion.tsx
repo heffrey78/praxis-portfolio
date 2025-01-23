@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { ArrowBack as ArrowBackIcon } from '@mui/icons-material';
+import { motion } from 'framer-motion';
 import type { QuizQuestion } from '../../types/quiz';
 import { getApiUrl } from '../../utils/env';
 
@@ -107,39 +108,32 @@ export function QuizQuestion({
 
   return (
     <div className="max-w-2xl mx-auto px-4">
-      <div className="flex items-center justify-between mb-6">
-        <button
+      {/* Navigation and Title */}
+      <div className="flex items-center justify-between mb-8">
+        <motion.button
           onClick={onBack}
-          className="inline-flex items-center text-gray-600 hover:text-gray-900 transition-colors text-sm"
+          className="inline-flex items-center text-gray-600 hover:text-gray-900 transition-colors text-sm group"
+          whileHover={{ scale: 1.05 }}
+          whileTap={{ scale: 0.95 }}
         >
-          <ArrowBackIcon className="w-4 h-4 mr-1" />
+          <ArrowBackIcon className="w-4 h-4 mr-1 group-hover:-translate-x-1 transition-transform" />
           Back to chapters
-        </button>
-        <div className="flex items-center space-x-4">
-          <div className="text-sm text-gray-600">
-            Question {currentQuestion} of {totalQuestions}
-          </div>
-          <div className="flex flex-col items-end">
-            <div className="text-sm font-medium">
-              Progress: {chapterProgress.completedQuestions} / {chapterProgress.totalQuestions} completed
-            </div>
-            <div className="text-sm text-gray-600">
-              {chapterProgress.correctAnswers} correct ({chapterProgress.score}%)
-            </div>
-          </div>
-        </div>
+        </motion.button>
+        <h2 className="text-lg font-medium text-gray-900">
+          {question.chapter_title}
+        </h2>
       </div>
-      
-      <div className="bg-white rounded-lg shadow-sm p-6">
-        <div className="flex justify-between items-start mb-4">
-          <h2 className="text-xl font-semibold text-gray-900">
-            {question.chapter_title}
-          </h2>
-        </div>
 
-        <h3 className="text-2xl font-bold text-gray-900 mb-10">
+      {/* Question Content */}
+      <div className="bg-white rounded-lg shadow-sm p-6">
+        <motion.h3 
+          className="text-2xl font-bold text-gray-900 mb-10"
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.5 }}
+        >
           {question.question}
-        </h3>
+        </motion.h3>
 
         {question.type === 'MULTIPLE_CHOICE' && question.options && (
           <div className="grid gap-3">
