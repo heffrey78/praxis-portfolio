@@ -10,11 +10,11 @@ from .artifact_manager import ArtifactManager
 from .dependency_container import DependencyContainer
 
 class PipelineOrchestrator:
-    def __init__(self, container: DependencyContainer):
+    def __init__(self, container: DependencyContainer, max_workers: int = 4):
         self._container = container
         self._step_registry = container.get_step_registry()
         self._artifact_manager = container.get_artifact_manager()
-        self._dag_executor = DAGExecutor(self._step_registry)
+        self._dag_executor = DAGExecutor(self._step_registry, max_workers=max_workers)
         self.pipeline_definitions: Dict[str, PipelineDefinition] = {}
         self._load_pipeline_definitions()
 
@@ -95,20 +95,24 @@ class PipelineOrchestrator:
             if step.name not in visited:
                 dfs(step.name)
 
-    async def runPipeline(self, context: AVCTContext, pipeline_def: Dict[str, Any]) -> None:
+    async def runPipeline(self, context: AVCTContext, pipeline_def: PipelineDefinition) -> None:
         """Run a pipeline with the given definition using the provided context."""
         # Validate pipeline definition
-        if not pipeline_def.get("id") or not pipeline_def.get("steps"):
+        if not pipeline_def.id or not pipeline_def.steps:
             raise ValueError("Invalid pipeline definition: missing id or steps")
 
-        # Validate steps
-        for step_name, step in pipeline_def["steps"].items():
-            if not step.get("plugin"):
-                raise ValueError(f"Invalid step {step_name}: missing plugin")
-            if not self._step_registry.hasPlugin(step["plugin"]):
-                raise ValueError(f"Unknown plugin: {step['plugin']}")
-            if "depends_on" not in step:
-                step["depends_on"] = []
+        # Validate pipeline structure and dependencies
+        self.validate_pipeline(pipeline_def)
+
+        # Convert steps to dictionary format for DAG executor
+        steps_dict = {
+            step.name: {
+                "plugin": step.plugin,
+                "depends_on": step.depends_on,
+                "critical": step.critical
+            }
+            for step in pipeline_def.steps
+        }
 
         # Execute pipeline
-        await self._dag_executor.executeDAG(context, pipeline_def["steps"])
+        await self._dag_executor.executeDAG(context, steps_dict)
