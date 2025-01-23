@@ -1,0 +1,5 @@
+id: "youtube_basic"
+steps:
+  - name: "download"
+    plugin: "video_downloader"
+    depends_on: [] 

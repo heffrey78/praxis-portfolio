@@ -1,0 +1,8 @@
+id: "youtube_with_audio"
+steps:
+  - name: "download"
+    plugin: "video_downloader"
+    depends_on: []
+  - name: "extract_audio"
+    plugin: "audio_extractor"
+    depends_on: ["download"] 
