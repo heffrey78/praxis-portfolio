@@ -1,40 +1,50 @@
 import pytest
 from ..step_registry import StepRegistry
-from ..plugins.video_downloader import VideoDownloaderPlugin
 from ..context import AVCTContext
-from ..plugin_base import PluginBase
+from ..plugins.video_download import VideoDownloadPlugin
+import tempfile
+from pathlib import Path
 
 def test_registry_registration():
     registry = StepRegistry()
-    registry.register_plugin("video_downloader", VideoDownloaderPlugin)
-    assert "video_downloader" in registry.list_plugins()
+    registry.register_plugin("video_download", VideoDownloadPlugin)
+    
+    plugin = registry.getPlugin("video_download")
+    assert isinstance(plugin, VideoDownloadPlugin)
 
 def test_registry_invalid_plugin():
     registry = StepRegistry()
-    with pytest.raises(TypeError):
-        registry.register_plugin("invalid", object)  # Not a PluginBase subclass
+    
+    with pytest.raises(ValueError) as exc_info:
+        registry.getPlugin("nonexistent_plugin")
+    assert "Plugin nonexistent_plugin not found" in str(exc_info.value)
 
 def test_registry_duplicate_registration():
     registry = StepRegistry()
-    registry.register_plugin("video_downloader", VideoDownloaderPlugin)
-    with pytest.raises(ValueError):
-        registry.register_plugin("video_downloader", VideoDownloaderPlugin)
-
-def test_video_downloader_plugin():
-    context = AVCTContext()
-    context["video_url"] = "https://example.com/video.mp4"
-    
-    plugin = VideoDownloaderPlugin()
-    plugin.run(context)
-    
-    assert "video_path" in context
-    assert context["video_path"].endswith(".mp4")
-
-def test_video_downloader_missing_requirements():
-    context = AVCTContext()
-    plugin = VideoDownloaderPlugin()
+    registry.register_plugin("video_download", VideoDownloadPlugin)
     
     with pytest.raises(ValueError) as exc_info:
-        plugin.run(context)
-    assert "Missing required inputs" in str(exc_info.value)
-    assert "video_url" in str(exc_info.value) 
+        registry.register_plugin("video_download", VideoDownloadPlugin)
+    assert "already registered" in str(exc_info.value)
+
+@pytest.mark.asyncio
+async def test_video_downloader_plugin():
+    with tempfile.TemporaryDirectory() as temp_dir:
+        context = AVCTContext(task_id="test_task", artifacts_dir=temp_dir)
+        context["video_url"] = "https://example.com/video.mp4"
+        
+        plugin = VideoDownloadPlugin(mock_mode=True)
+        await plugin.run(context)
+        
+        assert "video_path" in context
+        assert context["video_path"].endswith(".mp4")
+
+@pytest.mark.asyncio
+async def test_video_downloader_missing_requirements():
+    with tempfile.TemporaryDirectory() as temp_dir:
+        context = AVCTContext(task_id="test_task", artifacts_dir=temp_dir)
+        plugin = VideoDownloadPlugin(mock_mode=True)
+        
+        with pytest.raises(ValueError) as exc_info:
+            await plugin.run(context)
+        assert "No video URL provided" in str(exc_info.value) 

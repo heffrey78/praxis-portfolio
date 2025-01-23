@@ -1,5 +1,9 @@
-id: "youtube_basic"
+id: youtube_basic
+name: youtube_basic
+description: Basic pipeline for downloading YouTube videos
+
 steps:
-  - name: "download"
-    plugin: "video_downloader"
-    depends_on: [] 
+  - name: download
+    plugin: video_download
+    depends_on: []
+    critical: true 

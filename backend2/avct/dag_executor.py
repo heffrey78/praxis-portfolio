@@ -1,57 +1,129 @@
 from typing import Dict, List, Set
 from collections import defaultdict
-import concurrent.futures
+import asyncio
+import logging
 from .step_config import StepConfig
 from .step_registry import StepRegistry
 from .context import AVCTContext
 
+logger = logging.getLogger(__name__)
+
+class DAGExecutionError(Exception):
+    """Exception raised when a critical step fails in the DAG execution."""
+    def __init__(self, step_name: str, original_error: Exception):
+        self.step_name = step_name
+        self.original_error = original_error
+        super().__init__(f"Critical step '{step_name}' failed: {str(original_error)}")
+
 class DAGExecutor:
     def __init__(self, max_workers: int = 4):
         self.max_workers = max_workers
+        self.logger = logging.getLogger(__name__)
         self._completed_steps: Set[str] = set()
+        self._failed_steps: Dict[str, Exception] = {}
 
-    def executeDAG(self, steps: List[StepConfig], registry: StepRegistry, context: AVCTContext) -> None:
-        """Execute steps in dependency order, potentially in parallel."""
-        # Build adjacency list and in-degree count
+    async def _run_with_retries(self, plugin, context: AVCTContext, step: StepConfig, max_retries: int = 3) -> None:
+        """Run a plugin with retries on failure."""
+        retries = max_retries
+        last_error = None
+
+        while retries >= 0:
+            try:
+                await plugin.run(context)
+                return  # Success
+            except Exception as e:
+                last_error = e
+                if retries > 0:
+                    self.logger.warning(f"Step '{step.name}' failed, retrying ({retries} attempts left): {str(e)}")
+                    retries -= 1
+                    await asyncio.sleep(1)  # Add delay between retries
+                else:
+                    break
+
+        # If we get here, all retries failed
+        if step.critical:
+            raise DAGExecutionError(step.name, last_error)
+        else:
+            self.logger.error(f"Non-critical step '{step.name}' failed after {max_retries} retries: {str(last_error)}")
+            self._failed_steps[step.name] = last_error
+
+    def _get_ready_steps(self, steps: List[StepConfig]) -> List[StepConfig]:
+        """Get steps that are ready to execute (all dependencies completed)."""
+        return [
+            step for step in steps
+            if step.name not in self._completed_steps
+            and step.name not in self._failed_steps
+            and all(dep in self._completed_steps for dep in step.depends_on)
+        ]
+
+    async def executeDAG(self, steps: List[StepConfig], registry: StepRegistry, context: AVCTContext) -> None:
+        """Execute steps in dependency order with retries and partial execution support."""
+        # Build graph and check for cycles first
         graph = self._build_graph(steps)
-        
-        # Validate no cycles
-        if self._has_cycle(dict(graph)):  # Convert defaultdict to dict for safety
+        if self._has_cycle(graph):
             raise ValueError("Pipeline contains circular dependencies")
 
-        # Execute using thread pool
-        with concurrent.futures.ThreadPoolExecutor(max_workers=self.max_workers) as executor:
-            futures = {}
-            
-            while len(self._completed_steps) < len(steps):
-                # Find all ready steps (dependencies satisfied)
-                ready_steps = [
-                    step for step in steps
-                    if step.name not in self._completed_steps
-                    and all(dep in self._completed_steps for dep in step.depends_on)
-                ]
-                
-                # Submit ready steps to thread pool
+        self._completed_steps.clear()
+        self._failed_steps.clear()
+        tasks: Dict[str, asyncio.Task] = {}
+
+        try:
+            while len(self._completed_steps) + len(self._failed_steps) < len(steps):
+                # Get steps ready to execute
+                ready_steps = self._get_ready_steps(steps)
+                if not ready_steps and not tasks:
+                    # No steps ready and no tasks running - we're stuck
+                    remaining = set(s.name for s in steps) - self._completed_steps - set(self._failed_steps.keys())
+                    raise ValueError(f"Unable to complete pipeline. Remaining steps: {remaining}")
+
+                # Start new tasks for ready steps
                 for step in ready_steps:
-                    if step.name not in futures:
+                    if step.name not in tasks:
                         plugin = registry.getPlugin(step.plugin)
-                        futures[step.name] = executor.submit(plugin.run, context)
-                
-                # Wait for any step to complete
-                if futures:
-                    done, _ = concurrent.futures.wait(
-                        futures.values(),
-                        return_when=concurrent.futures.FIRST_COMPLETED
-                    )
-                    
-                    # Mark completed steps
-                    completed = [
-                        name for name, future in futures.items()
-                        if future in done
-                    ]
-                    for name in completed:
-                        self._completed_steps.add(name)
-                        del futures[name]
+                        task = asyncio.create_task(
+                            self._run_with_retries(plugin, context, step),
+                            name=step.name
+                        )
+                        tasks[step.name] = task
+
+                if not tasks:
+                    # No tasks to wait for - we're done
+                    break
+
+                # Wait for at least one task to complete
+                done, _ = await asyncio.wait(
+                    tasks.values(),
+                    return_when=asyncio.FIRST_COMPLETED
+                )
+
+                # Process completed tasks
+                for task in done:
+                    step_name = task.get_name()
+                    try:
+                        await task  # Will raise exception if task failed
+                        self._completed_steps.add(step_name)
+                    except DAGExecutionError as e:
+                        # Critical step failed - abort everything
+                        for t in tasks.values():
+                            t.cancel()
+                        raise
+                    except Exception as e:
+                        # Non-critical step failed - continue with others
+                        self._failed_steps[step_name] = e
+                    finally:
+                        del tasks[step_name]
+
+        except Exception as e:
+            # Cancel any remaining tasks
+            for task in tasks.values():
+                task.cancel()
+            raise
+
+        # Report any non-critical failures
+        if self._failed_steps:
+            self.logger.warning(f"Pipeline completed with {len(self._failed_steps)} non-critical failures:")
+            for step_name, error in self._failed_steps.items():
+                self.logger.warning(f"  - {step_name}: {str(error)}")
 
     def _build_graph(self, steps: List[StepConfig]) -> Dict[str, List[str]]:
         """Build adjacency list representation of the DAG."""

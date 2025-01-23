@@ -1,0 +1,26 @@
+id: "youtube_full_analysis"
+steps:
+  # Core flow
+  - name: "download"
+    plugin: "video_download"
+    depends_on: []
+  - name: "audio_extract"
+    plugin: "audio_extract"
+    depends_on: ["download"]
+  - name: "transcribe"
+    plugin: "audio_transcribe"
+    depends_on: ["audio_extract"]
+  
+  # Parallel analysis tasks
+  - name: "summarize"
+    plugin: "content_summarize"
+    depends_on: ["transcribe"]
+  - name: "overview"
+    plugin: "content_overview"
+    depends_on: ["transcribe"]
+  - name: "chapter_detect"
+    plugin: "chapter_detect"
+    depends_on: ["transcribe"]
+  - name: "qa"
+    plugin: "content_qa"
+    depends_on: ["transcribe"] 

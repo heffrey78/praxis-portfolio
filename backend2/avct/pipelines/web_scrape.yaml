@@ -1,0 +1,29 @@
+id: web_scrape
+name: web_scrape
+description: Pipeline for scraping and analyzing web content
+
+steps:
+  - name: scrape
+    plugin: web_scrape
+    depends_on: []
+    critical: true  # Must have content to analyze
+
+  - name: summarize
+    plugin: content_summarize
+    depends_on: [scrape]
+    critical: false  # Nice to have but not essential
+
+  - name: overview
+    plugin: content_overview
+    depends_on: [scrape]
+    critical: false  # Nice to have but not essential
+
+  - name: chapters
+    plugin: chapter_detect
+    depends_on: [scrape]
+    critical: false  # Nice to have but not essential
+
+  - name: qa
+    plugin: content_qa
+    depends_on: [chapters]
+    critical: false  # Nice to have but not essential 
