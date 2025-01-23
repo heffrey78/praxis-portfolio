@@ -1,10 +1,11 @@
-from typing import Dict, List, Set
+from typing import Dict, List, Set, Any
 from collections import defaultdict
 import asyncio
 import logging
 from .step_config import StepConfig
 from .step_registry import StepRegistry
 from .context import AVCTContext
+from dataclasses import dataclass
 
 logger = logging.getLogger(__name__)
 
@@ -16,36 +17,39 @@ class DAGExecutionError(Exception):
         super().__init__(f"Critical step '{step_name}' failed: {str(original_error)}")
 
 class DAGExecutor:
-    def __init__(self, max_workers: int = 4):
+    def __init__(self, step_registry: StepRegistry, max_workers: int = 4):
+        self.step_registry = step_registry
         self.max_workers = max_workers
+        self._semaphore = asyncio.Semaphore(max_workers)
+        self._failed_steps = {}
         self.logger = logging.getLogger(__name__)
         self._completed_steps: Set[str] = set()
-        self._failed_steps: Dict[str, Exception] = {}
 
     async def _run_with_retries(self, plugin, context: AVCTContext, step: StepConfig, max_retries: int = 3) -> None:
         """Run a plugin with retries on failure."""
         retries = max_retries
         last_error = None
 
-        while retries >= 0:
-            try:
-                await plugin.run(context)
-                return  # Success
-            except Exception as e:
-                last_error = e
-                if retries > 0:
-                    self.logger.warning(f"Step '{step.name}' failed, retrying ({retries} attempts left): {str(e)}")
-                    retries -= 1
-                    await asyncio.sleep(1)  # Add delay between retries
-                else:
-                    break
+        async with self._semaphore:
+            while retries >= 0:
+                try:
+                    await plugin.run(context)
+                    return  # Success
+                except Exception as e:
+                    last_error = e
+                    if retries > 0:
+                        self.logger.warning(f"Step '{step.name}' failed, retrying ({retries} attempts left): {str(e)}")
+                        retries -= 1
+                        await asyncio.sleep(1)  # Add delay between retries
+                    else:
+                        break
 
-        # If we get here, all retries failed
-        if step.critical:
-            raise DAGExecutionError(step.name, last_error)
-        else:
-            self.logger.error(f"Non-critical step '{step.name}' failed after {max_retries} retries: {str(last_error)}")
-            self._failed_steps[step.name] = last_error
+            # If we get here, all retries failed
+            if step.critical:
+                raise DAGExecutionError(step.name, last_error)
+            else:
+                self.logger.error(f"Non-critical step '{step.name}' failed after {max_retries} retries: {str(last_error)}")
+                self._failed_steps[step.name] = last_error
 
     def _get_ready_steps(self, steps: List[StepConfig]) -> List[StepConfig]:
         """Get steps that are ready to execute (all dependencies completed)."""
@@ -56,10 +60,21 @@ class DAGExecutor:
             and all(dep in self._completed_steps for dep in step.depends_on)
         ]
 
-    async def executeDAG(self, steps: List[StepConfig], registry: StepRegistry, context: AVCTContext) -> None:
+    async def executeDAG(self, context: AVCTContext, steps: Dict[str, Any]) -> None:
         """Execute steps in dependency order with retries and partial execution support."""
+        # Convert dictionary to StepConfig objects
+        step_configs = [
+            StepConfig(
+                name=name,
+                plugin=config["plugin"],
+                depends_on=config.get("depends_on", []),
+                critical=config.get("critical", True)
+            )
+            for name, config in steps.items()
+        ]
+
         # Build graph and check for cycles first
-        graph = self._build_graph(steps)
+        graph = self._build_graph(step_configs)
         if self._has_cycle(graph):
             raise ValueError("Pipeline contains circular dependencies")
 
@@ -70,16 +85,16 @@ class DAGExecutor:
         try:
             while len(self._completed_steps) + len(self._failed_steps) < len(steps):
                 # Get steps ready to execute
-                ready_steps = self._get_ready_steps(steps)
+                ready_steps = self._get_ready_steps(step_configs)
                 if not ready_steps and not tasks:
                     # No steps ready and no tasks running - we're stuck
-                    remaining = set(s.name for s in steps) - self._completed_steps - set(self._failed_steps.keys())
+                    remaining = set(s.name for s in step_configs) - self._completed_steps - set(self._failed_steps.keys())
                     raise ValueError(f"Unable to complete pipeline. Remaining steps: {remaining}")
 
                 # Start new tasks for ready steps
                 for step in ready_steps:
                     if step.name not in tasks:
-                        plugin = registry.getPlugin(step.plugin)
+                        plugin = self.step_registry.getPlugin(step.plugin)
                         task = asyncio.create_task(
                             self._run_with_retries(plugin, context, step),
                             name=step.name
@@ -130,20 +145,8 @@ class DAGExecutor:
         graph = defaultdict(list)
         for step in steps:
             for dep in step.depends_on:
-                graph[dep].append(step.name)
-            if not step.depends_on:
-                graph[step.name] = []
+                graph[step.name].append(dep)
         return graph
-
-    def _calculate_in_degree(self, steps: List[StepConfig]) -> Dict[str, int]:
-        """Calculate number of dependencies for each step."""
-        in_degree = defaultdict(int)
-        for step in steps:
-            in_degree[step.name] = len(step.depends_on)
-            for dep in step.depends_on:
-                if dep not in in_degree:
-                    in_degree[dep] = 0
-        return in_degree
 
     def _has_cycle(self, graph: Dict[str, List[str]]) -> bool:
         """Detect if the graph has any cycles using DFS."""

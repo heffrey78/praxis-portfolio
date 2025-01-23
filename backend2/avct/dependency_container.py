@@ -1,11 +1,11 @@
-from typing import Dict, Optional, Type, TypeVar
+from typing import Dict, Type, Optional, Any
 from .artifact_manager import ArtifactManager
 from .openai_client import OpenAIClient
 from .step_registry import StepRegistry
 
-T = TypeVar('T')
-
 class DependencyContainer:
+    """Container for managing dependencies."""
+    
     def __init__(self, config: Optional[Dict] = None):
         self._config = config or {}
         self._instances: Dict[Type, object] = {}
@@ -13,21 +13,24 @@ class DependencyContainer:
         # Initialize core dependencies
         self._artifact_manager = ArtifactManager(self._config.get('artifacts_dir', '/artifacts'))
         self._openai_client = OpenAIClient(api_key=self._config.get('openai_api_key', 'mock-key'))
-        self._step_registry = StepRegistry()
+        self._step_registry = StepRegistry(self)
         
     def get_artifact_manager(self) -> ArtifactManager:
+        """Get the artifact manager instance."""
         return self._artifact_manager
         
     def get_openai_client(self) -> OpenAIClient:
+        """Get the OpenAI client instance."""
         return self._openai_client
         
     def get_step_registry(self) -> StepRegistry:
+        """Get the step registry instance."""
         return self._step_registry
         
-    def register_instance(self, cls: Type[T], instance: T) -> None:
-        """Register a custom instance for a given type."""
+    def register_instance(self, cls: Type, instance: Any) -> None:
+        """Register a custom instance for a type."""
         self._instances[cls] = instance
         
-    def get_instance(self, cls: Type[T]) -> Optional[T]:
-        """Get a registered instance for a given type."""
+    def get_instance(self, cls: Type) -> Any:
+        """Get a registered instance for a type."""
         return self._instances.get(cls) 

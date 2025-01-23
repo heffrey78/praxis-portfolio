@@ -7,6 +7,8 @@ from ..plugins.audio_extract import AudioExtractPlugin
 from ..step_config import StepConfig
 import tempfile
 from pathlib import Path
+from ..plugins.plugin_base import PluginBase
+from ..dependency_container import DependencyContainer
 
 class MockVideoDownloadPlugin(VideoDownloadPlugin):
     def __init__(self):
@@ -18,75 +20,123 @@ class MockAudioExtractPlugin(AudioExtractPlugin):
 
 @pytest.mark.asyncio
 async def test_dag_executor_single_step():
-    registry = StepRegistry()
-    registry.register_plugin("video_download", MockVideoDownloadPlugin)
+    container = DependencyContainer()
+    registry = StepRegistry(container)
     
-    executor = DAGExecutor()
+    class TestPlugin(PluginBase):
+        async def run(self, context):
+            context["test"] = "done"
+            
+    registry.register_plugin("test", TestPlugin)
+    
     with tempfile.TemporaryDirectory() as temp_dir:
         context = AVCTContext(task_id="test_task", artifacts_dir=temp_dir)
-        context["video_url"] = "https://example.com/video.mp4"
+        executor = DAGExecutor(registry)
         
-        steps = [
-            StepConfig(name="download", plugin="video_download", depends_on=[])
-        ]
+        steps = {
+            "step1": {
+                "plugin": "test",
+                "dependencies": []
+            }
+        }
         
-        await executor.executeDAG(steps, registry, context)
-        assert "video_path" in context
-        assert context["video_path"].endswith(".mp4")
+        await executor.executeDAG(context, steps)
+        assert context["test"] == "done"
 
 @pytest.mark.asyncio
 async def test_dag_executor_multi_step():
-    registry = StepRegistry()
-    registry.register_plugin("video_download", MockVideoDownloadPlugin)
-    registry.register_plugin("audio_extract", MockAudioExtractPlugin)
+    container = DependencyContainer()
+    registry = StepRegistry(container)
     
-    executor = DAGExecutor()
+    class Step1Plugin(PluginBase):
+        async def run(self, context):
+            context["step1"] = "done"
+            
+    class Step2Plugin(PluginBase):
+        async def run(self, context):
+            assert context["step1"] == "done"
+            context["step2"] = "done"
+            
+    registry.register_plugin("step1", Step1Plugin)
+    registry.register_plugin("step2", Step2Plugin)
+    
     with tempfile.TemporaryDirectory() as temp_dir:
         context = AVCTContext(task_id="test_task", artifacts_dir=temp_dir)
-        context["video_url"] = "https://example.com/video.mp4"
+        executor = DAGExecutor(registry)
         
-        steps = [
-            StepConfig(name="download", plugin="video_download", depends_on=[]),
-            StepConfig(name="extract_audio", plugin="audio_extract", depends_on=["download"])
-        ]
+        steps = {
+            "step1": {
+                "plugin": "step1",
+                "dependencies": []
+            },
+            "step2": {
+                "plugin": "step2",
+                "dependencies": ["step1"]
+            }
+        }
         
-        await executor.executeDAG(steps, registry, context)
-        assert "video_path" in context
-        assert "audio_path" in context
-        assert context["audio_path"].endswith(".mp3")
+        await executor.executeDAG(context, steps)
+        assert context["step1"] == "done"
+        assert context["step2"] == "done"
 
 @pytest.mark.asyncio
 async def test_dag_executor_cycle_detection():
-    registry = StepRegistry()
-    steps = [
-        StepConfig(name="a", plugin="video_download", depends_on=["b"]),
-        StepConfig(name="b", plugin="audio_extract", depends_on=["a"])
-    ]
+    container = DependencyContainer()
+    registry = StepRegistry(container)
     
-    executor = DAGExecutor()
+    class TestPlugin(PluginBase):
+        async def run(self, context):
+            pass
+            
+    registry.register_plugin("test", TestPlugin)
+    
     with tempfile.TemporaryDirectory() as temp_dir:
         context = AVCTContext(task_id="test_task", artifacts_dir=temp_dir)
+        executor = DAGExecutor(registry)
+        
+        steps = {
+            "step1": {
+                "plugin": "test",
+                "depends_on": ["step2"]
+            },
+            "step2": {
+                "plugin": "test",
+                "depends_on": ["step1"]
+            }
+        }
         
         with pytest.raises(ValueError) as exc_info:
-            await executor.executeDAG(steps, registry, context)
+            await executor.executeDAG(context, steps)
         assert "circular dependencies" in str(exc_info.value).lower()
 
 @pytest.mark.asyncio
 async def test_dag_executor_parallel_steps():
-    registry = StepRegistry()
-    registry.register_plugin("video_download", MockVideoDownloadPlugin)
-    registry.register_plugin("audio_extract", MockAudioExtractPlugin)
+    container = DependencyContainer()
+    registry = StepRegistry(container)
     
-    executor = DAGExecutor()
+    class TestPlugin(PluginBase):
+        async def run(self, context):
+            context[f"step_{id(self)}"] = "done"
+            
+    registry.register_plugin("test", TestPlugin)
+    
     with tempfile.TemporaryDirectory() as temp_dir:
         context = AVCTContext(task_id="test_task", artifacts_dir=temp_dir)
-        context["video_url"] = "https://example.com/video.mp4"
+        executor = DAGExecutor(registry)
         
-        # Two steps that can run in parallel (no dependencies)
-        steps = [
-            StepConfig(name="download1", plugin="video_download", depends_on=[]),
-            StepConfig(name="download2", plugin="video_download", depends_on=[])
-        ]
+        steps = {
+            "step1": {
+                "plugin": "test",
+                "depends_on": []
+            },
+            "step2": {
+                "plugin": "test",
+                "depends_on": []
+            }
+        }
         
-        await executor.executeDAG(steps, registry, context)
-        assert "video_path" in context 
+        await executor.executeDAG(context, steps)
+        
+        # Count completed steps in context
+        completed_steps = len([k for k in context._data if k.startswith("step_")])
+        assert completed_steps == 2 

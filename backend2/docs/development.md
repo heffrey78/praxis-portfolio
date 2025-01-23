@@ -12,6 +12,7 @@ This document provides guidelines and best practices for implementing and extend
 6. [Parallel Execution & DAG Details](#parallel-execution--dag-details)
 7. [Testing Strategy](#testing-strategy)
 8. [References](#references)
+9. [Plugin Development Guidelines](#plugin-development-guidelines)
 
 ## Overview
 
@@ -190,6 +191,237 @@ steps:
 2. **Martin Fowler** – [Patterns of Enterprise Application Architecture](https://martinfowler.com/books/eaa.html)
 3. **Apache Airflow** – [Conceptual DAG Orchestration Patterns](https://airflow.apache.org/docs/apache-airflow/stable/)
 4. **Python Packaging** – [Entry Points and Plugin Systems](https://packaging.python.org/en/latest/specifications/entry-points/)
+
+## Plugin Development Guidelines
+
+### Plugin Constructor Pattern
+
+All plugins should follow this standardized constructor pattern:
+
+```python
+class MyPlugin(PluginBase):
+    def __init__(
+        self,
+        openai_client=None,
+        artifact_manager=None,
+        config=None,
+        # Plugin-specific parameters with defaults
+        specific_param: str = "default",
+        mock_mode: bool = False
+    ):
+        super().__init__(openai_client, artifact_manager, config)
+        # Set instance variables from direct parameters first
+        self.specific_param = specific_param
+        self.mock_mode = mock_mode
+        
+        # Override from config if present
+        if config:
+            self.mock_mode = config.get("mock_mode", self.mock_mode)
+            self.specific_param = config.get("specific_param", self.specific_param)
+```
+
+#### Constructor Guidelines
+
+1. **Standard Dependencies**
+   - Always accept `openai_client`, `artifact_manager`, and `config` as first parameters
+   - Pass these to `super().__init__`
+   - Make them optional with `None` as default
+
+2. **Plugin-specific Parameters**
+   - Add after standard dependencies
+   - Provide sensible defaults
+   - Use proper type hints
+   - Include `mock_mode: bool = False` for testability
+
+3. **Configuration Priority**
+   - Direct constructor parameters take precedence as defaults
+   - Config dict values override constructor parameters if present
+   - Use `config.get()` with current instance value as default
+
+4. **Type Safety**
+   - Use type hints for all parameters
+   - Document any special parameter requirements
+   - Validate configuration values if needed
+
+Example Usage:
+```python
+# Direct parameters
+plugin = MyPlugin(specific_param="custom", mock_mode=True)
+
+# Config dict override
+config = {"specific_param": "from_config", "mock_mode": False}
+plugin = MyPlugin(config=config, specific_param="default")  # Will use config values
+```
+
+### Functional Plugin Architecture
+
+#### Core Principles
+
+1. **Immutable Data Structures**
+   - Use `@dataclass(frozen=True)` for configuration objects
+   - Create new objects instead of modifying existing ones
+   - Return new state rather than mutating in place
+
+```python
+@dataclass(frozen=True)
+class PluginConfig:
+    input_path: str
+    output_dir: str
+```
+
+2. **Pure Functions for Core Logic**
+   - Separate core logic into pure functions that don't rely on class state
+   - Functions should have predictable outputs for given inputs
+   - Avoid side effects within core logic functions
+
+```python
+def process_content(config: PluginConfig) -> ProcessResult:
+    # Pure function that processes content
+    return ProcessResult(output=processed_data)
+```
+
+3. **Explicit Context Updates**
+   - Create a separate function for context updates
+   - Return a dictionary of changes instead of modifying context directly
+   - Document the expected context structure
+
+```python
+def update_context(result: ProcessResult) -> Dict[str, Any]:
+    return {
+        "output_path": result.output_path,
+        "metadata": result.metadata
+    }
+```
+
+4. **Error Handling and Logging**
+   - Inherit from PluginBase for consistent logging
+   - Use structured error types
+   - Log errors at appropriate levels
+   - Preserve error context
+
+#### Plugin Structure
+
+1. **Domain Types**
+   ```python
+   @dataclass(frozen=True)
+   class PluginConfig:
+       # Configuration parameters
+   
+   @dataclass
+   class PluginResult:
+       # Operation results
+   ```
+
+2. **Core Logic Functions**
+   ```python
+   def process_data(config: PluginConfig) -> PluginResult:
+       # Pure function implementing core logic
+   
+   def update_context(result: PluginResult) -> Dict[str, Any]:
+       # Pure function for context updates
+   ```
+
+3. **Plugin Class**
+   ```python
+   class ExamplePlugin(PluginBase):
+       async def run(self, context: AVCTContext) -> None:
+           # 1. Validate inputs
+           # 2. Create config
+           # 3. Run core logic
+           # 4. Update context
+   ```
+
+#### Testing Guidelines
+
+1. **Unit Tests**
+   - Test pure functions independently
+   - Use mock data structures
+   - Test edge cases and error conditions
+
+2. **Integration Tests**
+   - Test full plugin execution
+   - Verify context updates
+   - Test with mock mode for external dependencies
+
+#### Common Pitfalls
+
+1. **Avoid**
+   - Storing state in plugin instances
+   - Direct context modification in pure functions
+   - Hidden side effects
+   - Complex inheritance hierarchies
+
+2. **Prefer**
+   - Immutable data structures
+   - Explicit dependencies
+   - Pure functions
+   - Composition over inheritance
+
+#### Example Implementation
+
+```python
+# Domain types
+@dataclass(frozen=True)
+class Config:
+    input_path: str
+    output_dir: str
+
+@dataclass
+class Result:
+    output_path: str
+    metadata: Dict[str, Any] = field(default_factory=dict)
+
+# Pure functions
+def process_content(config: Config) -> Result:
+    # Process content
+    return Result(output_path=processed_path)
+
+def update_context(result: Result) -> Dict[str, Any]:
+    return {
+        "output_path": result.output_path,
+        "metadata": result.metadata
+    }
+
+# Plugin implementation
+class ExamplePlugin(PluginBase):
+    async def run(self, context: AVCTContext) -> None:
+        if "input_path" not in context:
+            raise ValueError("No input path provided")
+
+        config = Config(
+            input_path=context["input_path"],
+            output_dir=context.artifacts_dir
+        )
+
+        try:
+            result = process_content(config)
+            context.update(update_context(result))
+        except Exception as e:
+            self.logger.error(f"Failed to process content: {e}")
+            raise
+```
+
+#### Benefits
+
+1. **Testability**
+   - Pure functions are easy to test
+   - No need to mock complex dependencies
+   - Clear input/output contracts
+
+2. **Maintainability**
+   - Clear separation of concerns
+   - Easy to understand data flow
+   - Isolated side effects
+
+3. **Reliability**
+   - Immutable data prevents bugs
+   - Explicit error handling
+   - Consistent logging
+
+4. **Extensibility**
+   - Easy to add new functionality
+   - Clear interfaces for new plugins
+   - Composable components
 
 ---
 

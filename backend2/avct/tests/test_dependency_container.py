@@ -30,18 +30,16 @@ def test_dependency_container_instance_registration():
     container = DependencyContainer()
     
     # Create a test class and instance
-    class TestService:
-        def __init__(self, name: str):
-            self.name = name
+    class CustomService:
+        pass
     
-    test_instance = TestService("test")
+    instance = CustomService()
     
     # Test registration and retrieval
-    container.register_instance(TestService, test_instance)
-    retrieved = container.get_instance(TestService)
+    container.register_instance(CustomService, instance)
+    retrieved = container.get_instance(CustomService)
     
-    assert retrieved is test_instance
-    assert retrieved.name == "test"
+    assert retrieved is instance
     
     # Test non-existent instance
     assert container.get_instance(str) is None 

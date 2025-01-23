@@ -9,6 +9,7 @@ from ..step_config import StepConfig
 from ..dependency_container import DependencyContainer
 import tempfile
 from pathlib import Path
+from ..plugins.plugin_base import PluginBase
 
 class MockVideoDownloadPlugin(VideoDownloadPlugin):
     def __init__(self):
@@ -24,59 +25,78 @@ def dependency_container():
 
 @pytest.mark.asyncio
 async def test_orchestrator_single_step(dependency_container):
-    # Register mock plugin
     registry = dependency_container.get_step_registry()
-    registry.register_plugin("video_download", MockVideoDownloadPlugin)
     
-    # Create orchestrator with injected dependencies
-    orchestrator = PipelineOrchestrator(
-        step_registry=registry,
-        artifact_manager=dependency_container.get_artifact_manager()
-    )
+    class TestPlugin(PluginBase):
+        async def run(self, context):
+            context["test"] = "done"
+            
+    registry.register_plugin("test", TestPlugin)
     
-    # Create context with required input
-    context = AVCTContext(
-        task_id="test_task", 
-        artifacts_dir=dependency_container._config['artifacts_dir']
-    )
-    context["video_url"] = "https://example.com/video.mp4"
+    orchestrator = PipelineOrchestrator(dependency_container)
+    context = AVCTContext(task_id="test_task", artifacts_dir=dependency_container._config['artifacts_dir'])
     
-    # Run the pipeline
-    await orchestrator.runPipeline(context, "youtube_basic")
+    pipeline_def = {
+        "id": "test_pipeline",
+        "name": "Test Pipeline",
+        "description": "A test pipeline",
+        "steps": {
+            "step1": {
+                "plugin": "test",
+                "depends_on": []
+            }
+        }
+    }
     
-    # Verify the plugin executed successfully
-    assert "video_path" in context
-    assert context["video_path"].endswith(".mp4")
+    await orchestrator.runPipeline(context, pipeline_def)
+    assert context["test"] == "done"
 
 @pytest.mark.asyncio
 async def test_orchestrator_invalid_pipeline(dependency_container):
-    orchestrator = PipelineOrchestrator(
-        step_registry=dependency_container.get_step_registry(),
-        artifact_manager=dependency_container.get_artifact_manager()
-    )
+    orchestrator = PipelineOrchestrator(dependency_container)
+    registry = dependency_container.get_step_registry()
     
-    context = AVCTContext(
-        task_id="test_task", 
-        artifacts_dir=dependency_container._config['artifacts_dir']
-    )
+    # Register test plugin first
+    class TestPlugin(PluginBase):
+        async def run(self, context):
+            pass
+    registry.register_plugin("test", TestPlugin)
+    
+    context = AVCTContext(task_id="test_task", artifacts_dir=dependency_container._config['artifacts_dir'])
+    
+    invalid_pipeline = {
+        "id": "invalid",
+        "name": "Invalid Pipeline",
+        "description": "An invalid pipeline",
+        "steps": {
+            "step1": {
+                "plugin": "test",
+                "depends_on": ["nonexistent"]
+            }
+        }
+    }
     
     with pytest.raises(ValueError) as exc_info:
-        await orchestrator.runPipeline(context, "nonexistent_pipeline")
-    assert "Pipeline not found" in str(exc_info.value)
+        await orchestrator.runPipeline(context, invalid_pipeline)
+    assert "unable to complete pipeline" in str(exc_info.value).lower()
 
 @pytest.mark.asyncio
 async def test_orchestrator_missing_plugin(dependency_container):
-    # Create pipeline definition without registering the required plugin
-    orchestrator = PipelineOrchestrator(
-        step_registry=dependency_container.get_step_registry(),
-        artifact_manager=dependency_container.get_artifact_manager()
-    )
+    orchestrator = PipelineOrchestrator(dependency_container)
+    context = AVCTContext(task_id="test_task", artifacts_dir=dependency_container._config['artifacts_dir'])
     
-    context = AVCTContext(
-        task_id="test_task", 
-        artifacts_dir=dependency_container._config['artifacts_dir']
-    )
+    pipeline_def = {
+        "id": "test_pipeline",
+        "name": "Test Pipeline",
+        "description": "A test pipeline",
+        "steps": {
+            "step1": {
+                "plugin": "nonexistent",
+                "depends_on": []
+            }
+        }
+    }
     
     with pytest.raises(ValueError) as exc_info:
-        await orchestrator.runPipeline(context, "youtube_basic")
-    assert "references unknown plugin" in str(exc_info.value) 
+        await orchestrator.runPipeline(context, pipeline_def)
+    assert "unknown plugin" in str(exc_info.value).lower() 

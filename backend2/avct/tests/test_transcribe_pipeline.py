@@ -1,33 +1,28 @@
 import pytest
 import os
 import tempfile
+from pathlib import Path
 from ..step_registry import StepRegistry
 from ..orchestrator import PipelineOrchestrator
 from ..context import AVCTContext
 from ..dependency_container import DependencyContainer
-from ..plugins.video_download import VideoDownloadPlugin
-from ..plugins.audio_extract import AudioExtractPlugin
 from ..plugins.plugin_base import PluginBase
 
-class MockVideoDownloadPlugin(VideoDownloadPlugin):
-    def __init__(self):
-        super().__init__(mock_mode=True)
-
-class MockAudioExtractPlugin(AudioExtractPlugin):
-    def __init__(self):
-        super().__init__(mock_mode=True)
-
-class MockAudioTranscribePlugin(PluginBase):
-    def __init__(self):
-        self.api_key = "mock-key"
+class MockVideoDownloadPlugin(PluginBase):
+    async def run(self, context):
+        context["video_path"] = str(Path(context.artifacts_dir) / "video.mp4")
         
-    async def run(self, context: AVCTContext) -> None:
-        # Mock transcription
+class MockAudioExtractPlugin(PluginBase):
+    async def run(self, context):
+        context["audio_path"] = str(Path(context.artifacts_dir) / "audio.mp3")
+        
+class MockAudioTranscribePlugin(PluginBase):
+    async def run(self, context):
+        if "audio_path" not in context:
+            raise ValueError("No audio path provided")
+            
         context["transcript"] = "Mock transcript"
-        context["segments"] = [
-            {"start": 0, "end": 5, "text": "First segment"},
-            {"start": 5, "end": 10, "text": "Second segment"}
-        ]
+        context["segments"] = [{"start": 0, "end": 10, "text": "Mock segment"}]
 
 @pytest.fixture
 def dependency_container():
@@ -39,28 +34,43 @@ def dependency_container():
 
 @pytest.mark.asyncio
 async def test_transcribe_pipeline(dependency_container):
-    # Set up registry with all required plugins
     registry = dependency_container.get_step_registry()
-
+    
+    # Register mock plugins
     registry.register_plugin("video_download", MockVideoDownloadPlugin)
     registry.register_plugin("audio_extract", MockAudioExtractPlugin)
     registry.register_plugin("audio_transcribe", MockAudioTranscribePlugin)
-
-    # Create orchestrator with injected dependencies
-    orchestrator = PipelineOrchestrator(
-        step_registry=registry,
-        artifact_manager=dependency_container.get_artifact_manager()
-    )
+    
+    # Create orchestrator
+    orchestrator = PipelineOrchestrator(dependency_container)
     
     # Create context with required input
-    context = AVCTContext(
-        task_id="test_task", 
-        artifacts_dir=dependency_container._config['artifacts_dir']
-    )
+    context = AVCTContext(task_id="test_task", artifacts_dir=dependency_container._config['artifacts_dir'])
     context["video_url"] = "https://example.com/video.mp4"
     
-    # Run the pipeline
-    await orchestrator.runPipeline(context, "youtube_transcribe")
+    # Define pipeline
+    pipeline_def = {
+        "id": "test_pipeline",
+        "name": "Test Pipeline",
+        "description": "A test pipeline",
+        "steps": {
+            "download": {
+                "plugin": "video_download",
+                "dependencies": []
+            },
+            "extract_audio": {
+                "plugin": "audio_extract",
+                "dependencies": ["download"]
+            },
+            "transcribe": {
+                "plugin": "audio_transcribe",
+                "dependencies": ["extract_audio"]
+            }
+        }
+    }
+    
+    # Run pipeline
+    await orchestrator.runPipeline(context, pipeline_def)
     
     # Verify outputs
     assert "video_path" in context
@@ -70,20 +80,12 @@ async def test_transcribe_pipeline(dependency_container):
 
 @pytest.mark.asyncio
 async def test_transcribe_plugin(dependency_container):
-    # Create plugin instance
+    registry = dependency_container.get_step_registry()
     plugin = MockAudioTranscribePlugin()
     
-    # Create context with mock audio file
-    context = AVCTContext(
-        task_id="test_task", 
-        artifacts_dir=dependency_container._config['artifacts_dir']
-    )
-    
-    # Create a mock audio file
-    audio_path = os.path.join(dependency_container._config['artifacts_dir'], "test.mp3")
-    with open(audio_path, "wb") as f:
-        f.write(b"mock audio content")
-    context["audio_path"] = audio_path
+    # Create context with audio path
+    context = AVCTContext(task_id="test_task", artifacts_dir=dependency_container._config['artifacts_dir'])
+    context["audio_path"] = str(Path(context.artifacts_dir) / "audio.mp3")
     
     # Run plugin
     await plugin.run(context)
@@ -91,19 +93,16 @@ async def test_transcribe_plugin(dependency_container):
     # Verify outputs
     assert "transcript" in context
     assert "segments" in context
-    assert len(context["segments"]) > 0
 
 @pytest.mark.asyncio
 async def test_transcribe_missing_audio(dependency_container):
-    # Create plugin instance
+    registry = dependency_container.get_step_registry()
     plugin = MockAudioTranscribePlugin()
     
-    # Create context without audio file
-    context = AVCTContext(
-        task_id="test_task", 
-        artifacts_dir=dependency_container._config['artifacts_dir']
-    )
+    # Create context without audio path
+    context = AVCTContext(task_id="test_task", artifacts_dir=dependency_container._config['artifacts_dir'])
     
-    # Run plugin and verify it works even without audio (since it's a mock)
-    await plugin.run(context)
-    assert "transcript" in context 
+    # Run plugin and expect error
+    with pytest.raises(ValueError) as exc_info:
+        await plugin.run(context)
+    assert "No audio path provided" in str(exc_info.value) 

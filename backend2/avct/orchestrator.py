@@ -1,19 +1,21 @@
 import os
 import yaml
-from typing import Dict, Set
+from typing import Dict, Set, Any
 from .pipeline_definition import PipelineDefinition
 from .dag_executor import DAGExecutor
 from .step_registry import StepRegistry
 from .context import AVCTContext
 from .step_config import StepConfig
 from .artifact_manager import ArtifactManager
+from .dependency_container import DependencyContainer
 
 class PipelineOrchestrator:
-    def __init__(self, step_registry: StepRegistry, artifact_manager: ArtifactManager, max_workers: int = 4):
-        self.step_registry = step_registry
-        self.artifact_manager = artifact_manager
+    def __init__(self, container: DependencyContainer):
+        self._container = container
+        self._step_registry = container.get_step_registry()
+        self._artifact_manager = container.get_artifact_manager()
+        self._dag_executor = DAGExecutor(self._step_registry)
         self.pipeline_definitions: Dict[str, PipelineDefinition] = {}
-        self.dag_executor = DAGExecutor(max_workers=max_workers)
         self._load_pipeline_definitions()
 
     def _load_pipeline_definitions(self) -> None:
@@ -51,7 +53,7 @@ class PipelineOrchestrator:
 
         # Check for invalid plugin references
         for step in definition.steps:
-            if not self.step_registry.hasPlugin(step.plugin):
+            if not self._step_registry.hasPlugin(step.plugin):
                 raise ValueError(f"Step '{step.name}' references unknown plugin: '{step.plugin}'")
 
         # Check for invalid dependencies
@@ -93,14 +95,20 @@ class PipelineOrchestrator:
             if step.name not in visited:
                 dfs(step.name)
 
-    async def runPipeline(self, context: AVCTContext, pipelineId: str) -> None:
-        """Run a pipeline with the given ID using the provided context."""
-        definition = self.pipeline_definitions.get(pipelineId)
-        if not definition:
-            raise ValueError(f"Pipeline not found: {pipelineId}")
+    async def runPipeline(self, context: AVCTContext, pipeline_def: Dict[str, Any]) -> None:
+        """Run a pipeline with the given definition using the provided context."""
+        # Validate pipeline definition
+        if not pipeline_def.get("id") or not pipeline_def.get("steps"):
+            raise ValueError("Invalid pipeline definition: missing id or steps")
 
-        # Validate pipeline before execution
-        self.validate_pipeline(definition)
+        # Validate steps
+        for step_name, step in pipeline_def["steps"].items():
+            if not step.get("plugin"):
+                raise ValueError(f"Invalid step {step_name}: missing plugin")
+            if not self._step_registry.hasPlugin(step["plugin"]):
+                raise ValueError(f"Unknown plugin: {step['plugin']}")
+            if "depends_on" not in step:
+                step["depends_on"] = []
 
-        # Use DAGExecutor to run steps in dependency order
-        await self.dag_executor.executeDAG(definition.steps, self.step_registry, context)
+        # Execute pipeline
+        await self._dag_executor.executeDAG(context, pipeline_def["steps"])

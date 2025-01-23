@@ -1,4 +1,5 @@
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Optional, Tuple, Protocol
+from dataclasses import dataclass, field
 import os
 import json
 import yt_dlp
@@ -9,39 +10,121 @@ from ..context import AVCTContext
 
 logger = logging.getLogger(__name__)
 
-class MockDownloader:
-    def download(self, url: str, output_dir: str) -> str:
-        # Create a mock video file
-        output_path = os.path.join(output_dir, "video.mp4")
-        with open(output_path, "wb") as f:
-            f.write(b"mock video content")
-        return output_path
+# Domain types
+@dataclass(frozen=True)
+class DownloadConfig:
+    output_dir: str
+    url: str
+    format: str = 'best'
+    
+@dataclass
+class DownloadResult:
+    video_path: str
+    metadata: Dict[str, Any] = field(default_factory=dict)
+
+# Protocol for downloaders
+class VideoDownloader(Protocol):
+    def download(self, config: DownloadConfig) -> DownloadResult: 
+        """Download video from source."""
+        ...
+
+# Pure functions for downloading
+def create_mock_video(config: DownloadConfig) -> DownloadResult:
+    """Create a mock video file for testing."""
+    os.makedirs(config.output_dir, exist_ok=True)
+    output_path = os.path.join(config.output_dir, "video.mp4")
+    
+    # Create an empty file
+    with open(output_path, 'wb') as f:
+        f.write(b'mock video content')
+    
+    return DownloadResult(
+        video_path=output_path,
+        metadata={
+            "format": config.format,
+            "source": "mock",
+            "url": config.url
+        }
+    )
+
+def download_youtube_video(config: DownloadConfig) -> DownloadResult:
+    """Download a video from YouTube."""
+    os.makedirs(config.output_dir, exist_ok=True)
+    output_path = os.path.join(config.output_dir, "video.mp4")
+    
+    ydl_opts = {
+        'format': config.format,
+        'outtmpl': output_path,
+        'quiet': True
+    }
+    
+    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+        info = ydl.extract_info(config.url, download=True)
+        
+    return DownloadResult(
+        video_path=output_path,
+        metadata={
+            "format": config.format,
+            "source": config.url,
+            "title": info.get("title", ""),
+            "duration": info.get("duration", 0),
+            "view_count": info.get("view_count", 0),
+            "uploader": info.get("uploader", "")
+        }
+    )
+
+def update_context(result: DownloadResult) -> Dict[str, Any]:
+    """Update context with download results."""
+    return {
+        "video_path": result.video_path,
+        "video_metadata": result.metadata
+    }
 
 class VideoDownloadPlugin(PluginBase):
-    def __init__(self, mock_mode: bool = False):
+    def __init__(
+        self,
+        openai_client=None,
+        artifact_manager=None,
+        config=None,
+        video_format: str = "best",
+        mock_mode: bool = False
+    ):
+        super().__init__(openai_client, artifact_manager, config)
         self.mock_mode = mock_mode
+        self.video_format = video_format
         
+        if config:
+            self.mock_mode = config.get("mock_mode", self.mock_mode)
+            self.video_format = config.get("video_format", self.video_format)
+
     async def run(self, context: AVCTContext) -> None:
+        """Run the video download plugin."""
         if "video_url" not in context:
             raise ValueError("No video URL provided")
-            
-        video_url = context["video_url"]
-        output_dir = context.artifacts_dir
-        os.makedirs(output_dir, exist_ok=True)
-        
+
+        download_config = DownloadConfig(
+            url=context["video_url"],
+            output_dir=context.artifacts_dir,
+            format=self.video_format
+        )
+
         try:
-            if self.mock_mode:
-                downloader = MockDownloader()
-            else:
-                from yt_dlp import YoutubeDL
-                downloader = YoutubeDL({
-                    'format': 'best',
-                    'outtmpl': os.path.join(output_dir, '%(title)s.%(ext)s')
-                })
-                
-            video_path = downloader.download(video_url, output_dir)
-            context["video_path"] = video_path
-            logger.info(f"Downloaded video to {video_path}")
+            logger.info(f"Starting video download from {download_config.url}")
+            result = (
+                create_mock_video(download_config) if self.mock_mode
+                else download_youtube_video(download_config)
+            )
+            
+            # Update context with results
+            context.update(update_context(result))
+            
+            # Save metadata artifact
+            context.save_artifact(
+                "video_metadata.json",
+                json.dumps(result.metadata, indent=2)
+            )
+            
+            logger.info(f"Video download completed successfully: {result.video_path}")
             
         except Exception as e:
             logger.error(f"Failed to download video: {str(e)}")

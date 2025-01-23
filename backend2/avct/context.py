@@ -1,6 +1,7 @@
 from typing import Any, Dict, Optional
 from pathlib import Path
 from threading import Lock
+from copy import deepcopy
 from .utils.artifact_manager import ArtifactManager
 
 class AVCTContext:
@@ -34,6 +35,14 @@ class AVCTContext:
     def update(self, other: Dict[str, Any]) -> None:
         with self._lock:
             self._data.update(other)
+
+    def copy(self) -> 'AVCTContext':
+        """Create a deep copy of the context."""
+        with self._lock:
+            new_context = AVCTContext(self.task_id, self._artifacts_dir)
+            new_context._data = deepcopy(self._data)
+            new_context.artifact_manager = self.artifact_manager  # Share artifact manager
+            return new_context
 
     def save_artifact(self, filename: str, content: str | bytes, subdir: Optional[str] = None) -> Path:
         """Save an artifact for this task."""

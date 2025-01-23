@@ -10,43 +10,50 @@ from ..plugins.video_download import VideoDownloadPlugin
 from ..plugins.audio_extract import AudioExtractPlugin
 from ..plugins.plugin_base import PluginBase
 
-class MockVideoDownloadPlugin(VideoDownloadPlugin):
-    def __init__(self):
-        super().__init__(mock_mode=True)
-
-class MockAudioExtractPlugin(AudioExtractPlugin):
-    def __init__(self):
-        super().__init__(mock_mode=True)
-
-class MockAudioTranscribePlugin(PluginBase):
-    def __init__(self):
-        self.api_key = "mock-key"
+class MockVideoDownloadPlugin(PluginBase):
+    async def run(self, context):
+        context["video_path"] = str(Path(context.artifacts_dir) / "video.mp4")
         
-    async def run(self, context: AVCTContext) -> None:
-        # Mock transcription
+class MockAudioExtractPlugin(PluginBase):
+    async def run(self, context):
+        context["audio_path"] = str(Path(context.artifacts_dir) / "audio.mp3")
+        
+class MockAudioTranscribePlugin(PluginBase):
+    async def run(self, context):
         context["transcript"] = "Mock transcript"
-        context["segments"] = [
-            {"start": 0, "end": 5, "text": "First segment"},
-            {"start": 5, "end": 10, "text": "Second segment"}
-        ]
-
+        context["segments"] = [{"start": 0, "end": 10, "text": "Mock segment"}]
+        
 class MockSummarizerPlugin(PluginBase):
-    async def run(self, context: AVCTContext) -> None:
+    async def run(self, context):
         context["summary"] = "Mock summary"
-
+        context["key_points"] = ["Mock point 1", "Mock point 2"]
+        context["themes"] = [{"title": "Mock theme", "description": "Mock description"}]
+        
 class MockOverviewPlugin(PluginBase):
-    async def run(self, context: AVCTContext) -> None:
+    async def run(self, context):
         context["overview"] = "Mock overview"
-
+        context["key_questions"] = ["Mock question 1", "Mock question 2"]
+        
 class MockChapterDetectPlugin(PluginBase):
-    async def run(self, context: AVCTContext) -> None:
-        context["chapters"] = ["Chapter 1", "Chapter 2"]
-
+    async def run(self, context):
+        context["chapters"] = [
+            {
+                "title": "Mock chapter 1",
+                "start": 0,
+                "end": 10,
+                "summary": "Mock chapter summary"
+            }
+        ]
+        
 class MockContentQAPlugin(PluginBase):
-    async def run(self, context: AVCTContext) -> None:
+    async def run(self, context):
         context["qa_pairs"] = [
-            {"question": "Q1?", "answer": "A1"},
-            {"question": "Q2?", "answer": "A2"}
+            {
+                "question": "Mock question",
+                "answer": "Mock answer",
+                "type": "multiple_choice",
+                "options": ["A", "B", "C"]
+            }
         ]
 
 @pytest.fixture
@@ -59,9 +66,9 @@ def dependency_container():
 
 @pytest.mark.asyncio
 async def test_full_analysis_pipeline(dependency_container):
-    # Set up registry with all plugins
     registry = dependency_container.get_step_registry()
-
+    
+    # Register mock plugins
     registry.register_plugin("video_download", MockVideoDownloadPlugin)
     registry.register_plugin("audio_extract", MockAudioExtractPlugin)
     registry.register_plugin("audio_transcribe", MockAudioTranscribePlugin)
@@ -69,31 +76,63 @@ async def test_full_analysis_pipeline(dependency_container):
     registry.register_plugin("content_overview", MockOverviewPlugin)
     registry.register_plugin("chapter_detect", MockChapterDetectPlugin)
     registry.register_plugin("content_qa", MockContentQAPlugin)
-
-    # Create orchestrator with injected dependencies
-    orchestrator = PipelineOrchestrator(
-        step_registry=registry,
-        artifact_manager=dependency_container.get_artifact_manager()
-    )
+    
+    # Create orchestrator
+    orchestrator = PipelineOrchestrator(dependency_container)
     
     # Create context with required input
-    context = AVCTContext(
-        task_id="test_task", 
-        artifacts_dir=dependency_container._config['artifacts_dir']
-    )
+    context = AVCTContext(task_id="test_task", artifacts_dir=dependency_container._config['artifacts_dir'])
     context["video_url"] = "https://example.com/video.mp4"
     
-    # Run the pipeline
-    await orchestrator.runPipeline(context, "youtube_analysis")
+    # Define pipeline
+    pipeline_def = {
+        "id": "test_pipeline",
+        "name": "Test Pipeline",
+        "description": "A test pipeline",
+        "steps": {
+            "download": {
+                "plugin": "video_download",
+                "depends_on": []
+            },
+            "extract_audio": {
+                "plugin": "audio_extract",
+                "depends_on": ["download"]
+            },
+            "transcribe": {
+                "plugin": "audio_transcribe",
+                "depends_on": ["extract_audio"]
+            },
+            "summarize": {
+                "plugin": "content_summarize",
+                "depends_on": ["transcribe"]
+            },
+            "overview": {
+                "plugin": "content_overview",
+                "depends_on": ["transcribe"]
+            },
+            "chapters": {
+                "plugin": "chapter_detect",
+                "depends_on": ["transcribe"]
+            },
+            "qa": {
+                "plugin": "content_qa",
+                "depends_on": ["chapters"]
+            }
+        }
+    }
     
-    # Verify core outputs
+    # Run pipeline
+    await orchestrator.runPipeline(context, pipeline_def)
+    
+    # Verify outputs
     assert "video_path" in context
     assert "audio_path" in context
     assert "transcript" in context
     assert "segments" in context
-    
-    # Verify analysis outputs
     assert "summary" in context
+    assert "key_points" in context
+    assert "themes" in context
     assert "overview" in context
+    assert "key_questions" in context
     assert "chapters" in context
     assert "qa_pairs" in context 

@@ -1,6 +1,7 @@
 import pytest
 import os
 import tempfile
+from pathlib import Path
 from ..step_registry import StepRegistry
 from ..orchestrator import PipelineOrchestrator
 from ..context import AVCTContext
@@ -8,24 +9,36 @@ from ..dependency_container import DependencyContainer
 from ..plugins.web_scrape import WebScrapePlugin
 from ..plugins.plugin_base import PluginBase
 
-class MockWebScrapePlugin(WebScrapePlugin):
-    def __init__(self):
-        super().__init__(mock_mode=True)
+class MockWebScrapePlugin(PluginBase):
+    async def run(self, context):
+        if "url" not in context:
+            raise ValueError("No URL provided")
+            
+        context["transcript"] = "Mock webpage content"
+        context["transcript_path"] = str(Path(context.artifacts_dir) / "transcript.txt")
+        context["metadata"] = {"title": "Mock Page", "author": "Mock Author"}
+        context["metadata_path"] = str(Path(context.artifacts_dir) / "metadata.json")
 
 class MockSummarizerPlugin(PluginBase):
-    async def run(self, context: AVCTContext) -> None:
+    async def run(self, context):
         context["summary"] = "Mock summary"
+        context["key_points"] = ["Point 1", "Point 2"]
+        context["themes"] = [{"title": "Theme 1", "description": "Description 1"}]
 
 class MockOverviewPlugin(PluginBase):
-    async def run(self, context: AVCTContext) -> None:
+    async def run(self, context):
         context["overview"] = "Mock overview"
+        context["key_questions"] = ["Question 1?", "Question 2?"]
 
 class MockChapterDetectPlugin(PluginBase):
-    async def run(self, context: AVCTContext) -> None:
-        context["chapters"] = ["Chapter 1", "Chapter 2"]
+    async def run(self, context):
+        context["chapters"] = [
+            {"title": "Chapter 1", "summary": "Summary 1"},
+            {"title": "Chapter 2", "summary": "Summary 2"}
+        ]
 
 class MockContentQAPlugin(PluginBase):
-    async def run(self, context: AVCTContext) -> None:
+    async def run(self, context):
         context["qa_pairs"] = [
             {"question": "Q1?", "answer": "A1"},
             {"question": "Q2?", "answer": "A2"}
@@ -41,34 +54,94 @@ def dependency_container():
 
 @pytest.mark.asyncio
 async def test_web_scrape_pipeline(dependency_container):
-    # Set up registry with all plugins
     registry = dependency_container.get_step_registry()
-
+    
+    # Register mock plugins
     registry.register_plugin("web_scrape", MockWebScrapePlugin)
     registry.register_plugin("content_summarize", MockSummarizerPlugin)
     registry.register_plugin("content_overview", MockOverviewPlugin)
     registry.register_plugin("chapter_detect", MockChapterDetectPlugin)
     registry.register_plugin("content_qa", MockContentQAPlugin)
-
-    # Create orchestrator with injected dependencies
-    orchestrator = PipelineOrchestrator(
-        step_registry=registry,
-        artifact_manager=dependency_container.get_artifact_manager()
-    )
+    
+    # Create orchestrator
+    orchestrator = PipelineOrchestrator(dependency_container)
     
     # Create context with required input
-    context = AVCTContext(
-        task_id="test_task", 
-        artifacts_dir=dependency_container._config['artifacts_dir']
-    )
-    context["url"] = "https://example.com/article"
+    context = AVCTContext(task_id="test_task", artifacts_dir=dependency_container._config['artifacts_dir'])
+    context["url"] = "https://example.com"
     
-    # Run the pipeline
-    await orchestrator.runPipeline(context, "web_scrape")
+    # Define pipeline
+    pipeline_def = {
+        "id": "test_pipeline",
+        "name": "Test Pipeline",
+        "description": "A test pipeline",
+        "steps": {
+            "scrape": {
+                "plugin": "web_scrape",
+                "depends_on": []
+            },
+            "summarize": {
+                "plugin": "content_summarize",
+                "depends_on": ["scrape"]
+            },
+            "overview": {
+                "plugin": "content_overview",
+                "depends_on": ["scrape"]
+            },
+            "chapters": {
+                "plugin": "chapter_detect",
+                "depends_on": ["scrape"]
+            },
+            "qa": {
+                "plugin": "content_qa",
+                "depends_on": ["chapters"]
+            }
+        }
+    }
+    
+    # Run pipeline
+    await orchestrator.runPipeline(context, pipeline_def)
     
     # Verify outputs
     assert "transcript" in context
+    assert "transcript_path" in context
+    assert "metadata" in context
+    assert "metadata_path" in context
     assert "summary" in context
+    assert "key_points" in context
+    assert "themes" in context
     assert "overview" in context
+    assert "key_questions" in context
     assert "chapters" in context
-    assert "qa_pairs" in context 
+    assert "qa_pairs" in context
+
+@pytest.mark.asyncio
+async def test_web_scrape_plugin(dependency_container):
+    registry = dependency_container.get_step_registry()
+    plugin = MockWebScrapePlugin()
+    
+    # Create context with URL
+    context = AVCTContext(task_id="test_task", artifacts_dir=dependency_container._config['artifacts_dir'])
+    context["url"] = "https://example.com"
+    
+    # Run plugin
+    await plugin.run(context)
+    
+    # Verify outputs
+    assert "transcript" in context
+    assert "transcript_path" in context
+    assert "metadata" in context
+    assert "metadata_path" in context
+
+@pytest.mark.asyncio
+async def test_web_scrape_missing_url(dependency_container):
+    registry = dependency_container.get_step_registry()
+    plugin = MockWebScrapePlugin()
+    
+    # Create context without URL
+    context = AVCTContext(task_id="test_task", artifacts_dir=dependency_container._config['artifacts_dir'])
+    
+    # Run plugin and expect error
+    with pytest.raises(ValueError) as exc_info:
+        await plugin.run(context)
+    assert "No URL provided" in str(exc_info.value) 
