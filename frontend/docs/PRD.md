@@ -1,4 +1,4 @@
-# AudioVideo Compression Toolkit Frontend Migration to Vite + TypeScript + Tailwind CSS
+# AudioVideo Compression Toolkit Frontend: Vite + TypeScript + Tailwind CSS
 
 Project structure:
 
@@ -152,21 +152,116 @@ This document outlines the plan to migrate the existing React frontend to a mode
 - React Markdown with Remark GFM
 - Date-fns
 
-## Migration Phases
 
-### Phase 1: Project Setup and Configuration
-1. Initialize Vite project with React and TypeScript
-2. Configure Tailwind CSS and PostCSS
-3. Set up ESLint and Prettier
-4. Configure path aliases
-5. Set up development environment variables
-6. Configure build and deployment scripts
-
-
-**Accomplishments:**
+## Best Practices for Building Vite Projects with React, TypeScript, and Tailwind CSS
+- Use the official Vite React TypeScript template
+- Keep dependencies minimal; install only needed libraries (React Router, etc.)
+- Configure Tailwind in tailwind.config.js; purge unused styles
+- Maintain a flat file structure under src
+- Leverage Vite's fast HMR for efficient development
+- Validate inputs and display meaningful error messages
+- Keep component logic simple to reduce complexity
 
 
-**Areas Needing Work:**
+In React development, the concept of separating components into "dumb" (presentational) and "smart" (container) components has evolved with the advent of hooks, enhancing the separation of concerns. Here's how you can implement this pattern using modern React features:
+
+**Presentational Component:**
+
+A presentational component focuses solely on rendering UI elements based on the props it receives, without managing state or side effects.
+
+jsx
+import React from 'react';
+
+function PostList({ posts }) {
+  return (
+    <ul>
+      {posts.map(post => (
+        <li key={post.id}>
+          <h3>{post.title}</h3>
+          <p>{post.body}</p>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export default PostList;
+
+
+**Custom Hook for Data Fetching:**
+
+Instead of using a container component, you can create a custom hook to handle data fetching and state management.
+
+jsx
+import { useState, useEffect } from 'react';
+
+function usePosts() {
+  const [posts, setPosts] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState(null);
+
+  useEffect(() => {
+    async function fetchPosts() {
+      try {
+        const response = await fetch('https://jsonplaceholder.typicode.com/posts');
+        if (!response.ok) {
+          throw new Error('Network response was not ok');
+        }
+        const data = await response.json();
+        setPosts(data);
+      } catch (error) {
+        setError(error);
+      } finally {
+        setIsLoading(false);
+      }
+    }
+
+    fetchPosts();
+  }, []);
+
+  return { posts, isLoading, error };
+}
+
+export default usePosts;
+
+
+**Component Utilizing the Custom Hook:**
+
+You can then create a component that uses this custom hook and passes the fetched data to the presentational component.
+
+jsx
+import React from 'react';
+import usePosts from './usePosts';
+import PostList from './PostList';
+
+function PostContainer() {
+  const { posts, isLoading, error } = usePosts();
+
+  if (isLoading) return <p>Loading...</p>;
+  if (error) return <p>Error: {error.message}</p>;
+
+  return <PostList posts={posts} />;
+}
+
+export default PostContainer;
+
+
+This approach maintains a clear separation of concerns by isolating data fetching logic within a custom hook and delegating UI rendering to a presentational component. This pattern enhances code readability, reusability, and testability.
+
+For more detailed information and examples on this topic, you can refer to the following resources:
+
+- [Separation of Concerns in React – How to Use Container and Presentational Components](https://www.freecodecamp.org/news/separation-of-concerns-react-container-and-presentational-components/)
+- [Separation of concerns with React hooks](https://felixgerschau.com/react-hooks-separation-of-concerns/)
+- [Container/Presentational Pattern](https://www.patterns.dev/react/presentational-container-pattern)
+
+## For TypeScript, Node.js, Vite, and Tailwind
+
+Code Style and Structure
+- Write concise, maintainable, and technically accurate TypeScript code with relevant examples.
+- Use functional and declarative programming patterns; avoid classes.
+- Favor iteration and modularization to adhere to DRY principles and avoid code duplication.
+- Use descriptive variable names with auxiliary verbs (e.g., isLoading, hasError).
+- Organize files systematically: each file should contain only related content, such as exported components, subcomponents, helpers, static content, and types.
 
 
 **Learnings & Improvements:**
