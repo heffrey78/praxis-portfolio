@@ -11,53 +11,11 @@ from avct.core.ai_client import AIClient
 from avct.core.processing_options import ProcessingOptions
 from avct.core.video_segment import VideoSegment
 from avct.core.analysis_types import AnalysisTypes
+from avct.core.pipeline import PipelineContext, PipelineStage
 from pathlib import Path
 import asyncio
 
 logger = logging.getLogger(__name__)
-
-@dataclass
-class PipelineContext:
-    """Holds state and data passed between pipeline stages."""
-    output_dir: str
-    transcript_path: Optional[str] = None
-    chapters_path: Optional[str] = None
-    transcript: Optional[str] = None
-    chapters: List[Dict[str, Any]] = None
-    encoding: Optional[Any] = None
-    summary: Optional[str] = None
-    chapter_summaries: List[Dict[str, Any]] = None
-    overview: Optional[Dict[str, Any]] = None
-    qa_pairs: List[Dict[str, Any]] = None
-    
-    def __post_init__(self):
-        """Initialize lists."""
-        if self.chapters is None:
-            self.chapters = []
-        if self.chapter_summaries is None:
-            self.chapter_summaries = []
-        if self.qa_pairs is None:
-            self.qa_pairs = []
-
-class PipelineStage(ABC):
-    """Abstract base class for pipeline stages."""
-    
-    @abstractmethod
-    def process(self, context: PipelineContext) -> PipelineContext:
-        """Process the current stage and update context."""
-        pass
-
-    def validate_dependencies(self, context: PipelineContext) -> bool:
-        """Validate that required dependencies are present in context."""
-        return True
-
-    def log_stage_start(self):
-        """Log stage start with stage name."""
-        logger.info(f"Starting {self.__class__.__name__}")
-
-    def log_stage_complete(self):
-        """Log stage completion with stage name."""
-        logger.info(f"Completed {self.__class__.__name__}")
 
 class TokenCounter:
     """Handles token counting operations."""
@@ -176,6 +134,158 @@ class ChapterLoader(PipelineStage):
             
         except Exception as e:
             logger.exception("Failed to load chapters")
+            raise
+
+class WebChapterDetector(PipelineStage):
+    """Detects logical chapters in web content."""
+    
+    def __init__(self, ai_client: AIClient):
+        self.ai_client = ai_client
+        self.token_counter = TokenCounter(ai_client)
+    
+    def validate_dependencies(self, context: PipelineContext) -> bool:
+        has_transcript = context.transcript is not None and len(context.transcript.strip()) > 0
+        logger.info(f"WebChapterDetector dependencies check - has_transcript: {has_transcript}, transcript length: {len(context.transcript) if context.transcript else 0}")
+        return has_transcript
+    
+    def process(self, context: PipelineContext) -> PipelineContext:
+        self.log_stage_start()
+        try:
+            # Check if we already have chapters from WebExtractor
+            if context.chapters and len(context.chapters) > 0:
+                logger.info(f"Using {len(context.chapters)} existing chapters from WebExtractor")
+                self.log_stage_complete()
+                return context
+                
+            # Split transcript into chunks for processing, using smaller chunks like ChapterDetector
+            chunks = self.token_counter.split_text(context.transcript, max_tokens=4000)
+            all_chapters = []
+            
+            for i, chunk in enumerate(chunks):
+                try:
+                    prompt = f"""You are a precise and knowledgeable assistant specializing in detecting logical breaks and transitions in content.
+
+Your task is to analyze this text segment and identify logical sections or chapters.
+The text may contain markdown formatting which should be preserved.
+
+Focus on detecting:
+1. Major topic transitions and natural breaks
+2. Section headings or topic changes
+3. Distinct content areas
+4. Natural thematic groupings
+5. Hierarchical content structure
+
+You MUST return a JSON object with a "chapters" key containing an array of chapter objects.
+Each chapter object MUST have:
+1. "title": clear, concise chapter title (max 50 chars)
+2. "text": the full text content of the chapter
+3. "summary": brief chapter summary (1-2 sentences)
+
+Example format:
+{{
+    "chapters": [
+        {{
+            "title": "Introduction",
+            "text": "The content of this section...",
+            "summary": "Brief overview of the main concepts"
+        }}
+    ]
+}}
+
+Important:
+- Preserve any markdown formatting in the text
+- Each chapter should be a meaningful, self-contained segment
+- Chapter titles should be descriptive but concise
+- Look for clear topic transitions
+- If unsure about a transition, don't create a chapter break
+
+Here is the text to analyze{' (part ' + str(i+1) + '/' + str(len(chunks)) + ')' if len(chunks) > 1 else ''}:
+
+{chunk}"""
+
+                    response = self.ai_client.chat(
+                        messages=[
+                            {"role": "system", "content": "You are a precise and knowledgeable assistant specializing in detecting logical breaks and transitions in content. You MUST return ONLY valid JSON with NO additional text."},
+                            {"role": "user", "content": prompt}
+                        ],
+                        temperature=0.3,
+                        response_format={"type": "json_object"}
+                    )
+                    
+                    if not response or "content" not in response:
+                        continue
+                        
+                    # Parse the response
+                    try:
+                        chapters = json.loads(response["content"])
+                        # Handle both array and object responses
+                        if isinstance(chapters, dict):
+                            if "chapters" in chapters:
+                                chapters = chapters["chapters"]
+                            elif "sections" in chapters:
+                                chapters = chapters["sections"]
+                            else:
+                                # Try to find any array in the response
+                                for key, value in chapters.items():
+                                    if isinstance(value, list):
+                                        chapters = value
+                                        break
+                        if not isinstance(chapters, list):
+                            logger.warning(f"Expected list or dict with chapters but got {type(chapters)}")
+                            continue
+                    except json.JSONDecodeError:
+                        logger.warning(f"Failed to parse AI response as JSON for chunk {i+1}")
+                        continue
+                    
+                    # Validate chapters format
+                    valid_chapters = []
+                    for chapter in chapters:
+                        if not isinstance(chapter, dict):
+                            continue
+                        if not all(key in chapter for key in ["title", "text", "summary"]):
+                            logger.warning(f"Chapter missing required fields: {chapter}")
+                            continue
+                        valid_chapters.append(chapter)
+                    
+                    all_chapters.extend(valid_chapters)
+                    logger.info(f"Detected {len(valid_chapters)} chapters in chunk {i+1}")
+                    
+                except Exception as e:
+                    logger.warning(f"Failed to process chunk {i}: {str(e)}")
+                    continue
+
+            # Process all detected chapters
+            if not all_chapters:
+                logger.warning("No chapters were detected")
+                return context
+
+            # For web content, we assign sequential numbers as identifiers
+            # and ensure chapters have consistent structure
+            processed_chapters = []
+            for i, chapter in enumerate(all_chapters):
+                processed_chapter = {
+                    "id": i + 1,
+                    "title": chapter["title"],
+                    "text": chapter["text"],
+                    "summary": chapter["summary"]
+                }
+                processed_chapters.append(processed_chapter)
+                
+            context.chapters = processed_chapters
+            logger.info(f"Processed {len(context.chapters)} chapters")
+            
+            # Save detected chapters
+            if context.output_dir:
+                chapters_path = os.path.join(context.output_dir, 'chapters.json')
+                with open(chapters_path, 'w') as f:
+                    json.dump(context.chapters, f, indent=2)
+                logger.info(f"Saved detected chapters to {chapters_path}")
+            
+            self.log_stage_complete()
+            return context
+            
+        except Exception as e:
+            logger.exception("Chapter detection failed")
             raise
 
 class ChapterDetector(PipelineStage):
@@ -1214,35 +1324,92 @@ Output format:
             logger.exception("Failed to generate QA pairs")
             raise
 
-class ContentSummarizer:
-    """Processes content using configurable pipeline stages."""
+class WebChapterSummarizer(PipelineStage):
+    """Generates summaries for web content chapters."""
     
     def __init__(self, ai_client: AIClient):
-        """Initialize with AI client and configure pipeline stages."""
         self.ai_client = ai_client
-        self.stages = {
-            'transcript': [
-                TranscriptLoader(),
-                TranscriptFixer(ai_client),
-                TranscriptSummarizer(ai_client)
-            ],
-            'chapter_detection': [
-                TranscriptLoader(),
-                ChapterDetector(ai_client)
-            ],
-            'chapters': [
-                ChapterSummarizer(ai_client),
-                QAGenerator(ai_client)
-            ],
-            'overview': [
-                OverviewGenerator(ai_client)
-            ],
-            'qa': [
-                QAGenerator(ai_client)
-            ]
-        }
+        self.token_counter = TokenCounter(ai_client)
+    
+    def validate_dependencies(self, context: PipelineContext) -> bool:
+        return context.chapters is not None and len(context.chapters) > 0
+
+    def process(self, context: PipelineContext) -> PipelineContext:
+        self.log_stage_start()
+        try:
+            summaries = []
+            for chapter in context.chapters:
+                text = chapter.get('text', '')
+                if not text.strip():
+                    continue
+                    
+                response = self.ai_client.chat(
+                    messages=[
+                        {"role": "system", "content": "You are a precise assistant that creates concise summaries."},
+                        {"role": "user", "content": f"Summarize this section:\n\n{text}"}
+                    ],
+                    temperature=0.3
+                )
+                
+                if response and "content" in response:
+                    summaries.append({
+                        'id': chapter.get('id', ''),
+                        'title': chapter.get('title', ''),
+                        'summary': response["content"]
+                    })
+            
+            context.chapter_summaries = summaries
+            
+            # Save chapter summaries
+            if context.output_dir:
+                summaries_path = os.path.join(context.output_dir, 'chapter_summaries.json')
+                with open(summaries_path, 'w') as f:
+                    json.dump(summaries, f, indent=2)
+                logger.info(f"Saved chapter summaries to {summaries_path}")
+            
+            self.log_stage_complete()
+            return context
+            
+        except Exception as e:
+            logger.exception("Failed to summarize web chapters")
+            raise
+
+class ContentSummarizer:
+    """Processes content through various stages to generate summaries and analysis."""
+    
+    def __init__(self, ai_client: AIClient, context_type: str = 'video', chapter_ai_client: Optional[AIClient] = None):
+        """Initialize with appropriate pipeline stages based on context type."""
+        self.context_type = context_type
+        self.ai_client = ai_client
+        self.chapter_ai_client = chapter_ai_client or ai_client
+        
+        # Common stages
+        self.transcript_loader = TranscriptLoader()
+        self.transcript_summarizer = TranscriptSummarizer(ai_client)
+        self.overview_generator = OverviewGenerator(ai_client)
+        self.qa_generator = QAGenerator(ai_client)
+        
+        # Context-specific stages
+        if context_type == 'web':
+            self.chapter_detector = WebChapterDetector(self.chapter_ai_client)
+            self.chapter_summarizer = WebChapterSummarizer(ai_client)
+        else:
+            self.chapter_detector = ChapterDetector(self.chapter_ai_client)
+            self.chapter_summarizer = ChapterSummarizer(ai_client)
+
         self.result_writer = ResultWriter()
-        logger.info("ContentSummarizer initialized with all pipeline stages")
+        
+        # Define pipeline stages
+        self.stages = {
+            'transcript': [self.transcript_loader, self.transcript_summarizer],
+            'chapter_detection': [self.chapter_detector],
+            'chapters': [self.chapter_summarizer],
+            'qa': [self.qa_generator],
+            'overview': [self.overview_generator],
+            'results': [self.result_writer]
+        }
+        
+        logger.info(f"ContentSummarizer initialized with {context_type} pipeline stages")
 
     def process_with_options(self, 
                            transcript_path: Optional[str],
@@ -1299,7 +1466,7 @@ class ContentSummarizer:
                     
                     # Run chapter detection
                     for stage in self.stages['chapter_detection']:
-                        if isinstance(stage, ChapterDetector):
+                        if isinstance(stage, WebChapterDetector):
                             if stage.validate_dependencies(context):
                                 context = stage.process(context)
                                 logger.info("Chapter detection completed")

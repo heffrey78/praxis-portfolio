@@ -32,15 +32,15 @@ class ProcessingOptions:
             transcript_errors=True,
             overwrite=options_dict.get('overwrite', False),
             chapters=options_dict.get('chapters', False),
-            transcript_summary=options_dict.get('transcriptSummary', False),
-            chapter_summary=options_dict.get('chapterSummary', False),
-            qa_generation=options_dict.get('qaGeneration', False),  
-            mp3_download=options_dict.get('mp3Download', False),
+            transcript_summary=options_dict.get('transcriptSummary', options_dict.get('transcript_summary', False)),
+            chapter_summary=options_dict.get('chapterSummary', options_dict.get('chapter_summary', False)),
+            qa_generation=options_dict.get('qaGeneration', options_dict.get('qa_generation', False)),  
+            mp3_download=options_dict.get('mp3Download', options_dict.get('mp3_download', False)),
             overview=options_dict.get('overview', True),  # Added overview option
             
             # Visual processing options
-            key_image_time_stamps=options_dict.get('keyImageTimeStamps', False),
-            main_speaker_detection=options_dict.get('mainSpeakerDetection', False),
-            scene_detection=options_dict.get('sceneDetection', False),
-            ocr_extraction=options_dict.get('ocrText', False),  # Added OCR option
+            key_image_time_stamps=options_dict.get('keyImageTimeStamps', options_dict.get('key_image_time_stamps', False)),
+            main_speaker_detection=options_dict.get('mainSpeakerDetection', options_dict.get('main_speaker_detection', False)),
+            scene_detection=options_dict.get('sceneDetection', options_dict.get('scene_detection', False)),
+            ocr_extraction=options_dict.get('ocrText', options_dict.get('ocr_extraction', False)),  # Added OCR option
         )
