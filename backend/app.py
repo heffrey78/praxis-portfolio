@@ -17,9 +17,10 @@ from avct.processors.audio_processor import AudioProcessor
 from avct.processors.embeddings_processor import EmbeddingsProcessor
 from avct.core.ai_client import OpenAIClient, OllamaClient
 from avct.utils.pdf_generator import PDFGenerator
-from task_queue import TaskQueue
+from task_queue import TaskQueue, Task, TaskStatus
 from avct.processors.summarization import QAGenerator
 from avct.core.pipeline import PipelineContext
+from avct.utils.url_utils import sanitize_url
 
 # Configure logging
 logging.basicConfig(
@@ -726,6 +727,51 @@ def evaluate_answer():
             
     except Exception as e:
         logger.exception(f"Answer evaluation failed: {str(e)}")
+        return jsonify({'error': str(e)}), 500
+
+@app.route('/api/scrape', methods=['POST'])
+def scrape_url():
+    """Start asynchronous web scraping and return task ID."""
+    try:
+        if not request.form:
+            return jsonify({'error': 'No form data provided'}), 400
+            
+        url = request.form.get('url')
+        if not url:
+            return jsonify({'error': 'URL is required'}), 400
+            
+        options = json.loads(request.form.get('options', '{}'))
+        logger.info(f"Received scraping options: {options}")
+        
+        openai_api_key = os.getenv("OPENAI_API_KEY")
+        if not openai_api_key:
+            return jsonify({'error': 'OpenAI API key not configured'}), 500
+        
+        # Create directory name from URL like the CLI does
+        dirname = sanitize_url(url)
+        output_dir = os.path.join(DOWNLOADS_DIR, dirname)
+        os.makedirs(output_dir, exist_ok=True)
+        logger.info(f"Processing in directory: {output_dir}")
+        
+        # Create task ID and add task to queue
+        task_id = str(uuid.uuid4())
+        task_queue.add_task(
+            task_id,
+            task_queue._process_scrape_task,
+            Task(
+                task_type='scrape',
+                params={
+                    'url': url,
+                    'output_dir': output_dir,
+                    'options': options
+                }
+            )
+        )
+        
+        return jsonify({'task_id': task_id}), 202
+            
+    except Exception as e:
+        logger.exception("Request processing failed")
         return jsonify({'error': str(e)}), 500
 
 if __name__ == '__main__':
