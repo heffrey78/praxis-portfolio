@@ -1,4 +1,7 @@
+export type URLType = 'youtube' | 'web' | 'invalid';
+
 export interface ProcessingOptions {
+  urlType: URLType;
   transcriptSummary: boolean;
   chapters: boolean;
   chapterSummary: boolean;
