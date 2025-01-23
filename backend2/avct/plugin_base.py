@@ -1,13 +1,55 @@
 from abc import ABC, abstractmethod
-from typing import List
+from typing import List, Dict, Any, Optional
 from .context import AVCTContext
+from .openai_client import OpenAIClient
+from .artifact_manager import ArtifactManager
 
 class PluginBase(ABC):
+    """Base class for all plugins.
+    
+    Configuration Hierarchy:
+    1. Default values defined in plugin class
+    2. Values passed to constructor
+    3. Values from config dictionary (highest priority)
+    
+    This means that config values will override constructor parameters,
+    which in turn override class defaults.
+    """
+    
     requirements: List[str] = []
     outputs: List[str] = []
 
+    def __init__(
+        self,
+        openai_client: Optional[OpenAIClient] = None,
+        artifact_manager: Optional[ArtifactManager] = None,
+        config: Optional[Dict[str, Any]] = None
+    ):
+        """Initialize the plugin.
+        
+        Args:
+            openai_client: OpenAI client for API calls
+            artifact_manager: Manager for saving/loading artifacts
+            config: Configuration dictionary that overrides constructor parameters
+        """
+        self.openai_client = openai_client
+        self.artifact_manager = artifact_manager
+        self._config = config or {}
+
+    def get_config(self, key: str, default: Any = None) -> Any:
+        """Get a configuration value, falling back to default if not found.
+        
+        Args:
+            key: Configuration key to look up
+            default: Default value if key is not found
+            
+        Returns:
+            Configuration value or default
+        """
+        return self._config.get(key, default)
+
     @abstractmethod
-    def run(self, context: AVCTContext) -> None:
+    async def run(self, context: AVCTContext) -> None:
         """Execute the plugin's main functionality.
         
         Args:
