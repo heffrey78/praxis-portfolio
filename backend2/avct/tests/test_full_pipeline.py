@@ -9,6 +9,7 @@ from ..dependency_container import DependencyContainer
 from ..plugins.video_download import VideoDownloadPlugin
 from ..plugins.audio_extract import AudioExtractPlugin
 from ..plugins.plugin_base import PluginBase
+from ..pipeline_definition import PipelineDefinition, StepConfig
 
 class MockVideoDownloadPlugin(PluginBase):
     async def run(self, context):
@@ -85,41 +86,46 @@ async def test_full_analysis_pipeline(dependency_container):
     context["video_url"] = "https://example.com/video.mp4"
     
     # Define pipeline
-    pipeline_def = {
-        "id": "test_pipeline",
-        "name": "Test Pipeline",
-        "description": "A test pipeline",
-        "steps": {
-            "download": {
-                "plugin": "video_download",
-                "depends_on": []
-            },
-            "extract_audio": {
-                "plugin": "audio_extract",
-                "depends_on": ["download"]
-            },
-            "transcribe": {
-                "plugin": "audio_transcribe",
-                "depends_on": ["extract_audio"]
-            },
-            "summarize": {
-                "plugin": "content_summarize",
-                "depends_on": ["transcribe"]
-            },
-            "overview": {
-                "plugin": "content_overview",
-                "depends_on": ["transcribe"]
-            },
-            "chapters": {
-                "plugin": "chapter_detect",
-                "depends_on": ["transcribe"]
-            },
-            "qa": {
-                "plugin": "content_qa",
-                "depends_on": ["chapters"]
-            }
-        }
-    }
+    pipeline_def = PipelineDefinition(
+        id="test_pipeline",
+        steps=[
+            StepConfig(
+                name="download",
+                plugin="video_download",
+                depends_on=[]
+            ),
+            StepConfig(
+                name="extract_audio",
+                plugin="audio_extract",
+                depends_on=["download"]
+            ),
+            StepConfig(
+                name="transcribe",
+                plugin="audio_transcribe",
+                depends_on=["extract_audio"]
+            ),
+            StepConfig(
+                name="summarize",
+                plugin="content_summarize",
+                depends_on=["transcribe"]
+            ),
+            StepConfig(
+                name="overview",
+                plugin="content_overview",
+                depends_on=["transcribe"]
+            ),
+            StepConfig(
+                name="chapters",
+                plugin="chapter_detect",
+                depends_on=["transcribe"]
+            ),
+            StepConfig(
+                name="qa",
+                plugin="content_qa",
+                depends_on=["chapters"]
+            )
+        ]
+    )
     
     # Run pipeline
     await orchestrator.runPipeline(context, pipeline_def)

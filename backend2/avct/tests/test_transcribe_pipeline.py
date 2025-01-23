@@ -7,6 +7,7 @@ from ..orchestrator import PipelineOrchestrator
 from ..context import AVCTContext
 from ..dependency_container import DependencyContainer
 from ..plugins.plugin_base import PluginBase
+from ..pipeline_definition import PipelineDefinition, StepConfig
 
 class MockVideoDownloadPlugin(PluginBase):
     async def run(self, context):
@@ -49,25 +50,26 @@ async def test_transcribe_pipeline(dependency_container):
     context["video_url"] = "https://example.com/video.mp4"
     
     # Define pipeline
-    pipeline_def = {
-        "id": "test_pipeline",
-        "name": "Test Pipeline",
-        "description": "A test pipeline",
-        "steps": {
-            "download": {
-                "plugin": "video_download",
-                "dependencies": []
-            },
-            "extract_audio": {
-                "plugin": "audio_extract",
-                "dependencies": ["download"]
-            },
-            "transcribe": {
-                "plugin": "audio_transcribe",
-                "dependencies": ["extract_audio"]
-            }
-        }
-    }
+    pipeline_def = PipelineDefinition(
+        id="test_pipeline",
+        steps=[
+            StepConfig(
+                name="download",
+                plugin="video_download",
+                depends_on=[]
+            ),
+            StepConfig(
+                name="extract_audio",
+                plugin="audio_extract",
+                depends_on=["download"]
+            ),
+            StepConfig(
+                name="transcribe",
+                plugin="audio_transcribe",
+                depends_on=["extract_audio"]
+            )
+        ]
+    )
     
     # Run pipeline
     await orchestrator.runPipeline(context, pipeline_def)

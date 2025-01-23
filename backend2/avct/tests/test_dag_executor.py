@@ -36,7 +36,7 @@ async def test_dag_executor_single_step():
         steps = {
             "step1": {
                 "plugin": "test",
-                "dependencies": []
+                "depends_on": []
             }
         }
         
@@ -67,11 +67,11 @@ async def test_dag_executor_multi_step():
         steps = {
             "step1": {
                 "plugin": "step1",
-                "dependencies": []
+                "depends_on": []
             },
             "step2": {
                 "plugin": "step2",
-                "dependencies": ["step1"]
+                "depends_on": ["step1"]
             }
         }
         

@@ -8,6 +8,7 @@ from ..context import AVCTContext
 from ..dependency_container import DependencyContainer
 from ..plugins.web_scrape import WebScrapePlugin
 from ..plugins.plugin_base import PluginBase
+from ..pipeline_definition import PipelineDefinition, StepConfig
 
 class MockWebScrapePlugin(PluginBase):
     async def run(self, context):
@@ -71,33 +72,36 @@ async def test_web_scrape_pipeline(dependency_container):
     context["url"] = "https://example.com"
     
     # Define pipeline
-    pipeline_def = {
-        "id": "test_pipeline",
-        "name": "Test Pipeline",
-        "description": "A test pipeline",
-        "steps": {
-            "scrape": {
-                "plugin": "web_scrape",
-                "depends_on": []
-            },
-            "summarize": {
-                "plugin": "content_summarize",
-                "depends_on": ["scrape"]
-            },
-            "overview": {
-                "plugin": "content_overview",
-                "depends_on": ["scrape"]
-            },
-            "chapters": {
-                "plugin": "chapter_detect",
-                "depends_on": ["scrape"]
-            },
-            "qa": {
-                "plugin": "content_qa",
-                "depends_on": ["chapters"]
-            }
-        }
-    }
+    pipeline_def = PipelineDefinition(
+        id="test_pipeline",
+        steps=[
+            StepConfig(
+                name="scrape",
+                plugin="web_scrape",
+                depends_on=[]
+            ),
+            StepConfig(
+                name="summarize",
+                plugin="content_summarize",
+                depends_on=["scrape"]
+            ),
+            StepConfig(
+                name="overview",
+                plugin="content_overview",
+                depends_on=["scrape"]
+            ),
+            StepConfig(
+                name="chapters",
+                plugin="chapter_detect",
+                depends_on=["scrape"]
+            ),
+            StepConfig(
+                name="qa",
+                plugin="content_qa",
+                depends_on=["chapters"]
+            )
+        ]
+    )
     
     # Run pipeline
     await orchestrator.runPipeline(context, pipeline_def)
