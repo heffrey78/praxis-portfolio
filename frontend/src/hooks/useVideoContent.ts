@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { fetchContent } from '../utils/api';
 import type { ProcessedContentData } from '../types/result';
 
-interface VideoContent {
+export interface VideoContent {
   overview: ProcessedContentData['overview'];
   summary: string | undefined;
   transcript: string | undefined;
@@ -37,24 +37,33 @@ export function useVideoContent(dirName: string | undefined): VideoContent {
       console.log('=== Fetching content for directory:', dirName, ' ===');
       
       try {
+        // Try to fetch metadata.json first to determine content type
+        const metadataPath = `/api/download/${dirName}/metadata.json`;
+        const metadata = await fetchContent(metadataPath).catch(() => null);
+        
+        // If metadata.json exists, it's web content
+        const isWebContent = !!metadata;
+        
         const paths = {
           overview: `/api/download/${dirName}/overview.json`,
           summary: `/api/download/${dirName}/summary.txt`,
           transcript: `/api/download/${dirName}/transcript.txt`,
           chapters: `/api/download/${dirName}/chapters.json`,
           qa_pairs: `/api/download/${dirName}/qa_pairs.json`,
-          metadata: `/api/download/${dirName}/video_metadata.json`
+          // Use appropriate metadata file based on content type
+          metadata: isWebContent ? metadataPath : `/api/download/${dirName}/video_metadata.json`
         };
         
         console.log('Fetching from paths:', paths);
 
-        const [overview, summary, transcript, chapters, qa_pairs, metadata] = await Promise.all([
+        const [overview, summary, transcript, chapters, qa_pairs, videoMetadata] = await Promise.all([
           fetchContent(paths.overview).catch(() => null),
           fetchContent(paths.summary).catch(() => null),
           fetchContent(paths.transcript).catch(() => null),
           fetchContent(paths.chapters).catch(() => null),
           fetchContent(paths.qa_pairs).catch(() => null),
-          fetchContent(paths.metadata).catch(() => null)
+          // Only fetch video_metadata if it's not web content
+          isWebContent ? metadata : fetchContent(paths.metadata).catch(() => null)
         ]);
 
         console.log('=== Fetch results ===');
@@ -63,10 +72,10 @@ export function useVideoContent(dirName: string | undefined): VideoContent {
         console.log('Transcript:', transcript ? 'received' : 'missing');
         console.log('Chapters:', chapters ? 'received' : 'missing');
         console.log('Q&A Pairs:', qa_pairs ? 'received' : 'missing');
-        console.log('Metadata:', metadata ? 'received' : 'missing');
+        console.log('Metadata:', videoMetadata ? 'received' : 'missing');
 
         // Only set error if all requests failed
-        if (!overview && !summary && !transcript && !chapters && !qa_pairs && !metadata) {
+        if (!overview && !summary && !transcript && !chapters && !qa_pairs && !videoMetadata) {
           throw new Error('No content available');
         }
 
@@ -80,9 +89,9 @@ export function useVideoContent(dirName: string | undefined): VideoContent {
           transcript: transcript || undefined,
           chapters: chapters || undefined,
           qa_pairs: qa_pairs || undefined,
-          metadata: metadata ? {
-            title: metadata.title || '',
-            description: metadata.description || ''
+          metadata: videoMetadata ? {
+            title: videoMetadata.title || '',
+            description: videoMetadata.description || ''
           } : undefined,
           folder_path: `/api/download/${dirName}`,
           isLoading: false,

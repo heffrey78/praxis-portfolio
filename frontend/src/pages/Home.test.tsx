@@ -1,9 +1,9 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import Home from './Home';
-import { summarizeVideo, type TaskResponse } from '../utils/api';
+import { summarizeVideo } from '../utils/api';
 
 vi.mock('../utils/api', () => ({
   summarizeVideo: vi.fn(),
@@ -12,9 +12,8 @@ vi.mock('../utils/api', () => ({
 }));
 
 describe('Home Page', () => {
-  it('should show loading indicator and disable form while processing video', async () => {
-    // Given: A mocked video processing response
-    const user = userEvent.setup();
+  beforeEach(() => {
+    vi.clearAllMocks();
     vi.mocked(summarizeVideo).mockImplementation(async (_, __, onProgress) => {
       if (onProgress) onProgress(0.5);
       await new Promise(resolve => setTimeout(resolve, 100));
@@ -33,23 +32,71 @@ describe('Home Page', () => {
           screenshots_metadata: '/api/download/test_video/screenshots.json',
           overview_path: '/api/download/test_video/overview.json'
         }
-      } as TaskResponse;
+      };
     });
+  });
 
-    // When: We render the component and submit a URL
+  it('should show loading indicator and disable form while processing video', async () => {
+    const user = userEvent.setup();
     render(<MemoryRouter><Home /></MemoryRouter>);
     
-    const urlInput = screen.getByRole('textbox', { name: /audiovideo compression toolkit url/i });
+    const urlInput = screen.getByRole('textbox', { name: /enter youtube or webpage url/i });
     await user.type(urlInput, 'https://youtube.com/test');
     
     const submitButton = screen.getByRole('button', { name: /submit url/i });
     await user.click(submitButton);
+    
+    expect(screen.getByRole('progressbar')).toBeInTheDocument();
+    expect(urlInput).toBeDisabled();
+    expect(submitButton).toBeDisabled();
+  });
 
-    // Then: The loading state should be visible and form should be disabled
-    await waitFor(() => {
-      expect(screen.getByRole('progressbar')).toBeInTheDocument();
-      expect(submitButton).toBeDisabled();
-      expect(urlInput).toBeDisabled();
-    });
+  it('should show YouTube indicator for YouTube URLs', async () => {
+    const user = userEvent.setup();
+    render(<MemoryRouter><Home /></MemoryRouter>);
+    
+    const urlInput = screen.getByRole('textbox', { name: /enter youtube or webpage url/i });
+    await user.type(urlInput, 'https://youtube.com/watch?v=test');
+    
+    expect(screen.getByText('YouTube Video')).toBeInTheDocument();
+    expect(screen.getByText('Visual Analysis')).toBeInTheDocument();
+    expect(screen.getByLabelText('Whisper Model')).toBeInTheDocument();
+  });
+
+  it('should show web content indicator for web URLs', async () => {
+    const user = userEvent.setup();
+    render(<MemoryRouter><Home /></MemoryRouter>);
+    
+    const urlInput = screen.getByRole('textbox', { name: /enter youtube or webpage url/i });
+    await user.type(urlInput, 'https://example.com/article');
+    
+    expect(screen.getByText('Web Content')).toBeInTheDocument();
+    expect(screen.queryByText('Visual Analysis')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Whisper Model')).not.toBeInTheDocument();
+  });
+
+  it('should show invalid URL indicator for invalid URLs', async () => {
+    const user = userEvent.setup();
+    render(<MemoryRouter><Home /></MemoryRouter>);
+    
+    const urlInput = screen.getByRole('textbox', { name: /enter youtube or webpage url/i });
+    await user.type(urlInput, 'not-a-url');
+    
+    expect(screen.getByText('Invalid URL')).toBeInTheDocument();
+  });
+
+  it('should prevent submission of invalid URLs', async () => {
+    vi.clearAllMocks(); // Reset mocks specifically for this test
+    const user = userEvent.setup();
+    render(<MemoryRouter><Home /></MemoryRouter>);
+    
+    const urlInput = screen.getByRole('textbox', { name: /enter youtube or webpage url/i });
+    await user.type(urlInput, 'not-a-url');
+    
+    const submitButton = screen.getByRole('button', { name: /submit url/i });
+    await user.click(submitButton);
+    
+    expect(screen.getByText('Invalid URL provided')).toBeInTheDocument();
+    expect(vi.mocked(summarizeVideo)).not.toHaveBeenCalled();
   });
 }); 
