@@ -1,18 +1,19 @@
 import axios from 'axios';
-import type { ProcessingOptions } from '../types';
+import type { ProcessingOptions, URLType } from '../types';
 import { getApiUrl } from './env';
 
 const API_URL = getApiUrl();
 
 export interface TaskResult {
   name: string;
-  transcript_path: string;
-  summary_path: string;
-  chapters_path: string;
-  chapter_summaries_path: string;
+  transcript_path?: string;
+  summary_path?: string;
+  chapters_path?: string;
+  chapter_summaries_path?: string;
+  qa_pairs_path?: string;
   metadata_path?: string;
   screenshots_metadata?: string;
-  overview_path: string;
+  overview_path?: string;
 }
 
 export interface TaskResponse {
@@ -73,11 +74,12 @@ export async function summarizeVideo(
 ): Promise<TaskResponse> {
   try {
     const formData = new FormData();
-    formData.append('video_url', url);
+    formData.append('url', url);
     formData.append('options', JSON.stringify(options));
 
+    const endpoint = options.urlType === 'youtube' ? 'youtube/process' : 'scrape';
     const response = await axios.post<{ task_id: string }>(
-      `${API_URL}/api/youtube/process`,
+      `${API_URL}/api/${endpoint}`,
       formData
     );
 
@@ -85,7 +87,7 @@ export async function summarizeVideo(
     return pollTaskStatus(taskId, onProgress);
   } catch (error) {
     if (axios.isAxiosError(error)) {
-      throw new Error(error.response?.data?.error || 'Failed to process video');
+      throw new Error(error.response?.data?.error || `Failed to process ${options.urlType} content`);
     }
     throw error;
   }
