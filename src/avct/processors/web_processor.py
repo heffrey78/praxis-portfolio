@@ -42,16 +42,32 @@ class WebProcessor(BaseProcessor):
                     processing_options
                 )
                 
+                # Start with basic results
                 results = {
-                    'transcript_path': context.base.transcript_path,
-                    'metadata_path': context.base.metadata_path
+                    'name': os.path.basename(context.base.output_dir),
+                    'transcript_path': f"/api/download/{os.path.basename(context.base.output_dir)}/transcript.txt",
+                    'metadata_path': f"/api/download/{os.path.basename(context.base.output_dir)}/metadata.json"
                 }
-                results.update(summary_results)
+                
+                # Add optional results if they exist
+                if os.path.exists(os.path.join(context.base.output_dir, 'summary.txt')):
+                    results['summary_path'] = f"/api/download/{os.path.basename(context.base.output_dir)}/summary.txt"
+                
+                if os.path.exists(os.path.join(context.base.output_dir, 'chapters.json')):
+                    results['chapters_path'] = f"/api/download/{os.path.basename(context.base.output_dir)}/chapters.json"
+                
+                if os.path.exists(os.path.join(context.base.output_dir, 'qa_pairs.json')):
+                    results['qa_pairs_path'] = f"/api/download/{os.path.basename(context.base.output_dir)}/qa_pairs.json"
+                
+                if os.path.exists(os.path.join(context.base.output_dir, 'overview.json')):
+                    results['overview_path'] = f"/api/download/{os.path.basename(context.base.output_dir)}/overview.json"
+                
                 return results
             
             return {
-                'transcript_path': context.base.transcript_path,
-                'metadata_path': context.base.metadata_path
+                'name': os.path.basename(context.base.output_dir),
+                'transcript_path': f"/api/download/{os.path.basename(context.base.output_dir)}/transcript.txt",
+                'metadata_path': f"/api/download/{os.path.basename(context.base.output_dir)}/metadata.json"
             }
             
         except Exception as e:

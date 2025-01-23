@@ -1411,175 +1411,102 @@ class ContentSummarizer:
         
         logger.info(f"ContentSummarizer initialized with {context_type} pipeline stages")
 
-    def process_with_options(self, 
-                           transcript_path: Optional[str],
-                           chapters_path: Optional[str],
-                           output_dir: str,
-                           options: ProcessingOptions,
-                           learning_style: Optional[Any] = None) -> Dict[str, str]:
-        """Process content with given options."""
-        results = {}
-        qa_pairs_path = Path(output_dir) / 'qa_pairs.json'
-        summary_path = Path(output_dir) / 'summary.txt'
-        chapters_json_path = Path(output_dir) / 'chapters.json'
-        chapter_summaries_path = Path(output_dir) / 'chapter_summaries.json'
-        overview_path = Path(output_dir) / 'overview.json'
-
-        # Initialize context
-        context = PipelineContext(output_dir=output_dir, transcript_path=transcript_path, chapters_path=chapters_path)
-
+    def process_with_options(self, transcript_path: str, chapters_path: Optional[str], output_dir: str, options: ProcessingOptions) -> Dict[str, str]:
+        """Process content with specified options."""
+        logger.info(f"=== Starting Content Summarizer with options ===")
+        logger.info(f"Transcript path: {transcript_path}")
+        logger.info(f"Chapters path: {chapters_path}")
+        logger.info(f"Output dir: {output_dir}")
+        logger.info(f"Options: {vars(options)}")
+        
         try:
-            # Load transcript first if needed for any operation
-            if transcript_path:
-                logger.info("Loading transcript...")
-                transcript_loader = TranscriptLoader()
-                if transcript_loader.validate_dependencies(context):
-                    context = transcript_loader.process(context)
-                    logger.info(f"Transcript loaded successfully with {len(context.transcript)} characters")
-                else:
-                    logger.error("Failed to load transcript")
-                    return results
-
-            # Process transcript summary if requested
-            if options.transcript_summary and transcript_path:
-                if not summary_path.exists() or options.overwrite:
-                    logger.info("=== Processing Transcript Summary ===")
-                    logger.info("Starting transcript summarization...")
-                    for stage in self.stages['transcript']:
-                        if isinstance(stage, TranscriptSummarizer):
-                            if stage.validate_dependencies(context):
-                                context = stage.process(context)
-                                logger.info("Transcript summary completed")
-                                # Save summary
-                                with open(summary_path, 'w') as f:
-                                    f.write(context.summary)
-                                results['summary_path'] = str(summary_path)
-                else:
-                    logger.info("SKIPPING: Transcript summary already exists and overwrite is disabled")
-                    results['summary_path'] = str(summary_path)
+            # Create context with transcript path
+            context = PipelineContext(
+                output_dir=output_dir,
+                transcript_path=transcript_path,
+                chapters_path=chapters_path
+            )
             
-            # Process chapter detection if requested or needed for Q&A generation
-            if (options.chapters or options.qa_generation) and transcript_path:
-                if not chapters_json_path.exists() or options.overwrite:
-                    logger.info("=== Processing Chapter Detection ===")
-                    logger.info("Starting chapter detection...")
-                    
-                    # Run chapter detection
-                    for stage in self.stages['chapter_detection']:
-                        if isinstance(stage, WebChapterDetector):
-                            if stage.validate_dependencies(context):
-                                context = stage.process(context)
-                                logger.info("Chapter detection completed")
-                                if context.chapters:
-                                    # Save chapters
-                                    with open(chapters_json_path, 'w') as f:
-                                        json.dump(context.chapters, f, indent=2)
-                                    results['chapters_path'] = str(chapters_json_path)
-                                    logger.info(f"Saved {len(context.chapters)} chapters to {chapters_json_path}")
-                                else:
-                                    logger.warning("No chapters were detected")
-                                    if options.qa_generation:
-                                        logger.error("Cannot generate Q&A pairs without chapters")
-                                        return results
-                else:
-                    logger.info("SKIPPING: Chapters already exist and overwrite is disabled")
-                    results['chapters_path'] = str(chapters_json_path)
-
-            # Process chapter summaries and Q&A if requested and we have chapters
-            if options.chapter_summary or options.qa_generation:
-                # First ensure we have chapters loaded
-                if not context.chapters:
-                    if chapters_json_path.exists():
-                        try:
-                            with open(chapters_json_path, 'r') as f:
-                                context.chapters = json.load(f)
-                            logger.info(f"Loaded {len(context.chapters)} existing chapters")
-                        except Exception as e:
-                            logger.error(f"Failed to load chapters: {str(e)}")
-                            return results
-                    else:
-                        logger.error("No chapters available for processing - chapters must be generated first")
-                        return results
-
-                # Process chapter summaries if requested
-                if options.chapter_summary:
-                    if not chapter_summaries_path.exists() or options.overwrite:
-                        logger.info("=== Processing Chapter Summaries ===")
-                        logger.info("Starting chapter processing...")
+            # Load transcript content
+            if os.path.exists(transcript_path):
+                with open(transcript_path, 'r') as f:
+                    context.transcript = f.read()
+                logger.info(f"Loaded transcript with {len(context.transcript)} characters")
+            
+            # Run appropriate stages based on options
+            if options.transcript:
+                for stage in self.stages['transcript']:
+                    if stage.validate_dependencies(context):
+                        logger.info(f"Running stage: {stage.__class__.__name__}")
+                        context = stage.process(context)
                         
-                        # Initialize chapter_summaries list if not present
-                        if not context.chapter_summaries:
-                            context.chapter_summaries = []
-                            
-                        # Process chapter summaries
-                        for stage in self.stages['chapters']:
-                            if isinstance(stage, ChapterSummarizer):
-                                if stage.validate_dependencies(context):
-                                    context = stage.process(context)
-                                    logger.info("Chapter summaries completed")
-                                    # Save chapter summaries
-                                    with open(chapter_summaries_path, 'w') as f:
-                                        json.dump(context.chapter_summaries, f, indent=2)
-                                    results['chapter_summaries_path'] = str(chapter_summaries_path)
-                    else:
-                        logger.info("SKIPPING: Chapter summaries already exist and overwrite is disabled")
-                        results['chapter_summaries_path'] = str(chapter_summaries_path)
-
-                # Process Q&A generation if requested
-                if options.qa_generation:
-                    if not qa_pairs_path.exists() or options.overwrite:
-                        logger.info("=== Processing Q&A Generation ===")
-                        logger.info("Starting Q&A generation...")
+            if options.chapters:
+                for stage in self.stages['chapter_detection']:
+                    if stage.validate_dependencies(context):
+                        logger.info(f"Running stage: {stage.__class__.__name__}")
+                        context = stage.process(context)
                         
-                        # Initialize qa_pairs list if not present
-                        if not context.qa_pairs:
-                            context.qa_pairs = []
+                if context.chapters:
+                    for stage in self.stages['chapters']:
+                        if stage.validate_dependencies(context):
+                            logger.info(f"Running stage: {stage.__class__.__name__}")
+                            context = stage.process(context)
                             
-                        # Process Q&A generation
-                        for stage in self.stages['qa']:
-                            if isinstance(stage, QAGenerator):
-                                try:
-                                    if stage.validate_dependencies(context):
-                                        context = stage.process(context)
-                                        logger.info("Q&A generation completed")
-                                        # Save Q&A pairs
-                                        if context.qa_pairs:
-                                            with open(qa_pairs_path, 'w') as f:
-                                                json.dump(context.qa_pairs, f, indent=2)
-                                            results['qa_pairs_path'] = str(qa_pairs_path)
-                                            logger.info(f"Saved {len(context.qa_pairs)} Q&A pairs to {qa_pairs_path}")
-                                except Exception as e:
-                                    logger.error(f"Failed to generate Q&A pairs: {str(e)}")
-                    else:
-                        logger.info("SKIPPING: Q&A pairs already exist and overwrite is disabled")
-                        results['qa_pairs_path'] = str(qa_pairs_path)
-
-            # Process overview if requested
-            if options.overview and transcript_path:
-                if not overview_path.exists() or options.overwrite:
-                    logger.info("=== Processing Overview ===")
-                    logger.info("Starting overview generation...")
-                    
-                    # Run overview generation
-                    for stage in self.stages['overview']:
-                        if isinstance(stage, OverviewGenerator):
-                            if stage.validate_dependencies(context):
-                                context = stage.process(context)
-                                logger.info("Overview generation completed")
-                                if context.overview:
-                                    # Save overview
-                                    with open(overview_path, 'w') as f:
-                                        json.dump(context.overview, f, indent=2)
-                                    results['overview_path'] = str(overview_path)
-                                    logger.info(f"Saved overview to {overview_path}")
-                                else:
-                                    logger.warning("No overview was generated")
-                else:
-                    logger.info("SKIPPING: Overview already exists and overwrite is disabled")
-                    results['overview_path'] = str(overview_path)
-
-            logger.info("=== Content Processing Complete ===")
-            logger.info(f"Final results: {results}")
+            if options.qa_generation:
+                for stage in self.stages['qa']:
+                    if stage.validate_dependencies(context):
+                        logger.info(f"Running stage: {stage.__class__.__name__}")
+                        context = stage.process(context)
+                        
+            if options.overview:
+                for stage in self.stages['overview']:
+                    if stage.validate_dependencies(context):
+                        logger.info(f"Running stage: {stage.__class__.__name__}")
+                        context = stage.process(context)
+                        
+            # Save results
+            results = {}
+            
+            # Save summary if generated
+            if context.summary:
+                summary_path = os.path.join(output_dir, 'summary.txt')
+                with open(summary_path, 'w') as f:
+                    f.write(context.summary)
+                results['summary_path'] = summary_path
+                logger.info(f"Saved summary to {summary_path}")
+                
+            # Save chapters if generated
+            if context.chapters:
+                chapters_path = os.path.join(output_dir, 'chapters.json')
+                with open(chapters_path, 'w') as f:
+                    json.dump(context.chapters, f, indent=2)
+                results['chapters_path'] = chapters_path
+                logger.info(f"Saved chapters to {chapters_path}")
+                
+            # Save chapter summaries if generated
+            if context.chapter_summaries:
+                summaries_path = os.path.join(output_dir, 'chapter_summaries.json')
+                with open(summaries_path, 'w') as f:
+                    json.dump(context.chapter_summaries, f, indent=2)
+                results['chapter_summaries_path'] = summaries_path
+                logger.info(f"Saved chapter summaries to {summaries_path}")
+                
+            # Save QA pairs if generated
+            if context.qa_pairs:
+                qa_path = os.path.join(output_dir, 'qa_pairs.json')
+                with open(qa_path, 'w') as f:
+                    json.dump(context.qa_pairs, f, indent=2)
+                results['qa_pairs_path'] = qa_path
+                logger.info(f"Saved QA pairs to {qa_path}")
+                
+            # Save overview if generated
+            if context.overview:
+                overview_path = os.path.join(output_dir, 'overview.json')
+                with open(overview_path, 'w') as f:
+                    json.dump(context.overview, f, indent=2)
+                results['overview_path'] = overview_path
+                logger.info(f"Saved overview to {overview_path}")
+                
             return results
             
         except Exception as e:
