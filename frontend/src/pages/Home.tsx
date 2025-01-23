@@ -1,9 +1,11 @@
 import { useState } from 'react';
-import { TextField, Button, CircularProgress, Typography } from '@mui/material';
+import { TextField, Button, CircularProgress, Typography, InputAdornment } from '@mui/material';
 import { summarizeVideo } from '../utils/api';
 import ProcessingOptions from '../components/ProcessingOptions';
+import URLTypeIndicator from '../components/URLTypeIndicator';
 import { useNavigate } from 'react-router-dom';
-import type { ProcessingOptions as ProcessingOptionsType } from '../types';
+import type { ProcessingOptions as ProcessingOptionsType, URLType } from '../types';
+import { detectURLType } from '../utils/urlUtils';
 
 interface UIOptions {
   [key: string]: boolean;
@@ -14,6 +16,7 @@ export default function Home() {
   const [loading, setLoading] = useState(false);
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [urlType, setUrlType] = useState<URLType>('youtube');
   const [uiOptions, setUiOptions] = useState<UIOptions>({
     transcriptSummary: true,
     chapters: true,
@@ -38,7 +41,11 @@ export default function Home() {
   };
 
   const handleUrlChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setUrl(e.target.value);
+    const newUrl = e.target.value;
+    setUrl(newUrl);
+    if (newUrl) {
+      setUrlType(detectURLType(newUrl));
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -50,7 +57,13 @@ export default function Home() {
     setProgress(0);
 
     try {
+      const urlType = detectURLType(url);
+      if (urlType === 'invalid') {
+        throw new Error('Invalid URL provided');
+      }
+
       const options: ProcessingOptionsType = {
+        urlType,
         transcriptSummary: uiOptions.transcriptSummary,
         chapters: uiOptions.chapters,
         chapterSummary: uiOptions.chapterSummary,
@@ -104,12 +117,20 @@ export default function Home() {
         <form onSubmit={handleSubmit} className="space-y-6">
           <TextField
             fullWidth
-            label="AudioVideo Compression Toolkit URL"
+            label="Enter YouTube or webpage URL"
+            placeholder="https://youtube.com/watch?v=... or https://example.com/article"
             value={url}
             onChange={handleUrlChange}
             error={!!error}
-            helperText={error}
+            helperText={error || ''}
             disabled={loading}
+            InputProps={{
+              endAdornment: url && (
+                <InputAdornment position="end">
+                  <URLTypeIndicator type={urlType} />
+                </InputAdornment>
+              )
+            }}
           />
 
           <ProcessingOptions
@@ -119,6 +140,7 @@ export default function Home() {
             onWhisperModelChange={setWhisperModel}
             languageModel={languageModel}
             onLanguageModelChange={setLanguageModel}
+            urlType={urlType}
           />
 
           <div className="space-y-4">

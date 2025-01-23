@@ -26,8 +26,9 @@ class ContentProcessor(ABC):
 class BaseProcessor:
     """Base class for video and audio processors."""
     
-    def __init__(self, openai_api_key: str):
+    def __init__(self, openai_api_key: Optional[str] = None, model: str = 'gpt-4o'):
         self.openai_api_key = openai_api_key
+        self.model = model
         self.logger = logging.getLogger(self.__class__.__name__)
 
     def _validate_options(self, options: ProcessingOptions) -> None:

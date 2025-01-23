@@ -159,78 +159,56 @@ class AudioTranscriber(PipelineStage):
         # Check if transcript already exists
         transcript_path = context.output_dir / 'transcript.txt'
         if transcript_path.exists() and not context.options.overwrite:
-            logger.info(f"SKIPPING TRANSCRIPTION: Found existing transcript at {transcript_path}")
+            self.logger.info(f"SKIPPING TRANSCRIPTION: Found existing transcript at {transcript_path}")
             return False
-        logger.info("TRANSCRIPTION NEEDED: No existing transcript or overwrite enabled")
+        self.logger.info("TRANSCRIPTION NEEDED: No existing transcript or overwrite enabled")
         return context.audio_path is not None and context.audio_path.exists()
 
     def process(self, context: AudioPipelineContext) -> AudioPipelineContext:
         self.log_stage_start()
         try:
-            # Check if transcript already exists
-            transcript_path = context.output_dir / 'transcript.txt'
-            if transcript_path.exists() and not context.options.overwrite:
-                logger.info(f"SKIPPING TRANSCRIPTION: Using existing transcript from {transcript_path}")
-                return context
-
-            logger.info("STARTING TRANSCRIPTION: No existing transcript found or overwrite enabled")
-            audio_file = str(context.audio_path)
-            logger.info(f"Transcribing audio file: {audio_file}")
-            
-            # Verify file exists and is readable
-            if not os.path.exists(audio_file):
-                raise FileNotFoundError(f"Audio file not found: {audio_file}")
-            
-            if not os.access(audio_file, os.R_OK):
-                raise PermissionError(f"No read permission for audio file: {audio_file}")
-                
-            # Get file size
-            file_size = os.path.getsize(audio_file)
-            logger.debug(f"Audio file size: {file_size} bytes")
-            
-            if file_size == 0:
-                raise ValueError(f"Audio file is empty: {audio_file}")
-            
-            # Copy file to temp location to prevent file lock issues
-            with tempfile.TemporaryDirectory() as temp_dir:
-                temp_audio = os.path.join(temp_dir, os.path.basename(audio_file))
-                logger.debug(f"Copying audio file to temp location: {temp_audio}")
-                with open(audio_file, 'rb') as src, open(temp_audio, 'wb') as dst:
-                    dst.write(src.read())
-                
-                # Attempt transcription
-                result = context.model.transcribe(
-                    temp_audio,
-                    word_timestamps=True
-                )
+            # Get transcript from audio file
+            result = context.model.transcribe(
+                str(context.audio_path),
+                word_timestamps=True
+            )
             
             if not result or 'segments' not in result:
                 raise RuntimeError("Transcription failed: No segments in result")
                 
             context.transcript_segments = result["segments"]
-            logger.info("Successfully transcribed audio")
-            logger.debug(f"Number of segments: {len(context.transcript_segments)}")
+            self.logger.info("Successfully transcribed audio")
+            self.logger.debug(f"Number of segments: {len(context.transcript_segments)}")
             
             # Save transcript
             transcript_path = context.output_dir / 'transcript.txt'
             with open(transcript_path, 'w') as f:
                 for segment in context.transcript_segments:
-                    f.write(f"[{timedelta(seconds=segment['start'])}] {segment['text']}\n")
+                    timestamp = str(timedelta(seconds=segment['start']))
+                    if '.' not in timestamp:
+                        timestamp += '.000000'
+                    else:
+                        ts, ms = timestamp.split('.')
+                        timestamp = f"{ts}.{ms.ljust(6, '0')}"
+                    f.write(f"[{timestamp}] {segment['text']}\n")
             
             self.log_stage_complete()
             return context
             
         except Exception as e:
-            logger.exception("Audio transcription failed")
+            self.logger.exception("Audio transcription failed")
             raise
 
 class AudioExtractor(ContentExtractor):
     """Manages the audio processing pipeline while maintaining ContentExtractor compatibility."""
     
     def __init__(self, whisper_model: str = "tiny", segment_duration: int = 300, ai_client: AIClient = None):
+        super().__init__()
         self.whisper_model = whisper_model
         self.segment_duration = segment_duration
         self.ai_client = ai_client
+        self._whisper_model = None
+        self.logger = logging.getLogger(__name__)
         
         # Define pipeline stages
         self.stages = [
@@ -238,6 +216,19 @@ class AudioExtractor(ContentExtractor):
             AudioTranscriber()
         ]
     
+    @property
+    def model(self):
+        """Lazy loading of Whisper model."""
+        if self._whisper_model is None:
+            try:
+                self.logger.info(f"Loading Whisper model: {self.whisper_model}")
+                self._whisper_model = whisper.load_model(self.whisper_model)
+                self.logger.info(f"Successfully loaded Whisper model: {self.whisper_model}")
+            except Exception as e:
+                self.logger.exception(f"Failed to load Whisper model '{self.whisper_model}': {str(e)}")
+                raise RuntimeError(f"Failed to initialize Whisper model: {str(e)}")
+        return self._whisper_model
+
     def _run_pipeline_stages(self, stages: List[PipelineStage], context: AudioPipelineContext) -> AudioPipelineContext:
         """Run specified pipeline stages."""
         for stage in stages:
@@ -245,63 +236,234 @@ class AudioExtractor(ContentExtractor):
                 context = stage.process(context)
             else:
                 msg = f"Dependencies not met for {stage.__class__.__name__}"
-                logger.error(msg)
+                self.logger.error(msg)
                 raise RuntimeError(msg)
         return context
-    
-    def process_with_options(self, source: str, output_dir: str, options: ProcessingOptions, is_video: bool = True) -> Dict[str, Any]:
-        """Process audio with specified options."""
+
+    def _format_timestamp(self, seconds: float) -> str:
+        """Format timestamp with consistent microsecond padding."""
+        timestamp = str(timedelta(seconds=seconds))
+        if '.' not in timestamp:
+            timestamp += '.000000'
+        else:
+            ts, ms = timestamp.split('.')
+            timestamp = f"{ts}.{ms.ljust(6, '0')}"
+        return f"[{timestamp}]"
+
+    def _parse_timestamp(self, timestamp: str) -> float:
+        """Convert timestamp string to seconds."""
         try:
-            results = {}
-            logger.info("=== Starting Audio Processing Pipeline ===")
-            logger.info(f"Source: {source}")
-            logger.info(f"Output directory: {output_dir}")
-            logger.info(f"Is video: {is_video}")
-            logger.info(f"Overwrite enabled: {options.overwrite}")
+            # Remove brackets if present
+            timestamp = timestamp.strip('[]')
             
-            # Initialize context
-            context = AudioPipelineContext(
-                source=source,
-                output_dir=Path(output_dir),
-                is_video=is_video,
-                whisper_model_name=self.whisper_model,
-                segment_duration=self.segment_duration,
-                ai_client=self.ai_client,
-                options=options
+            # Split into time and microseconds
+            if '.' in timestamp:
+                time_part, _ = timestamp.split('.')
+            else:
+                time_part = timestamp
+            
+            # Split time into hours, minutes, seconds
+            hours, minutes, seconds = map(float, time_part.split(':'))
+            
+            # Convert to total seconds
+            return hours * 3600 + minutes * 60 + seconds
+            
+        except Exception as e:
+            self.logger.error(f"Failed to parse timestamp {timestamp}: {str(e)}")
+            raise
+
+    def _transcribe_audio_file(self, audio_path: str) -> Dict[str, Any]:
+        """Core audio transcription functionality using Whisper."""
+        self.logger.info(f"Starting transcription of {audio_path}")
+        
+        try:
+            # Transcribe audio
+            self.logger.info("Starting Whisper transcription...")
+            result = self.model.transcribe(
+                audio_path,
+                word_timestamps=True
             )
             
-            # Check for existing transcript
-            transcript_path = Path(output_dir) / 'transcript.txt'
-            if transcript_path.exists():
-                logger.info(f"Found existing transcript at {transcript_path}")
-                if not options.overwrite:
-                    logger.info("Using existing transcript (overwrite=False)")
-                    results['transcript_path'] = str(transcript_path)
-                else:
-                    logger.info("Overwrite enabled - will recreate transcript")
-            else:
-                logger.info("No existing transcript found - will create new one")
+            if not result or 'segments' not in result:
+                raise RuntimeError("Transcription failed: No segments in result")
             
-            logger.info("=== Checking Pipeline Stages ===")
-            # Run pipeline stages based on options
-            if options.mp3_download:
-                logger.info("MP3 download requested")
-                context = self._run_pipeline_stages([AudioDownloader()], context)
-                results['audio_path'] = str(context.audio_path)
-            else:
-                # Always run AudioDownloader for metadata even if mp3_download is False
-                context = self._run_pipeline_stages([AudioDownloader()], context)
+            self.logger.info(f"Successfully transcribed audio with {len(result['segments'])} segments")
+            return result
             
-            if options.transcript and (not transcript_path.exists() or options.overwrite):
-                logger.info("Transcript requested and needs to be created")
-                # Run full pipeline if we haven't downloaded audio yet
-                if not context.audio_path:
-                    context = self._run_pipeline_stages([AudioDownloader()], context)
-                context = self._run_pipeline_stages([AudioTranscriber()], context)
-                results['transcript_path'] = str(transcript_path)
+        except Exception as e:
+            self.logger.error(f"Audio transcription failed: {str(e)}")
+            raise
+
+    def _format_transcript(self, segments: List[Dict[str, Any]]) -> str:
+        """Format transcript segments with timestamps."""
+        transcript_lines = []
+        for segment in segments:
+            timestamp = self._format_timestamp(segment['start'])
+            transcript_lines.append(f"{timestamp} {segment['text']}")
+        return '\n'.join(transcript_lines)
+
+    def _transcribe_audio(self, audio_path: str) -> str:
+        """Public method for audio transcription."""
+        result = self._transcribe_audio_file(audio_path)
+        return self._format_transcript(result["segments"])
+
+    def _get_video_metadata(self, video_url: str) -> Dict[str, Any]:
+        """Extract metadata from video URL."""
+        self.logger.info(f"Extracting metadata from {video_url}")
+        
+        try:
+            # Configure yt-dlp options for metadata extraction
+            ydl_opts = {
+                'quiet': True,
+                'no_warnings': True,
+                'extract_flat': True
+            }
+            
+            # Extract metadata
+            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                info = ydl.extract_info(video_url, download=False)
+            
+            # Extract relevant fields
+            metadata = {
+                'title': info.get('title'),
+                'description': info.get('description'),
+                'duration': info.get('duration'),
+                'view_count': info.get('view_count'),
+                'like_count': info.get('like_count'),
+                'channel': info.get('channel'),
+                'channel_id': info.get('channel_id'),
+                'upload_date': info.get('upload_date'),
+                'tags': info.get('tags', []),
+                'categories': info.get('categories', []),
+                'thumbnail': info.get('thumbnail'),
+                'webpage_url': info.get('webpage_url')
+            }
+            
+            self.logger.info(f"Successfully extracted metadata for video: {metadata['title']}")
+            return metadata
+            
+        except Exception as e:
+            self.logger.error(f"Failed to extract video metadata: {str(e)}")
+            raise
+
+    def _download_audio(self, video_url: str, output_dir: str) -> str:
+        """Download audio from video URL."""
+        self.logger.info(f"Downloading audio from {video_url}")
+        
+        try:
+            # Configure yt-dlp options
+            ydl_opts = {
+                'format': 'bestaudio/best',
+                'postprocessors': [{
+                    'key': 'FFmpegExtractAudio',
+                    'preferredcodec': 'mp3',
+                    'preferredquality': '192',
+                }],
+                'paths': {
+                    'home': output_dir
+                },
+                'outtmpl': {
+                    'default': 'audio.%(ext)s'
+                },
+                'quiet': True,
+                'no_warnings': True
+            }
+            
+            # Download audio
+            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                ydl.download([video_url])
+            
+            audio_path = os.path.join(output_dir, 'audio.mp3')
+            if not os.path.exists(audio_path):
+                raise RuntimeError("Audio file not found after download")
+            
+            self.logger.info(f"Successfully downloaded audio to {audio_path}")
+            return audio_path
+            
+        except Exception as e:
+            self.logger.error(f"Failed to download audio: {str(e)}")
+            raise
+
+    def process_with_options(self, video_url: str, output_dir: str, options: ProcessingOptions) -> Dict[str, str]:
+        """Process audio with specified options."""
+        self.logger.info(f"=== Starting Audio Extractor with options ===")
+        self.logger.info(f"Video URL: {video_url}")
+        self.logger.info(f"Output directory: {output_dir}")
+        self.logger.info(f"Options: {vars(options)}")
+        
+        results = {}
+        try:
+            # Create output directory if it doesn't exist
+            os.makedirs(output_dir, exist_ok=True)
+            
+            # Process metadata first
+            metadata_path = os.path.join(output_dir, 'video_metadata.json')
+            if not os.path.exists(metadata_path) or options.overwrite:
+                self.logger.info("=== Processing Video Metadata ===")
+                metadata = self._get_video_metadata(video_url)
+                with open(metadata_path, 'w') as f:
+                    json.dump(metadata, f, indent=2)
+                results['metadata_path'] = metadata_path
+                self.logger.info(f"Saved metadata to {metadata_path}")
+            else:
+                self.logger.info("Using existing metadata")
+                results['metadata_path'] = metadata_path
+            
+            # Download audio if needed
+            audio_path = os.path.join(output_dir, 'audio.mp3')
+            if options.mp3_download and (not os.path.exists(audio_path) or options.overwrite):
+                self.logger.info("=== Downloading Audio ===")
+                audio_path = self._download_audio(video_url, output_dir)
+                self.logger.info(f"Downloaded audio to {audio_path}")
+            
+            # Process transcript if needed
+            transcript_path = os.path.join(output_dir, 'transcript.txt')
+            if options.transcript and (not os.path.exists(transcript_path) or options.overwrite):
+                self.logger.info("=== Processing Transcript ===")
+                self.logger.info("TRANSCRIPTION NEEDED: No existing transcript or overwrite enabled")
+                
+                # Check if we have audio file
+                if not os.path.exists(audio_path):
+                    self.logger.info("Downloading audio for transcription...")
+                    audio_path = self._download_audio(video_url, output_dir)
+                
+                # Generate transcript
+                result = self._transcribe_audio_file(audio_path)
+                transcript = self._format_transcript(result["segments"])
+                
+                # Save transcript
+                with open(transcript_path, 'w') as f:
+                    f.write(transcript)
+                results['transcript_path'] = transcript_path
+                self.logger.info(f"Saved transcript to {transcript_path}")
+                
+                # Generate chapters if requested
+                if options.chapters:
+                    self.logger.info("=== Processing Chapters ===")
+                    chapters_path = os.path.join(output_dir, 'chapters.json')
+                    if not os.path.exists(chapters_path) or options.overwrite:
+                        self.logger.info("Generating chapters from transcript...")
+                        try:
+                            chapters = self._generate_chapters(transcript)
+                            if chapters:
+                                with open(chapters_path, 'w') as f:
+                                    json.dump(chapters, f, indent=2)
+                                results['chapters_path'] = chapters_path
+                                self.logger.info(f"Saved {len(chapters)} chapters to {chapters_path}")
+                            else:
+                                self.logger.error("No chapters were generated")
+                        except Exception as e:
+                            self.logger.error(f"Failed to generate chapters: {str(e)}")
+                    else:
+                        self.logger.info("Using existing chapters")
+                        results['chapters_path'] = chapters_path
+            else:
+                self.logger.info("Using existing transcript")
+                if os.path.exists(transcript_path):
+                    results['transcript_path'] = transcript_path
             
             return results
             
         except Exception as e:
-            logger.exception("Audio processing failed")
+            self.logger.error(f"Audio processing failed: {str(e)}")
             raise

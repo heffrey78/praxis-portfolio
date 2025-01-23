@@ -11,53 +11,11 @@ from avct.core.ai_client import AIClient
 from avct.core.processing_options import ProcessingOptions
 from avct.core.video_segment import VideoSegment
 from avct.core.analysis_types import AnalysisTypes
+from avct.core.pipeline import PipelineContext, PipelineStage
 from pathlib import Path
 import asyncio
 
 logger = logging.getLogger(__name__)
-
-@dataclass
-class PipelineContext:
-    """Holds state and data passed between pipeline stages."""
-    output_dir: str
-    transcript_path: Optional[str] = None
-    chapters_path: Optional[str] = None
-    transcript: Optional[str] = None
-    chapters: List[Dict[str, Any]] = None
-    encoding: Optional[Any] = None
-    summary: Optional[str] = None
-    chapter_summaries: List[Dict[str, Any]] = None
-    overview: Optional[Dict[str, Any]] = None
-    qa_pairs: List[Dict[str, Any]] = None
-    
-    def __post_init__(self):
-        """Initialize lists."""
-        if self.chapters is None:
-            self.chapters = []
-        if self.chapter_summaries is None:
-            self.chapter_summaries = []
-        if self.qa_pairs is None:
-            self.qa_pairs = []
-
-class PipelineStage(ABC):
-    """Abstract base class for pipeline stages."""
-    
-    @abstractmethod
-    def process(self, context: PipelineContext) -> PipelineContext:
-        """Process the current stage and update context."""
-        pass
-
-    def validate_dependencies(self, context: PipelineContext) -> bool:
-        """Validate that required dependencies are present in context."""
-        return True
-
-    def log_stage_start(self):
-        """Log stage start with stage name."""
-        logger.info(f"Starting {self.__class__.__name__}")
-
-    def log_stage_complete(self):
-        """Log stage completion with stage name."""
-        logger.info(f"Completed {self.__class__.__name__}")
 
 class TokenCounter:
     """Handles token counting operations."""
@@ -176,6 +134,158 @@ class ChapterLoader(PipelineStage):
             
         except Exception as e:
             logger.exception("Failed to load chapters")
+            raise
+
+class WebChapterDetector(PipelineStage):
+    """Detects logical chapters in web content."""
+    
+    def __init__(self, ai_client: AIClient):
+        self.ai_client = ai_client
+        self.token_counter = TokenCounter(ai_client)
+    
+    def validate_dependencies(self, context: PipelineContext) -> bool:
+        has_transcript = context.transcript is not None and len(context.transcript.strip()) > 0
+        logger.info(f"WebChapterDetector dependencies check - has_transcript: {has_transcript}, transcript length: {len(context.transcript) if context.transcript else 0}")
+        return has_transcript
+    
+    def process(self, context: PipelineContext) -> PipelineContext:
+        self.log_stage_start()
+        try:
+            # Check if we already have chapters from WebExtractor
+            if context.chapters and len(context.chapters) > 0:
+                logger.info(f"Using {len(context.chapters)} existing chapters from WebExtractor")
+                self.log_stage_complete()
+                return context
+                
+            # Split transcript into chunks for processing, using smaller chunks like ChapterDetector
+            chunks = self.token_counter.split_text(context.transcript, max_tokens=4000)
+            all_chapters = []
+            
+            for i, chunk in enumerate(chunks):
+                try:
+                    prompt = f"""You are a precise and knowledgeable assistant specializing in detecting logical breaks and transitions in content.
+
+Your task is to analyze this text segment and identify logical sections or chapters.
+The text may contain markdown formatting which should be preserved.
+
+Focus on detecting:
+1. Major topic transitions and natural breaks
+2. Section headings or topic changes
+3. Distinct content areas
+4. Natural thematic groupings
+5. Hierarchical content structure
+
+You MUST return a JSON object with a "chapters" key containing an array of chapter objects.
+Each chapter object MUST have:
+1. "title": clear, concise chapter title (max 50 chars)
+2. "text": the full text content of the chapter
+3. "summary": brief chapter summary (1-2 sentences)
+
+Example format:
+{{
+    "chapters": [
+        {{
+            "title": "Introduction",
+            "text": "The content of this section...",
+            "summary": "Brief overview of the main concepts"
+        }}
+    ]
+}}
+
+Important:
+- Preserve any markdown formatting in the text
+- Each chapter should be a meaningful, self-contained segment
+- Chapter titles should be descriptive but concise
+- Look for clear topic transitions
+- If unsure about a transition, don't create a chapter break
+
+Here is the text to analyze{' (part ' + str(i+1) + '/' + str(len(chunks)) + ')' if len(chunks) > 1 else ''}:
+
+{chunk}"""
+
+                    response = self.ai_client.chat(
+                        messages=[
+                            {"role": "system", "content": "You are a precise and knowledgeable assistant specializing in detecting logical breaks and transitions in content. You MUST return ONLY valid JSON with NO additional text."},
+                            {"role": "user", "content": prompt}
+                        ],
+                        temperature=0.3,
+                        response_format={"type": "json_object"}
+                    )
+                    
+                    if not response or "content" not in response:
+                        continue
+                        
+                    # Parse the response
+                    try:
+                        chapters = json.loads(response["content"])
+                        # Handle both array and object responses
+                        if isinstance(chapters, dict):
+                            if "chapters" in chapters:
+                                chapters = chapters["chapters"]
+                            elif "sections" in chapters:
+                                chapters = chapters["sections"]
+                            else:
+                                # Try to find any array in the response
+                                for key, value in chapters.items():
+                                    if isinstance(value, list):
+                                        chapters = value
+                                        break
+                        if not isinstance(chapters, list):
+                            logger.warning(f"Expected list or dict with chapters but got {type(chapters)}")
+                            continue
+                    except json.JSONDecodeError:
+                        logger.warning(f"Failed to parse AI response as JSON for chunk {i+1}")
+                        continue
+                    
+                    # Validate chapters format
+                    valid_chapters = []
+                    for chapter in chapters:
+                        if not isinstance(chapter, dict):
+                            continue
+                        if not all(key in chapter for key in ["title", "text", "summary"]):
+                            logger.warning(f"Chapter missing required fields: {chapter}")
+                            continue
+                        valid_chapters.append(chapter)
+                    
+                    all_chapters.extend(valid_chapters)
+                    logger.info(f"Detected {len(valid_chapters)} chapters in chunk {i+1}")
+                    
+                except Exception as e:
+                    logger.warning(f"Failed to process chunk {i}: {str(e)}")
+                    continue
+
+            # Process all detected chapters
+            if not all_chapters:
+                logger.warning("No chapters were detected")
+                return context
+
+            # For web content, we assign sequential numbers as identifiers
+            # and ensure chapters have consistent structure
+            processed_chapters = []
+            for i, chapter in enumerate(all_chapters):
+                processed_chapter = {
+                    "id": i + 1,
+                    "title": chapter["title"],
+                    "text": chapter["text"],
+                    "summary": chapter["summary"]
+                }
+                processed_chapters.append(processed_chapter)
+                
+            context.chapters = processed_chapters
+            logger.info(f"Processed {len(context.chapters)} chapters")
+            
+            # Save detected chapters
+            if context.output_dir:
+                chapters_path = os.path.join(context.output_dir, 'chapters.json')
+                with open(chapters_path, 'w') as f:
+                    json.dump(context.chapters, f, indent=2)
+                logger.info(f"Saved detected chapters to {chapters_path}")
+            
+            self.log_stage_complete()
+            return context
+            
+        except Exception as e:
+            logger.exception("Chapter detection failed")
             raise
 
 class ChapterDetector(PipelineStage):
@@ -1214,205 +1324,189 @@ Output format:
             logger.exception("Failed to generate QA pairs")
             raise
 
-class ContentSummarizer:
-    """Processes content using configurable pipeline stages."""
+class WebChapterSummarizer(PipelineStage):
+    """Generates summaries for web content chapters."""
     
     def __init__(self, ai_client: AIClient):
-        """Initialize with AI client and configure pipeline stages."""
         self.ai_client = ai_client
-        self.stages = {
-            'transcript': [
-                TranscriptLoader(),
-                TranscriptFixer(ai_client),
-                TranscriptSummarizer(ai_client)
-            ],
-            'chapter_detection': [
-                TranscriptLoader(),
-                ChapterDetector(ai_client)
-            ],
-            'chapters': [
-                ChapterSummarizer(ai_client),
-                QAGenerator(ai_client)
-            ],
-            'overview': [
-                OverviewGenerator(ai_client)
-            ],
-            'qa': [
-                QAGenerator(ai_client)
-            ]
-        }
-        self.result_writer = ResultWriter()
-        logger.info("ContentSummarizer initialized with all pipeline stages")
+        self.token_counter = TokenCounter(ai_client)
+    
+    def validate_dependencies(self, context: PipelineContext) -> bool:
+        return context.chapters is not None and len(context.chapters) > 0
 
-    def process_with_options(self, 
-                           transcript_path: Optional[str],
-                           chapters_path: Optional[str],
-                           output_dir: str,
-                           options: ProcessingOptions,
-                           learning_style: Optional[Any] = None) -> Dict[str, str]:
-        """Process content with given options."""
-        results = {}
-        qa_pairs_path = Path(output_dir) / 'qa_pairs.json'
-        summary_path = Path(output_dir) / 'summary.txt'
-        chapters_json_path = Path(output_dir) / 'chapters.json'
-        chapter_summaries_path = Path(output_dir) / 'chapter_summaries.json'
-        overview_path = Path(output_dir) / 'overview.json'
-
-        # Initialize context
-        context = PipelineContext(output_dir=output_dir, transcript_path=transcript_path, chapters_path=chapters_path)
-
+    def process(self, context: PipelineContext) -> PipelineContext:
+        self.log_stage_start()
         try:
-            # Load transcript first if needed for any operation
-            if transcript_path:
-                logger.info("Loading transcript...")
-                transcript_loader = TranscriptLoader()
-                if transcript_loader.validate_dependencies(context):
-                    context = transcript_loader.process(context)
-                    logger.info(f"Transcript loaded successfully with {len(context.transcript)} characters")
-                else:
-                    logger.error("Failed to load transcript")
-                    return results
-
-            # Process transcript summary if requested
-            if options.transcript_summary and transcript_path:
-                if not summary_path.exists() or options.overwrite:
-                    logger.info("=== Processing Transcript Summary ===")
-                    logger.info("Starting transcript summarization...")
-                    for stage in self.stages['transcript']:
-                        if isinstance(stage, TranscriptSummarizer):
-                            if stage.validate_dependencies(context):
-                                context = stage.process(context)
-                                logger.info("Transcript summary completed")
-                                # Save summary
-                                with open(summary_path, 'w') as f:
-                                    f.write(context.summary)
-                                results['summary_path'] = str(summary_path)
-                else:
-                    logger.info("SKIPPING: Transcript summary already exists and overwrite is disabled")
-                    results['summary_path'] = str(summary_path)
+            summaries = []
+            for chapter in context.chapters:
+                text = chapter.get('text', '')
+                if not text.strip():
+                    continue
+                    
+                response = self.ai_client.chat(
+                    messages=[
+                        {"role": "system", "content": "You are a precise assistant that creates concise summaries."},
+                        {"role": "user", "content": f"Summarize this section:\n\n{text}"}
+                    ],
+                    temperature=0.3
+                )
+                
+                if response and "content" in response:
+                    summaries.append({
+                        'id': chapter.get('id', ''),
+                        'title': chapter.get('title', ''),
+                        'summary': response["content"]
+                    })
             
-            # Process chapter detection if requested or needed for Q&A generation
-            if (options.chapters or options.qa_generation) and transcript_path:
-                if not chapters_json_path.exists() or options.overwrite:
-                    logger.info("=== Processing Chapter Detection ===")
-                    logger.info("Starting chapter detection...")
-                    
-                    # Run chapter detection
-                    for stage in self.stages['chapter_detection']:
-                        if isinstance(stage, ChapterDetector):
-                            if stage.validate_dependencies(context):
-                                context = stage.process(context)
-                                logger.info("Chapter detection completed")
-                                if context.chapters:
-                                    # Save chapters
-                                    with open(chapters_json_path, 'w') as f:
-                                        json.dump(context.chapters, f, indent=2)
-                                    results['chapters_path'] = str(chapters_json_path)
-                                    logger.info(f"Saved {len(context.chapters)} chapters to {chapters_json_path}")
-                                else:
-                                    logger.warning("No chapters were detected")
-                                    if options.qa_generation:
-                                        logger.error("Cannot generate Q&A pairs without chapters")
-                                        return results
-                else:
-                    logger.info("SKIPPING: Chapters already exist and overwrite is disabled")
-                    results['chapters_path'] = str(chapters_json_path)
+            context.chapter_summaries = summaries
+            
+            # Save chapter summaries
+            if context.output_dir:
+                summaries_path = os.path.join(context.output_dir, 'chapter_summaries.json')
+                with open(summaries_path, 'w') as f:
+                    json.dump(summaries, f, indent=2)
+                logger.info(f"Saved chapter summaries to {summaries_path}")
+            
+            self.log_stage_complete()
+            return context
+            
+        except Exception as e:
+            logger.exception("Failed to summarize web chapters")
+            raise
 
-            # Process chapter summaries and Q&A if requested and we have chapters
-            if options.chapter_summary or options.qa_generation:
-                # First ensure we have chapters loaded
-                if not context.chapters:
-                    if chapters_json_path.exists():
-                        try:
-                            with open(chapters_json_path, 'r') as f:
-                                context.chapters = json.load(f)
-                            logger.info(f"Loaded {len(context.chapters)} existing chapters")
-                        except Exception as e:
-                            logger.error(f"Failed to load chapters: {str(e)}")
-                            return results
-                    else:
-                        logger.error("No chapters available for processing - chapters must be generated first")
-                        return results
+class ContentSummarizer:
+    """Processes content through various stages to generate summaries and analysis."""
+    
+    def __init__(self, ai_client: AIClient, context_type: str = 'video', chapter_ai_client: Optional[AIClient] = None):
+        """Initialize with appropriate pipeline stages based on context type."""
+        self.context_type = context_type
+        self.ai_client = ai_client
+        self.chapter_ai_client = chapter_ai_client or ai_client
+        
+        # Common stages
+        self.transcript_loader = TranscriptLoader()
+        self.transcript_summarizer = TranscriptSummarizer(ai_client)
+        self.overview_generator = OverviewGenerator(ai_client)
+        self.qa_generator = QAGenerator(ai_client)
+        
+        # Context-specific stages
+        if context_type == 'web':
+            self.chapter_detector = WebChapterDetector(self.chapter_ai_client)
+            self.chapter_summarizer = WebChapterSummarizer(ai_client)
+        else:
+            self.chapter_detector = ChapterDetector(self.chapter_ai_client)
+            self.chapter_summarizer = ChapterSummarizer(ai_client)
 
-                # Process chapter summaries if requested
-                if options.chapter_summary:
-                    if not chapter_summaries_path.exists() or options.overwrite:
-                        logger.info("=== Processing Chapter Summaries ===")
-                        logger.info("Starting chapter processing...")
+        self.result_writer = ResultWriter()
+        
+        # Define pipeline stages
+        self.stages = {
+            'transcript': [self.transcript_loader, self.transcript_summarizer],
+            'chapter_detection': [self.chapter_detector],
+            'chapters': [self.chapter_summarizer],
+            'qa': [self.qa_generator],
+            'overview': [self.overview_generator],
+            'results': [self.result_writer]
+        }
+        
+        logger.info(f"ContentSummarizer initialized with {context_type} pipeline stages")
+
+    def process_with_options(self, transcript_path: str, chapters_path: Optional[str], output_dir: str, options: ProcessingOptions) -> Dict[str, str]:
+        """Process content with specified options."""
+        logger.info(f"=== Starting Content Summarizer with options ===")
+        logger.info(f"Transcript path: {transcript_path}")
+        logger.info(f"Chapters path: {chapters_path}")
+        logger.info(f"Output dir: {output_dir}")
+        logger.info(f"Options: {vars(options)}")
+        
+        try:
+            # Create context with transcript path
+            context = PipelineContext(
+                output_dir=output_dir,
+                transcript_path=transcript_path,
+                chapters_path=chapters_path
+            )
+            
+            # Load transcript content
+            if os.path.exists(transcript_path):
+                with open(transcript_path, 'r') as f:
+                    context.transcript = f.read()
+                logger.info(f"Loaded transcript with {len(context.transcript)} characters")
+            
+            # Run appropriate stages based on options
+            if options.transcript:
+                for stage in self.stages['transcript']:
+                    if stage.validate_dependencies(context):
+                        logger.info(f"Running stage: {stage.__class__.__name__}")
+                        context = stage.process(context)
                         
-                        # Initialize chapter_summaries list if not present
-                        if not context.chapter_summaries:
-                            context.chapter_summaries = []
-                            
-                        # Process chapter summaries
-                        for stage in self.stages['chapters']:
-                            if isinstance(stage, ChapterSummarizer):
-                                if stage.validate_dependencies(context):
-                                    context = stage.process(context)
-                                    logger.info("Chapter summaries completed")
-                                    # Save chapter summaries
-                                    with open(chapter_summaries_path, 'w') as f:
-                                        json.dump(context.chapter_summaries, f, indent=2)
-                                    results['chapter_summaries_path'] = str(chapter_summaries_path)
-                    else:
-                        logger.info("SKIPPING: Chapter summaries already exist and overwrite is disabled")
-                        results['chapter_summaries_path'] = str(chapter_summaries_path)
-
-                # Process Q&A generation if requested
-                if options.qa_generation:
-                    if not qa_pairs_path.exists() or options.overwrite:
-                        logger.info("=== Processing Q&A Generation ===")
-                        logger.info("Starting Q&A generation...")
+            if options.chapters:
+                for stage in self.stages['chapter_detection']:
+                    if stage.validate_dependencies(context):
+                        logger.info(f"Running stage: {stage.__class__.__name__}")
+                        context = stage.process(context)
                         
-                        # Initialize qa_pairs list if not present
-                        if not context.qa_pairs:
-                            context.qa_pairs = []
+                if context.chapters:
+                    for stage in self.stages['chapters']:
+                        if stage.validate_dependencies(context):
+                            logger.info(f"Running stage: {stage.__class__.__name__}")
+                            context = stage.process(context)
                             
-                        # Process Q&A generation
-                        for stage in self.stages['qa']:
-                            if isinstance(stage, QAGenerator):
-                                try:
-                                    if stage.validate_dependencies(context):
-                                        context = stage.process(context)
-                                        logger.info("Q&A generation completed")
-                                        # Save Q&A pairs
-                                        if context.qa_pairs:
-                                            with open(qa_pairs_path, 'w') as f:
-                                                json.dump(context.qa_pairs, f, indent=2)
-                                            results['qa_pairs_path'] = str(qa_pairs_path)
-                                            logger.info(f"Saved {len(context.qa_pairs)} Q&A pairs to {qa_pairs_path}")
-                                except Exception as e:
-                                    logger.error(f"Failed to generate Q&A pairs: {str(e)}")
-                    else:
-                        logger.info("SKIPPING: Q&A pairs already exist and overwrite is disabled")
-                        results['qa_pairs_path'] = str(qa_pairs_path)
-
-            # Process overview if requested
-            if options.overview and transcript_path:
-                if not overview_path.exists() or options.overwrite:
-                    logger.info("=== Processing Overview ===")
-                    logger.info("Starting overview generation...")
-                    
-                    # Run overview generation
-                    for stage in self.stages['overview']:
-                        if isinstance(stage, OverviewGenerator):
-                            if stage.validate_dependencies(context):
-                                context = stage.process(context)
-                                logger.info("Overview generation completed")
-                                if context.overview:
-                                    # Save overview
-                                    with open(overview_path, 'w') as f:
-                                        json.dump(context.overview, f, indent=2)
-                                    results['overview_path'] = str(overview_path)
-                                    logger.info(f"Saved overview to {overview_path}")
-                                else:
-                                    logger.warning("No overview was generated")
-                else:
-                    logger.info("SKIPPING: Overview already exists and overwrite is disabled")
-                    results['overview_path'] = str(overview_path)
-
-            logger.info("=== Content Processing Complete ===")
-            logger.info(f"Final results: {results}")
+            if options.qa_generation:
+                for stage in self.stages['qa']:
+                    if stage.validate_dependencies(context):
+                        logger.info(f"Running stage: {stage.__class__.__name__}")
+                        context = stage.process(context)
+                        
+            if options.overview:
+                for stage in self.stages['overview']:
+                    if stage.validate_dependencies(context):
+                        logger.info(f"Running stage: {stage.__class__.__name__}")
+                        context = stage.process(context)
+                        
+            # Save results
+            results = {}
+            
+            # Save summary if generated
+            if context.summary:
+                summary_path = os.path.join(output_dir, 'summary.txt')
+                with open(summary_path, 'w') as f:
+                    f.write(context.summary)
+                results['summary_path'] = summary_path
+                logger.info(f"Saved summary to {summary_path}")
+                
+            # Save chapters if generated
+            if context.chapters:
+                chapters_path = os.path.join(output_dir, 'chapters.json')
+                with open(chapters_path, 'w') as f:
+                    json.dump(context.chapters, f, indent=2)
+                results['chapters_path'] = chapters_path
+                logger.info(f"Saved chapters to {chapters_path}")
+                
+            # Save chapter summaries if generated
+            if context.chapter_summaries:
+                summaries_path = os.path.join(output_dir, 'chapter_summaries.json')
+                with open(summaries_path, 'w') as f:
+                    json.dump(context.chapter_summaries, f, indent=2)
+                results['chapter_summaries_path'] = summaries_path
+                logger.info(f"Saved chapter summaries to {summaries_path}")
+                
+            # Save QA pairs if generated
+            if context.qa_pairs:
+                qa_path = os.path.join(output_dir, 'qa_pairs.json')
+                with open(qa_path, 'w') as f:
+                    json.dump(context.qa_pairs, f, indent=2)
+                results['qa_pairs_path'] = qa_path
+                logger.info(f"Saved QA pairs to {qa_path}")
+                
+            # Save overview if generated
+            if context.overview:
+                overview_path = os.path.join(output_dir, 'overview.json')
+                with open(overview_path, 'w') as f:
+                    json.dump(context.overview, f, indent=2)
+                results['overview_path'] = overview_path
+                logger.info(f"Saved overview to {overview_path}")
+                
             return results
             
         except Exception as e:

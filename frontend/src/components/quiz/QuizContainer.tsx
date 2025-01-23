@@ -146,33 +146,35 @@ export function QuizContainer({ questions, onBack }: QuizContainerProps) {
           onChapterSelect={handleChapterSelect}
           onReset={(chapter: string) => {
             resetChapterProgress(chapter);
-            // Force a re-render by updating local state
             setSelectedAnswer(null);
             setIsAnswered(false);
             setIsCorrect(false);
           }}
         />
       ) : (
-        <div className="space-y-4">
+        <div>
           <QuizProgress
             current={state.currentQuestionIndex + 1}
             total={chapterQuestions.length}
             streak={state.progress.currentStreak}
+            chapterProgress={getChapterProgress(state.selectedChapter)}
           />
           
           {state.currentQuestion && (
-            <QuizQuestion
-              question={state.currentQuestion}
-              onAnswer={handleAnswerSubmit}
-              handleAnswer={handleEvaluatedAnswer}
-              isAnswered={isAnswered}
-              selectedAnswer={selectedAnswer || undefined}
-              isCorrect={isCorrect}
-              onBack={handleBackToChapters}
-              currentQuestion={state.currentQuestionIndex + 1}
-              totalQuestions={chapterQuestions.length}
-              chapterProgress={getChapterProgress(state.selectedChapter)}
-            />
+            <div className="mt-4">
+              <QuizQuestion
+                question={state.currentQuestion}
+                onAnswer={handleAnswerSubmit}
+                handleAnswer={handleEvaluatedAnswer}
+                isAnswered={isAnswered}
+                selectedAnswer={selectedAnswer || undefined}
+                isCorrect={isCorrect}
+                onBack={handleBackToChapters}
+                currentQuestion={state.currentQuestionIndex + 1}
+                totalQuestions={chapterQuestions.length}
+                chapterProgress={getChapterProgress(state.selectedChapter)}
+              />
+            </div>
           )}
 
           {isAnswered && (

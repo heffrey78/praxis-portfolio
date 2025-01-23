@@ -1,6 +1,8 @@
 import { useOutletContext, useSearchParams } from 'react-router-dom';
 import { useEffect, useRef, useState } from 'react';
 import type { ProcessedContent, Result } from '../../types/result';
+import MarkdownContent from '../../components/MarkdownContent';
+import { Typography, CircularProgress } from '@mui/material';
 
 interface ResultContext {
   result: Result;
@@ -80,6 +82,51 @@ export default function Transcript() {
   const transcriptRef = useRef<HTMLDivElement>(null);
   const [highlightedTimestamp, setHighlightedTimestamp] = useState<string | null>(null);
 
+  // Handle loading state
+  if (!processedContent || !processedContent.result) {
+    return (
+      <div className="flex justify-center p-8">
+        <CircularProgress />
+      </div>
+    );
+  }
+
+  // Handle no transcript state
+  if (!processedContent.result.transcript) {
+    return (
+      <div className="p-8 text-center">
+        <Typography className="text-gray-600">No transcript available</Typography>
+      </div>
+    );
+  }
+
+  // Check if this is timestamped content by looking for timestamp patterns
+  const hasTimestamps = processedContent.result.transcript.match(/^\[\d{1,2}:\d{2}:\d{2}/m);
+
+  // For web content (no timestamps), display the markdown transcript
+  if (!hasTimestamps) {
+    return (
+      <div className="max-w-4xl mx-auto px-4 py-8 lg:px-8">
+        <article className="prose prose-lg max-w-none
+          prose-headings:font-semibold prose-headings:tracking-tight prose-headings:text-gray-900
+          prose-h1:text-4xl prose-h1:mb-8 prose-h1:font-bold
+          prose-h2:text-3xl prose-h2:mt-10 prose-h2:mb-6
+          prose-h3:text-2xl prose-h3:mt-8 prose-h3:mb-4
+          prose-p:mt-4 prose-p:leading-7 prose-p:text-gray-700
+          prose-ul:mt-6 prose-ul:list-disc prose-ul:pl-10
+          prose-ol:mt-6 prose-ol:list-decimal prose-ol:pl-10
+          prose-li:mt-2
+          prose-code:text-sm prose-code:bg-gray-50 prose-code:p-1 prose-code:rounded
+          prose-pre:bg-gray-50 prose-pre:p-4 prose-pre:rounded-lg
+          [&_a]:text-blue-500 [&_a]:underline [&_a]:decoration-blue-500/30 
+          [&_a]:underline-offset-2 [&_a]:transition-colors
+          [&_a:hover]:text-blue-700 [&_a:hover]:decoration-blue-700">
+          <MarkdownContent content={processedContent.result.transcript} />
+        </article>
+      </div>
+    );
+  }
+
   useEffect(() => {
     const timestamp = searchParams.get('t');
     if (!timestamp) {
@@ -124,14 +171,6 @@ export default function Transcript() {
       />
     );
   };
-
-  if (!processedContent.result?.transcript) {
-    return (
-      <div className="p-4 bg-blue-50 text-blue-700 rounded-md">
-        No transcript available
-      </div>
-    );
-  }
 
   return (
     <div className="px-4 py-2" ref={transcriptRef}>

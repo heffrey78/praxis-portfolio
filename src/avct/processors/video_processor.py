@@ -88,88 +88,26 @@ class VideoProcessor(BaseProcessor):
             results.update(metadata_results)
             self.logger.info(f"Metadata processing completed with results: {metadata_results}")
 
-            # Early check for existing files if overwrite is False
-            if not processing_options.overwrite and video_dir.exists():
-                self.logger.info("Found existing processed content and overwrite=False")
-                transcript_path = video_dir / 'transcript.txt'
-                qa_pairs_path = video_dir / 'qa_pairs.json'
-                overview_path = video_dir / 'overview.json'
-                
-                # Check if we need to generate Q&A pairs or overview
-                needs_qa = processing_options.qa_generation and not qa_pairs_path.exists()
-                needs_overview = processing_options.overview and not overview_path.exists()
-                
-                if transcript_path.exists():
-                    self.logger.info("Using existing transcript")
-                    results['transcript_path'] = str(transcript_path)
-                    
-                    # Check for other existing files
-                    summary_path = video_dir / 'summary.txt'
-                    chapters_path = video_dir / 'chapters.json'
-                    chapter_summaries_path = video_dir / 'chapter_summaries.json'
-                    screenshots_metadata = video_dir / 'screenshots.json'
-                    metadata_path = video_dir / 'video_metadata.json'
-                    
-                    if summary_path.exists():
-                        results['summary_path'] = str(summary_path)
-                    if chapters_path.exists():
-                        results['chapters_path'] = str(chapters_path)
-                    if chapter_summaries_path.exists():
-                        results['chapter_summaries_path'] = str(chapter_summaries_path)
-                    if overview_path.exists():
-                        results['overview_path'] = str(overview_path)
-                    if screenshots_metadata.exists():
-                        results['screenshots_metadata'] = str(screenshots_metadata)
-                        results['screenshots_dir'] = str(video_dir / "screenshots")
-                    if metadata_path.exists():
-                        results['metadata_path'] = str(metadata_path)
-                    if qa_pairs_path.exists():
-                        results['qa_pairs_path'] = str(qa_pairs_path)
-                    
-                    # If we only need to generate Q&A pairs or overview, do that and return
-                    if needs_qa or needs_overview:
-                        self.logger.info("Processing additional content for existing transcript")
-                        content_results = self.summarization_processor.process_with_options(
-                            transcript_path=str(transcript_path),
-                            chapters_path=str(chapters_path) if chapters_path.exists() else None,
-                            output_dir=str(video_dir),
-                            options=processing_options
-                        )
-                        # Update results with new content
-                        results.update(content_results)
-                        return results
-                        
-                    self.logger.info("Returning existing results")
-                    return results
-
-            # If overwrite is enabled, delete the video-specific directory
-            if processing_options.overwrite:
-                self.logger.info(f"Overwrite enabled - attempting to delete directory: {video_dir}")
-                if video_dir.exists():
-                    try:
-                        import shutil
-                        shutil.rmtree(video_dir)
-                        self.logger.info(f"Successfully deleted directory: {video_dir}")
-                    except Exception as e:
-                        self.logger.error(f"Failed to delete directory {video_dir}: {str(e)}")
-                else:
-                    self.logger.info(f"Directory does not exist yet: {video_dir}")
-
             # Process audio to get transcript
             self.logger.info("=== Starting Audio Processing ===")
+            self.logger.info(f"Processing options for audio: {vars(processing_options)}")
             audio_results = self.audio_extractor.process_with_options(video_url, str(video_dir), processing_options)
+            self.logger.info(f"Audio processing raw results: {audio_results}")
             results.update(audio_results)
             self.logger.info(f"Audio processing completed with results: {audio_results}")
 
             # Process overview and summaries
             if 'transcript_path' in audio_results:
                 self.logger.info("=== Starting Content Processing ===")
+                self.logger.info(f"Transcript path: {audio_results['transcript_path']}")
+                self.logger.info(f"Chapters path: {results.get('chapters_path')}")
                 summary_results = self.summarization_processor.process_with_options(
                     audio_results['transcript_path'],
                     results.get('chapters_path'),
                     str(video_dir),
                     processing_options
                 )
+                self.logger.info(f"Raw summary results: {summary_results}")
                 results.update(summary_results)
                 self.logger.info(f"Content processing completed with results: {summary_results}")
 

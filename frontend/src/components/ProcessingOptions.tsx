@@ -9,7 +9,8 @@ import {
   MenuItem,
   Accordion,
   AccordionSummary,
-  AccordionDetails
+  AccordionDetails,
+  FormControlLabel
 } from '@mui/material';
 import {
   TextSnippet,
@@ -21,9 +22,10 @@ import {
   TextFields,
   ExpandMore as ExpandMoreIcon
 } from '@mui/icons-material';
+import { URLType } from '../types';
 
 // Group options by category with help text
-const youtubeOptions = {
+const contentOptions = {
   basic: {
     title: "Basic Features",
     options: [
@@ -31,37 +33,43 @@ const youtubeOptions = {
         id: 'overview', 
         label: 'Structured Overview', 
         icon: Description,
-        tooltip: 'Generate a structured overview with key points and questions'
+        tooltip: 'Generate a structured overview with key points and questions',
+        supportedTypes: ['youtube', 'web']
       },
       { 
         id: 'transcriptSummary', 
-        label: 'Transcript Summary', 
+        label: 'Content Summary', 
         icon: Description,
-        tooltip: 'Create a concise summary of the video content'
+        tooltip: 'Create a concise summary of the content',
+        supportedTypes: ['youtube', 'web']
       },
       { 
         id: 'chapters', 
-        label: 'Chapters', 
+        label: 'Sections', 
         icon: Timer,
-        tooltip: 'Automatically detect logical chapters in the video'
+        tooltip: 'Automatically detect logical sections in the content',
+        supportedTypes: ['youtube', 'web']
       },
       { 
         id: 'chapterSummary', 
-        label: 'Chapter Summaries', 
+        label: 'Section Summaries', 
         icon: MenuBook,
-        tooltip: 'Generate summaries for each detected chapter'
+        tooltip: 'Generate summaries for each detected section',
+        supportedTypes: ['youtube', 'web']
       },
       {
         id: 'qaGeneration',
         label: 'Q&A Generation',
         icon: TextSnippet,
-        tooltip: 'Generate questions and answers for each chapter'
+        tooltip: 'Generate questions and answers for each section',
+        supportedTypes: ['youtube', 'web']
       },
       { 
         id: 'overwrite', 
         label: 'Overwrite Existing', 
         icon: TextSnippet,
-        tooltip: 'Delete existing results and reprocess everything from scratch'
+        tooltip: 'Delete existing results and reprocess everything from scratch',
+        supportedTypes: ['youtube', 'web']
       }
     ]
   },
@@ -72,19 +80,22 @@ const youtubeOptions = {
         id: 'keyImageTimeStamps', 
         label: 'Key Image Timestamps', 
         icon: Image,
-        tooltip: 'Detect and extract key frames from the video'
+        tooltip: 'Detect and extract key frames from the video',
+        supportedTypes: ['youtube']
       },
       { 
         id: 'mainSpeakerDetection', 
         label: 'Main Speaker Detection', 
         icon: Person,
-        tooltip: 'Identify and track main speakers in the video'
+        tooltip: 'Identify and track main speakers in the video',
+        supportedTypes: ['youtube']
       },
       { 
         id: 'ocrText', 
         label: 'Extract Text from Images (OCR)', 
         icon: TextFields,
-        tooltip: 'Extract text shown in slides or images'
+        tooltip: 'Extract text shown in slides or images',
+        supportedTypes: ['youtube']
       }
     ]
   }
@@ -99,6 +110,7 @@ interface ProcessingOptionsProps {
   onWhisperModelChange: (model: string) => void;
   languageModel: string;
   onLanguageModelChange: (model: string) => void;
+  urlType?: URLType;
 }
 
 const ProcessingOptions: React.FC<ProcessingOptionsProps> = ({
@@ -107,7 +119,8 @@ const ProcessingOptions: React.FC<ProcessingOptionsProps> = ({
   whisperModel,
   onWhisperModelChange,
   languageModel,
-  onLanguageModelChange
+  onLanguageModelChange,
+  urlType = 'youtube'
 }) => {
   const [expanded, setExpanded] = React.useState<string | false>('basic');
 
@@ -115,7 +128,11 @@ const ProcessingOptions: React.FC<ProcessingOptionsProps> = ({
     setExpanded(isExpanded ? panel : false);
   };
 
-  const renderOptionGroup = (groupKey: string, group: typeof youtubeOptions.basic) => (
+  const handleChange = (optionId: string) => (_: React.ChangeEvent<HTMLInputElement>) => {
+    onOptionChange(optionId, !options[optionId]);
+  };
+
+  const renderOptionGroup = (groupKey: string, group: typeof contentOptions.basic) => (
     <Accordion
       key={groupKey}
       expanded={expanded === groupKey}
@@ -143,7 +160,7 @@ const ProcessingOptions: React.FC<ProcessingOptionsProps> = ({
                       <span className="flex-grow">{option.label}</span>
                       <Switch
                         checked={options[option.id] || false}
-                        onChange={(e) => onOptionChange(option.id, e.target.checked)}
+                        onChange={handleChange(option.id)}
                         name={option.id}
                       />
                     </div>
@@ -158,9 +175,87 @@ const ProcessingOptions: React.FC<ProcessingOptionsProps> = ({
   );
 
   return (
-    <>
-      <div className="mb-6">
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+    <div className="space-y-4">
+      <Accordion defaultExpanded>
+        <AccordionSummary
+          id="basic-header"
+          aria-controls="basic-content"
+          className="hover:bg-gray-50"
+        >
+          <h3 className="text-base font-medium">Processing Options</h3>
+        </AccordionSummary>
+        <AccordionDetails>
+          <FormGroup>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {contentOptions.basic.options
+                .filter(option => option.supportedTypes.includes(urlType))
+                .map(option => (
+                  <FormControlLabel
+                    key={option.id}
+                    className="m-0"
+                    control={
+                      <Switch
+                        checked={options[option.id] || false}
+                        onChange={handleChange(option.id)}
+                        name={option.id}
+                      />
+                    }
+                    label={
+                      <Tooltip title={option.tooltip}>
+                        <div className="flex items-center text-sm">
+                          <option.icon className="mr-2 text-gray-500" />
+                          <span>{option.label}</span>
+                        </div>
+                      </Tooltip>
+                    }
+                  />
+                ))}
+            </div>
+          </FormGroup>
+        </AccordionDetails>
+      </Accordion>
+
+      {urlType === 'youtube' && (
+        <Accordion>
+          <AccordionSummary
+            id="visual-header"
+            aria-controls="visual-content"
+            className="hover:bg-gray-50"
+          >
+            <h3 className="text-base font-medium">Visual Analysis</h3>
+          </AccordionSummary>
+          <AccordionDetails>
+            <FormGroup>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {contentOptions.visual.options.map(option => (
+                  <FormControlLabel
+                    key={option.id}
+                    className="m-0"
+                    control={
+                      <Switch
+                        checked={options[option.id] || false}
+                        onChange={handleChange(option.id)}
+                        name={option.id}
+                      />
+                    }
+                    label={
+                      <Tooltip title={option.tooltip}>
+                        <div className="flex items-center text-sm">
+                          <option.icon className="mr-2 text-gray-500" />
+                          <span>{option.label}</span>
+                        </div>
+                      </Tooltip>
+                    }
+                  />
+                ))}
+              </div>
+            </FormGroup>
+          </AccordionDetails>
+        </Accordion>
+      )}
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+        {urlType === 'youtube' && (
           <div>
             <FormControl fullWidth>
               <InputLabel id="whisper-model-label">Whisper Model</InputLabel>
@@ -182,29 +277,28 @@ const ProcessingOptions: React.FC<ProcessingOptionsProps> = ({
               </p>
             </FormControl>
           </div>
-          <div>
-            <FormControl fullWidth>
-              <InputLabel id="language-model-label">Language Model</InputLabel>
-              <Select
-                labelId="language-model-label"
-                value={languageModel}
-                label="Language Model"
-                onChange={(e) => onLanguageModelChange(e.target.value)}
-                className="bg-white"
-              >
-                <MenuItem value="gpt-4o">GPT-4o</MenuItem>
-                <MenuItem value="gpt-4o-mini">GPT-4o Mini</MenuItem>
-              </Select>
-              <p className="mt-2 text-sm text-gray-500">
-                Used for summaries and analysis. GPT-4o Mini is faster but less detailed.
-              </p>
-            </FormControl>
-          </div>
+        )}
+        <div>
+          <FormControl fullWidth>
+            <InputLabel id="language-model-label">Language Model</InputLabel>
+            <Select
+              labelId="language-model-label"
+              value={languageModel}
+              label="Language Model"
+              onChange={(e) => onLanguageModelChange(e.target.value)}
+              className="bg-white"
+            >
+              <MenuItem value="gpt-4o">GPT-4 Optimized</MenuItem>
+              <MenuItem value="gpt-4">GPT-4</MenuItem>
+              <MenuItem value="gpt-3.5">GPT-3.5</MenuItem>
+            </Select>
+            <p className="mt-2 text-sm text-gray-500">
+              Used for summaries and Q&A. GPT-4 is more capable but slower.
+            </p>
+          </FormControl>
         </div>
       </div>
-
-      {Object.entries(youtubeOptions).map(([key, group]) => renderOptionGroup(key, group))}
-    </>
+    </div>
   );
 };
 

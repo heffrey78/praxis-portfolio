@@ -8,8 +8,14 @@ from avct.extractors.audio import AudioDownloader, AudioPipelineContext
 from avct.processors.video_processor import VideoProcessor
 from avct.core.processing_options import ProcessingOptions
 import sys
+import requests
+import time
 
 from avct.utils.pdf_generator import PDFGenerator
+from avct.processors.web_processor import WebProcessor
+
+# Configure constants
+DOWNLOADS_DIR = os.path.join('backend', 'downloads')
 
 # Configure logging
 logging.basicConfig(
@@ -185,6 +191,42 @@ def download_pdf(video_url: str, output_dir: str, pdf_path: str | None, overwrit
     except Exception as e:
         logger.exception("Failed to generate PDF")
         raise click.ClickException(str(e))
+
+@cli.command()
+@click.argument('url')
+@click.option('--debug', is_flag=True, help='Enable debug logging')
+@click.option('--transcript-summary', is_flag=True, help='Generate transcript summary')
+@click.option('--chapters', is_flag=True, help='Generate chapters')
+@click.option('--chapter-summary', is_flag=True, help='Generate chapter summaries')
+@click.option('--qa-generation', is_flag=True, help='Generate Q&A pairs')
+@click.option('--overwrite', is_flag=True, help='Overwrite existing files')
+def scrape(url: str, debug: bool, transcript_summary: bool, chapters: bool, chapter_summary: bool, qa_generation: bool, overwrite: bool):
+    """Process a web URL and generate summaries."""
+    try:
+        if debug:
+            logger.setLevel(logging.DEBUG)
+        logger.info(f"Processing URL: {url}")
+        
+        openai_api_key = os.getenv("OPENAI_API_KEY")
+        if not openai_api_key:
+            raise ValueError("OpenAI API key not configured")
+        
+        processor = WebProcessor(openai_api_key=openai_api_key)
+        
+        options = {
+            'transcript_summary': transcript_summary,
+            'chapters': chapters,
+            'chapter_summary': chapter_summary,
+            'qa_generation': qa_generation,
+            'overwrite': overwrite
+        }
+        
+        results = processor.process_url(url, DOWNLOADS_DIR, options)
+        logger.info(f"Processing complete. Results saved to: {results['transcript_path']}")
+        
+    except Exception as e:
+        logger.error(f"Processing failed: {str(e)}")
+        sys.exit(1)
 
 if __name__ == '__main__':
     cli() 

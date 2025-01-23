@@ -78,4 +78,10 @@ export interface QuizProgressBarProps {
   current: number;
   total: number;
   streak: number;
+  chapterProgress?: {
+    completedQuestions: number;
+    correctAnswers: number;
+    totalQuestions: number;
+    score: number;
+  };
 } 
