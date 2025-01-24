@@ -108,12 +108,6 @@ class WebScrapePlugin(PluginBase):
             # Pure function call
             scrape_config = ScrapeConfig(url=url, base_url=self.base_url, mock_mode=self.mock_mode)
             result = scrape_webpage(scrape_config)
-            
-            # Side effects: Save files and update context
-            current_dir = Path(output_dir).name
-            if current_dir != result.sanitized_url:
-                output_dir = os.path.join(output_dir, result.sanitized_url)
-                os.makedirs(output_dir, exist_ok=True)
                 
             # Save content to file
             transcript_path = os.path.join(output_dir, "transcript.txt")

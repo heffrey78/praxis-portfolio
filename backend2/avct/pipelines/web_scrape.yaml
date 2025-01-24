@@ -32,4 +32,4 @@ steps:
   - name: qa
     plugin: content_qa
     depends_on: [chapters]
-    fail_on_error: false   
+    fail_on_error: false  # Changed to false since it depends on non-critical steps   
