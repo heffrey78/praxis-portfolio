@@ -1,5 +1,7 @@
 # AVCT - AudioVideo Compression Toolkit
 
+![Backend Tests](https://github.com/avcompressiontoolkit/avct/actions/workflows/backend-tests.yml/badge.svg)
+
 AVCT is a flexible, pipeline-based system for processing audio and video content. It supports parallel execution, multiple content types, and plugin-based extensibility.
 
 ## Features
