@@ -171,3 +171,7 @@ frontend/test-results/.last-run.json
 .actrc
 frontend/test-results
 .DS_Store
+
+# Artifacts directory
+backend2/artifacts/
+backend2/custom_artifacts/

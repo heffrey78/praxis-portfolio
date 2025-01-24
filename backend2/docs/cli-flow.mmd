@@ -1,53 +1,70 @@
-graph TD
-    A[CLI Entry Point] -->|1. Parse Arguments| B[create_parser]
-    B -->|2. Create Pipeline Parser| C[create_pipeline_parser]
-    C -->|3. Parse Parameters| D[parse_param_value]
-    D -->|4. Run Pipeline| E[run_pipeline]
-    
-    E -->|5. Initialize| F[DependencyContainer]
-    F -->|6. Create| G[PipelineOrchestrator]
-    
-    G -->|7. Load Pipeline| H[_loadPipelineConfig]
-    H -->|8. Create| I[PipelineDefinition]
-    
-    G -->|9. Validate| J[validate_params]
-    
-    G -->|10. Create Context| K[AVCTContext]
-    K -->|11. Initialize| L[ArtifactManager]
-    
-    G -->|12. Execute Pipeline| M[DAGExecutor.executeDAG]
-    
-    M -->|13. Get Ready Steps| N[_get_ready_steps]
-    N -->|14. Execute Step| O[_run_with_retries]
-    
-    O -->|15. Run Plugin| P[VideoDownloadPlugin.run]
-    P -->|16. Save Artifacts| Q[ArtifactManager.save_artifact]
-    
-    O -->|17. Report Progress| R[_report_progress]
-    R -->|18. Update CLI| S[print_step_progress]
-    
-    subgraph "Core Components"
-        F
-        G
-        K
-        L
-        M
+---
+config:
+    theme: dark
+    themeVariables:
+        primaryColor: "#2A2A2A"
+        primaryBorderColor: "#666"
+        lineColor: "#666"
+        textColor: "#fff"
+---
+flowchart TD
+    %% Main Flow
+    CLI[CLI Entry Point] --> |Parse CLI Args| Parser[create_parser]
+    Parser --> |Create Pipeline Parser| Pipeline[create_pipeline_parser]
+    Pipeline --> |Parse Parameters| Params[parse_param_value]
+    Params --> |Start Pipeline| Orchestrator[run_pipeline]
+
+    %% Task Creation
+    Orchestrator --> |Create Task| TaskMgr[TaskManager]
+    TaskMgr --> |Create Context| Context[AVCTContext]
+
+    %% Core Components
+    subgraph Core[Core Services]
+        direction TB
+        Container[DependencyContainer]
+        Registry[PipelineRegistry]
+        ArtifactMgr[ArtifactManager]
+        TaskMgr[TaskManager]
+        Container --> |Get Registry| Registry
+        Container --> |Get Artifact Manager| ArtifactMgr
+        Container --> |Get Task Manager| TaskMgr
     end
-    
-    subgraph "Pipeline Configuration"
-        H
-        I
-        J
+
+    %% Pipeline Setup
+    subgraph Setup[Pipeline Setup]
+        direction TB
+        PipelineDef[PipelineDefinition]
+        Validator[validate_params]
+        Registry --> |Load Definition| PipelineDef
     end
-    
-    subgraph "Execution Flow"
-        N
-        O
-        P
-        Q
+
+    %% Execution Flow
+    subgraph Exec[Execution]
+        direction TB
+        DAG[DAGExecutor]
+        Steps[_get_ready_steps]
+        Runner[_run_with_retries]
+        Plugin[video_download]
+        
+        DAG --> |Get Next Steps| Steps
+        Steps --> |Execute with Retries| Runner
+        Runner --> |Run Plugin| Plugin
     end
-    
-    subgraph "Progress Reporting"
-        R
-        S
+
+    %% Progress Reporting
+    subgraph Progress[Progress]
+        direction TB
+        Reporter[_report_progress]
+        CLI_Update[print_step_progress]
+        Reporter --> |Update CLI| CLI_Update
     end
+
+    %% Connect main components
+    Orchestrator --> |Initialize| Container
+    Orchestrator --> |Validate| Validator
+    Orchestrator --> |Execute| DAG
+    Plugin --> |Save Artifacts| ArtifactMgr
+    Runner --> |Report Status| Reporter
+
+    %% Style settings
+    classDef default fill:#2A2A2A,stroke:#666,stroke-width:2px,color:#FFF;
