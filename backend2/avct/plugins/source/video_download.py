@@ -1,12 +1,11 @@
-from typing import Dict, Any, Optional, Tuple, Protocol
+from typing import Dict, Any, Protocol
 from dataclasses import dataclass, field
 import os
 import json
 import yt_dlp
 import logging
-from pathlib import Path
-from ..plugin_base import PluginBase
-from avct.context import AVCTContext
+from avct.plugins.plugin_base import PluginBase
+from avct.core.context import AVCTContext
 
 logger = logging.getLogger(__name__)
 

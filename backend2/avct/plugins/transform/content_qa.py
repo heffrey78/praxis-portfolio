@@ -1,12 +1,13 @@
-from typing import Dict, Any, List, Protocol, Optional, Literal
+from typing import Dict, Any, List, Protocol, Literal
 from dataclasses import dataclass, field
 import json
 import logging
 import asyncio
-from ..plugin_base import PluginBase
-from avct.context import AVCTContext
-from avct.openai_client import OpenAIClient
+from avct.plugins.plugin_base import PluginBase
+from avct.core.context import AVCTContext
+from avct.core.openai_client import OpenAIClient
 
+logger = logging.getLogger(__name__)
 # Domain types
 @dataclass(frozen=True)
 class QAConfig:

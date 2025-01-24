@@ -1,11 +1,11 @@
 import pytest
-from ..cli import create_parser, run_pipeline, create_pipeline_parser, list_pipelines, get_pipeline_details, print_step_progress
-from ..context import AVCTContext
-from ..dependency_container import DependencyContainer
-from ..pipeline_definition import PipelineDefinition, ParamDefinition, StepConfig
-from ..dag_executor import StepProgress
-from ..plugins.plugin_base import PluginBase
-from ..orchestrator import PipelineOrchestrator
+from avct.cli import create_parser, run_pipeline, create_pipeline_parser, list_pipelines, get_pipeline_details, print_step_progress
+from avct.core.context import AVCTContext
+from avct.core.dependency_container import DependencyContainer
+from avct.core.pipeline_definition import PipelineDefinition, ParamDefinition, StepConfig
+from avct.core.dag_executor import StepProgress
+from avct.plugins.plugin_base import PluginBase
+from avct.core.orchestrator import PipelineOrchestrator
 import io
 import sys
 import asyncio

@@ -123,21 +123,30 @@ These boundaries are kept **modular** so that new integrations (e.g., another AI
 A typical layout follows:
 
 ```
-avct/
 ├── README.md
 ├── artifacts
+│   ├── 93188aa4-6fdf-4f01-a41c-f18b93afc563
+│   │   ├── video.mp4
+│   │   └── video_metadata.json
+│   └── task_history.json
 ├── avct
 │   ├── __init__.py
 │   ├── __main__.py
-│   ├── artifact_manager.py
 │   ├── cli.py
-│   ├── container_base.py
-│   ├── context.py
-│   ├── dag_executor.py
-│   ├── dependency_container.py
-│   ├── openai_client.py
-│   ├── orchestrator.py
-│   ├── pipeline_definition.py
+│   ├── core
+│   │   ├── __init__.py
+│   │   ├── artifact_manager.py
+│   │   ├── container_base.py
+│   │   ├── context.py
+│   │   ├── dag_executor.py
+│   │   ├── dependency_container.py
+│   │   ├── openai_client.py
+│   │   ├── orchestrator.py
+│   │   ├── pipeline_definition.py
+│   │   ├── plugin_discovery.py
+│   │   ├── step_config.py
+│   │   ├── step_registry.py
+│   │   └── task_manager.py
 │   ├── pipelines
 │   │   ├── web_scrape.yaml
 │   │   ├── youtube_analysis.yaml
@@ -145,7 +154,6 @@ avct/
 │   │   ├── youtube_full_analysis.yaml
 │   │   ├── youtube_transcribe.yaml
 │   │   └── youtube_with_audio.yaml
-│   ├── plugin_discovery.py
 │   ├── plugins
 │   │   ├── __init__.py
 │   │   ├── plugin_base.py
@@ -161,25 +169,21 @@ avct/
 │   │       ├── content_overview.py
 │   │       ├── content_qa.py
 │   │       └── content_summarize.py
-│   ├── step_config.py
-│   ├── step_registry.py
-│   ├── task_manager.py
-│   ├── tests
-│   │   ├── __init__.py
-│   │   ├── conftest.py
-│   │   ├── test_artifact_manager.py
-│   │   ├── test_cli.py
-│   │   ├── test_dag_executor.py
-│   │   ├── test_dependency_container.py
-│   │   ├── test_full_pipeline.py
-│   │   ├── test_orchestrator.py
-│   │   ├── test_plugin_discovery.py
-│   │   ├── test_registry_and_plugins.py
-│   │   ├── test_task_manager.py
-│   │   ├── test_transcribe_pipeline.py
-│   │   ├── test_web_pipeline.py
-│   │   └── test_web_scrape.py
-│   └── utils
+│   └── tests
+│       ├── __init__.py
+│       ├── conftest.py
+│       ├── test_artifact_manager.py
+│       ├── test_cli.py
+│       ├── test_dag_executor.py
+│       ├── test_dependency_container.py
+│       ├── test_full_pipeline.py
+│       ├── test_orchestrator.py
+│       ├── test_plugin_discovery.py
+│       ├── test_registry_and_plugins.py
+│       ├── test_task_manager.py
+│       ├── test_transcribe_pipeline.py
+│       ├── test_web_pipeline.py
+│       └── test_web_scrape.py
 ├── custom_artifacts
 ├── docs
 │   ├── avct-uml-flow.mmd

@@ -1,5 +1,4 @@
 from typing import Dict, List, Any
-import os
 
 class OpenAIClient:
     def __init__(self, api_key: str):

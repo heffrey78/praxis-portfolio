@@ -1,12 +1,10 @@
-from typing import Dict, Any, List, Optional, Protocol
+from typing import Dict, Any, List, Protocol
 from dataclasses import dataclass, field
 import os
 import json
 import whisper
-from pathlib import Path
-from ..plugin_base import PluginBase
-from avct.context import AVCTContext
-from avct.openai_client import OpenAIClient
+from avct.plugins.plugin_base import PluginBase
+from avct.core.context import AVCTContext
 import logging
 
 logger = logging.getLogger(__name__)

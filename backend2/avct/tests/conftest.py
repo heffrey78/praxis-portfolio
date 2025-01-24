@@ -1,9 +1,8 @@
 import pytest
 import tempfile
 import shutil
-import json
 from pathlib import Path
-from ..dependency_container import DependencyContainer
+from avct.core.dependency_container import DependencyContainer
 
 @pytest.fixture(autouse=True)
 def cleanup_artifacts():

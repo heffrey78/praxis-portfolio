@@ -2,12 +2,12 @@ import os
 import yaml
 from pathlib import Path
 from typing import Dict, Any, Optional, Type
-from .container_base import ContainerBase
-from .artifact_manager import ArtifactManager
-from .openai_client import OpenAIClient
-from .task_manager import TaskManager
-from .step_registry import StepRegistry
-from .pipeline_definition import PipelineDefinition, ParamDefinition, StepConfig
+from avct.core.container_base import ContainerBase
+from avct.core.artifact_manager import ArtifactManager
+from avct.core.openai_client import OpenAIClient
+from avct.core.task_manager import TaskManager
+from avct.core.step_registry import StepRegistry
+from avct.core.pipeline_definition import PipelineDefinition, ParamDefinition, StepConfig
 
 class PipelineRegistry:
     """Registry for pipeline definitions."""
@@ -54,7 +54,7 @@ class DependencyContainer(ContainerBase):
         
     def _load_pipeline_definitions(self) -> None:
         """Load pipeline definitions from YAML files in the pipelines directory."""
-        pipelines_dir = Path(__file__).parent / "pipelines"
+        pipelines_dir = Path(__file__).parent.parent / "pipelines"
         if not pipelines_dir.exists():
             return
             

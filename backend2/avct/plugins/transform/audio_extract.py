@@ -4,10 +4,8 @@ import os
 import json
 import logging
 import yt_dlp
-from pathlib import Path
-from ..plugin_base import PluginBase
-from avct.context import AVCTContext
-from avct.artifact_manager import ArtifactManager
+from avct.plugins.plugin_base import PluginBase
+from avct.core.context import AVCTContext
 
 logger = logging.getLogger(__name__)
 

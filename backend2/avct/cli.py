@@ -2,11 +2,11 @@ import argparse
 import asyncio
 import sys
 from typing import Dict, Any, List
-from .orchestrator import PipelineOrchestrator
-from .dependency_container import DependencyContainer
-from .context import AVCTContext
-from .pipeline_definition import PipelineDefinition
-from .dag_executor import StepProgress
+from avct.core.orchestrator import PipelineOrchestrator
+from avct.core.dependency_container import DependencyContainer
+from avct.core.context import AVCTContext
+from avct.core.pipeline_definition import PipelineDefinition
+from avct.core.dag_executor import StepProgress
 
 def create_parser() -> argparse.ArgumentParser:
     """Create the argument parser for the CLI."""

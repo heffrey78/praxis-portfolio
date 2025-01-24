@@ -2,7 +2,7 @@ import importlib
 import pkgutil
 from pathlib import Path
 from typing import Dict, Type
-from .plugins.plugin_base import PluginBase
+from avct.plugins.plugin_base import PluginBase
 
 class PluginDiscovery:
     def __init__(self, plugin_root: Path) -> None:

@@ -1,8 +1,8 @@
 import pytest
-from ..dependency_container import DependencyContainer
-from ..artifact_manager import ArtifactManager
-from ..openai_client import OpenAIClient
-from ..step_registry import StepRegistry
+from avct.core.dependency_container import DependencyContainer
+from avct.core.artifact_manager import ArtifactManager
+from avct.core.openai_client import OpenAIClient
+from avct.core.step_registry import StepRegistry
 import os
 
 def test_dependency_container_initialization():

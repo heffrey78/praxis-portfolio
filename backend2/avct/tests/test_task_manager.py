@@ -1,8 +1,6 @@
 import pytest
-import os
 import json
-from pathlib import Path
-from ..task_manager import TaskManager
+from avct.core.task_manager import TaskManager
 
 def test_task_creation(temp_artifacts_dir):
     """Test that tasks are created with unique IDs and proper directories."""

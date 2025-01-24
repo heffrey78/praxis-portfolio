@@ -1,8 +1,8 @@
 from abc import ABC, abstractmethod
 from typing import List, Dict, Any, Optional
-from avct.context import AVCTContext
-from avct.openai_client import OpenAIClient
-from avct.artifact_manager import ArtifactManager
+from avct.core.context import AVCTContext
+from avct.core.openai_client import OpenAIClient
+from avct.core.artifact_manager import ArtifactManager
 
 class PluginBase(ABC):
     """Base class for all plugins.

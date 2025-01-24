@@ -2,7 +2,7 @@ import pytest
 import os
 import json
 import logging
-from ..artifact_manager import ArtifactManager
+from avct.core.artifact_manager import ArtifactManager
 
 # Configure logging
 logging.basicConfig(level=logging.DEBUG)

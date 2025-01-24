@@ -1,13 +1,11 @@
 import pytest
-import os
 import tempfile
 from pathlib import Path
-from ..step_registry import StepRegistry
-from ..orchestrator import PipelineOrchestrator
-from ..context import AVCTContext
-from ..dependency_container import DependencyContainer
-from ..plugins.plugin_base import PluginBase
-from ..pipeline_definition import PipelineDefinition, StepConfig, ParamDefinition
+from avct.core.dependency_container import DependencyContainer
+from avct.plugins.plugin_base import PluginBase
+from avct.core.pipeline_definition import PipelineDefinition, StepConfig, ParamDefinition
+from avct.core.orchestrator import PipelineOrchestrator
+from avct.core.context import AVCTContext
 
 class MockVideoDownloadPlugin(PluginBase):
     async def run(self, context):

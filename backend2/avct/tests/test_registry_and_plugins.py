@@ -1,7 +1,7 @@
 import pytest
-from ..step_registry import StepRegistry
-from ..plugins.plugin_base import PluginBase
-from ..dependency_container import DependencyContainer
+from avct.core.step_registry import StepRegistry
+from avct.plugins.plugin_base import PluginBase
+from avct.core.dependency_container import DependencyContainer
 
 def test_registry_registration():
     container = DependencyContainer()

@@ -1,18 +1,11 @@
 import pytest
-import os
 import tempfile
 from pathlib import Path
-from ..step_registry import StepRegistry
-from ..orchestrator import PipelineOrchestrator
-from ..context import AVCTContext
-from ..dependency_container import DependencyContainer
-from ..plugins.source.web_scrape import WebScrapePlugin
-from ..plugins.plugin_base import PluginBase
-from ..pipeline_definition import PipelineDefinition, StepConfig, ParamDefinition
-from ..plugins.transform.content_summarize import ContentSummarizePlugin
-from ..plugins.transform.content_overview import ContentOverviewPlugin
-from ..plugins.transform.chapter_detect import ChapterDetectPlugin
-from ..plugins.transform.content_qa import ContentQAPlugin
+from avct.core.orchestrator import PipelineOrchestrator
+from avct.core.context import AVCTContext
+from avct.core.dependency_container import DependencyContainer
+from avct.plugins.plugin_base import PluginBase
+from avct.core.pipeline_definition import PipelineDefinition, StepConfig, ParamDefinition
 
 class MockWebScrapePlugin(PluginBase):
     async def run(self, context):

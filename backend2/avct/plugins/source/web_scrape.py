@@ -2,11 +2,10 @@ import os
 import json
 import logging
 from dataclasses import dataclass
-from typing import Optional, Tuple, Dict, Any
+from typing import Tuple, Dict, Any
 from pathlib import Path
-from ..plugin_base import PluginBase
-from avct.context import AVCTContext
-from avct.artifact_manager import ArtifactManager
+from avct.plugins.plugin_base import PluginBase
+from avct.core.context import AVCTContext
 
 logger = logging.getLogger(__name__)
 

@@ -1,10 +1,8 @@
 import pytest
 import os
-from pathlib import Path
-from ..context import AVCTContext
-from ..dependency_container import DependencyContainer
-from ..plugins.source.web_scrape import WebScrapePlugin
-from ..plugins.plugin_base import PluginBase
+from avct.core.context import AVCTContext
+from avct.core.dependency_container import DependencyContainer
+from avct.plugins.source.web_scrape import WebScrapePlugin
 
 @pytest.mark.asyncio
 async def test_web_scrape_plugin(temp_artifacts_dir):

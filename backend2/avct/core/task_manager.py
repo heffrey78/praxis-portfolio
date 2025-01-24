@@ -1,5 +1,4 @@
 import uuid
-import os
 import json
 from datetime import datetime, UTC
 from pathlib import Path

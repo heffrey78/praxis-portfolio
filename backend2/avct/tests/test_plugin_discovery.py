@@ -1,10 +1,10 @@
 import pytest
 from pathlib import Path
-from ..plugin_discovery import PluginDiscovery
-from ..plugins.plugin_base import PluginBase
-from ..plugins.source.video_download import VideoDownloadPlugin
-from ..plugins.source.web_scrape import WebScrapePlugin
-from ..plugins.transform.audio_extract import AudioExtractPlugin
+from avct.core.plugin_discovery import PluginDiscovery
+from avct.plugins.plugin_base import PluginBase
+from avct.plugins.source.video_download import VideoDownloadPlugin
+from avct.plugins.source.web_scrape import WebScrapePlugin
+from avct.plugins.transform.audio_extract import AudioExtractPlugin
 
 def test_plugin_discovery():
     """Test that plugin discovery finds all available plugins."""

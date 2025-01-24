@@ -1,8 +1,8 @@
 from typing import Dict, Type, Any, Optional
 from pathlib import Path
-from .plugins.plugin_base import PluginBase
-from .plugin_discovery import PluginDiscovery
-from .container_base import ContainerBase
+from avct.plugins.plugin_base import PluginBase
+from avct.core.plugin_discovery import PluginDiscovery
+from avct.core.container_base import ContainerBase
 
 class StepRegistry:
     """Registry for plugin classes."""
@@ -14,7 +14,7 @@ class StepRegistry:
         
     def discover_and_register(self) -> None:
         """Discover and register all available plugins."""
-        plugin_root = Path(__file__).parent / "plugins"
+        plugin_root = Path(__file__).parent.parent / "plugins"
         discovery = PluginDiscovery(plugin_root)
         plugins = discovery.discover_plugins()
         
