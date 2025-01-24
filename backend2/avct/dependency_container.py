@@ -2,6 +2,7 @@ from typing import Dict, Type, Optional, Any
 from .artifact_manager import ArtifactManager
 from .openai_client import OpenAIClient
 from .step_registry import StepRegistry
+import os
 
 class DependencyContainer:
     """Container for managing dependencies."""
@@ -10,8 +11,9 @@ class DependencyContainer:
         self._config = config or {}
         self._instances: Dict[Type, object] = {}
         
-        # Initialize core dependencies
-        self._artifact_manager = ArtifactManager(self._config.get('artifacts_dir', '/artifacts'))
+        # Initialize core dependencies with relative path
+        artifacts_dir = self._config.get('artifacts_dir', os.path.join(os.getcwd(), 'artifacts'))
+        self._artifact_manager = ArtifactManager(artifacts_dir)
         self._openai_client = OpenAIClient(api_key=self._config.get('openai_api_key', 'mock-key'))
         self._step_registry = StepRegistry(self)
         

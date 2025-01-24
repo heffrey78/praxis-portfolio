@@ -3,6 +3,7 @@ from ..dependency_container import DependencyContainer
 from ..artifact_manager import ArtifactManager
 from ..openai_client import OpenAIClient
 from ..step_registry import StepRegistry
+import os
 
 def test_dependency_container_initialization():
     container = DependencyContainer()
@@ -14,14 +15,14 @@ def test_dependency_container_initialization():
 
 def test_dependency_container_with_config():
     config = {
-        'artifacts_dir': '/custom/artifacts',
+        'artifacts_dir': os.path.join(os.getcwd(), 'custom_artifacts'),
         'openai_api_key': 'test-key'
     }
     container = DependencyContainer(config)
     
     # Test custom configuration
     artifact_manager = container.get_artifact_manager()
-    assert artifact_manager.base_dir == '/custom/artifacts'
+    assert str(artifact_manager.base_dir).endswith('custom_artifacts')
     
     openai_client = container.get_openai_client()
     assert openai_client.api_key == 'test-key'

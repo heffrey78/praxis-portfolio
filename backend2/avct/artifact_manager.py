@@ -1,17 +1,19 @@
 import os
 import json
 import logging
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Optional, Union
 from threading import Lock
+from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
 class ArtifactManager:
-    def __init__(self, base_dir: str):
-        self.base_dir = base_dir
+    def __init__(self, base_dir: Union[str, Path]):
+        self.base_dir = Path(base_dir)
+        self.base_dir.mkdir(parents=True, exist_ok=True)
         self._locks: Dict[str, Lock] = {}
         self._locks_lock = Lock()
-        logger.debug(f"Initialized ArtifactManager with base_dir: {base_dir}")
+        logger.debug(f"Initialized ArtifactManager with base_dir: {self.base_dir}")
         
     def _get_task_lock(self, task_id: str) -> Lock:
         """Get or create a lock for a specific task."""
@@ -22,32 +24,32 @@ class ArtifactManager:
                 self._locks[task_id] = Lock()
             return self._locks[task_id]
     
-    def _get_artifact_path(self, task_id: str, filename: str, subdir: Optional[str] = None) -> str:
+    def _get_artifact_path(self, task_id: str, filename: str, subdir: Optional[str] = None) -> Path:
         """Internal method to get the path to an artifact without locking."""
-        task_dir = os.path.join(self.base_dir, task_id)
+        task_dir = self.base_dir / task_id
         if subdir:
-            task_dir = os.path.join(task_dir, subdir)
-        return os.path.join(task_dir, filename)
+            task_dir = task_dir / subdir
+        return task_dir / filename
     
-    def save_artifact(self, task_id: str, filename: str, content: Any, subdir: Optional[str] = None) -> str:
+    def save_artifact(self, task_id: str, filename: str, content: Any, subdir: Optional[str] = None) -> Path:
         """Save an artifact to disk and return its path."""
         logger.debug(f"Saving artifact: {filename} for task: {task_id}")
         with self._get_task_lock(task_id):
             logger.debug(f"Acquired lock for task: {task_id}")
             
             # Create task directory if it doesn't exist
-            task_dir = os.path.join(self.base_dir, task_id)
+            task_dir = self.base_dir / task_id
             if subdir:
-                task_dir = os.path.join(task_dir, subdir)
-            os.makedirs(task_dir, exist_ok=True)
+                task_dir = task_dir / subdir
+            task_dir.mkdir(parents=True, exist_ok=True)
             
             # Save the artifact
             file_path = self._get_artifact_path(task_id, filename, subdir)
             if isinstance(content, (dict, list)):
-                with open(file_path, 'w') as f:
+                with open(file_path, 'w', encoding='utf-8') as f:
                     json.dump(content, f)
             elif isinstance(content, str):
-                with open(file_path, 'w') as f:
+                with open(file_path, 'w', encoding='utf-8') as f:
                     f.write(content)
             elif isinstance(content, bytes):
                 with open(file_path, 'wb') as f:
@@ -58,7 +60,7 @@ class ArtifactManager:
             logger.debug(f"Successfully saved artifact: {file_path}")
             return file_path
             
-    def get_artifact_path(self, task_id: str, filename: str, subdir: Optional[str] = None) -> str:
+    def get_artifact_path(self, task_id: str, filename: str, subdir: Optional[str] = None) -> Path:
         """Get the path to an artifact."""
         logger.debug(f"Getting artifact path: {filename} for task: {task_id}")
         with self._get_task_lock(task_id):
@@ -73,7 +75,7 @@ class ArtifactManager:
         with self._get_task_lock(task_id):
             logger.debug(f"Acquired lock for task: {task_id}")
             path = self._get_artifact_path(task_id, filename, subdir)
-            exists = os.path.exists(path)
+            exists = path.exists()
             logger.debug(f"Artifact exists: {exists} at path: {path}")
             return exists
             
@@ -83,15 +85,15 @@ class ArtifactManager:
         with self._get_task_lock(task_id):
             logger.debug(f"Acquired lock for task: {task_id}")
             path = self._get_artifact_path(task_id, filename, subdir)
-            if not os.path.exists(path):
+            if not path.exists():
                 logger.error(f"Artifact not found: {path}")
                 raise FileNotFoundError(f"Artifact not found: {path}")
                 
             if filename.endswith('.json'):
-                with open(path, 'r') as f:
+                with open(path, 'r', encoding='utf-8') as f:
                     content = json.load(f)
             elif any(filename.endswith(ext) for ext in ['.txt', '.md']):
-                with open(path, 'r') as f:
+                with open(path, 'r', encoding='utf-8') as f:
                     content = f.read()
             else:
                 with open(path, 'rb') as f:
