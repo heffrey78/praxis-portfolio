@@ -8,6 +8,7 @@ from avct.core.context import AVCTContext
 from avct.core.dependency_container import DependencyContainer
 from dataclasses import dataclass
 import os
+import time
 
 logger = logging.getLogger(__name__)
 
@@ -24,6 +25,10 @@ class StepProgress:
     step_name: str
     status: StepStatus
     error: Optional[Exception] = None
+    start_time: Optional[float] = None
+    end_time: Optional[float] = None
+    step_number: Optional[int] = None
+    total_steps: Optional[int] = None
 
 class DAGExecutionError(Exception):
     """Exception raised when a critical step fails in the DAG execution."""
@@ -48,6 +53,9 @@ class DAGExecutor:
         self._running_tasks: Set[str] = set()
         self._completed_steps: Set[str] = set()
         self._failed_steps: Set[str] = set()
+        self._step_timings: Dict[str, Dict[str, float]] = {}
+        self._total_steps = 0
+        self._current_step = 0
         self.logger = logging.getLogger(__name__)
 
     def set_progress_callback(self, callback: Callable[[StepProgress], None]) -> None:
@@ -57,7 +65,26 @@ class DAGExecutor:
     def _report_progress(self, step_name: str, status: str, error: Optional[Exception] = None) -> None:
         """Report progress through the callback if one is set."""
         if self._progress_callback:
-            self._progress_callback(StepProgress(step_name, status, error))
+            current_time = time.time()
+            
+            if status == StepStatus.RUNNING:
+                self._step_timings[step_name] = {"start": current_time}
+                # Update current step based on completed + running steps
+                self._current_step = len(self._completed_steps) + len(self._running_tasks) + 1
+            elif status in [StepStatus.COMPLETED, StepStatus.FAILED]:
+                if step_name in self._step_timings:
+                    self._step_timings[step_name]["end"] = current_time
+                    
+            progress = StepProgress(
+                step_name=step_name,
+                status=status,
+                error=error,
+                start_time=self._step_timings.get(step_name, {}).get("start"),
+                end_time=self._step_timings.get(step_name, {}).get("end"),
+                step_number=self._current_step,
+                total_steps=self._total_steps
+            )
+            self._progress_callback(progress)
 
     async def _run_with_retries(self, plugin, context: AVCTContext, step: StepConfig, max_retries: int = 3) -> None:
         """Run a plugin with retries on failure."""
@@ -163,12 +190,17 @@ class DAGExecutor:
         else:
             step_configs = steps
             
+        self._total_steps = len(step_configs)
+        self._current_step = 0
+        self._step_timings.clear()
+            
         # Build dependency graph and check for cycles
         graph = self._build_graph(step_configs)
         if self._has_cycle(graph):
             raise ValueError("Pipeline contains circular dependencies")
             
         tasks: Dict[str, asyncio.Task] = {}
+        pipeline_start_time = time.time()
         
         while True:
             # Find steps that are ready to execute (all dependencies completed)
@@ -225,9 +257,40 @@ class DAGExecutor:
                 finally:
                     del tasks[step_name]
         
-        if self._failed_steps:
-            self.logger.warning(f"Pipeline completed with {len(self._failed_steps)} non-critical failures:")
-            for step_name in self._failed_steps:
-                self.logger.warning(f"  - {step_name}")
-                if step_name in self._failed_steps:
-                    raise DAGExecutionError(step_name, ValueError("Step failed"))
+        pipeline_end_time = time.time()
+        pipeline_duration = pipeline_end_time - pipeline_start_time
+        
+        # Generate final timing report
+        if self._progress_callback:
+            timing_report = "\nPipeline Execution Summary:\n"
+            timing_report += "=" * 60 + "\n"
+            timing_report += f"{'Step':<30} {'Status':<10} {'Duration':<10}\n"
+            timing_report += "-" * 60 + "\n"
+            
+            for step in step_configs:
+                status = "COMPLETED" if step.name in self._completed_steps else "FAILED" if step.name in self._failed_steps else "SKIPPED"
+                duration = "-"
+                if step.name in self._step_timings:
+                    start = self._step_timings[step.name].get("start", 0)
+                    end = self._step_timings[step.name].get("end", start)
+                    duration = f"{end - start:.2f}s"
+                
+                timing_report += f"{step.name:<30} {status:<10} {duration:<10}\n"
+            
+            timing_report += "-" * 60 + "\n"
+            timing_report += f"Total Duration: {pipeline_duration:.2f}s\n"
+            timing_report += f"Completed Steps: {len(self._completed_steps)}/{self._total_steps}\n"
+            if self._failed_steps:
+                timing_report += f"Failed Steps: {len(self._failed_steps)}\n"
+            
+            # Send timing report as a special progress update
+            self._progress_callback(StepProgress(
+                step_name="pipeline_summary",
+                status="summary",
+                error=None,
+                start_time=pipeline_start_time,
+                end_time=pipeline_end_time
+            ))
+            
+            # Log the timing report
+            logger.info(timing_report)

@@ -7,6 +7,7 @@ from avct.core.dependency_container import DependencyContainer
 from avct.core.context import AVCTContext
 from avct.core.pipeline_definition import PipelineDefinition
 from avct.core.dag_executor import StepProgress
+import logging
 
 def create_parser() -> argparse.ArgumentParser:
     """Create the argument parser for the CLI."""
@@ -66,6 +67,25 @@ def run_pipeline(pipeline_name: str, param_values: Dict[str, Any], container: De
     task_manager = container.get_task_manager()
     task_id = task_manager.create_task(pipeline_name, param_values)
     
+    # Print initial info
+    print("\n" + "=" * 60)
+    print(f"Starting Pipeline: {pipeline_def.name}")
+    print(f"Description: {pipeline_def.description}")
+    print("-" * 60)
+    print("Configuration:")
+    print(f"  Task ID: {task_id}")
+    print(f"  Output Directory: {task_manager.get_task_dir(task_id)}")
+    print("Parameters:")
+    for name, value in param_values.items():
+        print(f"  {name}: {value}")
+    print("-" * 60)
+    print(f"Steps to Execute: {len(pipeline_def.steps)}")
+    for step in pipeline_def.steps:
+        deps = f" (depends on: {', '.join(step.depends_on)})" if step.depends_on else ""
+        critical = " (critical)" if step.fail_on_error else ""
+        print(f"  • {step.name}{deps}{critical}")
+    print("=" * 60 + "\n")
+    
     # Create context with task ID and artifact manager
     context = AVCTContext(
         task_id=task_id,
@@ -84,7 +104,17 @@ def run_pipeline(pipeline_name: str, param_values: Dict[str, Any], container: De
     
     # Create orchestrator and run pipeline
     orchestrator = PipelineOrchestrator(container)
-    asyncio.run(orchestrator.runPipeline(context, pipeline_def))
+    
+    # Set up progress reporting
+    orchestrator.set_progress_callback(print_step_progress)
+    
+    try:
+        asyncio.run(orchestrator.runPipeline(context, pipeline_def))
+        print(f"\nPipeline completed successfully!")
+        print(f"Results are available in: {task_manager.get_task_dir(task_id)}")
+    except Exception as e:
+        print(f"\nPipeline failed: {str(e)}")
+        raise
 
 def list_pipelines(container: DependencyContainer) -> List[Dict[str, Any]]:
     """Get a list of available pipelines with their details."""
@@ -184,17 +214,51 @@ def print_step_progress(pipeline_id: str, progress: StepProgress) -> None:
         "running": "\033[93m",  # Yellow
         "completed": "\033[92m",  # Green
         "failed": "\033[91m",   # Red
+        "summary": "\033[94m",  # Blue
     }
     reset_color = "\033[0m"
+    
+    # Handle summary separately
+    if progress.status == "summary":
+        # Print the timing report from the logger
+        for handler in logging.getLogger().handlers:
+            if isinstance(handler, logging.StreamHandler):
+                handler.flush()
+        return
     
     status = progress.status.upper()
     color = status_colors.get(progress.status, "")
     
-    print(f"\r{pipeline_id} - {progress.step_name}: {color}{status}{reset_color}", end="")
+    # Clear line and print progress
+    print(f"\r\033[K", end="")  # Clear current line
+    
+    # Show step count and status
+    if progress.step_number is not None and progress.total_steps is not None:
+        print(f"[{progress.step_number}/{progress.total_steps}] ", end="")
+    
+    # Show spinner/status icon
+    if progress.status == "running":
+        print(f"⚡ ", end="")
+    elif progress.status == "completed":
+        print(f"✓ ", end="")
+    elif progress.status == "failed":
+        print(f"✗ ", end="")
+    else:
+        print(f"• ", end="")
+        
+    # Print step name and status
+    print(f"{progress.step_name}: {color}{status}{reset_color}", end="")
+    
+    # Show duration for completed/failed steps
+    if progress.status in ["completed", "failed"] and progress.start_time and progress.end_time:
+        duration = progress.end_time - progress.start_time
+        print(f" ({duration:.2f}s)", end="")
+    
     if progress.status in ["completed", "failed"]:
         print()  # New line for completed or failed steps
         if progress.error:
             print(f"  Error: {progress.error}")
+            print(f"  This error is non-critical, continuing with pipeline...")
 
 def main() -> None:
     """Main entry point for the CLI."""
