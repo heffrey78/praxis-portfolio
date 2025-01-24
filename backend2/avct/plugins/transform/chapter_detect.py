@@ -79,44 +79,16 @@ async def detect_chapters_in_chunk(client: OpenAIClient, chunk: str, chunk_index
     
     # Adjust prompt based on content type
     if has_timestamps:
-        prompt = f"""You are a precise and knowledgeable assistant specializing in detecting logical breaks and transitions in content.
+        prompt = f"""You are a precise assistant that detects logical chapters in content. 
+Your output must be valid JSON with this exact format:
+{
+    "title": "Chapter title",
+    "start_time": start_time_in_seconds,
+    "end_time": end_time_in_seconds,
+    "summary": "Brief chapter summary"
+}
 
-Your task is to analyze this transcribed text segment and identify logical chapter breaks.
-The text contains timestamps in the format [HH:MM:SS.NNNNNN] at the start of each line.
-
-Focus on detecting major topic transitions and natural breaks in the content. Look for:
-1. Changes in subject matter or topic
-2. Transitions between different segments (e.g. "moving on to", "next", "let's talk about")
-3. Natural breaks in the flow of discussion
-4. Introduction of new topics or themes
-5. Shifts in context (e.g. from technical analysis to personal stories)
-
-You MUST return a JSON object with a "chapters" array. Each chapter object MUST have:
-1. "start": timestamp from the text (e.g. "[0:00:00.640000]")
-2. "title": clear, concise chapter title (max 50 chars)
-3. "summary": brief chapter summary (1-2 sentences)
-
-Example format:
-{{
-    "chapters": [
-        {{
-            "start": "[0:00:00.640000]",
-            "title": "Introduction and Overview",
-            "summary": "Welcome and introduction to the topics"
-        }},
-        {{
-            "start": "[0:01:16.940]",
-            "title": "Main Analysis",
-            "summary": "Analysis of key concepts and findings"
-        }}
-    ]
-}}
-
-Important:
-- Each chapter should be a meaningful segment (typically 1-5 minutes long)
-- Chapter titles should be descriptive but concise
-- Look for clear topic transitions in the speaker's words
-- If unsure about a transition, don't create a chapter break"""
+The start_time and end_time must be numbers (not strings). Title and summary must be strings."""
     else:
         prompt = f"""You are a precise and knowledgeable assistant specializing in detecting logical breaks and transitions in content.
 
@@ -158,10 +130,10 @@ Important:
     try:
         response = await client.chat(
             messages=[
-                {"role": "system", "content": "You are a precise and knowledgeable assistant specializing in detecting logical breaks and transitions in content. Return your response as a JSON object with a 'chapters' array."},
-                {"role": "user", "content": prompt}
+                {"role": "system", "content": prompt},
+                {"role": "user", "content": f"Analyze this content and identify a logical chapter break. Return a single chapter object in JSON format:\n\n{chunk}"}
             ],
-            temperature=0.3,
+            temperature=0.2,
             response_format={"type": "json_object"}
         )
         
@@ -413,6 +385,75 @@ def save_artifacts(context: AVCTContext, result: ChapterResult) -> None:
     } for chapter in result.chapters]
     context.save_artifact("chapter_summaries.json", json.dumps(chapter_summaries, indent=2))
 
+def split_transcript(transcript: str, chunk_size: int = 8000) -> List[str]:
+    """Split transcript into chunks for processing."""
+    # Split into lines and filter empty ones
+    lines = [line.strip() for line in transcript.split('\n') if line.strip()]
+    
+    # Check if content has timestamps
+    has_timestamps = any(line.startswith('[') and ']' in line.split(' ')[0] for line in lines)
+    
+    if not has_timestamps:
+        # For non-timestamped content, split into roughly equal chunks
+        total_chars = sum(len(line) for line in lines)
+        chars_per_chunk = total_chars // max(1, (total_chars // chunk_size))
+        
+        chunks = []
+        current_chunk = []
+        current_size = 0
+        
+        for line in lines:
+            current_size += len(line)
+            current_chunk.append(line)
+            
+            if current_size >= chars_per_chunk:
+                chunks.append('\n'.join(current_chunk))
+                current_chunk = []
+                current_size = 0
+        
+        if current_chunk:
+            chunks.append('\n'.join(current_chunk))
+        
+        return chunks
+    
+    # For timestamped content, split into chunks while preserving timestamp context
+    chunks = []
+    current_chunk = []
+    current_size = 0
+    chunk_start_time = None
+    
+    for line in lines:
+        # Extract timestamp if present
+        if line.startswith('[') and ']' in line:
+            timestamp_str = line[1:line.index(']')]
+            try:
+                # Parse timestamp into seconds
+                parts = timestamp_str.split(':')
+                if len(parts) == 3:
+                    hours, minutes, seconds = map(float, parts)
+                    current_time = hours * 3600 + minutes * 60 + seconds
+                    
+                    # Start new chunk if this is the first line
+                    if chunk_start_time is None:
+                        chunk_start_time = current_time
+            except:
+                pass  # Skip timestamp parsing if format is invalid
+        
+        current_size += len(line)
+        current_chunk.append(line)
+        
+        # Split chunk if it exceeds size limit or represents about 2-3 minutes of content
+        if current_size >= chunk_size or (chunk_start_time is not None and current_time - chunk_start_time >= 180):
+            chunks.append('\n'.join(current_chunk))
+            current_chunk = []
+            current_size = 0
+            chunk_start_time = current_time if 'current_time' in locals() else None
+    
+    if current_chunk:
+        chunks.append('\n'.join(current_chunk))
+    
+    return chunks
+
 class ChapterDetectPlugin(PluginBase):
     """Plugin for detecting logical chapters and segments in content using OpenAI.
     
@@ -439,7 +480,7 @@ class ChapterDetectPlugin(PluginBase):
 
     def __init__(
         self,
-        openai_client=None,
+        openai_client: OpenAIClient,
         artifact_manager=None,
         config=None,
         chunk_size: int = 4000,
@@ -447,7 +488,9 @@ class ChapterDetectPlugin(PluginBase):
         temperature: float = 0.3,
         mock_mode: bool = False
     ):
-        super().__init__(openai_client, artifact_manager, config)
+        """Initialize the plugin with OpenAI client."""
+        super().__init__()
+        self.client = openai_client
         self.chunk_size = chunk_size
         self.min_chapter_duration = min_chapter_duration
         self.temperature = temperature
@@ -462,63 +505,66 @@ class ChapterDetectPlugin(PluginBase):
     async def run(self, context: AVCTContext) -> None:
         """Run the chapter detection plugin."""
         if "transcript" not in context:
-            raise ValueError("No transcript found in context")
-            
-        transcript = context["transcript"]
-        if not transcript:
-            logger.warning("Empty transcript provided")
+            logger.warning("No transcript found in context")
             return
 
-        config = ChapterConfig(
-            transcript=transcript,
-            output_dir=context.artifacts_dir,
-            chunk_size=self.chunk_size,
-            min_chapter_duration=self.min_chapter_duration,
-            temperature=self.temperature
-        )
-
         try:
-            logger.info("Starting chapter detection")
-            
-            result = (
-                create_mock_chapters(config) if self.mock_mode
-                else await detect_chapters(self.openai_client, config)
-            )
-            
-            if not result.chapters:
-                logger.warning("No chapters detected")
-                return
+            # Split transcript into chunks
+            chunks = split_transcript(context["transcript"])
+            logger.info(f"Split transcript into {len(chunks)} chunks")
+
+            chapters = []
+            for i, chunk in enumerate(chunks):
+                logger.info(f"Processing chunk {i+1}/{len(chunks)}")
+                try:
+                    response = await self.client.chat(
+                        messages=[
+                            {"role": "system", "content": """You are a precise assistant that detects logical chapters in content. 
+Your output must be valid JSON with this exact format:
+{
+    "title": "Chapter title",
+    "start_time": start_time_in_seconds,
+    "end_time": end_time_in_seconds,
+    "summary": "Brief chapter summary"
+}
+
+The start_time and end_time must be numbers (not strings). Title and summary must be strings."""},
+                            {"role": "user", "content": f"Analyze this content and identify a logical chapter break. Return a single chapter object in JSON format:\n\n{chunk}"}
+                        ],
+                        temperature=0.2,
+                        response_format={"type": "json_object"}
+                    )
+
+                    if response and "content" in response:
+                        chapter = json.loads(response["content"])
+                        if "title" in chapter and "start_time" in chapter and "end_time" in chapter:
+                            chapters.append(chapter)
+                            logger.info(f"Detected chapter: {chapter['title']}")
+                        else:
+                            logger.warning("Invalid chapter format in response")
+                except json.JSONDecodeError as e:
+                    logger.error(f"Failed to parse chapter JSON in chunk {i+1}: {e}")
+                except Exception as e:
+                    logger.error(f"Failed to process chunk {i+1}: {e}")
+
+            if chapters:
+                # Sort chapters by start time
+                chapters.sort(key=lambda x: x["start_time"])
                 
-            # Update context with results
-            context.update(update_context(result))
-            
-            # Save chapter data as JSON
-            context.save_artifact(
-                "chapters.json",
-                json.dumps(update_context(result), indent=2)
-            )
-            
-            # Save human-readable format
-            text_content = []
-            for i, chapter in enumerate(result.chapters, 1):
-                start_time = format_timestamp(chapter.start)
-                end_time = format_timestamp(chapter.end) if chapter.end else "END"
+                # Save chapters
+                context.save_artifact("chapters.json", json.dumps(chapters, indent=2))
                 
-                text_content.extend([
-                    f"\nChapter {i}: {chapter.title}",
-                    f"Time: {start_time} - {end_time}",
-                    f"Summary: {chapter.summary}",
-                    f"\nContent:\n{chapter.text}\n",
-                    "-" * 80
-                ])
-            
-            context.save_artifact(
-                "chapters.txt",
-                "\n".join(text_content)
-            )
-            
-            logger.info(f"Detected {len(result.chapters)} chapters")
-            
+                # Generate readable chapter list
+                chapter_text = []
+                for chapter in chapters:
+                    start_time = format_timestamp(chapter["start_time"])
+                    chapter_text.append(f"[{start_time}] {chapter['title']}\n{chapter['summary']}\n")
+                
+                context.save_artifact("chapters.txt", "\n".join(chapter_text))
+                logger.info(f"Generated {len(chapters)} chapters")
+            else:
+                logger.warning("No chapters were detected")
+
         except Exception as e:
-            logger.error(f"Failed to detect chapters: {str(e)}")
+            logger.error(f"Chapter detection failed: {str(e)}")
             raise 

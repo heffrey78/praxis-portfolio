@@ -80,8 +80,24 @@ def transcribe_audio_data(config: TranscribeConfig, model) -> TranscribeResult:
         for segment in result["segments"]
     ]
     
+    # Format transcript with timestamps
+    transcript_lines = []
+    for segment in segments:
+        # Format timestamp as [HH:MM:SS.XXXXXX]
+        hours = int(segment.start // 3600)
+        minutes = int((segment.start % 3600) // 60)
+        seconds = int(segment.start % 60)
+        microseconds = int((segment.start % 1) * 1000000)
+        timestamp = f"[{hours:02d}:{minutes:02d}:{seconds:02d}.{microseconds:06d}]"
+        
+        # Add timestamped line to transcript
+        transcript_lines.append(f"{timestamp} {segment.text}")
+    
+    # Join lines into full transcript
+    transcript = "\n".join(transcript_lines)
+    
     return TranscribeResult(
-        transcript=result["text"],
+        transcript=transcript,
         segments=segments,
         transcript_path=transcript_path,
         segments_path=segments_path
@@ -90,6 +106,7 @@ def transcribe_audio_data(config: TranscribeConfig, model) -> TranscribeResult:
 def update_context(result: TranscribeResult) -> Dict[str, str]:
     """Update context with transcription results."""
     return {
+        "transcript": result.transcript,
         "transcript_path": result.transcript_path,
         "segments_path": result.segments_path
     }
@@ -169,6 +186,10 @@ class AudioTranscribePlugin(PluginBase):
                 "segments.json",
                 json.dumps([{"start": s.start, "end": s.end, "text": s.text} for s in result.segments], indent=2)
             )
+
+            # Load transcript into context for downstream stages
+            context["transcript"] = result.transcript
+            
             logger.info("Transcription completed successfully")
 
         except Exception as e:

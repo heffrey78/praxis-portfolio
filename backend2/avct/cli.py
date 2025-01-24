@@ -216,10 +216,23 @@ def print_step_progress(pipeline_id: str, progress: StepProgress) -> None:
         "failed": "\033[91m",   # Red
         "summary": "\033[94m",  # Blue
     }
+    group_color = "\033[96m"  # Cyan for group info
     reset_color = "\033[0m"
+    
+    # Track parallel group state using a class variable
+    if not hasattr(print_step_progress, "_current_group"):
+        print_step_progress._current_group = None
+    if not hasattr(print_step_progress, "_group_started"):
+        print_step_progress._group_started = False
     
     # Handle summary separately
     if progress.status == "summary":
+        # If we were in a parallel group, close it
+        if print_step_progress._group_started:
+            print(f"{group_color}{'=' * 40}{reset_color}")
+            print_step_progress._group_started = False
+            print_step_progress._current_group = None
+        
         # Print the timing report from the logger
         for handler in logging.getLogger().handlers:
             if isinstance(handler, logging.StreamHandler):
@@ -228,6 +241,22 @@ def print_step_progress(pipeline_id: str, progress: StepProgress) -> None:
     
     status = progress.status.upper()
     color = status_colors.get(progress.status, "")
+    
+    # Handle parallel group headers/footers
+    if progress.status in ["running", "completed", "failed"]:
+        if progress.group_name and progress.group_name.startswith("parallel"):
+            # Start new group if needed
+            if progress.group_name != print_step_progress._current_group:
+                # If we were in a different group, close it
+                if print_step_progress._group_started:
+                    print(f"{group_color}{'=' * 40}{reset_color}")
+                
+                print_step_progress._current_group = progress.group_name
+                if not print_step_progress._group_started:
+                    print(f"{group_color}{'=' * 40}")
+                    print(f"PARALLEL EXECUTION - {progress.group_name}")
+                    print(f"{'=' * 40}{reset_color}")
+                    print_step_progress._group_started = True
     
     # Clear line and print progress
     print(f"\r\033[K", end="")  # Clear current line
@@ -245,7 +274,7 @@ def print_step_progress(pipeline_id: str, progress: StepProgress) -> None:
         print(f"✗ ", end="")
     else:
         print(f"• ", end="")
-        
+    
     # Print step name and status
     print(f"{progress.step_name}: {color}{status}{reset_color}", end="")
     

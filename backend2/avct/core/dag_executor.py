@@ -29,6 +29,7 @@ class StepProgress:
     end_time: Optional[float] = None
     step_number: Optional[int] = None
     total_steps: Optional[int] = None
+    group_name: Optional[str] = None  # Name of the parallel execution group
 
 class DAGExecutionError(Exception):
     """Exception raised when a critical step fails in the DAG execution."""
@@ -55,12 +56,35 @@ class DAGExecutor:
         self._failed_steps: Set[str] = set()
         self._step_timings: Dict[str, Dict[str, float]] = {}
         self._total_steps = 0
-        self._current_step = 0
+        self._step_numbers: Dict[str, int] = {}  # Map step names to their position in the pipeline
+        self._step_groups: Dict[str, str] = {}  # Map step names to their group names
         self.logger = logging.getLogger(__name__)
 
     def set_progress_callback(self, callback: Callable[[StepProgress], None]) -> None:
         """Set a callback to be called when step progress changes."""
         self._progress_callback = callback
+
+    def _identify_parallel_groups(self, steps: List[StepConfig]) -> None:
+        """Identify groups of steps that can run in parallel based on dependencies."""
+        dependency_groups: Dict[str, List[str]] = {}
+        
+        # Group steps by their dependencies
+        for step in steps:
+            deps_key = ",".join(sorted(step.depends_on))
+            if deps_key not in dependency_groups:
+                dependency_groups[deps_key] = []
+            dependency_groups[deps_key].append(step.name)
+        
+        # Assign group names to steps
+        for deps_key, step_names in dependency_groups.items():
+            if len(step_names) > 1:
+                # Multiple steps with same dependencies = parallel group
+                group_name = f"parallel_after_{deps_key.replace(',', '_')}" if deps_key else "initial_parallel"
+                for step_name in step_names:
+                    self._step_groups[step_name] = group_name
+            else:
+                # Single step = sequential
+                self._step_groups[step_names[0]] = "sequential"
 
     def _report_progress(self, step_name: str, status: str, error: Optional[Exception] = None) -> None:
         """Report progress through the callback if one is set."""
@@ -69,8 +93,6 @@ class DAGExecutor:
             
             if status == StepStatus.RUNNING:
                 self._step_timings[step_name] = {"start": current_time}
-                # Update current step based on completed + running steps
-                self._current_step = len(self._completed_steps) + len(self._running_tasks) + 1
             elif status in [StepStatus.COMPLETED, StepStatus.FAILED]:
                 if step_name in self._step_timings:
                     self._step_timings[step_name]["end"] = current_time
@@ -81,8 +103,9 @@ class DAGExecutor:
                 error=error,
                 start_time=self._step_timings.get(step_name, {}).get("start"),
                 end_time=self._step_timings.get(step_name, {}).get("end"),
-                step_number=self._current_step,
-                total_steps=self._total_steps
+                step_number=self._step_numbers.get(step_name),
+                total_steps=self._total_steps,
+                group_name=self._step_groups.get(step_name)
             )
             self._progress_callback(progress)
 
@@ -191,7 +214,10 @@ class DAGExecutor:
             step_configs = steps
             
         self._total_steps = len(step_configs)
-        self._current_step = 0
+        # Assign fixed step numbers based on position in original step list
+        self._step_numbers = {step.name: i + 1 for i, step in enumerate(step_configs)}
+        # Identify parallel execution groups
+        self._identify_parallel_groups(step_configs)
         self._step_timings.clear()
             
         # Build dependency graph and check for cycles
