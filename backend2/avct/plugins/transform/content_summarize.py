@@ -237,8 +237,7 @@ class ContentSummarizePlugin(PluginBase):
         )
 
     async def run(self, context: AVCTContext) -> None:
-        if "transcript" not in context:
-            raise ValueError("No transcript provided")
+        self.validate_requirements(context)
 
         config = SummarizeConfig(
             transcript=context["transcript"],
@@ -254,15 +253,15 @@ class ContentSummarizePlugin(PluginBase):
                 create_mock_summary(config) if self.cfg.mock_mode
                 else await summarize_content(self.openai_client, config)
             )
-
+            
             # Update context with results
             context.update(update_context(result))
-
+            
             # Save artifacts
             save_artifacts(context, result)
             
             logger.info("Content summarization completed successfully")
-
+            
         except Exception as e:
             logger.error(f"Content summarization failed: {str(e)}")
             raise

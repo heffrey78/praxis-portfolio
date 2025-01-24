@@ -131,8 +131,7 @@ class VideoDownloadPlugin(PluginBase):
 
     async def run(self, context: AVCTContext) -> None:
         """Run the video download plugin."""
-        if "video_url" not in context:
-            raise ValueError("No video URL provided")
+        self.validate_requirements(context)
 
         download_config = DownloadConfig(
             url=context["video_url"],

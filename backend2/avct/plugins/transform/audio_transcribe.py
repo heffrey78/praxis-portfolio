@@ -161,8 +161,7 @@ class AudioTranscribePlugin(PluginBase):
         return self._whisper_model
 
     async def run(self, context: AVCTContext) -> None:
-        if "audio_path" not in context:
-            raise ValueError("No audio file found")
+        self.validate_requirements(context)
 
         config = TranscribeConfig(
             audio_path=context["audio_path"],

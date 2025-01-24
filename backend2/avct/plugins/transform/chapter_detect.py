@@ -520,8 +520,7 @@ class ChapterDetectPlugin(PluginBase):
         )
 
     async def run(self, context: AVCTContext) -> None:
-        if "transcript" not in context:
-            raise ValueError("No transcript provided")
+        self.validate_requirements(context)
 
         config = ChapterConfig(
             transcript=context["transcript"],

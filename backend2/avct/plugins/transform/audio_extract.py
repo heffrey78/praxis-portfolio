@@ -122,8 +122,7 @@ class AudioExtractPlugin(PluginBase):
         
     async def run(self, context: AVCTContext) -> None:
         """Run the audio extraction plugin."""
-        if "video_path" not in context:
-            raise ValueError("No video path provided")
+        self.validate_requirements(context)
 
         config = ExtractConfig(
             video_path=context["video_path"],

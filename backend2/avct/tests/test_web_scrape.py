@@ -48,4 +48,4 @@ async def test_web_scrape_missing_url(temp_artifacts_dir):
     
     with pytest.raises(ValueError) as exc_info:
         await plugin.run(context)
-    assert "No URL provided" in str(exc_info.value) 
+    assert "Missing required inputs: ['url']" in str(exc_info.value) 

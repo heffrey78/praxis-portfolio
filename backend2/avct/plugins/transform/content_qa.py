@@ -344,23 +344,27 @@ class ContentQAPlugin(PluginBase):
         )
 
     async def run(self, context: AVCTContext) -> None:
-        if "transcript" not in context:
-            raise ValueError("No transcript provided")
-
+        """Run the plugin to generate Q&A pairs from content."""
+        self.validate_requirements(context)
+        
+        # Get transcript and chapters from context
+        transcript = context["transcript"]
+        chapters = context.get("chapters", None)
+        
         config = QAConfig(
-            transcript=context["transcript"],
-            chapters=context.get("chapters", None),
+            transcript=transcript,
+            chapters=chapters,
             output_dir=context.artifacts_dir,
             temperature=self.cfg.temperature
         )
-
+        
         try:
             logger.info("Starting Q&A generation...")
             result = (
                 create_mock_qa(config) if self.cfg.mock_mode
                 else await process_content(self.openai_client, config, [])
             )
-
+            
             # Update context with results
             context.update(update_context(result))
 
@@ -368,7 +372,7 @@ class ContentQAPlugin(PluginBase):
             save_artifacts(context, result)
             
             logger.info(f"Generated {len(result.qa_pairs)} Q&A pairs")
-
+            
         except Exception as e:
             logger.error(f"Q&A generation failed: {str(e)}")
             raise

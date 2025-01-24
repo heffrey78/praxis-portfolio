@@ -105,8 +105,7 @@ class WebScrapePlugin(PluginBase):
         )
             
     async def run(self, context: AVCTContext) -> None:
-        if "url" not in context:
-            raise ValueError("No URL provided")
+        self.validate_requirements(context)
             
         url = context["url"]
         output_dir = context.artifacts_dir

@@ -369,8 +369,7 @@ class ContentOverviewPlugin(PluginBase):
         )
 
     async def run(self, context: AVCTContext) -> None:
-        if "transcript" not in context:
-            raise ValueError("No transcript provided")
+        self.validate_requirements(context)
 
         config = OverviewConfig(
             transcript=context["transcript"],
