@@ -369,16 +369,17 @@ def test_pipeline_artifacts_in_task_dir(container, temp_artifacts_dir):
     task_dir = task_manager.get_task_dir(task_id)
     assert task_dir.exists()
     assert task_dir.is_dir()
-    test_artifact = task_dir / "test_artifact.txt"
+    test_artifact = task_dir / "test_output.txt"
     assert test_artifact.exists()
-    assert test_artifact.read_text() == "test content"
+    assert test_artifact.read_text() == "Test output"
 
 class MockPlugin(PluginBase):
-    """Mock plugin that creates a test artifact."""
-    def __init__(self, config=None):
-        super().__init__(config)
-    
+    """Mock plugin for testing."""
+    def __init__(self, openai_client=None, artifact_manager=None, config=None):
+        super().__init__(openai_client, artifact_manager, config)
+        self.config = config
+
     async def run(self, context):
-        artifact_path = Path(context.artifacts_dir) / "test_artifact.txt"
-        artifact_path.write_text("test content")
-        return {"output": "test output"} 
+        """Mock run method that just adds a test artifact."""
+        context.save_artifact("test_output.txt", "Test output")
+        context["test_output"] = "Test output" 
