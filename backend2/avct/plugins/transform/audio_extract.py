@@ -43,31 +43,39 @@ def create_mock_audio(config: ExtractConfig) -> ExtractResult:
     )
 
 def extract_audio_from_video(config: ExtractConfig) -> ExtractResult:
-    """Extract audio from video using yt-dlp."""
+    """Extract audio from video using ffmpeg."""
     os.makedirs(config.output_dir, exist_ok=True)
     output_path = os.path.join(config.output_dir, "audio.mp3")
     
-    ydl_opts = {
-        'format': 'bestaudio/best',
-        'postprocessors': [{
-            'key': 'FFmpegExtractAudio',
-            'preferredcodec': config.format,
-        }],
-        'outtmpl': output_path
-    }
-    
-    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-        info = ydl.extract_info(config.video_path, download=True)
+    import subprocess
+    try:
+        # Use ffmpeg to extract audio
+        subprocess.run([
+            'ffmpeg', '-i', config.video_path,
+            '-vn',  # No video
+            '-acodec', config.format,  # Audio codec
+            '-y',  # Overwrite output file
+            output_path
+        ], check=True, capture_output=True)
         
-    return ExtractResult(
-        audio_path=output_path,
-        metadata={
-            "format": config.format,
-            "source": config.video_path,
-            "title": info.get("title", ""),
-            "duration": info.get("duration", 0)
-        }
-    )
+        # Get duration using ffprobe
+        duration = float(subprocess.run([
+            'ffprobe', '-v', 'error', '-show_entries',
+            'format=duration', '-of', 'default=noprint_wrappers=1:nokey=1',
+            config.video_path
+        ], capture_output=True, text=True).stdout.strip())
+        
+        return ExtractResult(
+            audio_path=output_path,
+            metadata={
+                "format": config.format,
+                "source": config.video_path,
+                "duration": duration
+            }
+        )
+    except subprocess.CalledProcessError as e:
+        logger.error(f"FFmpeg error: {e.stderr.decode()}")
+        raise RuntimeError(f"Failed to extract audio: {e.stderr.decode()}")
 
 def update_context(result: ExtractResult) -> Dict[str, Any]:
     """Update context with extraction results."""
