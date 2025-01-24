@@ -72,8 +72,8 @@ def test_save_artifact_with_subdir(artifact_manager):
     path = artifact_manager.save_artifact("task1", "test.txt", content, subdir="subdir")
     
     # Verify file exists in subdirectory
-    assert os.path.exists(path)
-    assert "subdir" in path
+    assert path.exists()
+    assert "subdir" in str(path)
     
     # Read and verify content
     read_content = artifact_manager.read_artifact("task1", "test.txt", subdir="subdir")

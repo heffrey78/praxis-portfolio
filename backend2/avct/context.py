@@ -2,7 +2,7 @@ from typing import Any, Dict, Optional
 from pathlib import Path
 from threading import Lock
 from copy import deepcopy
-from .utils.artifact_manager import ArtifactManager
+from .artifact_manager import ArtifactManager
 
 class AVCTContext:
     def __init__(self, task_id: str, artifacts_dir: str):
