@@ -35,12 +35,15 @@ class StepRegistry:
         if name not in self._plugins:
             raise ValueError(f"Plugin {name} not found")
         plugin_class = self._plugins[name]
-        return plugin_class(config)
+        return plugin_class(
+            openai_client=self._container.get_openai_client(),
+            artifact_manager=self._container.get_artifact_manager(),
+            config=config
+        )
         
     def create_plugin_instance(self, name: str, config: Dict[str, Any] = None) -> PluginBase:
         """Create an instance of a plugin with the given configuration."""
-        plugin_class = self.get_plugin(name)
-        return plugin_class(config)
+        return self.get_plugin(name, config)
         
     # Backward compatibility methods
     def getPlugin(self, name: str, config: Optional[Dict[str, Any]] = None) -> PluginBase:
