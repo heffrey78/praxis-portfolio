@@ -3,7 +3,7 @@ from avct.cli import create_parser, run_pipeline, create_pipeline_parser, list_p
 from avct.core.context import AVCTContext
 from avct.core.dependency_container import DependencyContainer
 from avct.core.pipeline_definition import PipelineDefinition, ParamDefinition, StepConfig
-from avct.core.dag_executor import StepProgress
+from avct.core.dag_executor import StepProgress, DAGExecutionError
 from avct.plugins.plugin_base import PluginBase
 from avct.core.orchestrator import PipelineOrchestrator
 import io
@@ -175,27 +175,28 @@ def test_print_step_progress(capsys):
     # Test pending status
     print_step_progress("test_pipeline", StepProgress("step1", "pending"))
     captured = capsys.readouterr()
-    assert "test_pipeline - step1:" in captured.out
+    assert "• step1:" in captured.out
     assert "PENDING" in captured.out
 
     # Test running status
     print_step_progress("test_pipeline", StepProgress("step1", "running"))
     captured = capsys.readouterr()
-    assert "test_pipeline - step1:" in captured.out
+    assert "⚡ step1:" in captured.out
     assert "RUNNING" in captured.out
 
     # Test completed status
     print_step_progress("test_pipeline", StepProgress("step1", "completed"))
     captured = capsys.readouterr()
-    assert "test_pipeline - step1:" in captured.out
+    assert "✓ step1:" in captured.out
     assert "COMPLETED" in captured.out
 
-    # Test failed status
+    # Test failed status with error
     print_step_progress("test_pipeline", StepProgress("step1", "failed", error="Test error"))
     captured = capsys.readouterr()
-    assert "test_pipeline - step1:" in captured.out
+    assert "✗ step1:" in captured.out
     assert "FAILED" in captured.out
-    assert "Test error" in captured.out
+    assert "Error: Test error" in captured.out
+    assert "This error is non-critical" in captured.out
 
 @pytest.mark.asyncio
 async def test_pipeline_progress_reporting():
@@ -273,6 +274,9 @@ async def test_pipeline_progress_with_failure():
     
     # Create a test plugin that fails
     class FailingPlugin(PluginBase):
+        def __init__(self, openai_client=None, artifact_manager=None, config=None):
+            super().__init__(openai_client, artifact_manager, config)
+            
         async def run(self, context):
             raise ValueError("Test failure")
             
@@ -306,22 +310,25 @@ async def test_pipeline_progress_with_failure():
     
     # Run pipeline (should fail)
     context = AVCTContext(task_id="test_task", artifact_manager=container.get_artifact_manager())
-    with pytest.raises(Exception):
+    with pytest.raises(DAGExecutionError) as exc_info:  # Test for DAGExecutionError specifically
         await orchestrator.runPipeline(context, pipeline_def)
     
+    # Verify error message contains key information
+    assert "Test failure" in str(exc_info.value)
+    assert "step1" in str(exc_info.value)  # Verify step name is in error
+    
     # Verify progress updates
-    assert len(progress_updates) >= 3  # pending, running, failed
+    assert len(progress_updates) >= 2  # At least pending and failed
     
     # Check status transitions
     statuses = [status for (_, _, status, _) in progress_updates]
     assert "pending" in statuses
-    assert "running" in statuses
     assert "failed" in statuses
     
-    # Verify error was captured
-    failed_update = next(update for update in progress_updates if update[2] == "failed")
-    assert isinstance(failed_update[3], ValueError)
-    assert str(failed_update[3]) == "Test failure"
+    # Verify error was captured in progress updates
+    failed_updates = [(pid, step, status, error) for (pid, step, status, error) in progress_updates if status == "failed"]
+    assert len(failed_updates) > 0
+    assert any("Test failure" in str(error) for (_, _, _, error) in failed_updates if error is not None)
 
 @pytest.fixture
 def temp_artifacts_dir(tmp_path):

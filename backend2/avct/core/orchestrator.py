@@ -1,7 +1,7 @@
 import yaml
 from typing import Set, Callable, Optional
 from avct.core.pipeline_definition import PipelineDefinition, ParamDefinition, StepConfig
-from avct.core.dag_executor import DAGExecutor, StepProgress, StepStatus
+from avct.core.dag_executor import DAGExecutor, DAGExecutionError, StepProgress, StepStatus
 from avct.core.context import AVCTContext
 from avct.core.dependency_container import DependencyContainer
 
@@ -53,6 +53,9 @@ class PipelineOrchestrator:
             if self._progress_callback:
                 for step in pipeline_def.steps:
                     self._progress_callback(pipeline_def.id, StepProgress(step.name, StepStatus.COMPLETED))
+        except DAGExecutionError:
+            # Re-raise DAGExecutionError directly
+            raise
         except Exception as e:
             if self._progress_callback:
                 for step in pipeline_def.steps:

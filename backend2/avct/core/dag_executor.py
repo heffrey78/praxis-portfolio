@@ -111,10 +111,10 @@ class DAGExecutor:
             # If we get here, all retries failed
             self._report_progress(step.name, StepStatus.FAILED, last_error)
             if step.fail_on_error:
+                self._failed_steps.add(step.name)
                 raise DAGExecutionError(step.name, last_error)
             else:
-                self.logger.error(f"Non-critical step '{step.name}' failed after {max_retries} retries: {str(last_error)}")
-                self._failed_steps.add(step.name)
+                self.logger.error(f"Non-critical step '{step.name}' failed: {str(last_error)}")
 
     def _get_ready_steps(self, steps: List[StepConfig]) -> List[StepConfig]:
         """Get steps that are ready to execute (all dependencies completed)."""
@@ -240,7 +240,7 @@ class DAGExecutor:
                 break
                 
             # Wait for any task to complete
-            done, _ = await asyncio.wait(
+            done, pending = await asyncio.wait(
                 tasks.values(),
                 return_when=asyncio.FIRST_COMPLETED
             )
@@ -251,6 +251,9 @@ class DAGExecutor:
                 try:
                     await task
                     self._completed_steps.add(step_name)
+                except DAGExecutionError:
+                    # Re-raise DAGExecutionError directly
+                    raise
                 except Exception as e:
                     # Non-critical step failed - continue with others
                     self._failed_steps.add(step_name)
