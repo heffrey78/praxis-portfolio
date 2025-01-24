@@ -1,0 +1,53 @@
+graph TD
+    A[CLI Entry Point] -->|1. Parse Arguments| B[create_parser]
+    B -->|2. Create Pipeline Parser| C[create_pipeline_parser]
+    C -->|3. Parse Parameters| D[parse_param_value]
+    D -->|4. Run Pipeline| E[run_pipeline]
+    
+    E -->|5. Initialize| F[DependencyContainer]
+    F -->|6. Create| G[PipelineOrchestrator]
+    
+    G -->|7. Load Pipeline| H[_loadPipelineConfig]
+    H -->|8. Create| I[PipelineDefinition]
+    
+    G -->|9. Validate| J[validate_params]
+    
+    G -->|10. Create Context| K[AVCTContext]
+    K -->|11. Initialize| L[ArtifactManager]
+    
+    G -->|12. Execute Pipeline| M[DAGExecutor.executeDAG]
+    
+    M -->|13. Get Ready Steps| N[_get_ready_steps]
+    N -->|14. Execute Step| O[_run_with_retries]
+    
+    O -->|15. Run Plugin| P[VideoDownloadPlugin.run]
+    P -->|16. Save Artifacts| Q[ArtifactManager.save_artifact]
+    
+    O -->|17. Report Progress| R[_report_progress]
+    R -->|18. Update CLI| S[print_step_progress]
+    
+    subgraph "Core Components"
+        F
+        G
+        K
+        L
+        M
+    end
+    
+    subgraph "Pipeline Configuration"
+        H
+        I
+        J
+    end
+    
+    subgraph "Execution Flow"
+        N
+        O
+        P
+        Q
+    end
+    
+    subgraph "Progress Reporting"
+        R
+        S
+    end

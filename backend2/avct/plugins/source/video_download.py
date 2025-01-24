@@ -5,8 +5,8 @@ import json
 import yt_dlp
 import logging
 from pathlib import Path
-from .plugin_base import PluginBase
-from ..context import AVCTContext
+from ..plugin_base import PluginBase
+from avct.context import AVCTContext
 
 logger = logging.getLogger(__name__)
 
@@ -52,26 +52,40 @@ def download_youtube_video(config: DownloadConfig) -> DownloadResult:
     os.makedirs(config.output_dir, exist_ok=True)
     output_path = os.path.join(config.output_dir, "video.mp4")
     
+    logger.info(f"Downloading video from {config.url} to {output_path}")
+    
     ydl_opts = {
         'format': config.format,
         'outtmpl': output_path,
-        'quiet': True
+        'quiet': False,  # Enable output for debugging
+        'progress_hooks': [lambda d: logger.info(f"Download progress: {d.get('status', 'unknown')}")],
     }
     
-    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-        info = ydl.extract_info(config.url, download=True)
-        
-    return DownloadResult(
-        video_path=output_path,
-        metadata={
-            "format": config.format,
-            "source": config.url,
-            "title": info.get("title", ""),
-            "duration": info.get("duration", 0),
-            "view_count": info.get("view_count", 0),
-            "uploader": info.get("uploader", "")
-        }
-    )
+    try:
+        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            logger.info("Extracting video info...")
+            info = ydl.extract_info(config.url, download=True)
+            logger.info("Video info extracted successfully")
+            
+            if not os.path.exists(output_path):
+                raise RuntimeError(f"Video file not found at {output_path}")
+            
+            logger.info(f"Video downloaded successfully to {output_path}")
+            
+            return DownloadResult(
+                video_path=output_path,
+                metadata={
+                    "format": config.format,
+                    "source": config.url,
+                    "title": info.get("title", ""),
+                    "duration": info.get("duration", 0),
+                    "view_count": info.get("view_count", 0),
+                    "uploader": info.get("uploader", "")
+                }
+            )
+    except Exception as e:
+        logger.error(f"Failed to download video: {str(e)}")
+        raise RuntimeError(f"Failed to download video: {str(e)}")
 
 def update_context(result: DownloadResult) -> Dict[str, Any]:
     """Update context with download results."""
@@ -81,6 +95,23 @@ def update_context(result: DownloadResult) -> Dict[str, Any]:
     }
 
 class VideoDownloadPlugin(PluginBase):
+    """Plugin for downloading videos from YouTube or other supported platforms.
+    
+    Requirements:
+        - video_url: URL of the video to download
+        
+    Outputs:
+        - video_path: Path to the downloaded video file
+        - video_metadata: Dictionary containing video metadata (title, duration, etc)
+        
+    Config Options:
+        - video_format: Format to download (default: "best")
+        - mock_mode: If True, creates a mock video instead of downloading (default: False)
+    """
+    
+    requirements = ["video_url"]
+    outputs = ["video_path", "video_metadata"]
+
     def __init__(
         self,
         openai_client=None,

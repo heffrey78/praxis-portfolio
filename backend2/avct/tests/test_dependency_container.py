@@ -43,4 +43,22 @@ def test_dependency_container_instance_registration():
     assert retrieved is instance
     
     # Test non-existent instance
-    assert container.get_instance(str) is None 
+    assert container.get_instance(str) is None
+
+def test_dependency_container_task_manager():
+    """Test that the task manager is properly initialized and accessible."""
+    container = DependencyContainer()
+    task_manager = container.get_task_manager()
+    
+    # Create a test task
+    task_id = task_manager.create_task("test_pipeline", {"param": "value"})
+    
+    # Verify task directory was created
+    task_dir = task_manager.get_task_dir(task_id)
+    assert task_dir.exists()
+    assert task_dir.is_dir()
+    
+    # Verify we can find a task by its parameters
+    found_id = task_manager.find_task_by_params("test_pipeline", "param", "value")
+    assert found_id is not None
+    assert task_manager.get_task_dir(found_id).exists() 

@@ -2,18 +2,24 @@ id: youtube_transcribe
 name: youtube_transcribe
 description: Pipeline for transcribing YouTube videos
 
+params:
+  - name: video_url
+    required: true
+    description: "URL of the YouTube video to analyze"
+    type: string
+
 steps:
   - name: download
     plugin: video_download
     depends_on: []
-    critical: true
+    fail_on_error: true
     
   - name: extract_audio
     plugin: audio_extract
     depends_on: [download]
-    critical: true
+    fail_on_error: true
     
   - name: transcribe
     plugin: audio_transcribe
     depends_on: [extract_audio]
-    critical: true 
+    fail_on_error: true 

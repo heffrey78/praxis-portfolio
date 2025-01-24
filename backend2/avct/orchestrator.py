@@ -1,48 +1,128 @@
 import os
 import yaml
-from typing import Dict, Set, Any
-from .pipeline_definition import PipelineDefinition
-from .dag_executor import DAGExecutor
+from typing import Dict, Set, Any, List, Callable, Optional
+from .pipeline_definition import PipelineDefinition, ParamDefinition, StepConfig
+from .dag_executor import DAGExecutor, StepProgress, StepStatus
 from .step_registry import StepRegistry
 from .context import AVCTContext
-from .step_config import StepConfig
 from .artifact_manager import ArtifactManager
 from .dependency_container import DependencyContainer
 
 class PipelineOrchestrator:
-    def __init__(self, container: DependencyContainer, max_workers: int = 4):
+    """Orchestrates the execution of pipelines."""
+    
+    def __init__(self, container: DependencyContainer, max_workers: Optional[int] = None) -> None:
+        """Initialize the orchestrator with a dependency container."""
         self._container = container
-        self._step_registry = container.get_step_registry()
-        self._artifact_manager = container.get_artifact_manager()
-        self._dag_executor = DAGExecutor(self._step_registry, max_workers=max_workers)
-        self.pipeline_definitions: Dict[str, PipelineDefinition] = {}
+        self._dag_executor = DAGExecutor(container, max_workers)
+        self._progress_callback: Optional[Callable[[str, StepProgress], None]] = None
+        self._current_pipeline_id: Optional[str] = None
+        self.pipeline_definitions = {}
         self._load_pipeline_definitions()
-
+    
     def _load_pipeline_definitions(self) -> None:
-        """Load all pipeline definitions from the pipelines directory."""
-        pipeline_dir = os.path.join(os.path.dirname(__file__), "pipelines")
-        for filename in os.listdir(pipeline_dir):
-            if filename.endswith(".yaml"):
-                pipeline_path = os.path.join(pipeline_dir, filename)
-                definition = self._loadPipelineConfig(pipeline_path)
-                self.pipeline_definitions[definition.id] = definition
+        """Load pipeline definitions from the container's registry."""
+        registry = self._container.get_pipeline_registry()
+        self.pipeline_definitions = registry.get_all()
+    
+    def set_progress_callback(self, callback: Optional[Callable[[str, StepProgress], None]]) -> None:
+        """Set a callback for progress updates."""
+        self._progress_callback = callback
+        if callback and self._dag_executor:
+            self._dag_executor.set_progress_callback(
+                lambda progress: callback(self._current_pipeline_id or "", progress)
+            )
+    
+    async def runPipeline(self, context: AVCTContext, pipeline_def: PipelineDefinition) -> None:
+        """Run a pipeline with the given context."""
+        try:
+            self._current_pipeline_id = pipeline_def.id
+            
+            # Validate dependencies first
+            for step in pipeline_def.steps:
+                for dep in step.depends_on:
+                    if not any(s.name == dep for s in pipeline_def.steps):
+                        raise ValueError(f"Unknown step '{dep}' referenced in dependencies of step '{step.name}'")
+            
+            # Report initial pending status for all steps
+            if self._progress_callback:
+                for step in pipeline_def.steps:
+                    self._progress_callback(pipeline_def.id, StepProgress(step.name, StepStatus.PENDING))
+            
+            # Run the pipeline
+            await self._dag_executor.executeDAG(context, pipeline_def.steps)
+            
+            # Report completion status
+            if self._progress_callback:
+                for step in pipeline_def.steps:
+                    self._progress_callback(pipeline_def.id, StepProgress(step.name, StepStatus.COMPLETED))
+        except Exception as e:
+            if self._progress_callback:
+                for step in pipeline_def.steps:
+                    self._progress_callback(pipeline_def.id, StepProgress(step.name, StepStatus.FAILED, str(e)))
+            raise
 
     def _loadPipelineConfig(self, yaml_path: str) -> PipelineDefinition:
         """Load a pipeline definition from a YAML file."""
         with open(yaml_path, "r") as f:
             data = yaml.safe_load(f)
             
+        # Load params if defined
+        params = [
+            ParamDefinition(
+                name=param["name"],
+                required=param.get("required", True),
+                description=param.get("description", ""),
+                type=param.get("type", "string")
+            )
+            for param in data.get("params", [])
+        ]
+            
         steps = [
             StepConfig(
                 name=step["name"],
                 plugin=step["plugin"],
                 depends_on=step.get("depends_on", []),
-                critical=step.get("critical", True)  # Default to True if not specified
+                fail_on_error=step.get("fail_on_error", False)
             )
             for step in data["steps"]
         ]
         
-        return PipelineDefinition(id=data["id"], steps=steps)
+        return PipelineDefinition(
+            id=data["id"],
+            name=data.get("name", data["id"]),
+            description=data.get("description", ""),
+            params=params,
+            steps=steps
+        )
+
+    def validate_params(self, context: AVCTContext, definition: PipelineDefinition) -> None:
+        """Validate that all required parameters are present in the context."""
+        missing_params = []
+        invalid_types = []
+        
+        for param in definition.params:
+            if param.required and param.name not in context:
+                missing_params.append(param.name)
+            elif param.name in context:
+                value = context[param.name]
+                # Basic type validation
+                if param.type == "string" and not isinstance(value, str):
+                    invalid_types.append(f"{param.name} (expected string)")
+                elif param.type == "integer" and not isinstance(value, int):
+                    invalid_types.append(f"{param.name} (expected integer)")
+                elif param.type == "boolean" and not isinstance(value, bool):
+                    invalid_types.append(f"{param.name} (expected boolean)")
+        
+        if missing_params:
+            raise ValueError(
+                f"Missing required parameters for pipeline '{definition.id}': {', '.join(missing_params)}"
+            )
+        
+        if invalid_types:
+            raise ValueError(
+                f"Invalid parameter types in pipeline '{definition.id}': {', '.join(invalid_types)}"
+            )
 
     def validate_pipeline(self, definition: PipelineDefinition) -> None:
         """Validate a pipeline definition for correctness."""
@@ -51,10 +131,15 @@ class PipelineOrchestrator:
         if len(step_names) != len(definition.steps):
             raise ValueError("Pipeline contains duplicate step names")
 
+        # Check for duplicate param names
+        param_names = {param.name for param in definition.params}
+        if len(param_names) != len(definition.params):
+            raise ValueError("Pipeline contains duplicate parameter names")
+
         # Check for invalid plugin references
         for step in definition.steps:
             if not self._step_registry.hasPlugin(step.plugin):
-                raise ValueError(f"Step '{step.name}' references unknown plugin: '{step.plugin}'")
+                raise ValueError(f"Unknown plugin '{step.plugin}' referenced in step '{step.name}'")
 
         # Check for invalid dependencies
         for step in definition.steps:
@@ -62,11 +147,11 @@ class PipelineOrchestrator:
                 if dep not in step_names:
                     raise ValueError(f"Step '{step.name}' depends on unknown step: '{dep}'")
 
-            # Check that critical steps only depend on other critical steps
-            if step.critical:
+            # Check that fail_on_error steps only depend on other fail_on_error steps
+            if step.fail_on_error:
                 for dep in step.depends_on:
                     dep_step = next(s for s in definition.steps if s.name == dep)
-                    if not dep_step.critical:
+                    if not dep_step.fail_on_error:
                         raise ValueError(
                             f"Critical step '{step.name}' cannot depend on non-critical step '{dep}'"
                         )
@@ -94,25 +179,3 @@ class PipelineOrchestrator:
         for step in definition.steps:
             if step.name not in visited:
                 dfs(step.name)
-
-    async def runPipeline(self, context: AVCTContext, pipeline_def: PipelineDefinition) -> None:
-        """Run a pipeline with the given definition using the provided context."""
-        # Validate pipeline definition
-        if not pipeline_def.id or not pipeline_def.steps:
-            raise ValueError("Invalid pipeline definition: missing id or steps")
-
-        # Validate pipeline structure and dependencies
-        self.validate_pipeline(pipeline_def)
-
-        # Convert steps to dictionary format for DAG executor
-        steps_dict = {
-            step.name: {
-                "plugin": step.plugin,
-                "depends_on": step.depends_on,
-                "critical": step.critical
-            }
-            for step in pipeline_def.steps
-        }
-
-        # Execute pipeline
-        await self._dag_executor.executeDAG(context, steps_dict)

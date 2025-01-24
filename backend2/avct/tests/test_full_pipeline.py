@@ -6,10 +6,15 @@ from ..step_registry import StepRegistry
 from ..orchestrator import PipelineOrchestrator
 from ..context import AVCTContext
 from ..dependency_container import DependencyContainer
-from ..plugins.video_download import VideoDownloadPlugin
-from ..plugins.audio_extract import AudioExtractPlugin
+from ..plugins.source.video_download import VideoDownloadPlugin
+from ..plugins.transform.audio_extract import AudioExtractPlugin
+from ..plugins.transform.audio_transcribe import AudioTranscribePlugin
+from ..plugins.transform.content_summarize import ContentSummarizePlugin
+from ..plugins.transform.content_overview import ContentOverviewPlugin
+from ..plugins.transform.chapter_detect import ChapterDetectPlugin
+from ..plugins.transform.content_qa import ContentQAPlugin
 from ..plugins.plugin_base import PluginBase
-from ..pipeline_definition import PipelineDefinition, StepConfig
+from ..pipeline_definition import PipelineDefinition, StepConfig, ParamDefinition
 
 class MockVideoDownloadPlugin(PluginBase):
     async def run(self, context):
@@ -70,24 +75,37 @@ async def test_full_analysis_pipeline(dependency_container):
     registry = dependency_container.get_step_registry()
     
     # Register mock plugins
-    registry.register_plugin("video_download", MockVideoDownloadPlugin)
-    registry.register_plugin("audio_extract", MockAudioExtractPlugin)
-    registry.register_plugin("audio_transcribe", MockAudioTranscribePlugin)
-    registry.register_plugin("content_summarize", MockSummarizerPlugin)
-    registry.register_plugin("content_overview", MockOverviewPlugin)
-    registry.register_plugin("chapter_detect", MockChapterDetectPlugin)
-    registry.register_plugin("content_qa", MockContentQAPlugin)
+    registry.register_or_override_plugin("video_download", MockVideoDownloadPlugin)
+    registry.register_or_override_plugin("audio_extract", MockAudioExtractPlugin)
+    registry.register_or_override_plugin("audio_transcribe", MockAudioTranscribePlugin)
+    registry.register_or_override_plugin("content_summarize", MockSummarizerPlugin)
+    registry.register_or_override_plugin("content_overview", MockOverviewPlugin)
+    registry.register_or_override_plugin("chapter_detect", MockChapterDetectPlugin)
+    registry.register_or_override_plugin("content_qa", MockContentQAPlugin)
     
     # Create orchestrator
     orchestrator = PipelineOrchestrator(dependency_container)
     
     # Create context with required input
-    context = AVCTContext(task_id="test_task", artifacts_dir=dependency_container._config['artifacts_dir'])
+    context = AVCTContext(
+        task_id="test_task",
+        artifact_manager=dependency_container.get_artifact_manager()
+    )
     context["video_url"] = "https://example.com/video.mp4"
     
     # Define pipeline
     pipeline_def = PipelineDefinition(
         id="test_pipeline",
+        name="Full Analysis Pipeline",
+        description="Pipeline for testing full video analysis",
+        params=[
+            ParamDefinition(
+                name="video_url",
+                required=True,
+                description="URL of the video to analyze",
+                type="string"
+            )
+        ],
         steps=[
             StepConfig(
                 name="download",

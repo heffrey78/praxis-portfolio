@@ -5,8 +5,8 @@ import json
 import whisper
 from pathlib import Path
 from ..plugin_base import PluginBase
-from ..context import AVCTContext
-from ..openai_client import OpenAIClient
+from avct.context import AVCTContext
+from avct.openai_client import OpenAIClient
 import logging
 
 logger = logging.getLogger(__name__)
@@ -97,6 +97,23 @@ def update_context(result: TranscribeResult) -> Dict[str, str]:
     }
 
 class AudioTranscribePlugin(PluginBase):
+    """Plugin for transcribing audio files using Whisper.
+    
+    Requirements:
+        - audio_path: Path to the audio file to transcribe
+        
+    Outputs:
+        - transcript_path: Path to the saved transcript text file
+        - segments_path: Path to the saved segments JSON file containing timestamps
+        
+    Config Options:
+        - whisper_model_name: Name of the Whisper model to use (default: "tiny")
+        - mock_mode: If True, returns mock transcription instead of processing (default: False)
+    """
+    
+    requirements = ["audio_path"]
+    outputs = ["transcript_path", "segments_path"]
+
     def __init__(
         self,
         openai_client=None,

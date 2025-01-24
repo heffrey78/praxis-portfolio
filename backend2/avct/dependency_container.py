@@ -1,33 +1,118 @@
-from typing import Dict, Type, Optional, Any
+import os
+import yaml
+from pathlib import Path
+from typing import Dict, Any, Optional, Type
+from .container_base import ContainerBase
 from .artifact_manager import ArtifactManager
 from .openai_client import OpenAIClient
+from .task_manager import TaskManager
 from .step_registry import StepRegistry
-import os
+from .pipeline_definition import PipelineDefinition, ParamDefinition, StepConfig
 
-class DependencyContainer:
+class PipelineRegistry:
+    """Registry for pipeline definitions."""
+    def __init__(self):
+        self._pipelines: Dict[str, PipelineDefinition] = {}
+    
+    def register(self, pipeline: PipelineDefinition) -> None:
+        """Register a pipeline definition."""
+        self._pipelines[pipeline.id] = pipeline
+    
+    def get(self, pipeline_id: str) -> Optional[PipelineDefinition]:
+        """Get a pipeline definition by ID."""
+        return self._pipelines.get(pipeline_id)
+    
+    def get_all(self) -> Dict[str, PipelineDefinition]:
+        """Get all registered pipeline definitions."""
+        return dict(self._pipelines)
+
+class DependencyContainer(ContainerBase):
     """Container for managing dependencies."""
     
-    def __init__(self, config: Optional[Dict] = None):
+    def __init__(self, config: Optional[Dict[str, Any]] = None) -> None:
+        super().__init__()
         self._config = config or {}
-        self._instances: Dict[Type, object] = {}
         
-        # Initialize core dependencies with relative path
-        artifacts_dir = self._config.get('artifacts_dir', os.path.join(os.getcwd(), 'artifacts'))
-        self._artifact_manager = ArtifactManager(artifacts_dir)
-        self._openai_client = OpenAIClient(api_key=self._config.get('openai_api_key', 'mock-key'))
-        self._step_registry = StepRegistry(self)
+        # Set default artifacts directory if not provided
+        if "artifacts_dir" not in self._config:
+            self._config["artifacts_dir"] = os.path.join(os.getcwd(), "artifacts")
+            
+        # Set default OpenAI API key for tests if not provided
+        if "openai_api_key" not in self._config:
+            self._config["openai_api_key"] = "test-key"
+
+        # Initialize core components
+        artifacts_dir = Path(self._config["artifacts_dir"])
+        self._instances[ArtifactManager] = ArtifactManager(artifacts_dir)
+        self._instances[OpenAIClient] = OpenAIClient(api_key=self._config["openai_api_key"])
+        self._instances[TaskManager] = TaskManager(artifacts_dir)
+        self._instances[StepRegistry] = StepRegistry(self)
+        self._instances[PipelineRegistry] = PipelineRegistry()
+        
+        # Load pipeline definitions
+        self._load_pipeline_definitions()
+        
+    def _load_pipeline_definitions(self) -> None:
+        """Load pipeline definitions from YAML files in the pipelines directory."""
+        pipelines_dir = Path(__file__).parent / "pipelines"
+        if not pipelines_dir.exists():
+            return
+            
+        registry = self.get_pipeline_registry()
+        for yaml_file in pipelines_dir.glob("*.yaml"):
+            with open(yaml_file, "r") as f:
+                data = yaml.safe_load(f)
+                
+            # Load params if defined
+            params = [
+                ParamDefinition(
+                    name=param["name"],
+                    required=param.get("required", True),
+                    description=param.get("description", ""),
+                    type=param.get("type", "string")
+                )
+                for param in data.get("params", [])
+            ]
+                
+            steps = [
+                StepConfig(
+                    name=step["name"],
+                    plugin=step["plugin"],
+                    depends_on=step.get("depends_on", []),
+                    fail_on_error=step.get("fail_on_error", True)
+                )
+                for step in data["steps"]
+            ]
+            
+            pipeline = PipelineDefinition(
+                id=data["id"],
+                name=data.get("name", data["id"]),
+                description=data.get("description", ""),
+                params=params,
+                steps=steps
+            )
+            
+            registry.register(pipeline)
         
     def get_artifact_manager(self) -> ArtifactManager:
         """Get the artifact manager instance."""
-        return self._artifact_manager
+        return self._instances[ArtifactManager]
         
     def get_openai_client(self) -> OpenAIClient:
         """Get the OpenAI client instance."""
-        return self._openai_client
+        return self._instances[OpenAIClient]
+        
+    def get_task_manager(self) -> TaskManager:
+        """Get the task manager instance."""
+        return self._instances[TaskManager]
         
     def get_step_registry(self) -> StepRegistry:
         """Get the step registry instance."""
-        return self._step_registry
+        return self._instances[StepRegistry]
+        
+    def get_pipeline_registry(self) -> PipelineRegistry:
+        """Get the pipeline registry instance."""
+        return self._instances[PipelineRegistry]
         
     def register_instance(self, cls: Type, instance: Any) -> None:
         """Register a custom instance for a type."""

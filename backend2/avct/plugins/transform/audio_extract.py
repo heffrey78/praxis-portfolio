@@ -5,9 +5,9 @@ import json
 import logging
 import yt_dlp
 from pathlib import Path
-from .plugin_base import PluginBase
-from ..context import AVCTContext
-from ..artifact_manager import ArtifactManager
+from ..plugin_base import PluginBase
+from avct.context import AVCTContext
+from avct.artifact_manager import ArtifactManager
 
 logger = logging.getLogger(__name__)
 
@@ -79,6 +79,23 @@ def update_context(result: ExtractResult) -> Dict[str, Any]:
     }
 
 class AudioExtractPlugin(PluginBase):
+    """Plugin for extracting audio from video files.
+    
+    Requirements:
+        - video_path: Path to the video file to extract audio from
+        
+    Outputs:
+        - audio_path: Path to the extracted audio file
+        - audio_metadata: Dictionary containing audio metadata (format, duration, etc)
+        
+    Config Options:
+        - audio_format: Format of the extracted audio (default: "mp3")
+        - mock_mode: If True, creates a mock audio file instead of extracting (default: False)
+    """
+    
+    requirements = ["video_path"]
+    outputs = ["audio_path", "audio_metadata"]
+
     def __init__(
         self,
         openai_client=None,

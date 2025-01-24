@@ -2,28 +2,34 @@ id: web_scrape
 name: web_scrape
 description: Pipeline for scraping and analyzing web content
 
+params:
+  - name: url
+    required: true
+    description: "URL of the webpage to scrape and analyze"
+    type: string
+
 steps:
   - name: scrape
     plugin: web_scrape
     depends_on: []
-    critical: true  # Must have content to analyze
+    fail_on_error: true  # Must have content to analyze
 
   - name: summarize
     plugin: content_summarize
     depends_on: [scrape]
-    critical: false  # Nice to have but not essential
+    fail_on_error: false  
 
   - name: overview
     plugin: content_overview
     depends_on: [scrape]
-    critical: false  # Nice to have but not essential
+    fail_on_error: false  
 
   - name: chapters
     plugin: chapter_detect
     depends_on: [scrape]
-    critical: false  # Nice to have but not essential
+    fail_on_error: false  
 
   - name: qa
     plugin: content_qa
     depends_on: [chapters]
-    critical: false  # Nice to have but not essential 
+    fail_on_error: false   

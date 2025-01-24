@@ -4,8 +4,8 @@ import json
 import logging
 import asyncio
 from ..plugin_base import PluginBase
-from ..context import AVCTContext
-from ..openai_client import OpenAIClient
+from avct.context import AVCTContext
+from avct.openai_client import OpenAIClient
 
 # Domain types
 @dataclass(frozen=True)
@@ -271,6 +271,31 @@ def save_artifacts(context: AVCTContext, result: QAResult) -> None:
     context.save_artifact("qa_pairs.txt", "\n".join(text_content))
 
 class ContentQAPlugin(PluginBase):
+    """Plugin for generating quiz questions from content chapters using OpenAI.
+    
+    Requirements:
+        - chapters: List of content chapters, each containing:
+            - title: Chapter title
+            - text: Chapter content
+            - start: Start time in seconds
+        
+    Outputs:
+        - qa_pairs: List of generated questions, each containing:
+            - type: "MULTIPLE_CHOICE" or "FREE_RESPONSE"
+            - question: Question text
+            - chapter_title: Title of the source chapter
+            - chapter_start: Start time of the source chapter
+            - options: List of answers (for multiple choice)
+            - expectedAnswer: Expected response (for free response)
+        
+    Config Options:
+        - temperature: Temperature for OpenAI API calls (default: 0.3)
+        - mock_mode: If True, returns mock questions instead of processing (default: False)
+    """
+    
+    requirements = ["chapters"]
+    outputs = ["qa_pairs"]
+
     def __init__(
         self,
         openai_client=None,

@@ -1,9 +1,11 @@
 import os
 import pytest
+import asyncio
+from typing import Dict, Any
 from ..orchestrator import PipelineOrchestrator
 from ..step_registry import StepRegistry
 from ..context import AVCTContext
-from ..plugins.video_download import VideoDownloadPlugin
+from ..plugins.source.video_download import VideoDownloadPlugin
 from ..pipeline_definition import PipelineDefinition
 from ..step_config import StepConfig
 from ..dependency_container import DependencyContainer
@@ -34,10 +36,16 @@ async def test_orchestrator_single_step(dependency_container):
     registry.register_plugin("test", TestPlugin)
     
     orchestrator = PipelineOrchestrator(dependency_container)
-    context = AVCTContext(task_id="test_task", artifacts_dir=dependency_container._config['artifacts_dir'])
+    context = AVCTContext(
+        task_id="test_task",
+        artifact_manager=dependency_container.get_artifact_manager()
+    )
     
     pipeline_def = PipelineDefinition(
         id="test_pipeline",
+        name="Test Pipeline",
+        description="A simple test pipeline",
+        params=[],
         steps=[
             StepConfig(
                 name="step1",
@@ -62,10 +70,16 @@ async def test_orchestrator_invalid_pipeline(dependency_container):
             pass
     registry.register_plugin("test", TestPlugin)
     
-    context = AVCTContext(task_id="test_task", artifacts_dir=dependency_container._config['artifacts_dir'])
+    context = AVCTContext(
+        task_id="test_task",
+        artifact_manager=dependency_container.get_artifact_manager()
+    )
     
     invalid_pipeline = PipelineDefinition(
         id="invalid",
+        name="Invalid Pipeline",
+        description="A pipeline with invalid dependencies",
+        params=[],
         steps=[
             StepConfig(
                 name="step1",
@@ -83,10 +97,16 @@ async def test_orchestrator_invalid_pipeline(dependency_container):
 @pytest.mark.asyncio
 async def test_orchestrator_missing_plugin(dependency_container):
     orchestrator = PipelineOrchestrator(dependency_container)
-    context = AVCTContext(task_id="test_task", artifacts_dir=dependency_container._config['artifacts_dir'])
+    context = AVCTContext(
+        task_id="test_task",
+        artifact_manager=dependency_container.get_artifact_manager()
+    )
     
     pipeline_def = PipelineDefinition(
         id="test_pipeline",
+        name="Test Pipeline",
+        description="A pipeline with a nonexistent plugin",
+        params=[],
         steps=[
             StepConfig(
                 name="step1",
@@ -118,6 +138,9 @@ async def test_orchestrator_max_workers(dependency_container):
     # Create pipeline with parallel steps
     pipeline_def = PipelineDefinition(
         id="test_pipeline",
+        name="Test Pipeline",
+        description="A pipeline with parallel steps",
+        params=[],
         steps=[
             StepConfig(name="step1", plugin="test", depends_on=[], critical=True),
             StepConfig(name="step2", plugin="test", depends_on=[], critical=True),
@@ -126,6 +149,9 @@ async def test_orchestrator_max_workers(dependency_container):
     )
     
     # Run pipeline and verify it completes
-    context = AVCTContext(task_id="test_task", artifacts_dir=dependency_container._config['artifacts_dir'])
+    context = AVCTContext(
+        task_id="test_task",
+        artifact_manager=dependency_container.get_artifact_manager()
+    )
     await orchestrator.runPipeline(context, pipeline_def)
     assert context["test"] == "done" 

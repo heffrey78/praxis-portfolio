@@ -7,7 +7,7 @@ from ..orchestrator import PipelineOrchestrator
 from ..context import AVCTContext
 from ..dependency_container import DependencyContainer
 from ..plugins.plugin_base import PluginBase
-from ..pipeline_definition import PipelineDefinition, StepConfig
+from ..pipeline_definition import PipelineDefinition, StepConfig, ParamDefinition
 
 class MockVideoDownloadPlugin(PluginBase):
     async def run(self, context):
@@ -24,6 +24,9 @@ class MockAudioTranscribePlugin(PluginBase):
             
         context["transcript"] = "Mock transcript"
         context["segments"] = [{"start": 0, "end": 10, "text": "Mock segment"}]
+        context["transcript_path"] = Path(context.artifacts_dir) / "transcript.txt"
+        # Create the file
+        context["transcript_path"].write_text(context["transcript"])
 
 @pytest.fixture
 def dependency_container():
@@ -38,20 +41,33 @@ async def test_transcribe_pipeline(dependency_container):
     registry = dependency_container.get_step_registry()
     
     # Register mock plugins
-    registry.register_plugin("video_download", MockVideoDownloadPlugin)
-    registry.register_plugin("audio_extract", MockAudioExtractPlugin)
-    registry.register_plugin("audio_transcribe", MockAudioTranscribePlugin)
+    registry.register_or_override_plugin("video_download", MockVideoDownloadPlugin)
+    registry.register_or_override_plugin("audio_extract", MockAudioExtractPlugin)
+    registry.register_or_override_plugin("audio_transcribe", MockAudioTranscribePlugin)
     
     # Create orchestrator
     orchestrator = PipelineOrchestrator(dependency_container)
     
     # Create context with required input
-    context = AVCTContext(task_id="test_task", artifacts_dir=dependency_container._config['artifacts_dir'])
+    context = AVCTContext(
+        task_id="test_task",
+        artifact_manager=dependency_container.get_artifact_manager()
+    )
     context["video_url"] = "https://example.com/video.mp4"
     
     # Define pipeline
     pipeline_def = PipelineDefinition(
         id="test_pipeline",
+        name="Transcribe Pipeline",
+        description="Pipeline for testing video transcription",
+        params=[
+            ParamDefinition(
+                name="video_url",
+                required=True,
+                description="URL of the video to transcribe",
+                type="string"
+            )
+        ],
         steps=[
             StepConfig(
                 name="download",
@@ -79,6 +95,8 @@ async def test_transcribe_pipeline(dependency_container):
     assert "audio_path" in context
     assert "transcript" in context
     assert "segments" in context
+    assert context["transcript"] == "Mock transcript"
+    assert context["transcript_path"].exists()
 
 @pytest.mark.asyncio
 async def test_transcribe_plugin(dependency_container):
@@ -86,8 +104,11 @@ async def test_transcribe_plugin(dependency_container):
     plugin = MockAudioTranscribePlugin()
     
     # Create context with audio path
-    context = AVCTContext(task_id="test_task", artifacts_dir=dependency_container._config['artifacts_dir'])
-    context["audio_path"] = str(Path(context.artifacts_dir) / "audio.mp3")
+    context = AVCTContext(
+        task_id="test_task",
+        artifact_manager=dependency_container.get_artifact_manager()
+    )
+    context["audio_path"] = "test.mp3"
     
     # Run plugin
     await plugin.run(context)
@@ -95,6 +116,8 @@ async def test_transcribe_plugin(dependency_container):
     # Verify outputs
     assert "transcript" in context
     assert "segments" in context
+    assert context["transcript"] == "Mock transcript"
+    assert context["transcript_path"].exists()
 
 @pytest.mark.asyncio
 async def test_transcribe_missing_audio(dependency_container):
@@ -102,7 +125,10 @@ async def test_transcribe_missing_audio(dependency_container):
     plugin = MockAudioTranscribePlugin()
     
     # Create context without audio path
-    context = AVCTContext(task_id="test_task", artifacts_dir=dependency_container._config['artifacts_dir'])
+    context = AVCTContext(
+        task_id="test_task",
+        artifact_manager=dependency_container.get_artifact_manager()
+    )
     
     # Run plugin and expect error
     with pytest.raises(ValueError) as exc_info:

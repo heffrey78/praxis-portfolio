@@ -4,8 +4,8 @@ import json
 import logging
 import asyncio
 from ..plugin_base import PluginBase
-from ..context import AVCTContext
-from ..openai_client import OpenAIClient
+from avct.context import AVCTContext
+from avct.openai_client import OpenAIClient
 
 # Domain types
 @dataclass(frozen=True)
@@ -289,6 +289,29 @@ def save_artifacts(context: AVCTContext, result: ChapterResult) -> None:
     context.save_artifact("chapter_summaries.json", json.dumps(chapter_summaries, indent=2))
 
 class ChapterDetectPlugin(PluginBase):
+    """Plugin for detecting logical chapters and segments in content using OpenAI.
+    
+    Requirements:
+        - transcript: Text content with timestamps to analyze
+        
+    Outputs:
+        - chapters: List of detected chapters, each containing:
+            - start: Start time in seconds
+            - end: End time in seconds (or None for last chapter)
+            - title: Chapter title
+            - summary: Brief chapter summary
+            - text: Chapter content
+        
+    Config Options:
+        - chunk_size: Size of text chunks for processing (default: 4000)
+        - min_chapter_duration: Minimum duration between chapters in seconds (default: 60)
+        - temperature: Temperature for OpenAI API calls (default: 0.3)
+        - mock_mode: If True, returns mock chapters instead of processing (default: False)
+    """
+    
+    requirements = ["transcript"]
+    outputs = ["chapters"]
+
     def __init__(
         self,
         openai_client=None,

@@ -1,0 +1,84 @@
+---
+title: Next-Gen AVCT Pipeline Architecture
+---
+classDiagram
+    direction TB
+
+    class PipelineOrchestrator {
+        +runPipeline(context: AVCTContext, pipelineId: str): void
+        -loadPipelineConfig(yamlPath: str): PipelineDefinition
+        -resolveDependencies(definition: PipelineDefinition)
+        -scheduleStepsInDAG(definition: PipelineDefinition)
+    }
+
+    class PipelineDefinition {
+        +id: str
+        +steps: List~StepConfig~
+    }
+
+    class StepConfig {
+        +name: str
+        +plugin: str
+        +depends_on: List~str~
+    }
+
+    class PluginBase {
+        +run(context: AVCTContext): void
+        +requirements: List~str~
+        +outputs: List~str~
+    }
+
+    class AVCTContext {
+        .. Arbitrary shared data, <br> e.g. file paths, transcripts, results ..
+    }
+
+    class DAGExecutor {
+        +executeDAG(steps: List~StepConfig~, registry: StepRegistry, context: AVCTContext): void
+    }
+
+    class StepRegistry {
+        +getPlugin(pluginName: str): PluginBase
+    }
+
+    class VideoDownloaderPlugin {
+        +run(context: AVCTContext): void
+    }
+
+    class AudioExtractorPlugin {
+        +run(context: AVCTContext): void
+    }
+
+    class TranscribePlugin {
+        +run(context: AVCTContext): void
+    }
+
+    class SummarizerPlugin {
+        +run(context: AVCTContext): void
+    }
+
+    class QAPlugin {
+        +run(context: AVCTContext): void
+    }
+
+    class OpenAIClient {
+        +api_key: str
+        +chat(messages: List~dict~): dict
+    }
+
+    %% Relationships
+    PipelineOrchestrator --> PipelineDefinition : "reads pipeline config"
+    PipelineDefinition --> StepConfig : "1..* steps"
+    PipelineOrchestrator --> StepRegistry : "to find plugin classes"
+    PipelineOrchestrator --> DAGExecutor : "delegates DAG execution"
+    DAGExecutor --> StepConfig : "executes in dependency order"
+    DAGExecutor --> PluginBase : "calls run(context)"
+    StepRegistry --> PluginBase : "returns plugin instance"
+    PluginBase <|-- VideoDownloaderPlugin
+    PluginBase <|-- AudioExtractorPlugin
+    PluginBase <|-- TranscribePlugin
+    PluginBase <|-- SummarizerPlugin
+    PluginBase <|-- QAPlugin
+    SummarizerPlugin --> OpenAIClient : "uses for LLM-based summarizing"
+    TranscribePlugin --> OpenAIClient : "uses for LLM-based transcription"
+    PluginBase ..> AVCTContext : "reads/writes data"
+

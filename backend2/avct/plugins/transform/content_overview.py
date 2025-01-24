@@ -4,8 +4,8 @@ import json
 import logging
 import asyncio
 from ..plugin_base import PluginBase
-from ..context import AVCTContext
-from ..openai_client import OpenAIClient
+from avct.context import AVCTContext
+from avct.openai_client import OpenAIClient
 
 logger = logging.getLogger(__name__)
 
@@ -132,6 +132,26 @@ def update_context(result: OverviewResult) -> Dict[str, Any]:
     }
 
 class ContentOverviewPlugin(PluginBase):
+    """Plugin for generating high-level content overviews using OpenAI.
+    
+    Requirements:
+        - transcript: Text content to analyze
+        
+    Outputs:
+        - overview: Dictionary containing:
+            - overview: High-level overview of the content
+            - key_points: List of main points
+            - key_questions: List of questions the content answers
+            - metadata: Processing metadata
+        
+    Config Options:
+        - temperature: Temperature for OpenAI API calls (default: 0.3)
+        - mock_mode: If True, returns mock overview instead of processing (default: False)
+    """
+    
+    requirements = ["transcript"]
+    outputs = ["overview"]
+
     def __init__(
         self,
         openai_client=None,

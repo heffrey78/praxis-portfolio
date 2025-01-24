@@ -1,40 +1,58 @@
-from typing import Dict, Type, Any
+from typing import Dict, Type, Any, Optional
+from pathlib import Path
 from .plugins.plugin_base import PluginBase
+from .plugin_discovery import PluginDiscovery
+from .container_base import ContainerBase
 
 class StepRegistry:
     """Registry for plugin classes."""
     
-    def __init__(self, container: Any):
+    def __init__(self, container: ContainerBase) -> None:
         self._container = container
         self._plugins: Dict[str, Type[PluginBase]] = {}
+        self.discover_and_register()
+        
+    def discover_and_register(self) -> None:
+        """Discover and register all available plugins."""
+        plugin_root = Path(__file__).parent / "plugins"
+        discovery = PluginDiscovery(plugin_root)
+        plugins = discovery.discover_plugins()
+        
+        for name, plugin_class in plugins.items():
+            self.register_plugin(name, plugin_class)
         
     def register_plugin(self, name: str, plugin_class: Type[PluginBase]) -> None:
-        """Register a plugin class with a name."""
+        """Register a plugin with the registry."""
         if not issubclass(plugin_class, PluginBase):
             raise TypeError(f"Plugin {name} must inherit from PluginBase")
             
         if name in self._plugins:
-            raise ValueError(f"Plugin {name} is already registered")
-            
+            raise ValueError(f"Plugin '{name}' is already registered")
         self._plugins[name] = plugin_class
         
-    def getPlugin(self, name: str) -> PluginBase:
-        """Get a new instance of a plugin by name."""
+    def get_plugin(self, name: str, config: Optional[Dict[str, Any]] = None) -> PluginBase:
+        """Get a plugin by name."""
         if name not in self._plugins:
             raise ValueError(f"Plugin {name} not found")
-            
-        plugin_cls = self._plugins[name]
-        # Pass in commonly needed dependencies
-        return plugin_cls(
-            openai_client=self._container.get_openai_client(),
-            artifact_manager=self._container.get_artifact_manager(),
-            config=self._container._config
-        )
+        plugin_class = self._plugins[name]
+        return plugin_class(config)
+        
+    def create_plugin_instance(self, name: str, config: Dict[str, Any] = None) -> PluginBase:
+        """Create an instance of a plugin with the given configuration."""
+        plugin_class = self.get_plugin(name)
+        return plugin_class(config)
+        
+    # Backward compatibility methods
+    def getPlugin(self, name: str, config: Optional[Dict[str, Any]] = None) -> PluginBase:
+        """Backward compatibility method for get_plugin."""
+        return self.get_plugin(name, config)
         
     def hasPlugin(self, name: str) -> bool:
-        """Check if a plugin is registered."""
+        """Backward compatibility method to check if a plugin exists."""
         return name in self._plugins
-        
-    def list_plugins(self) -> list[str]:
-        """List all registered plugin names."""
-        return list(self._plugins.keys())
+
+    def register_or_override_plugin(self, name: str, plugin_class: Type[PluginBase]) -> None:
+        """Register a plugin, overriding any existing registration. Used for testing."""
+        if not issubclass(plugin_class, PluginBase):
+            raise TypeError(f"Plugin {name} must inherit from PluginBase")
+        self._plugins[name] = plugin_class

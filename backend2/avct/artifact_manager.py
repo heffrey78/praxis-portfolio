@@ -15,6 +15,12 @@ class ArtifactManager:
         self._locks_lock = Lock()
         logger.debug(f"Initialized ArtifactManager with base_dir: {self.base_dir}")
         
+    def get_task_dir(self, task_id: str) -> Path:
+        """Get the directory for a specific task."""
+        task_dir = self.base_dir / task_id
+        task_dir.mkdir(parents=True, exist_ok=True)
+        return task_dir
+        
     def _get_task_lock(self, task_id: str) -> Lock:
         """Get or create a lock for a specific task."""
         logger.debug(f"Getting lock for task: {task_id}")

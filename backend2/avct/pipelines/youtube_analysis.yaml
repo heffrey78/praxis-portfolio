@@ -2,6 +2,12 @@ id: youtube_analysis
 name: youtube_analysis
 description: Pipeline for analyzing YouTube videos
 
+params:
+  - name: video_url
+    required: true
+    description: "URL of the YouTube video to analyze"
+    type: string
+
 steps:
   - name: download
     plugin: video_download

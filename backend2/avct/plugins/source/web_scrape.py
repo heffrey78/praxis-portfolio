@@ -4,9 +4,9 @@ import logging
 from dataclasses import dataclass
 from typing import Optional, Tuple, Dict, Any
 from pathlib import Path
-from .plugin_base import PluginBase
-from ..context import AVCTContext
-from ..artifact_manager import ArtifactManager
+from ..plugin_base import PluginBase
+from avct.context import AVCTContext
+from avct.artifact_manager import ArtifactManager
 
 logger = logging.getLogger(__name__)
 
@@ -72,6 +72,26 @@ def scrape_webpage(config: ScrapeConfig) -> ScrapeResult:
     return ScrapeResult(content, metadata, sanitized_url)
 
 class WebScrapePlugin(PluginBase):
+    """Plugin for scraping content from web pages.
+    
+    Requirements:
+        - url: URL of the webpage to scrape
+        
+    Outputs:
+        - transcript: Raw content from the webpage
+        - transcript_path: Path to the saved content file
+        - metadata: Dictionary containing page metadata (title, description, etc)
+        - metadata_path: Path to the saved metadata file
+        - output_dir: Directory containing all saved artifacts
+        
+    Config Options:
+        - base_url: Base URL for relative paths (default: "https://r.jina.ai")
+        - mock_mode: If True, returns mock content instead of scraping (default: False)
+    """
+    
+    requirements = ["url"]
+    outputs = ["transcript", "transcript_path", "metadata", "metadata_path", "output_dir"]
+
     def __init__(self, openai_client=None, artifact_manager=None, config=None):
         super().__init__(openai_client, artifact_manager, config)
         self.base_url = config.get('base_url', 'https://r.jina.ai') if config else 'https://r.jina.ai'

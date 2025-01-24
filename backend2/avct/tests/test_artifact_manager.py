@@ -1,7 +1,6 @@
 import pytest
 import os
 import json
-import tempfile
 import logging
 from ..artifact_manager import ArtifactManager
 
@@ -9,10 +8,9 @@ from ..artifact_manager import ArtifactManager
 logging.basicConfig(level=logging.DEBUG)
 
 @pytest.fixture
-def artifact_manager():
-    with tempfile.TemporaryDirectory() as temp_dir:
-        manager = ArtifactManager(temp_dir)
-        yield manager
+def artifact_manager(temp_artifacts_dir):
+    manager = ArtifactManager(str(temp_artifacts_dir))
+    return manager
 
 def test_save_and_read_text_artifact(artifact_manager):
     content = "Hello, World!"

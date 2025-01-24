@@ -4,8 +4,8 @@ import json
 import logging
 import asyncio
 from ..plugin_base import PluginBase
-from ..context import AVCTContext
-from ..openai_client import OpenAIClient
+from avct.context import AVCTContext
+from avct.openai_client import OpenAIClient
 
 logger = logging.getLogger(__name__)
 
@@ -188,7 +188,27 @@ Main Themes:
     context.save_artifact("summary.txt", text_content)
 
 class ContentSummarizePlugin(PluginBase):
-    """Plugin for generating content summaries."""
+    """Plugin for generating content summaries using OpenAI.
+    
+    Requirements:
+        - transcript: Text content to summarize
+        
+    Outputs:
+        - summary: Dictionary containing:
+            - summary: Concise summary of the content
+            - key_points: List of important points
+            - themes: List of main themes with titles and descriptions
+            - metadata: Processing metadata
+        
+    Config Options:
+        - temperature: Temperature for OpenAI API calls (default: 0.3)
+        - max_points: Maximum number of key points to generate (default: 7)
+        - max_themes: Maximum number of themes to identify (default: 5)
+        - mock_mode: If True, returns mock summary instead of processing (default: False)
+    """
+    
+    requirements = ["transcript"]
+    outputs = ["summary"]
     
     # Default configuration values
     DEFAULT_TEMPERATURE = 0.3

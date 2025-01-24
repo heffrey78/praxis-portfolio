@@ -5,16 +5,16 @@ from copy import deepcopy
 from .artifact_manager import ArtifactManager
 
 class AVCTContext:
-    def __init__(self, task_id: str, artifacts_dir: str):
+    def __init__(self, task_id: str, artifact_manager: ArtifactManager):
         self.task_id = task_id
-        self._artifacts_dir = artifacts_dir
         self._data: Dict[str, Any] = {}
         self._lock = Lock()
-        self.artifact_manager = ArtifactManager(artifacts_dir)
+        self.artifact_manager = artifact_manager
 
     @property
     def artifacts_dir(self) -> str:
-        return self._artifacts_dir
+        """Get the task-specific artifacts directory."""
+        return str(self.artifact_manager.get_task_dir(self.task_id))
 
     def __getitem__(self, key: str) -> Any:
         with self._lock:
@@ -39,9 +39,8 @@ class AVCTContext:
     def copy(self) -> 'AVCTContext':
         """Create a deep copy of the context."""
         with self._lock:
-            new_context = AVCTContext(self.task_id, self._artifacts_dir)
+            new_context = AVCTContext(self.task_id, self.artifact_manager)
             new_context._data = deepcopy(self._data)
-            new_context.artifact_manager = self.artifact_manager  # Share artifact manager
             return new_context
 
     def save_artifact(self, filename: str, content: str | bytes, subdir: Optional[str] = None) -> Path:
