@@ -191,6 +191,13 @@ Main Themes:
 {"".join(f"• {theme.title}: {theme.description}\n" for theme in result.themes)}"""
     context.save_artifact("summary.txt", text_content)
 
+@dataclass
+class ContentSummarizePluginConfig:
+    temperature: float = 0.3
+    max_points: int = 7
+    max_themes: int = 5
+    mock_mode: bool = False
+
 class ContentSummarizePlugin(PluginBase):
     """Plugin for generating content summaries using OpenAI.
     
@@ -214,127 +221,48 @@ class ContentSummarizePlugin(PluginBase):
     requirements = ["transcript"]
     outputs = ["summary"]
     
-    # Default configuration values
-    DEFAULT_TEMPERATURE = 0.3
-    DEFAULT_MAX_POINTS = 7
-    DEFAULT_MAX_THEMES = 5
-    
     def __init__(
         self,
         openai_client=None,
         artifact_manager=None,
-        config=None,
-        temperature: float = DEFAULT_TEMPERATURE,
-        max_points: int = DEFAULT_MAX_POINTS,
-        max_themes: int = DEFAULT_MAX_THEMES,
-        mock_mode: bool = False
+        config: Dict[str, Any] = None
     ):
-        """Initialize the plugin.
-        
-        Args:
-            openai_client: OpenAI client for API calls
-            artifact_manager: Manager for saving/loading artifacts
-            config: Configuration dictionary that overrides constructor parameters
-            temperature: Temperature for OpenAI API calls (0.0-1.0)
-            max_points: Maximum number of key points to generate
-            max_themes: Maximum number of themes to identify
-            mock_mode: Whether to use mock data for testing
-        """
         super().__init__(openai_client, artifact_manager, config)
-        
-        # Set initial values from constructor parameters
-        self._temperature = temperature
-        self._max_points = max_points
-        self._max_themes = max_themes
-        self._mock_mode = mock_mode
-    
-    @property
-    def temperature(self) -> float:
-        """Get the temperature value, preferring config over constructor parameter."""
-        return self.get_config("temperature", self._temperature)
-    
-    @property
-    def max_points(self) -> int:
-        """Get the max_points value, preferring config over constructor parameter."""
-        return self.get_config("max_points", self._max_points)
-    
-    @property
-    def max_themes(self) -> int:
-        """Get the max_themes value, preferring config over constructor parameter."""
-        return self.get_config("max_themes", self._max_themes)
-    
-    @property
-    def mock_mode(self) -> bool:
-        """Get the mock_mode value, preferring config over constructor parameter."""
-        return self.get_config("mock_mode", self._mock_mode)
-            
+        config = config or {}
+        self.cfg = ContentSummarizePluginConfig(
+            temperature=config.get("temperature", 0.3),
+            max_points=config.get("max_points", 7),
+            max_themes=config.get("max_themes", 5),
+            mock_mode=config.get("mock_mode", False)
+        )
+
     async def run(self, context: AVCTContext) -> None:
-        """Run the content summarization plugin."""
         if "transcript" not in context:
-            raise ValueError("No transcript found in context")
-            
-        transcript = context["transcript"]
-        if not transcript:
-            logger.warning("Empty transcript provided")
-            return
+            raise ValueError("No transcript provided")
 
         config = SummarizeConfig(
-            transcript=transcript,
+            transcript=context["transcript"],
             output_dir=context.artifacts_dir,
-            temperature=self.temperature,
-            max_points=self.max_points,
-            max_themes=self.max_themes
+            temperature=self.cfg.temperature,
+            max_points=self.cfg.max_points,
+            max_themes=self.cfg.max_themes
         )
 
         try:
-            logger.info("Starting content summarization")
-            
+            logger.info("Starting content summarization...")
             result = (
-                create_mock_summary(config) if self.mock_mode
+                create_mock_summary(config) if self.cfg.mock_mode
                 else await summarize_content(self.openai_client, config)
             )
-            
-            if not result.summary:
-                logger.warning("No summary content generated")
-                return
-                
+
             # Update context with results
             context.update(update_context(result))
+
+            # Save artifacts
+            save_artifacts(context, result)
             
-            # Save summary data as JSON
-            context.save_artifact(
-                "summary.json",
-                json.dumps(update_context(result)["summary"], indent=2)
-            )
-            
-            # Save human-readable format
-            text_content = [
-                "Content Summary",
-                "=" * 80,
-                "\nSummary:",
-                result.summary,
-                "\nKey Points:",
-                *[f"• {point}" for point in result.key_points],
-                "\nMain Themes:",
-                *[
-                    f"\n{i+1}. {theme.title}\n"
-                    f"   Description: {theme.description}\n"
-                    f"   Key Terms: {', '.join(theme.key_terms)}"
-                    for i, theme in enumerate(result.themes)
-                ],
-                "\n" + "=" * 80
-            ]
-            
-            context.save_artifact(
-                "summary.txt",
-                "\n".join(text_content)
-            )
-            
-            logger.info(
-                f"Generated summary with {len(result.key_points)} key points and "
-                f"{len(result.themes)} themes"
-            )
-            
+            logger.info("Content summarization completed successfully")
+
         except Exception as e:
-            logger.error(f"Failed to summarize content: {str(e)}")
+            logger.error(f"Content summarization failed: {str(e)}")
             raise

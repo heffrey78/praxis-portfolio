@@ -70,6 +70,11 @@ def scrape_webpage(config: ScrapeConfig) -> ScrapeResult:
     sanitized_url = _sanitize_url(config.url)
     return ScrapeResult(content, metadata, sanitized_url)
 
+@dataclass
+class WebScrapePluginConfig:
+    base_url: str = 'https://r.jina.ai'
+    mock_mode: bool = False
+
 class WebScrapePlugin(PluginBase):
     """Plugin for scraping content from web pages.
     
@@ -91,10 +96,13 @@ class WebScrapePlugin(PluginBase):
     requirements = ["url"]
     outputs = ["transcript", "transcript_path", "metadata", "metadata_path", "output_dir"]
 
-    def __init__(self, openai_client=None, artifact_manager=None, config=None):
+    def __init__(self, openai_client=None, artifact_manager=None, config: Dict[str, Any] = None):
         super().__init__(openai_client, artifact_manager, config)
-        self.base_url = config.get('base_url', 'https://r.jina.ai') if config else 'https://r.jina.ai'
-        self.mock_mode = config.get('mock_mode', False) if config else False
+        config = config or {}
+        self.cfg = WebScrapePluginConfig(
+            base_url=config.get('base_url', 'https://r.jina.ai'),
+            mock_mode=config.get('mock_mode', False)
+        )
             
     async def run(self, context: AVCTContext) -> None:
         if "url" not in context:
@@ -106,7 +114,11 @@ class WebScrapePlugin(PluginBase):
         
         try:
             # Pure function call
-            scrape_config = ScrapeConfig(url=url, base_url=self.base_url, mock_mode=self.mock_mode)
+            scrape_config = ScrapeConfig(
+                url=url, 
+                base_url=self.cfg.base_url, 
+                mock_mode=self.cfg.mock_mode
+            )
             result = scrape_webpage(scrape_config)
                 
             # Save content to file

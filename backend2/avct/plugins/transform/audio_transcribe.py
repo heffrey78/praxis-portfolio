@@ -111,6 +111,11 @@ def update_context(result: TranscribeResult) -> Dict[str, str]:
         "segments_path": result.segments_path
     }
 
+@dataclass
+class AudioTranscribePluginConfig:
+    whisper_model_name: str = "tiny"
+    mock_mode: bool = False
+
 class AudioTranscribePlugin(PluginBase):
     """Plugin for transcribing audio files using Whisper.
     
@@ -133,30 +138,25 @@ class AudioTranscribePlugin(PluginBase):
         self,
         openai_client=None,
         artifact_manager=None,
-        config=None,
-        whisper_model: str = "tiny",
-        mock_mode: bool = False
+        config: Dict[str, Any] = None
     ):
-        super().__init__()
-        self.whisper_model_name = whisper_model
+        super().__init__(openai_client, artifact_manager, config)
+        config = config or {}
+        self.cfg = AudioTranscribePluginConfig(
+            whisper_model_name=config.get("whisper_model_name", "tiny"),
+            mock_mode=config.get("mock_mode", False)
+        )
         self._whisper_model = None
-        self.mock_mode = mock_mode
-        self.artifact_manager = artifact_manager
-        self.config = config
-        
-        if config:
-            self.mock_mode = config.get("mock_mode", False)
-            self.whisper_model_name = config.get("whisper_model_name", self.whisper_model_name)
 
     @property
     def model(self):
         """Lazy load Whisper model."""
         if self._whisper_model is None:
             try:
-                logger.info(f"Loading Whisper model: {self.whisper_model_name}")
-                self._whisper_model = whisper.load_model(self.whisper_model_name)
+                logger.info(f"Loading Whisper model: {self.cfg.whisper_model_name}")
+                self._whisper_model = whisper.load_model(self.cfg.whisper_model_name)
             except Exception as e:
-                logger.exception(f"Failed to load Whisper model '{self.whisper_model_name}': {str(e)}")
+                logger.exception(f"Failed to load Whisper model '{self.cfg.whisper_model_name}': {str(e)}")
                 raise RuntimeError(f"Failed to initialize Whisper model: {str(e)}")
         return self._whisper_model
 
@@ -167,13 +167,13 @@ class AudioTranscribePlugin(PluginBase):
         config = TranscribeConfig(
             audio_path=context["audio_path"],
             output_dir=context.artifacts_dir,
-            model_name=self.whisper_model_name
+            model_name=self.cfg.whisper_model_name
         )
 
         try:
             logger.info("Starting transcription...")
             result = (
-                create_mock_transcript(config) if self.mock_mode
+                create_mock_transcript(config) if self.cfg.mock_mode
                 else transcribe_audio_data(config, self.model)
             )
 

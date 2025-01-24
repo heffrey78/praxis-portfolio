@@ -225,7 +225,7 @@ def create_mock_qa(config: QAConfig) -> QAResult:
     
     return QAResult(qa_pairs=questions)
 
-async def process_content(client: OpenAIClient, config: QAConfig, existing_qa: List[Question]) -> List[Question]:
+async def process_content(client: OpenAIClient, config: QAConfig, existing_qa: List[Question]) -> QAResult:
     """Process content to generate Q&A pairs."""
     if config.chapters:
         # Process each chapter in parallel
@@ -239,15 +239,17 @@ async def process_content(client: OpenAIClient, config: QAConfig, existing_qa: L
             tasks.append(generate_qa_for_text(client, chapter['text'], chapter_title))
         
         if not tasks:
-            return []
+            return QAResult(qa_pairs=[])
             
         # Run all tasks concurrently
         results = await asyncio.gather(*tasks)
         # Flatten results list and filter out empty results
-        return [qa for chapter_qas in results for qa in chapter_qas if qa]
+        questions = [qa for chapter_qas in results for qa in chapter_qas if qa]
+        return QAResult(qa_pairs=questions)
     else:
         # Process the entire transcript as one unit
-        return await generate_qa_for_text(client, config.transcript)
+        questions = await generate_qa_for_text(client, config.transcript)
+        return QAResult(qa_pairs=questions)
 
 def update_context(result: QAResult) -> Dict[str, Any]:
     """Update context with QA results."""
@@ -296,6 +298,11 @@ def save_artifacts(context: AVCTContext, result: QAResult) -> None:
     
     context.save_artifact("qa_pairs.txt", "\n".join(text_content))
 
+@dataclass
+class ContentQAPluginConfig:
+    temperature: float = 0.3
+    mock_mode: bool = False
+
 class ContentQAPlugin(PluginBase):
     """Plugin for generating quiz questions from content using OpenAI.
     
@@ -327,66 +334,43 @@ class ContentQAPlugin(PluginBase):
         self,
         openai_client=None,
         artifact_manager=None,
-        config=None,
-        temperature: float = 0.3,
-        mock_mode: bool = False
+        config: Dict[str, Any] = None
     ):
         super().__init__(openai_client, artifact_manager, config)
-        self.temperature = temperature
-        self.mock_mode = mock_mode
-        
-        if config:
-            self.mock_mode = config.get("mock_mode", self.mock_mode)
-            self.temperature = config.get("temperature", self.temperature)
-            
+        config = config or {}
+        self.cfg = ContentQAPluginConfig(
+            temperature=config.get("temperature", 0.3),
+            mock_mode=config.get("mock_mode", False)
+        )
+
     async def run(self, context: AVCTContext) -> None:
-        """Run the content QA plugin."""
         if "transcript" not in context:
-            raise ValueError("No transcript found in context")
-            
-        transcript = context["transcript"]
-        if not transcript:
-            logger.warning("Empty transcript provided")
-            return
+            raise ValueError("No transcript provided")
 
         config = QAConfig(
-            transcript=transcript,
-            chapters=context.get("chapters"),
+            transcript=context["transcript"],
+            chapters=context.get("chapters", None),
             output_dir=context.artifacts_dir,
-            temperature=self.temperature
+            temperature=self.cfg.temperature
         )
 
         try:
-            logger.info("Starting Q&A generation")
-            
-            # Get existing QA pairs from context if any
-            existing_qa = context.get("qa_pairs", [])
-            
-            result = QAResult(qa_pairs=[])
-            if self.mock_mode:
-                result = create_mock_qa(config)
-            else:
-                if not self.openai_client:
-                    raise ValueError("OpenAI client not provided")
-                    
-                # Process content
-                new_qa = await process_content(
-                    self.openai_client,
-                    config,
-                    existing_qa
-                )
-                result = QAResult(qa_pairs=existing_qa + new_qa)
-            
+            logger.info("Starting Q&A generation...")
+            result = (
+                create_mock_qa(config) if self.cfg.mock_mode
+                else await process_content(self.openai_client, config, [])
+            )
+
             # Update context with results
             context.update(update_context(result))
-            
+
             # Save artifacts
             save_artifacts(context, result)
             
             logger.info(f"Generated {len(result.qa_pairs)} Q&A pairs")
-            
+
         except Exception as e:
-            logger.error(f"Failed to generate Q&A: {str(e)}")
+            logger.error(f"Q&A generation failed: {str(e)}")
             raise
 
 async def generate_qa_pairs(client: OpenAIClient, transcript: str) -> List[Dict[str, str]]:

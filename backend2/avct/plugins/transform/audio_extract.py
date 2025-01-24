@@ -84,6 +84,11 @@ def update_context(result: ExtractResult) -> Dict[str, Any]:
         "audio_metadata": result.metadata
     }
 
+@dataclass
+class AudioExtractPluginConfig:
+    audio_format: str = "mp3"
+    mock_mode: bool = False
+
 class AudioExtractPlugin(PluginBase):
     """Plugin for extracting audio from video files.
     
@@ -106,17 +111,14 @@ class AudioExtractPlugin(PluginBase):
         self,
         openai_client=None,
         artifact_manager=None,
-        config=None,
-        audio_format: str = "mp3",
-        mock_mode: bool = False
+        config: Dict[str, Any] = None
     ):
         super().__init__(openai_client, artifact_manager, config)
-        self.mock_mode = mock_mode
-        self.audio_format = audio_format
-        
-        if config:
-            self.mock_mode = config.get("mock_mode", self.mock_mode)
-            self.audio_format = config.get("audio_format", self.audio_format)
+        config = config or {}
+        self.cfg = AudioExtractPluginConfig(
+            audio_format=config.get("audio_format", "mp3"),
+            mock_mode=config.get("mock_mode", False)
+        )
         
     async def run(self, context: AVCTContext) -> None:
         """Run the audio extraction plugin."""
@@ -126,13 +128,13 @@ class AudioExtractPlugin(PluginBase):
         config = ExtractConfig(
             video_path=context["video_path"],
             output_dir=context.artifacts_dir,
-            format=self.audio_format
+            format=self.cfg.audio_format
         )
 
         try:
             logger.info(f"Starting audio extraction from {config.video_path}")
             result = (
-                create_mock_audio(config) if self.mock_mode
+                create_mock_audio(config) if self.cfg.mock_mode
                 else extract_audio_from_video(config)
             )
             

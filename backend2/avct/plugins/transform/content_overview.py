@@ -326,6 +326,12 @@ def update_context(result: OverviewResult) -> Dict[str, Any]:
         }
     }
 
+@dataclass
+class ContentOverviewPluginConfig:
+    temperature: float = 0.3
+    mock_mode: bool = False
+    chunk_size: int = 8000
+
 class ContentOverviewPlugin(PluginBase):
     """Plugin for generating high-level content overviews using OpenAI.
     
@@ -342,6 +348,7 @@ class ContentOverviewPlugin(PluginBase):
     Config Options:
         - temperature: Temperature for OpenAI API calls (default: 0.3)
         - mock_mode: If True, returns mock overview instead of processing (default: False)
+        - chunk_size: Size of chunks for map-reduce processing (default: 8000)
     """
     
     requirements = ["transcript"]
@@ -351,50 +358,38 @@ class ContentOverviewPlugin(PluginBase):
         self,
         openai_client=None,
         artifact_manager=None,
-        config=None,
-        temperature: float = 0.3,
-        mock_mode: bool = False
+        config: Dict[str, Any] = None
     ):
         super().__init__(openai_client, artifact_manager, config)
-        self.temperature = temperature
-        self.mock_mode = mock_mode
-        
-        if config:
-            self.mock_mode = config.get("mock_mode", self.mock_mode)
-            self.temperature = config.get("temperature", self.temperature)
-            
+        config = config or {}
+        self.cfg = ContentOverviewPluginConfig(
+            temperature=config.get("temperature", 0.3),
+            mock_mode=config.get("mock_mode", False),
+            chunk_size=config.get("chunk_size", 8000)
+        )
+
     async def run(self, context: AVCTContext) -> None:
-        """Run the content overview plugin."""
         if "transcript" not in context:
-            raise ValueError("No transcript found in context")
-            
-        transcript = context["transcript"]
-        if not transcript:
-            logger.warning("Empty transcript provided")
-            return
+            raise ValueError("No transcript provided")
 
         config = OverviewConfig(
-            transcript=transcript,
+            transcript=context["transcript"],
             output_dir=context.artifacts_dir,
-            temperature=self.temperature
+            temperature=self.cfg.temperature,
+            chunk_size=self.cfg.chunk_size
         )
 
         try:
-            logger.info("Starting content overview generation")
-            
+            logger.info("Starting content overview generation...")
             result = (
-                create_mock_overview(config) if self.mock_mode
+                create_mock_overview(config) if self.cfg.mock_mode
                 else await generate_overview(self.openai_client, config)
             )
-            
-            if not result.overview:
-                logger.warning("No overview content generated")
-                return
-                
+
             # Update context with results
             context.update(update_context(result))
-            
-            # Save overview data as JSON
+
+            # Save artifacts
             context.save_artifact(
                 "overview.json",
                 json.dumps(update_context(result)["overview"], indent=2)
@@ -418,11 +413,8 @@ class ContentOverviewPlugin(PluginBase):
                 "\n".join(text_content)
             )
             
-            logger.info(
-                f"Generated overview with {len(result.key_points)} key points and "
-                f"{len(result.key_questions)} key questions"
-            )
-            
+            logger.info("Content overview generation completed successfully")
+
         except Exception as e:
-            logger.error(f"Failed to generate overview: {str(e)}")
+            logger.error(f"Content overview generation failed: {str(e)}")
             raise 

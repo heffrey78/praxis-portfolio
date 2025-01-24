@@ -93,6 +93,11 @@ def update_context(result: DownloadResult) -> Dict[str, Any]:
         "video_metadata": result.metadata
     }
 
+@dataclass
+class VideoDownloadPluginConfig:
+    mock_mode: bool = False
+    video_format: str = "best"
+
 class VideoDownloadPlugin(PluginBase):
     """Plugin for downloading videos from YouTube or other supported platforms.
     
@@ -115,17 +120,14 @@ class VideoDownloadPlugin(PluginBase):
         self,
         openai_client=None,
         artifact_manager=None,
-        config=None,
-        video_format: str = "best",
-        mock_mode: bool = False
+        config: Dict[str, Any] = None
     ):
         super().__init__(openai_client, artifact_manager, config)
-        self.mock_mode = mock_mode
-        self.video_format = video_format
-        
-        if config:
-            self.mock_mode = config.get("mock_mode", self.mock_mode)
-            self.video_format = config.get("video_format", self.video_format)
+        config = config or {}
+        self.cfg = VideoDownloadPluginConfig(
+            mock_mode=config.get("mock_mode", False),
+            video_format=config.get("video_format", "best")
+        )
 
     async def run(self, context: AVCTContext) -> None:
         """Run the video download plugin."""
@@ -135,13 +137,13 @@ class VideoDownloadPlugin(PluginBase):
         download_config = DownloadConfig(
             url=context["video_url"],
             output_dir=context.artifacts_dir,
-            format=self.video_format
+            format=self.cfg.video_format
         )
 
         try:
             logger.info(f"Starting video download from {download_config.url}")
             result = (
-                create_mock_video(download_config) if self.mock_mode
+                create_mock_video(download_config) if self.cfg.mock_mode
                 else download_youtube_video(download_config)
             )
             
