@@ -1,4 +1,4 @@
-from typing import Dict, Any, List, Protocol, Literal
+from typing import Dict, Any, List, Protocol, Literal, Optional
 from dataclasses import dataclass, field
 import json
 import logging
@@ -11,8 +11,9 @@ logger = logging.getLogger(__name__)
 # Domain types
 @dataclass(frozen=True)
 class QAConfig:
-    chapters: List[Dict[str, Any]]
-    output_dir: str
+    transcript: str
+    chapters: Optional[List[Dict[str, Any]]] = None
+    output_dir: str = ""
     temperature: float = 0.3
 
 @dataclass
@@ -25,17 +26,17 @@ class Option:
 class MultipleChoiceQuestion:
     type: Literal["MULTIPLE_CHOICE"]
     question: str
-    chapter_title: str
-    chapter_start: float
-    options: List[Option]
+    chapter_title: Optional[str] = None
+    chapter_start: Optional[float] = None
+    options: List[Option] = field(default_factory=list)
 
 @dataclass
 class FreeResponseQuestion:
     type: Literal["FREE_RESPONSE"]
     question: str
-    chapter_title: str
-    chapter_start: float
-    expected_answer: str
+    chapter_title: Optional[str] = None
+    chapter_start: Optional[float] = None
+    expected_answer: str = ""
 
 Question = MultipleChoiceQuestion | FreeResponseQuestion
 
@@ -49,12 +50,9 @@ class ContentQAGenerator(Protocol):
     async def generate_qa(self, config: QAConfig) -> QAResult: ...
 
 # Pure functions for QA generation
-async def generate_qa_for_chapter(client: OpenAIClient, chapter: Dict[str, Any]) -> List[Question]:
-    """Generate Q&A pairs for a single chapter."""
-    chapter_title = chapter.get('title', '')
-    chapter_text = chapter.get('text', '')
-    
-    if not chapter_text:
+async def generate_qa_for_text(client: OpenAIClient, text: str, title: Optional[str] = None) -> List[Question]:
+    """Generate Q&A pairs for a text segment."""
+    if not text:
         return []
 
     prompt = f"""You are an expert question generator designed to help learners recall and apply concepts.
@@ -64,49 +62,38 @@ Your goal is to produce quiz questions that cover a variety of learning objectiv
 - Application/scenario-based
 - Reflection prompts (open-ended)
 
-For the following chapter content, generate 4 questions:
+For the following content{f' from section "{title}"' if title else ''}, generate 4 questions:
 - 3 multiple-choice questions with 4 options each
 - 1 free-response question
 
-Chapter Title: {chapter_title}
-Chapter Content: {chapter_text}
+Content: {text}
 
-Follow these rules:
-1. Each question should be short and clear
-2. For multiple-choice questions:
-   - Provide 4 options
-   - Exactly one correct answer
-   - Short explanations for all options
-3. For open-ended questions:
-   - Provide expected answer or key points
-4. Output must be valid JSON
+Return your response as a JSON array of questions. Each question must follow this format:
 
-Output format:
-[
-  {{
+For multiple-choice questions:
+{{
     "type": "MULTIPLE_CHOICE",
     "question": "string",
-    "chapter_title": "string",
     "options": [
-      {{
-        "answer": "string",
-        "isCorrect": boolean,
-        "explanation": "string"
-      }}
+        {{
+            "answer": "string",
+            "isCorrect": boolean,
+            "explanation": "string"
+        }}
     ]
-  }},
-  {{
+}}
+
+For free-response questions:
+{{
     "type": "FREE_RESPONSE",
     "question": "string",
-    "chapter_title": "string",
     "expectedAnswer": "string"
-  }}
-]"""
+}}"""
 
     try:
         response = await client.chat(
             messages=[
-                {"role": "system", "content": "You are a precise and knowledgeable assistant specializing in generating educational questions. You MUST return ONLY valid JSON with NO additional text."},
+                {"role": "system", "content": "You are a precise and knowledgeable assistant specializing in generating educational questions. Return your response as a JSON array of questions."},
                 {"role": "user", "content": prompt}
             ],
             temperature=0.3,
@@ -117,22 +104,18 @@ Output format:
             try:
                 parsed_response = json.loads(response["content"])
                 # Handle both array and object responses
-                chapter_qa = parsed_response if isinstance(parsed_response, list) else parsed_response.get("questions", [])
+                qa_items = parsed_response if isinstance(parsed_response, list) else parsed_response.get("questions", [])
                 
-                if not chapter_qa:
+                if not qa_items:
                     return []
                 
                 questions: List[Question] = []
-                for qa in chapter_qa:
-                    qa['chapter_title'] = chapter_title
-                    qa['chapter_start'] = chapter.get('start', 0)
-                    
+                for qa in qa_items:
                     if qa['type'] == 'MULTIPLE_CHOICE':
                         questions.append(MultipleChoiceQuestion(
                             type='MULTIPLE_CHOICE',
                             question=qa['question'],
-                            chapter_title=qa['chapter_title'],
-                            chapter_start=qa['chapter_start'],
+                            chapter_title=title,
                             options=[
                                 Option(
                                     answer=opt['answer'],
@@ -146,8 +129,7 @@ Output format:
                         questions.append(FreeResponseQuestion(
                             type='FREE_RESPONSE',
                             question=qa['question'],
-                            chapter_title=qa['chapter_title'],
-                            chapter_start=qa['chapter_start'],
+                            chapter_title=title,
                             expected_answer=qa['expectedAnswer']
                         ))
                 
@@ -158,19 +140,59 @@ Output format:
         return []
         
     except Exception as e:
-        logging.error(f"Failed to generate Q&A for chapter {chapter_title}: {e}")
+        logging.error(f"Failed to generate Q&A for text{f' in section {title}' if title else ''}: {e}")
         return []
 
 def create_mock_qa(config: QAConfig) -> QAResult:
     """Create mock Q&A pairs for testing."""
     questions = []
-    for chapter in config.chapters:
+    
+    if config.chapters:
+        # Create mock questions for each chapter
+        for chapter in config.chapters:
+            questions.extend([
+                MultipleChoiceQuestion(
+                    type='MULTIPLE_CHOICE',
+                    question=f"Mock multiple choice question for {chapter['title']}?",
+                    chapter_title=chapter['title'],
+                    chapter_start=chapter.get('start', 0),
+                    options=[
+                        Option(
+                            answer="Correct answer",
+                            is_correct=True,
+                            explanation="This is the right answer"
+                        ),
+                        Option(
+                            answer="Wrong answer 1",
+                            is_correct=False,
+                            explanation="This is incorrect"
+                        ),
+                        Option(
+                            answer="Wrong answer 2",
+                            is_correct=False,
+                            explanation="This is also incorrect"
+                        ),
+                        Option(
+                            answer="Wrong answer 3",
+                            is_correct=False,
+                            explanation="This is wrong too"
+                        )
+                    ]
+                ),
+                FreeResponseQuestion(
+                    type='FREE_RESPONSE',
+                    question=f"Mock free response question for {chapter['title']}?",
+                    chapter_title=chapter['title'],
+                    chapter_start=chapter.get('start', 0),
+                    expected_answer="This is what we expect as an answer"
+                )
+            ])
+    else:
+        # Create mock questions for the whole text
         questions.extend([
             MultipleChoiceQuestion(
                 type='MULTIPLE_CHOICE',
-                question=f"Mock multiple choice question for {chapter['title']}?",
-                chapter_title=chapter['title'],
-                chapter_start=chapter.get('start', 0),
+                question="Mock multiple choice question?",
                 options=[
                     Option(
                         answer="Correct answer",
@@ -196,33 +218,36 @@ def create_mock_qa(config: QAConfig) -> QAResult:
             ),
             FreeResponseQuestion(
                 type='FREE_RESPONSE',
-                question=f"Mock free response question for {chapter['title']}?",
-                chapter_title=chapter['title'],
-                chapter_start=chapter.get('start', 0),
+                question="Mock free response question?",
                 expected_answer="This is what we expect as an answer"
             )
         ])
     
     return QAResult(qa_pairs=questions)
 
-async def process_chapters_parallel(client: OpenAIClient, config: QAConfig, existing_qa: List[Question]) -> List[Question]:
-    """Process all chapters in parallel."""
-    tasks = []
-    for chapter in config.chapters:
-        # Skip if we already have Q&A pairs for this chapter
-        chapter_title = chapter.get('title', '')
-        if any(qa.chapter_title == chapter_title for qa in existing_qa):
-            continue
+async def process_content(client: OpenAIClient, config: QAConfig, existing_qa: List[Question]) -> List[Question]:
+    """Process content to generate Q&A pairs."""
+    if config.chapters:
+        # Process each chapter in parallel
+        tasks = []
+        for chapter in config.chapters:
+            # Skip if we already have Q&A pairs for this chapter
+            chapter_title = chapter.get('title', '')
+            if any(qa.chapter_title == chapter_title for qa in existing_qa):
+                continue
+            
+            tasks.append(generate_qa_for_text(client, chapter['text'], chapter_title))
         
-        tasks.append(generate_qa_for_chapter(client, chapter))
-    
-    if not tasks:
-        return []
-        
-    # Run all tasks concurrently
-    results = await asyncio.gather(*tasks)
-    # Flatten results list and filter out empty results
-    return [qa for chapter_qas in results for qa in chapter_qas if qa]
+        if not tasks:
+            return []
+            
+        # Run all tasks concurrently
+        results = await asyncio.gather(*tasks)
+        # Flatten results list and filter out empty results
+        return [qa for chapter_qas in results for qa in chapter_qas if qa]
+    else:
+        # Process the entire transcript as one unit
+        return await generate_qa_for_text(client, config.transcript)
 
 def update_context(result: QAResult) -> Dict[str, Any]:
     """Update context with QA results."""
@@ -272,20 +297,21 @@ def save_artifacts(context: AVCTContext, result: QAResult) -> None:
     context.save_artifact("qa_pairs.txt", "\n".join(text_content))
 
 class ContentQAPlugin(PluginBase):
-    """Plugin for generating quiz questions from content chapters using OpenAI.
+    """Plugin for generating quiz questions from content using OpenAI.
     
     Requirements:
-        - chapters: List of content chapters, each containing:
+        - transcript: Content to generate questions from
+        - chapters: (Optional) List of content chapters, each containing:
             - title: Chapter title
             - text: Chapter content
-            - start: Start time in seconds
+            - start: Start time/index
         
     Outputs:
         - qa_pairs: List of generated questions, each containing:
             - type: "MULTIPLE_CHOICE" or "FREE_RESPONSE"
             - question: Question text
-            - chapter_title: Title of the source chapter
-            - chapter_start: Start time of the source chapter
+            - chapter_title: (Optional) Title of the source chapter
+            - chapter_start: (Optional) Start time/index of the source chapter
             - options: List of answers (for multiple choice)
             - expectedAnswer: Expected response (for free response)
         
@@ -294,7 +320,7 @@ class ContentQAPlugin(PluginBase):
         - mock_mode: If True, returns mock questions instead of processing (default: False)
     """
     
-    requirements = ["chapters"]
+    requirements = ["transcript"]
     outputs = ["qa_pairs"]
 
     def __init__(
@@ -315,16 +341,17 @@ class ContentQAPlugin(PluginBase):
             
     async def run(self, context: AVCTContext) -> None:
         """Run the content QA plugin."""
-        if "chapters" not in context:
-            raise ValueError("No chapters found in context")
+        if "transcript" not in context:
+            raise ValueError("No transcript found in context")
             
-        chapters = context["chapters"]
-        if not chapters:
-            logger.warning("Empty chapters list provided")
+        transcript = context["transcript"]
+        if not transcript:
+            logger.warning("Empty transcript provided")
             return
 
         config = QAConfig(
-            chapters=chapters,
+            transcript=transcript,
+            chapters=context.get("chapters"),
             output_dir=context.artifacts_dir,
             temperature=self.temperature
         )
@@ -342,8 +369,8 @@ class ContentQAPlugin(PluginBase):
                 if not self.openai_client:
                     raise ValueError("OpenAI client not provided")
                     
-                # Process chapters in parallel
-                new_qa = await process_chapters_parallel(
+                # Process content
+                new_qa = await process_content(
                     self.openai_client,
                     config,
                     existing_qa
@@ -353,11 +380,8 @@ class ContentQAPlugin(PluginBase):
             # Update context with results
             context.update(update_context(result))
             
-            # Save QA pairs artifact
-            context.save_artifact(
-                "qa_pairs.json",
-                json.dumps(update_context(result), indent=2)
-            )
+            # Save artifacts
+            save_artifacts(context, result)
             
             logger.info(f"Generated {len(result.qa_pairs)} Q&A pairs")
             

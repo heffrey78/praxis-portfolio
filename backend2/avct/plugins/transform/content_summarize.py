@@ -43,7 +43,7 @@ async def generate_summary(client: OpenAIClient, config: SummarizeConfig) -> str
     try:
         response = await client.chat(
             messages=[
-                {"role": "system", "content": "You are a concise and accurate summarizer. Provide a clear summary of the content."},
+                {"role": "system", "content": "You are a concise and accurate summarizer. Return your response as a JSON object with a 'summary' field containing the summary."},
                 {"role": "user", "content": f"Please provide a concise summary of this transcript:\n\n{config.transcript}"}
             ],
             temperature=config.temperature,
@@ -63,8 +63,8 @@ async def generate_key_points(client: OpenAIClient, config: SummarizeConfig) -> 
     try:
         response = await client.chat(
             messages=[
-                {"role": "system", "content": "You are a precise content analyzer. Extract the most important points from the content."},
-                {"role": "user", "content": f"Please extract {config.max_points} key points from this transcript. Return them in a JSON array format:\n\n{config.transcript}"}
+                {"role": "system", "content": "You are a precise content analyzer. Return your response as a JSON object with a 'key_points' array containing the important points."},
+                {"role": "user", "content": f"Please extract {config.max_points} key points from this transcript:\n\n{config.transcript}"}
             ],
             temperature=config.temperature,
             response_format={"type": "json_object"}
@@ -83,8 +83,8 @@ async def generate_themes(client: OpenAIClient, config: SummarizeConfig) -> List
     try:
         response = await client.chat(
             messages=[
-                {"role": "system", "content": "You are a skilled content analyzer. Identify the main themes and their importance."},
-                {"role": "user", "content": f"Please identify {config.max_themes} main themes from this transcript. For each theme, provide a title and explanation. Return them in a JSON array format:\n\n{config.transcript}"}
+                {"role": "system", "content": "You are a skilled content analyzer. Return your response as a JSON object with a 'themes' array, where each theme has 'title', 'description', and 'key_terms' fields."},
+                {"role": "user", "content": f"Please identify {config.max_themes} main themes from this transcript:\n\n{config.transcript}"}
             ],
             temperature=config.temperature,
             response_format={"type": "json_object"}
@@ -94,7 +94,11 @@ async def generate_themes(client: OpenAIClient, config: SummarizeConfig) -> List
             return []
             
         themes_data = json.loads(response["content"])["themes"]
-        return [Theme(title=t["title"], explanation=t["explanation"]) for t in themes_data]
+        return [Theme(
+            title=t["title"],
+            description=t["description"],
+            key_terms=t.get("key_terms", [])
+        ) for t in themes_data]
     except Exception as e:
         logging.error(f"Failed to generate themes: {e}")
         return []
