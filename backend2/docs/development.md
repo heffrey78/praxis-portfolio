@@ -104,7 +104,7 @@ These boundaries are kept **modular** so that new integrations (e.g., another AI
 - **Error Handling**:
   - Each step can specify whether it is **critical** or not.  
   - Failures in critical steps halt the pipeline; non-critical step failures are logged but do not stop the pipeline.  
-  - Retry logic is built into the DAGExecutor’s `_run_with_retries()` method.  
+  - Retry logic is built into the DAGExecutor's `_run_with_retries()` method.  
 
 ### 5. Code Organization & Architectural Patterns
 
@@ -202,7 +202,7 @@ A typical layout follows:
 
 - **orchestrator.py**: Main interface for pipeline runs (`runPipeline`).  
 - **pipeline_definition.py**: Data structure describing the pipeline.  
-- **step_config.py**: Definition of each pipeline step’s properties.  
+- **step_config.py**: Definition of each pipeline step's properties.  
 - **plugin_base.py**: Abstract class for all plugins.  
 - **context.py**: Holds shared runtime state.  
 - **dag_executor.py**: Handles parallel execution in dependency order.  
@@ -237,7 +237,7 @@ A typical layout follows:
 
 ### DAGExecutor
 - **Role**: Builds a DAG from steps, resolves ordering, runs steps in parallel if possible.  
-- **Why**: Automates concurrency and ensures the pipeline’s dependencies are enforced.
+- **Why**: Automates concurrency and ensures the pipeline's dependencies are enforced.
 
 ### StepRegistry
 - **Role**: Maintains a map of plugin name → plugin class.  
@@ -304,7 +304,7 @@ steps:
 
 ## Parallel Execution & DAG Details
 
-- **Topological Sorting**: The DAGExecutor collects “ready” steps (all dependencies done) and runs them.  
+- **Topological Sorting**: The DAGExecutor collects "ready" steps (all dependencies done) and runs them.  
 - **Thread/Async Safety**: If concurrency is used, ensure each plugin writes to *unique* keys in context or uses locks.  
 - **Completion**: Steps that depend on multiple prior steps only run after *all* those prior steps complete.
 
@@ -444,7 +444,302 @@ class ExamplePlugin(PluginBase):
 3. **Reliability**: Immutable data structures help avoid accidental mutations.  
 4. **Extensibility**: Additional plugin steps are straightforward to create by following the same pattern.
 
+## Plugin Consistency Requirements
+
+### 1. File Organization
+```python
+# Standard library imports
+import os
+import json
+import logging
+from dataclasses import dataclass
+from typing import Dict, Any, Protocol
+
+# Third-party imports
+import yt_dlp
+
+# Local imports
+from avct.plugins.plugin_base import PluginBase
+from avct.core.context import AVCTContext
+
+# Domain types
+@dataclass(frozen=True)
+class MyConfig:
+    ...
+
+# Protocol definitions
+class MyProtocol(Protocol):
+    ...
+
+# Pure functions
+def process_content():
+    ...
+```
+
+- Group imports by standard library, third-party, and local
+- Add clear section comments
+- Keep related code together
+
+### 2. Domain Types
+```python
+@dataclass(frozen=True)
+class DownloadConfig:
+    url: str
+    output_dir: str
+    format: str = "best"
+
+@dataclass
+class DownloadResult:
+    video_path: str
+    metadata: Dict[str, Any]
+```
+
+- Use `@dataclass(frozen=True)` for configs
+- Use `@dataclass` for results
+- Use consistent naming with `Config` and `Result` suffixes
+- Include type hints for all fields
+
+### 3. Protocol Definitions
+```python
+class VideoDownloader(Protocol):
+    """Protocol defining the interface for video downloading functionality."""
+    def download(self, config: DownloadConfig) -> DownloadResult:
+        """Download a video according to the provided configuration."""
+        ...
+```
+
+- Define protocols for core functionality
+- Include descriptive docstrings
+- Use clear method names
+
+### 4. Pure Functions
+```python
+def process_content(config: ProcessConfig) -> ProcessResult:
+    """Process content according to configuration.
+    
+    Pure function that handles core logic without side effects.
+    """
+    # Implementation
+    return ProcessResult(...)
+
+def update_context(result: ProcessResult) -> Dict[str, Any]:
+    """Create context updates from process result."""
+    return {
+        "output_path": result.output_path,
+        "metadata": result.metadata
+    }
+```
+
+- Extract core logic into pure functions
+- Functions take config objects, return result objects
+- Include helper functions for context updates
+- Use descriptive names
+
+### 5. Plugin Class Structure
+```python
+@dataclass
+class MyPluginConfig:
+    mock_mode: bool = False
+    specific_param: str = "default"
+
+class MyPlugin(PluginBase):
+    """Plugin for processing specific content.
+    
+    Requirements:
+        - input_path: Path to input file
+        
+    Outputs:
+        - output_path: Path to processed file
+        - metadata: Dictionary of processing metadata
+        
+    Config Options:
+        - mock_mode: If True, returns mock data (default: False)
+        - specific_param: Custom parameter (default: "default")
+    """
+    
+    requirements = ["input_path"]
+    outputs = ["output_path", "metadata"]
+    
+    def __init__(
+        self,
+        openai_client=None,
+        artifact_manager=None,
+        config: Dict[str, Any] = None
+    ):
+        super().__init__(openai_client, artifact_manager, config)
+        config = config or {}
+        self.cfg = MyPluginConfig(
+            mock_mode=config.get("mock_mode", False),
+            specific_param=config.get("specific_param", "default")
+        )
+```
+
+- Inherit from `PluginBase`
+- Include comprehensive docstring
+- Define requirements and outputs
+- Follow standard constructor pattern
+- Use config dataclass
+
+### 6. Context Handling
+```python
+async def run(self, context: AVCTContext) -> None:
+    """Run the plugin."""
+    self.validate_requirements(context)
+    
+    try:
+        config = ProcessConfig(
+            input_path=context["input_path"],
+            output_dir=context.artifacts_dir
+        )
+        
+        result = process_content(config)
+        
+        # Update context with results
+        context.update(update_context(result))
+        
+        # Save artifacts
+        context.save_artifact(
+            "metadata.json",
+            json.dumps(result.metadata, indent=2)
+        )
+        
+    except Exception as e:
+        logger.error(f"Failed to process content: {str(e)}", exc_info=True)
+        raise RuntimeError(f"Failed to process content: {str(e)}")
+```
+
+- Use `AVCTContext` type hint
+- Use `context.artifacts_dir` for paths
+- Use `context.update()` and `context.save_artifact()`
+- Validate requirements
+- Handle errors properly
+
+### 7. Error Handling
+```python
+try:
+    result = process_content(config)
+except ValueError as e:
+    logger.error(f"Invalid configuration: {str(e)}", exc_info=True)
+    raise
+except IOError as e:
+    logger.error(f"Failed to read/write file: {str(e)}", exc_info=True)
+    raise RuntimeError(f"IO operation failed: {str(e)}")
+except Exception as e:
+    logger.error(f"Unexpected error: {str(e)}", exc_info=True)
+    raise
+```
+
+- Use descriptive error messages
+- Include `exc_info=True` in logging
+- Wrap specific errors appropriately
+- Log both errors and successes
+
+### 8. Logging
+```python
+logger = logging.getLogger(__name__)
+
+# In functions/methods:
+logger.info(f"Starting processing of {input_path}")
+logger.info(f"Successfully processed {count} items")
+logger.error(f"Failed to process {input_path}: {str(e)}")
+```
+
+- Use consistent log levels
+- Include relevant details
+- Log start and completion
+- Use f-strings
+
+### 9. Type Hints
+```python
+from typing import Optional
+
+def process_items(
+    items: list[str],
+    config: ProcessConfig,
+    max_items: Optional[int] = None
+) -> ProcessResult:
+    ...
+```
+
+- Use type hints consistently
+- Use `list[str]` over `List[str]`
+- Include class variable hints
+- Use `Optional` for optional params
+
+### 10. Testing
+```python
+@pytest.mark.asyncio
+async def test_my_plugin(artifact_manager):
+    # Arrange
+    plugin = MyPlugin(config={"mock_mode": True})
+    context = AVCTContext({"input_path": "/test/path"})
+    
+    # Act
+    await plugin.run(context)
+    
+    # Assert
+    assert "output_path" in context
+    assert os.path.exists(context["output_path"])
+```
+
+- Test pure functions separately
+- Test success and error cases
+- Test mock and real modes
+- Verify context and artifacts
+
+### 11. Documentation
+```python
+def process_content(config: ProcessConfig) -> ProcessResult:
+    """Process content according to the configuration.
+    
+    Args:
+        config: Configuration object containing:
+            - input_path: Path to input file
+            - max_items: Maximum items to process
+    
+    Returns:
+        ProcessResult containing:
+            - output_path: Path to processed file
+            - metadata: Processing metadata
+            
+    Raises:
+        ValueError: If configuration is invalid
+        RuntimeError: If processing fails
+    
+    Example:
+        ```python
+        config = ProcessConfig(input_path="/path/to/file")
+        result = process_content(config)
+        print(result.output_path)
+        ```
+    """
+```
+
+- Include comprehensive docstrings
+- Document all options
+- Explain complex logic
+- Include examples
+
+### 12. Async/Await
+```python
+class MyPlugin(PluginBase):
+    async def run(self, context: AVCTContext) -> None:
+        async with aiohttp.ClientSession() as session:
+            result = await process_content(session, config)
+            
+@pytest.mark.asyncio
+async def test_my_plugin():
+    await plugin.run(context)
+```
+
+- Make `run` method async
+- Use `await` properly
+- Handle async contexts
+- Include async in tests
+
+These requirements ensure consistency, maintainability, and reliability across all plugins in the system. Following these patterns makes the code more predictable and easier to understand for all developers.
+
 ---
 
-*Last Updated: 2025-01-24*  
+*Last Updated: 2024-01-25*  
 *Author: AVCT Team*  

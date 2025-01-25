@@ -52,6 +52,9 @@ def parse_param_value(value: str, param_type: str) -> Any:
         return int(value)
     elif param_type == "boolean":
         return value.lower() in ("true", "1", "yes", "y")
+    elif param_type == "list":
+        # Handle comma-separated values
+        return [item.strip() for item in value.split(",")]
     else:
         return value
 

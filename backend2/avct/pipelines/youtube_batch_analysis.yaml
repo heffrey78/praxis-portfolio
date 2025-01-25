@@ -1,0 +1,52 @@
+id: "youtube_batch_analysis"
+name: "YouTube Batch Analysis"
+description: "Full analysis pipeline for processing multiple YouTube videos"
+
+params:
+  - name: video_urls
+    required: true
+    description: "Comma-separated list of YouTube video URLs to analyze"
+    type: list
+
+steps:
+  # Core flow for multiple videos
+  - name: "download_videos"
+    plugin: "multi_video_download"
+    depends_on: []
+    fail_on_error: true
+
+  - name: "extract_audio"
+    plugin: "multi_audio_extract"
+    depends_on: ["download_videos"]
+    fail_on_error: true
+
+  - name: "transcribe_audio"
+    plugin: "multi_audio_transcribe"
+    depends_on: ["extract_audio"]
+    fail_on_error: true
+
+  - name: "merge_transcripts"
+    plugin: "transcripts_merge"
+    depends_on: ["transcribe_audio"]
+    fail_on_error: true
+
+  # Analysis tasks using merged transcript
+  - name: "summarize"
+    plugin: "content_summarize"
+    depends_on: ["merge_transcripts"]
+    fail_on_error: false
+
+  - name: "overview"
+    plugin: "content_overview"
+    depends_on: ["merge_transcripts"]
+    fail_on_error: false
+
+  - name: "chapter_detect"
+    plugin: "chapter_detect"
+    depends_on: ["merge_transcripts"]
+    fail_on_error: false
+
+  - name: "qa"
+    plugin: "content_qa"
+    depends_on: ["merge_transcripts", "chapter_detect"]
+    fail_on_error: false 

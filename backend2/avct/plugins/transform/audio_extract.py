@@ -31,7 +31,7 @@ class AudioExtractor(Protocol):
 def create_mock_audio(config: ExtractConfig) -> ExtractResult:
     """Create a mock audio file for testing."""
     os.makedirs(config.output_dir, exist_ok=True)
-    output_path = os.path.join(config.output_dir, "audio.mp3")
+    output_path = os.path.join(config.output_dir, f"audio.{config.format}")
     
     # Create an empty file
     with open(output_path, "wb") as f:
@@ -45,7 +45,7 @@ def create_mock_audio(config: ExtractConfig) -> ExtractResult:
 def extract_audio_from_video(config: ExtractConfig) -> ExtractResult:
     """Extract audio from video using ffmpeg."""
     os.makedirs(config.output_dir, exist_ok=True)
-    output_path = os.path.join(config.output_dir, "audio.mp3")
+    output_path = os.path.join(config.output_dir, f"audio.{config.format}")
     
     import subprocess
     try:

@@ -15,6 +15,7 @@ class DownloadConfig:
     output_dir: str
     url: str
     format: str = 'best'
+    filename: str | None = None  # If None, will use video ID
     
 @dataclass
 class DownloadResult:
@@ -31,25 +32,47 @@ class VideoDownloader(Protocol):
 def create_mock_video(config: DownloadConfig) -> DownloadResult:
     """Create a mock video file for testing."""
     os.makedirs(config.output_dir, exist_ok=True)
-    output_path = os.path.join(config.output_dir, "video.mp4")
+    
+    # Use provided filename or generate one from video ID
+    filename = config.filename or f"video_{_get_video_id(config.url)}.mp4"
+    output_path = os.path.join(config.output_dir, filename)
     
     # Create an empty file
     with open(output_path, 'wb') as f:
         f.write(b'mock video content')
     
+    video_id = _get_video_id(config.url)
     return DownloadResult(
         video_path=output_path,
         metadata={
             "format": config.format,
             "source": "mock",
-            "url": config.url
+            "url": config.url,
+            "title": f"Mock Video {video_id}",
+            "duration": 120,
+            "view_count": 1000,
+            "uploader": "Mock User",
+            "video_id": video_id
         }
     )
+
+def _get_video_id(url: str) -> str:
+    """Extract video ID from URL."""
+    if "youtube.com" in url or "youtu.be" in url:
+        # Handle both youtube.com/watch?v=ID and youtu.be/ID formats
+        if "v=" in url:
+            return url.split("v=")[1].split("&")[0]
+        else:
+            return url.split("/")[-1].split("?")[0]
+    return "video"  # Fallback for non-YouTube URLs
 
 def download_youtube_video(config: DownloadConfig) -> DownloadResult:
     """Download a video from YouTube."""
     os.makedirs(config.output_dir, exist_ok=True)
-    output_path = os.path.join(config.output_dir, "video.mp4")
+    
+    # Use provided filename or generate one from video ID
+    filename = config.filename or f"video_{_get_video_id(config.url)}.mp4"
+    output_path = os.path.join(config.output_dir, filename)
     
     logger.info(f"Downloading video from {config.url} to {output_path}")
     
@@ -79,7 +102,8 @@ def download_youtube_video(config: DownloadConfig) -> DownloadResult:
                     "title": info.get("title", ""),
                     "duration": info.get("duration", 0),
                     "view_count": info.get("view_count", 0),
-                    "uploader": info.get("uploader", "")
+                    "uploader": info.get("uploader", ""),
+                    "video_id": _get_video_id(config.url)
                 }
             )
     except Exception as e:

@@ -1,5 +1,5 @@
 import pytest
-from avct.cli import create_parser, run_pipeline, create_pipeline_parser, list_pipelines, get_pipeline_details, print_step_progress
+from avct.cli import create_parser, run_pipeline, create_pipeline_parser, list_pipelines, get_pipeline_details, print_step_progress, parse_param_value
 from avct.core.context import AVCTContext
 from avct.core.dependency_container import DependencyContainer
 from avct.core.pipeline_definition import PipelineDefinition, ParamDefinition, StepConfig
@@ -79,6 +79,49 @@ def test_pipeline_parser_optional_param():
     # Test with optional param
     args = parser.parse_args(['--mock_mode', 'true'])
     assert args.mock_mode.lower() == 'true'
+
+def test_pipeline_parser_list_param():
+    pipeline_def = PipelineDefinition(
+        id="test_pipeline",
+        name="Test Pipeline",
+        description="Test pipeline with list param",
+        params=[
+            ParamDefinition(
+                name="urls",
+                required=True,
+                description="URLs to process",
+                type="list"
+            )
+        ],
+        steps=[]
+    )
+    
+    parser = create_pipeline_parser(pipeline_def)
+    
+    # Test with single item
+    args = parser.parse_args(['--urls', 'https://example.com'])
+    assert args.urls == 'https://example.com'
+    
+    # Test with multiple items
+    args = parser.parse_args(['--urls', 'https://example1.com,https://example2.com'])
+    assert args.urls == 'https://example1.com,https://example2.com'
+
+def test_parse_param_value_list():
+    # Test single item
+    result = parse_param_value("https://example.com", "list")
+    assert result == ["https://example.com"]
+    
+    # Test multiple items
+    result = parse_param_value("https://example1.com, https://example2.com", "list")
+    assert result == ["https://example1.com", "https://example2.com"]
+    
+    # Test empty string
+    result = parse_param_value("", "list")
+    assert result == [""]
+    
+    # Test whitespace handling
+    result = parse_param_value("  item1  ,  item2  ", "list")
+    assert result == ["item1", "item2"]
 
 def test_list_pipelines():
     container = DependencyContainer()
@@ -389,4 +432,56 @@ class MockPlugin(PluginBase):
     async def run(self, context):
         """Mock run method that just adds a test artifact."""
         context.save_artifact("test_output.txt", "Test output")
-        context["test_output"] = "Test output" 
+        context["test_output"] = "Test output"
+
+def test_batch_pipeline_list_param():
+    """Test that the batch pipeline correctly handles list parameters."""
+    container = DependencyContainer()
+    registry = container.get_pipeline_registry()
+    
+    # Register the batch pipeline
+    pipeline_def = PipelineDefinition(
+        id="youtube_batch_analysis",
+        name="YouTube Batch Analysis",
+        description="Process multiple videos",
+        params=[
+            ParamDefinition(
+                name="video_urls",
+                required=True,
+                description="List of video URLs",
+                type="list"
+            )
+        ],
+        steps=[
+            StepConfig(
+                name="video_download",
+                plugin="video_download",
+                depends_on=[]
+            )
+        ]
+    )
+    registry.register(pipeline_def)
+    
+    # Test with single URL
+    single_url = "https://youtube.com/watch?v=123"
+    param_values = {"video_urls": single_url}
+    context = AVCTContext(task_id="test_task", artifact_manager=container.get_artifact_manager())
+    
+    for name, value in param_values.items():
+        param_def = next((p for p in pipeline_def.params if p.name == name), None)
+        context[name] = parse_param_value(value, param_def.type)
+    
+    assert context["video_urls"] == ["https://youtube.com/watch?v=123"]
+    
+    # Test with multiple URLs
+    multiple_urls = "https://youtube.com/watch?v=123, https://youtube.com/watch?v=456"
+    param_values = {"video_urls": multiple_urls}
+    context = AVCTContext(task_id="test_task", artifact_manager=container.get_artifact_manager())
+    
+    for name, value in param_values.items():
+        param_def = next((p for p in pipeline_def.params if p.name == name), None)
+        context[name] = parse_param_value(value, param_def.type)
+    
+    assert len(context["video_urls"]) == 2
+    assert context["video_urls"][0] == "https://youtube.com/watch?v=123"
+    assert context["video_urls"][1] == "https://youtube.com/watch?v=456" 
