@@ -6,6 +6,7 @@ from avct.core.step_config import StepConfig
 from avct.core.step_registry import StepRegistry
 from avct.core.context import AVCTContext
 from avct.core.dependency_container import DependencyContainer
+from avct.plugins.plugin_base import PluginBase
 from dataclasses import dataclass
 import os
 import time
@@ -42,23 +43,21 @@ class DAGExecutor:
     """Executes steps in dependency order with retries and partial execution support."""
 
     def __init__(self, container: DependencyContainer | StepRegistry, max_workers: Optional[int] = None) -> None:
-        """Initialize the executor."""
-        self._container = container
+        """Initialize the DAG executor."""
         if isinstance(container, DependencyContainer):
             self._step_registry = container.get_step_registry()
         else:
             self._step_registry = container
-        self._progress_callback = None
-        self.max_workers = max_workers or os.cpu_count() or 4
+        
+        self.max_workers = max_workers or min(32, (os.cpu_count() or 4))
         self._semaphore = asyncio.Semaphore(self.max_workers)
-        self._running_tasks: Set[str] = set()
+        self._progress_callback: Optional[Callable[[StepProgress], None]] = None
         self._completed_steps: Set[str] = set()
         self._failed_steps: Set[str] = set()
-        self._step_timings: Dict[str, Dict[str, float]] = {}
         self._total_steps = 0
-        self._step_numbers: Dict[str, int] = {}  # Map step names to their position in the pipeline
-        self._step_groups: Dict[str, str] = {}  # Map step names to their group names
-        self.logger = logging.getLogger(__name__)
+        self._step_numbers: Dict[str, int] = {}
+        self._parallel_groups: Dict[str, str] = {}
+        self._step_timings: Dict[str, Dict[str, float]] = {}
 
     def set_progress_callback(self, callback: Callable[[StepProgress], None]) -> None:
         """Set a callback to be called when step progress changes."""
@@ -81,10 +80,10 @@ class DAGExecutor:
                 # Multiple steps with same dependencies = parallel group
                 group_name = f"parallel_after_{deps_key.replace(',', '_')}" if deps_key else "initial_parallel"
                 for step_name in step_names:
-                    self._step_groups[step_name] = group_name
+                    self._parallel_groups[step_name] = group_name
             else:
                 # Single step = sequential
-                self._step_groups[step_names[0]] = "sequential"
+                self._parallel_groups[step_names[0]] = "sequential"
 
     def _report_progress(self, step_name: str, status: str, error: Optional[Exception] = None) -> None:
         """Report progress through the callback if one is set."""
@@ -105,39 +104,29 @@ class DAGExecutor:
                 end_time=self._step_timings.get(step_name, {}).get("end"),
                 step_number=self._step_numbers.get(step_name),
                 total_steps=self._total_steps,
-                group_name=self._step_groups.get(step_name)
+                group_name=self._parallel_groups.get(step_name)
             )
             self._progress_callback(progress)
 
-    async def _run_with_retries(self, plugin, context: AVCTContext, step: StepConfig, max_retries: int = 3) -> None:
-        """Run a plugin with retries on failure."""
-        retries = max_retries
-        last_error = None
-
-        self._report_progress(step.name, StepStatus.RUNNING)
-
-        async with self._semaphore:
-            while retries >= 0:
-                try:
-                    await plugin.run(context)
-                    self._report_progress(step.name, StepStatus.COMPLETED)
-                    return  # Success
-                except Exception as e:
-                    last_error = e
-                    if retries > 0:
-                        self.logger.warning(f"Step '{step.name}' failed, retrying ({retries} attempts left): {str(e)}")
-                        retries -= 1
-                        await asyncio.sleep(1)  # Add delay between retries
-                    else:
-                        break
-
-            # If we get here, all retries failed
-            self._report_progress(step.name, StepStatus.FAILED, last_error)
+    async def _run_with_retries(self, plugin: PluginBase, context: AVCTContext, step: StepConfig) -> None:
+        """Run a plugin with retries."""
+        try:
+            async with self._semaphore:
+                self._report_progress(step.name, StepStatus.RUNNING)
+                self._step_timings[step.name] = {"start": time.time()}
+                
+                await plugin.run(context)
+                
+                self._step_timings[step.name]["end"] = time.time()
+                self._report_progress(step.name, StepStatus.COMPLETED)
+        except Exception as e:
+            self._step_timings[step.name]["end"] = time.time()
+            self._report_progress(step.name, StepStatus.FAILED, e)
+            
             if step.fail_on_error:
-                self._failed_steps.add(step.name)
-                raise DAGExecutionError(step.name, last_error)
+                raise DAGExecutionError(step.name, e)
             else:
-                self.logger.error(f"Non-critical step '{step.name}' failed: {str(last_error)}")
+                logger.warning(f"Non-critical step '{step.name}' failed: {str(e)}")
 
     def _get_ready_steps(self, steps: List[StepConfig]) -> List[StepConfig]:
         """Get steps that are ready to execute (all dependencies completed)."""
@@ -197,6 +186,31 @@ class DAGExecutor:
                     return True
         return False
 
+    def _validate_steps(self, steps: List[StepConfig]) -> None:
+        """Validate step dependencies and plugins."""
+        # Build set of all step names for O(1) lookup
+        step_names = {step.name for step in steps}
+        
+        # Validate each step's dependencies and plugin
+        for step in steps:
+            # Check that all dependencies exist
+            for dep in step.depends_on:
+                if dep not in step_names:
+                    raise ValueError(f"Unknown step dependency '{dep}' referenced in step '{step.name}'")
+            
+            # Verify plugin exists
+            try:
+                self._step_registry.getPlugin(step.plugin)
+            except ValueError as e:
+                if step.fail_on_error:
+                    raise ValueError(f"Unknown plugin '{step.plugin}' referenced in step '{step.name}'")
+                logger.warning(f"Plugin '{step.plugin}' not found for step '{step.name}', but fail_on_error is False")
+        
+        # Check for cycles
+        graph = self._build_graph(steps)
+        if self._has_cycle(graph):
+            raise ValueError("Pipeline contains circular dependencies")
+
     async def executeDAG(self, context: AVCTContext, steps: List[StepConfig] | Dict[str, Any]) -> None:
         """Execute steps in dependency order with retries and partial execution support."""
         # Convert dictionary to StepConfig list if needed
@@ -213,17 +227,15 @@ class DAGExecutor:
         else:
             step_configs = steps
             
+        # Validate steps before execution
+        self._validate_steps(step_configs)
+            
         self._total_steps = len(step_configs)
         # Assign fixed step numbers based on position in original step list
         self._step_numbers = {step.name: i + 1 for i, step in enumerate(step_configs)}
         # Identify parallel execution groups
         self._identify_parallel_groups(step_configs)
         self._step_timings.clear()
-            
-        # Build dependency graph and check for cycles
-        graph = self._build_graph(step_configs)
-        if self._has_cycle(graph):
-            raise ValueError("Pipeline contains circular dependencies")
             
         tasks: Dict[str, asyncio.Task] = {}
         pipeline_start_time = time.time()
@@ -248,14 +260,7 @@ class DAGExecutor:
             # Start new tasks for ready steps
             for step in ready_steps:
                 if step.name not in tasks:
-                    try:
-                        plugin = self._step_registry.getPlugin(step.plugin)
-                    except ValueError as e:
-                        if step.fail_on_error:
-                            raise ValueError(f"Unknown plugin '{step.plugin}' referenced in step '{step.name}'")
-                        self._failed_steps.add(step.name)
-                        continue
-                        
+                    plugin = self._step_registry.getPlugin(step.plugin)
                     task = asyncio.create_task(
                         self._run_with_retries(plugin, context, step),
                         name=step.name

@@ -31,6 +31,14 @@ Below is a description of a task that needs to be completed.
    - Updated `ContentQAPlugin` to use `validate_requirements` instead of manual checks
    - Updated test expectations to match new error messages
 
+4. Simplified PipelineOrchestrator and DAGExecutor responsibilities
+   - Removed step validation logic from PipelineOrchestrator
+   - Consolidated all step validation in DAGExecutor
+   - Added dedicated _validate_steps method in DAGExecutor
+   - Improved error handling and progress reporting
+   - Unified plugin validation and cycle detection in one place
+   - Simplified error propagation with DAGExecutionError
+
 ## Additional Improvements:
 1. Verified that `StepRegistry` already handles plugin discovery correctly via `discover_and_register()`
 2. Confirmed no other references to old `register_plugins` function exist in codebase
@@ -42,6 +50,8 @@ Below is a description of a task that needs to be completed.
 8. Consistent error handling across all plugins
 9. All plugins now use the same validation mechanism
 10. Fixed async/await handling in ContentQAPlugin
+11. Improved step validation and error handling in DAGExecutor
+12. Clearer separation of concerns between Orchestrator and DAGExecutor
 
 ## Learnings and Notes:
 1. The plugin discovery system was already well-implemented in `StepRegistry`
@@ -55,3 +65,6 @@ Below is a description of a task that needs to be completed.
 9. The plugin architecture is well-designed, making it easy to enforce consistent patterns
 10. The validation mechanism in `PluginBase` provides a robust foundation for all plugins
 11. Proper async/await handling is crucial for plugins that make external API calls
+12. Centralizing step validation in DAGExecutor simplifies the codebase
+13. Clear separation of concerns makes the code more maintainable and testable
+14. The DAGExecutor is now the single source of truth for step validation

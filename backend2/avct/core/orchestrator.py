@@ -35,12 +35,6 @@ class PipelineOrchestrator:
         try:
             self._current_pipeline_id = pipeline_def.id
             
-            # Validate dependencies first
-            for step in pipeline_def.steps:
-                for dep in step.depends_on:
-                    if not any(s.name == dep for s in pipeline_def.steps):
-                        raise ValueError(f"Unknown step '{dep}' referenced in dependencies of step '{step.name}'")
-            
             # Report initial pending status for all steps
             if self._progress_callback:
                 for step in pipeline_def.steps:
