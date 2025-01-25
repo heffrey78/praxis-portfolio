@@ -265,103 +265,122 @@ def extract_chapter_text(transcript: str, start_time: float, end_time: Optional[
     
     return '\n'.join(filter(None, chapter_text))
 
+def _has_timestamps(text: str) -> bool:
+    """Check if content has timestamps in [HH:MM:SS] format."""
+    return any(
+        line.strip().startswith('[') and ']' in line.split(' ')[0]
+        for line in text.split('\n') if line.strip()
+    )
+
+async def _process_chunk(client: OpenAIClient, chunk: str, chunk_index: int, total_chunks: int, temperature: float) -> Optional[Dict[str, Any]]:
+    """Process a single chunk and return a chapter if valid."""
+    try:
+        response = await client.chat(
+            messages=[
+                {"role": "system", "content": 'You are a precise assistant that detects logical chapters in content. Your output must be valid JSON with this exact format:\n{\n    "title": "Chapter title",\n    "start_time": start_time_in_seconds,\n    "end_time": end_time_in_seconds,\n    "summary": "Brief chapter summary"\n}\n\nThe start_time and end_time must be numbers (not strings). Title and summary must be strings.'},
+                {"role": "user", "content": f"Analyze this content and identify a logical chapter break. Return a single chapter object in JSON format:\n\n{chunk}"}
+            ],
+            temperature=temperature,
+            response_format={"type": "json_object"}
+        )
+
+        if response and "content" in response:
+            chapter = json.loads(response["content"])
+            if all(key in chapter for key in ["title", "start_time", "end_time", "summary"]):
+                logger.info(f"Detected chapter: {chapter['title']}")
+                return chapter
+            else:
+                logger.warning("Invalid chapter format in response")
+    except json.JSONDecodeError as e:
+        logger.error(f"Failed to parse chapter JSON in chunk {chunk_index+1}: {e}")
+    except Exception as e:
+        logger.error(f"Failed to process chunk {chunk_index+1}: {e}")
+    
+    return None
+
+def _merge_close_chapters(chapters: List[Dict[str, Any]], min_duration: int) -> List[Dict[str, Any]]:
+    """Merge chapters that are too close together based on min_duration."""
+    if not chapters:
+        return []
+        
+    # Sort chapters by start time
+    chapters.sort(key=lambda x: x["start_time"])
+    merged = []
+    
+    for chapter in chapters:
+        if not merged:
+            merged.append(chapter)
+            continue
+        
+        last_chapter = merged[-1]
+        current_start = chapter["start_time"]
+        last_start = last_chapter["start_time"]
+        
+        if current_start - last_start >= min_duration:
+            merged.append(chapter)
+    
+    return merged
+
+def _process_timestamped_chapters(chapters: List[Dict[str, Any]], config: ChapterConfig) -> List[Chapter]:
+    """Process chapters with timestamps, including merging and text extraction."""
+    merged = _merge_close_chapters(chapters, config.min_chapter_duration)
+    processed = []
+    
+    for i, chapter in enumerate(merged):
+        # Get end time from next chapter if available
+        end_time = merged[i + 1]["start_time"] if i < len(merged) - 1 else None
+        
+        # Create Chapter object
+        processed_chapter = Chapter(
+            start=chapter["start_time"],
+            end=end_time,
+            title=chapter["title"],
+            summary=chapter["summary"],
+            text=extract_chapter_text(config.transcript, chapter["start_time"], end_time)
+        )
+        processed.append(processed_chapter)
+    
+    return processed
+
+def _process_untimed_chapters(chapters: List[Dict[str, Any]], config: ChapterConfig) -> List[Chapter]:
+    """Process chapters without timestamps, using sequential indices."""
+    processed = []
+    for i, chapter in enumerate(chapters):
+        processed_chapter = Chapter(
+            start=float(i),  # Use sequential float for consistency
+            end=float(i + 1),
+            title=chapter["title"],
+            summary=chapter["summary"],
+            text=extract_chapter_text(config.transcript, float(i), float(i + 1))
+        )
+        processed.append(processed_chapter)
+    
+    return processed
+
 async def detect_chapters(client: OpenAIClient, config: ChapterConfig) -> ChapterResult:
     """Detect chapters in the transcript using OpenAI."""
     try:
-        # Check if content has timestamps
-        has_timestamps = any(line.strip().startswith('[') and ']' in line.split(' ')[0] 
-                           for line in config.transcript.split('\n') if line.strip())
-
-        # Split transcript into chunks
+        has_timestamps = _has_timestamps(config.transcript)
         chunks = split_transcript(config.transcript, config.chunk_size)
         logger.info(f"Split transcript into {len(chunks)} chunks")
 
         chapters = []
         for i, chunk in enumerate(chunks):
             logger.info(f"Processing chunk {i+1}/{len(chunks)}")
-            try:
-                response = await client.chat(
-                    messages=[
-                        {"role": "system", "content": 'You are a precise assistant that detects logical chapters in content. Your output must be valid JSON with this exact format:\n{\n    "title": "Chapter title",\n    "start_time": start_time_in_seconds,\n    "end_time": end_time_in_seconds,\n    "summary": "Brief chapter summary"\n}\n\nThe start_time and end_time must be numbers (not strings). Title and summary must be strings.'},
-                        {"role": "user", "content": f"Analyze this content and identify a logical chapter break. Return a single chapter object in JSON format:\n\n{chunk}"}
-                    ],
-                    temperature=config.temperature,
-                    response_format={"type": "json_object"}
-                )
-
-                if response and "content" in response:
-                    chapter = json.loads(response["content"])
-                    if all(key in chapter for key in ["title", "start_time", "end_time", "summary"]):
-                        chapters.append(chapter)
-                        logger.info(f"Detected chapter: {chapter['title']}")
-                    else:
-                        logger.warning("Invalid chapter format in response")
-            except json.JSONDecodeError as e:
-                logger.error(f"Failed to parse chapter JSON in chunk {i+1}: {e}")
-            except Exception as e:
-                logger.error(f"Failed to process chunk {i+1}: {e}")
+            chapter = await _process_chunk(client, chunk, i, len(chunks), config.temperature)
+            if chapter:
+                chapters.append(chapter)
 
         if not chapters:
             logger.warning("No chapters were detected")
             return ChapterResult(chapters=[])
 
-        # Sort chapters by start time
-        chapters.sort(key=lambda x: x["start_time"])
-
-        if has_timestamps:
-            # For timestamped content:
-            # 1. Merge chapters that are too close together
-            # 2. Extract text based on timestamps
-            merged_chapters = []
-            
-            for chapter in chapters:
-                if not merged_chapters:
-                    merged_chapters.append(chapter)
-                    continue
-                
-                last_chapter = merged_chapters[-1]
-                current_start = chapter["start_time"]
-                last_start = last_chapter["start_time"]
-                
-                if current_start - last_start < config.min_chapter_duration:
-                    # Skip this chapter as it's too close to the previous one
-                    continue
-                
-                merged_chapters.append(chapter)
-
-            # Process chapters to include text content
-            processed_chapters = []
-            for i, chapter in enumerate(merged_chapters):
-                # Get end time from next chapter if available
-                end_time = merged_chapters[i + 1]["start_time"] if i < len(merged_chapters) - 1 else None
-                
-                # Create Chapter object
-                processed_chapter = Chapter(
-                    start=chapter["start_time"],
-                    end=end_time,
-                    title=chapter["title"],
-                    summary=chapter["summary"],
-                    text=extract_chapter_text(config.transcript, chapter["start_time"], end_time)
-                )
-                processed_chapters.append(processed_chapter)
-
-            return ChapterResult(chapters=processed_chapters)
-        else:
-            # For web content:
-            # 1. Keep sequential IDs
-            # 2. Preserve text from chunks
-            processed_chapters = []
-            for i, chapter in enumerate(chapters):
-                processed_chapter = Chapter(
-                    start=float(i),  # Use sequential float for consistency
-                    end=float(i + 1),
-                    title=chapter["title"],
-                    summary=chapter["summary"],
-                    text=extract_chapter_text(config.transcript, float(i), float(i + 1))
-                )
-                processed_chapters.append(processed_chapter)
-
-            return ChapterResult(chapters=processed_chapters)
+        # Process chapters based on whether they have timestamps
+        processed_chapters = (_process_timestamped_chapters(chapters, config) 
+                            if has_timestamps 
+                            else _process_untimed_chapters(chapters, config))
+        
+        return ChapterResult(chapters=processed_chapters)
 
     except Exception as e:
         logger.error(f"Chapter detection failed: {str(e)}")
