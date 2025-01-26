@@ -14,7 +14,13 @@ class WebExtractor(PipelineStage[WebContext]):
     def _sanitize_url(self, url: str) -> str:
         """Sanitize URL for use in folder names."""
         sanitized = url.strip().replace('https://', '').replace('http://', '')
-        return sanitized.replace('/', '_').replace('.', '_')
+
+        if sanitized.endswith('/'):
+            sanitized = sanitized[:-1]
+
+        sanitized = sanitized.replace('/', '_').replace('.', '_')
+
+        return sanitized
     
     def validate_dependencies(self, context: WebContext) -> bool:
         return context.source is not None and isinstance(context.source, str)
@@ -30,7 +36,7 @@ class WebExtractor(PipelineStage[WebContext]):
             sanitized_url = self._sanitize_url(url)
             
             # If current directory doesn't match sanitized URL, create a subdirectory
-            if current_dir != sanitized_url:
+            if current_dir.lower() != sanitized_url.lower():
                 folder_path = base_path / sanitized_url
             else:
                 folder_path = base_path

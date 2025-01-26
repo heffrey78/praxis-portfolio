@@ -1,0 +1,15 @@
+id: youtube_basic
+name: youtube_basic
+description: Basic pipeline for downloading YouTube videos
+
+params:
+  - name: video_url
+    required: true
+    description: "URL of the YouTube video to analyze"
+    type: string
+
+steps:
+  - name: download
+    plugin: video_download
+    depends_on: []
+    fail_on_error: true 

@@ -2,6 +2,7 @@
 
 ![E2E Tests](https://github.com/avcompressiontoolkit/avct/actions/workflows/playwright.yml/badge.svg)
 ![Unit Tests](https://github.com/avcompressiontoolkit/avct/actions/workflows/unit-tests.yml/badge.svg)
+![Backend Tests](https://github.com/avcompressiontoolkit/avct/actions/workflows/backend-tests.yml/badge.svg)
 
 A comprehensive suite of tools for optimizing AudioVideo Compression Toolkit content for different learning styles and accessibility needs. This package transforms video content into rich, multi-modal learning experiences tailored to individual learning preferences.
 
@@ -194,17 +195,4 @@ The services will be available at:
 View logs from all services
 ```bash
 docker compose logs -f
-```
-
-Stop the services
-```bash
-docker compose down
-```
-Rebuild and start services
-```bash
-docker compose up --build
-```
-Remove all containers and volumes
-```bash
-docker compose down -v
 ```

@@ -171,3 +171,24 @@ frontend/test-results/.last-run.json
 .actrc
 frontend/test-results
 .DS_Store
+
+# Artifacts directory
+backend2/artifacts/
+backend2/custom_artifacts/
+artifacts/task_history.json
+artifacts/551c4959-f702-4ea4-af0a-593e67b00140/audio_metadata.json
+artifacts/551c4959-f702-4ea4-af0a-593e67b00140/audio.mp3
+artifacts/551c4959-f702-4ea4-af0a-593e67b00140/chapters.json
+artifacts/551c4959-f702-4ea4-af0a-593e67b00140/chapters.txt
+artifacts/551c4959-f702-4ea4-af0a-593e67b00140/overview.json
+artifacts/551c4959-f702-4ea4-af0a-593e67b00140/overview.txt
+artifacts/551c4959-f702-4ea4-af0a-593e67b00140/qa_pairs.json
+artifacts/551c4959-f702-4ea4-af0a-593e67b00140/qa_pairs.txt
+artifacts/551c4959-f702-4ea4-af0a-593e67b00140/segments.json
+artifacts/551c4959-f702-4ea4-af0a-593e67b00140/summary.json
+artifacts/551c4959-f702-4ea4-af0a-593e67b00140/summary.txt
+artifacts/551c4959-f702-4ea4-af0a-593e67b00140/transcript.txt
+artifacts/551c4959-f702-4ea4-af0a-593e67b00140/video_metadata.json
+artifacts/551c4959-f702-4ea4-af0a-593e67b00140/video.mp4
+backend2/artifacts/task_history.json
+backend2/artifacts/task_history.json
