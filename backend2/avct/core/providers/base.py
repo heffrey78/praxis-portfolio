@@ -1,0 +1,270 @@
+"""Base classes for AI service providers."""
+
+from abc import ABC, abstractmethod
+from typing import Dict, List, Optional, Any
+import yaml
+from pathlib import Path
+
+
+class ChatProvider(ABC):
+    """Abstract base class for chat/completion providers."""
+    
+    def __init__(self, config: Optional[Dict] = None):
+        self.config = config or {}
+    
+    @abstractmethod
+    async def chat(self, messages: List[Dict], **params) -> Dict:
+        """Chat completion endpoint.
+        
+        Args:
+            messages: List of message dictionaries with 'role' and 'content'
+            **params: Additional provider-specific parameters
+            
+        Returns:
+            Dict containing the chat completion response
+        """
+        pass
+
+    @property
+    @abstractmethod
+    def supported_models(self) -> List[str]:
+        """List of supported model identifiers."""
+        pass
+
+
+class TranscriptionService(ABC):
+    """Abstract base class for transcription services."""
+    
+    def __init__(self, config: Optional[Dict] = None):
+        self.config = config or {}
+    
+    @abstractmethod
+    async def transcribe(self, audio_file: str, **params) -> Dict:
+        """Audio transcription endpoint.
+        
+        Args:
+            audio_file: Path to the audio file
+            **params: Additional provider-specific parameters
+            
+        Returns:
+            Dict containing the transcription response
+        """
+        pass
+
+    @property
+    @abstractmethod
+    def supported_formats(self) -> List[str]:
+        """List of supported audio formats."""
+        pass
+
+
+class EmbeddingService(ABC):
+    """Abstract base class for embedding services."""
+    
+    def __init__(self, config: Optional[Dict] = None):
+        self.config = config or {}
+    
+    @abstractmethod
+    async def embed(self, text: str, **params) -> List[float]:
+        """Text embedding endpoint.
+        
+        Args:
+            text: Input text to embed
+            **params: Additional provider-specific parameters
+            
+        Returns:
+            List of embedding values
+        """
+        pass
+
+    @property
+    @abstractmethod
+    def dimensions(self) -> int:
+        """Dimensionality of the embeddings."""
+        pass
+
+
+class ServiceRegistry:
+    """Registry for AI service providers."""
+    
+    def __init__(self):
+        self._chat_providers: Dict[str, ChatProvider] = {}
+        self._transcription_services: Dict[str, TranscriptionService] = {}
+        self._embedding_services: Dict[str, EmbeddingService] = {}
+        self._configs: Dict[str, Dict] = {}
+        self._default_chat_provider = None
+        self._default_transcription = None
+        self._default_embedding = None
+
+    def load_config(self, config_path: str = "config/providers.yaml"):
+        """Load provider configurations.
+        
+        Args:
+            config_path: Path to the YAML configuration file
+        """
+        config_path = Path(config_path)
+        if not config_path.exists():
+            raise FileNotFoundError(f"Provider config not found: {config_path}")
+            
+        with open(config_path) as f:
+            config = yaml.safe_load(f)
+            self._process_config(config)
+
+    def _process_config(self, config: Dict):
+        """Process and validate provider configurations.
+        
+        Args:
+            config: Provider configuration dictionary
+        """
+        for provider_id, provider_config in config.get("providers", {}).items():
+            capabilities = provider_config.get("capabilities", [])
+            
+            if "chat" in capabilities:
+                self.register_chat_provider(provider_id, provider_config)
+            if "transcription" in capabilities:
+                self.register_transcription(provider_id, provider_config)
+            if "embedding" in capabilities:
+                self.register_embedding(provider_id, provider_config)
+
+            # Set defaults if specified
+            if provider_config.get("default", False):
+                if "chat" in capabilities:
+                    self._default_chat_provider = self._chat_providers[provider_id]
+                if "transcription" in capabilities:
+                    self._default_transcription = self._transcription_services[provider_id]
+                if "embedding" in capabilities:
+                    self._default_embedding = self._embedding_services[provider_id]
+
+    def register_chat_provider(self, provider_id: str, config: Dict):
+        """Register a chat completion provider.
+        
+        Args:
+            provider_id: Unique identifier for the provider
+            config: Provider configuration
+        """
+        provider_class = self._get_provider_class(provider_id, "chat")
+        self._chat_providers[provider_id] = provider_class(config)
+        self._configs[provider_id] = config
+
+    def register_transcription(self, provider_id: str, config: Dict):
+        """Register a transcription service.
+        
+        Args:
+            provider_id: Unique identifier for the service
+            config: Service configuration
+        """
+        service_class = self._get_provider_class(provider_id, "transcription")
+        self._transcription_services[provider_id] = service_class(config)
+        self._configs[provider_id] = config
+
+    def register_embedding(self, provider_id: str, config: Dict):
+        """Register an embedding service.
+        
+        Args:
+            provider_id: Unique identifier for the service
+            config: Service configuration
+        """
+        service_class = self._get_provider_class(provider_id, "embedding")
+        self._embedding_services[provider_id] = service_class(config)
+        self._configs[provider_id] = config
+
+    def _get_provider_class(self, provider_id: str, capability: str) -> Any:
+        """Get the appropriate provider class based on ID and capability.
+        
+        Args:
+            provider_id: Provider identifier
+            capability: Required capability ("chat", "transcription", or "embedding")
+            
+        Returns:
+            Provider class
+            
+        Raises:
+            ValueError: If provider or capability not supported
+        """
+        provider_map = {
+            "openai": {
+                "chat": "OpenAIChatProvider",
+                "transcription": "WhisperTranscriptionService",
+                "embedding": "OpenAIEmbeddingService"
+            },
+            "ollama": {
+                "chat": "OllamaChatProvider"
+            }
+        }
+        
+        if provider_id not in provider_map:
+            raise ValueError(f"Unsupported provider: {provider_id}")
+            
+        if capability not in provider_map[provider_id]:
+            raise ValueError(f"Provider {provider_id} does not support {capability}")
+            
+        # Import the appropriate class
+        class_name = provider_map[provider_id][capability]
+        module = __import__(f"avct.core.providers.{provider_id}", fromlist=[class_name])
+        return getattr(module, class_name)
+
+    def get_chat_provider(self, provider_id: Optional[str] = None) -> ChatProvider:
+        """Get chat provider instance by ID or default.
+        
+        Args:
+            provider_id: Optional provider ID
+            
+        Returns:
+            ChatProvider instance
+            
+        Raises:
+            ValueError: If provider not found or no default set
+        """
+        if provider_id is None:
+            if self._default_chat_provider is None:
+                raise ValueError("No default chat provider configured")
+            return self._default_chat_provider
+            
+        if provider_id not in self._chat_providers:
+            raise ValueError(f"Chat provider '{provider_id}' not found")
+            
+        return self._chat_providers[provider_id]
+
+    def get_transcription(self, service_id: Optional[str] = None) -> TranscriptionService:
+        """Get transcription service by ID or default.
+        
+        Args:
+            service_id: Optional service ID
+            
+        Returns:
+            TranscriptionService instance
+            
+        Raises:
+            ValueError: If service not found or no default set
+        """
+        if service_id is None:
+            if self._default_transcription is None:
+                raise ValueError("No default transcription service configured")
+            return self._default_transcription
+            
+        if service_id not in self._transcription_services:
+            raise ValueError(f"Transcription service '{service_id}' not found")
+            
+        return self._transcription_services[service_id]
+
+    def get_embedding(self, service_id: Optional[str] = None) -> EmbeddingService:
+        """Get embedding service by ID or default.
+        
+        Args:
+            service_id: Optional service ID
+            
+        Returns:
+            EmbeddingService instance
+            
+        Raises:
+            ValueError: If service not found or no default set
+        """
+        if service_id is None:
+            if self._default_embedding is None:
+                raise ValueError("No default embedding service configured")
+            return self._default_embedding
+            
+        if service_id not in self._embedding_services:
+            raise ValueError(f"Embedding service '{service_id}' not found")
+            
+        return self._embedding_services[service_id]
