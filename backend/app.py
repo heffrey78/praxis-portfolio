@@ -17,11 +17,9 @@ from avct.processors.audio_processor import AudioProcessor
 from avct.processors.embeddings_processor import EmbeddingsProcessor
 from avct.core.ai_client import OpenAIClient, OllamaClient
 from avct.utils.pdf_generator import PDFGenerator
-from task_queue import TaskQueue, Task, TaskStatus
+from task_queue import TaskQueue
 from avct.processors.summarization import QAGenerator
 from avct.core.pipeline import PipelineContext
-from avct.utils.url_utils import sanitize_url
-from avct.processors.web_processor import WebProcessor
 
 # Configure logging
 logging.basicConfig(
@@ -77,15 +75,9 @@ def get_download_url(filepath: str) -> str:
     relpath = relpath.replace('..', '').replace('\\', '/').lstrip('/')
     return f"/api/download/{relpath}"
 
-def process_video_task(task: Task) -> dict:
+def process_video_task(video_url: str, output_dir: str, processor: VideoProcessor, options: dict) -> dict:
     """Process video task function for the task queue."""
     try:
-        # Extract parameters from task
-        video_url = task.params['video_url']
-        output_dir = task.params['output_dir']
-        processor = task.params['processor']
-        options = task.params['options']
-        
         # Process the video
         result = processor.process_video(video_url, output_dir, options)
         
@@ -123,7 +115,7 @@ def process_youtube():
         if not request.form:
             return jsonify({'error': 'No form data provided'}), 400
             
-        video_url = request.form.get('url')
+        video_url = request.form.get('video_url')
         if not video_url:
             return jsonify({'error': 'AudioVideo Compression Toolkit URL is required'}), 400
             
@@ -151,15 +143,10 @@ def process_youtube():
         task_queue.add_task(
             task_id,
             process_video_task,
-            Task(
-                task_type='youtube',
-                params={
-                    'video_url': video_url,
-                    'output_dir': output_dir,
-                    'processor': processor,
-                    'options': options
-                }
-            )
+            video_url,
+            output_dir,
+            processor,
+            options
         )
         
         return jsonify({'task_id': task_id})
@@ -739,86 +726,6 @@ def evaluate_answer():
             
     except Exception as e:
         logger.exception(f"Answer evaluation failed: {str(e)}")
-        return jsonify({'error': str(e)}), 500
-
-def process_scrape_task(task: Task) -> dict:
-    """Process scrape task function for the task queue."""
-    try:
-        # Extract parameters from task
-        url = task.params['url']
-        output_dir = task.params['output_dir']
-        options = task.params.get('options', {})
-        
-        # Initialize processor
-        openai_api_key = os.getenv("OPENAI_API_KEY")
-        if not openai_api_key:
-            raise ValueError("OpenAI API key not configured")
-            
-        processor = WebProcessor(openai_api_key=openai_api_key)
-        results = processor.process_url(url, output_dir, options)
-        
-        # Convert file paths to download URLs
-        download_urls = {
-            'name': os.path.basename(output_dir)
-        }
-        
-        for key, value in results.items():
-            if isinstance(value, str) and os.path.exists(value):
-                # Get path relative to downloads directory
-                rel_path = os.path.relpath(value, DOWNLOADS_DIR)
-                download_urls[key] = f"/api/download/{rel_path}"
-            else:
-                download_urls[key] = value
-        
-        return download_urls
-        
-    except Exception as e:
-        logger.exception(f"Scrape task {task.id} failed")
-        raise
-
-@app.route('/api/scrape', methods=['POST'])
-def scrape_url():
-    """Start asynchronous web scraping and return task ID."""
-    try:
-        if not request.form:
-            return jsonify({'error': 'No form data provided'}), 400
-            
-        url = request.form.get('url')
-        if not url:
-            return jsonify({'error': 'URL is required'}), 400
-            
-        options = json.loads(request.form.get('options', '{}'))
-        logger.info(f"Received scraping options: {options}")
-        
-        openai_api_key = os.getenv("OPENAI_API_KEY")
-        if not openai_api_key:
-            return jsonify({'error': 'OpenAI API key not configured'}), 500
-        
-        # Create directory name from URL like the CLI does
-        dirname = sanitize_url(url)
-        output_dir = os.path.join(DOWNLOADS_DIR, dirname)
-        os.makedirs(output_dir, exist_ok=True)
-        logger.info(f"Processing in directory: {output_dir}")
-        
-        # Create task ID and add task to queue
-        task_id = str(uuid.uuid4())
-        task_queue.add_task(
-            task_id,
-            process_scrape_task,  # Use the standalone function instead of the instance method
-            Task(
-                task_type='scrape',
-                params={
-                    'url': url,
-                    'output_dir': output_dir,
-                    'options': options
-                }
-            )
-        )
-        
-        return jsonify({'task_id': task_id}), 202
-            
-    except Exception as e:
-        logger.exception("Request processing failed")
         return jsonify({'error': str(e)}), 500
 
 if __name__ == '__main__':
