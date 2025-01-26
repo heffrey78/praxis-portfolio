@@ -1,14 +1,18 @@
-import yaml
-from typing import Set, Callable, Optional
+from typing import Dict, Any, Optional, List, TYPE_CHECKING, Set, Callable
+import asyncio
+import logging
 from avct.core.pipeline_definition import PipelineDefinition, ParamDefinition, StepConfig
 from avct.core.dag_executor import DAGExecutor, DAGExecutionError, StepProgress, StepStatus
 from avct.core.context import AVCTContext
-from avct.core.dependency_container import DependencyContainer
+import yaml
+
+if TYPE_CHECKING:
+    from avct.core.dependency_container import DependencyContainer
 
 class PipelineOrchestrator:
     """Orchestrates the execution of pipelines."""
     
-    def __init__(self, container: DependencyContainer, max_workers: Optional[int] = None) -> None:
+    def __init__(self, container: "DependencyContainer", max_workers: Optional[int] = None) -> None:
         """Initialize the orchestrator with a dependency container."""
         self._container = container
         self._dag_executor = DAGExecutor(container, max_workers)
@@ -16,11 +20,7 @@ class PipelineOrchestrator:
         self._current_pipeline_id: Optional[str] = None
         self.pipeline_definitions = {}
         self._load_pipeline_definitions()
-    
-    def _load_pipeline_definitions(self) -> None:
-        """Load pipeline definitions from the container's registry."""
-        registry = self._container.get_pipeline_registry()
-        self.pipeline_definitions = registry.get_all()
+        self.logger = logging.getLogger(__name__)
     
     def set_progress_callback(self, callback: Optional[Callable[[str, StepProgress], None]]) -> None:
         """Set a callback for progress updates."""
@@ -173,3 +173,31 @@ class PipelineOrchestrator:
         for step in definition.steps:
             if step.name not in visited:
                 dfs(step.name)
+
+    async def run_pipeline(self, pipeline_id: str, context: AVCTContext) -> None:
+        """Run a pipeline with the given context."""
+        pipeline = self.pipeline_definitions.get(pipeline_id)
+        if not pipeline:
+            raise ValueError(f"Pipeline {pipeline_id} not found")
+            
+        # Validate parameters
+        self.validate_params(context, pipeline)
+        
+        # Set progress callback if provided
+        if self._progress_callback:
+            self._dag_executor.set_progress_callback(
+                lambda progress: self._progress_callback(pipeline_id, progress)
+            )
+        
+        # Execute DAG
+        try:
+            self._current_pipeline_id = pipeline_id
+            await self._dag_executor.executeDAG(context, pipeline.steps)
+        except Exception as e:
+            self.logger.error(f"Pipeline execution failed: {str(e)}")
+            raise
+
+    def _load_pipeline_definitions(self) -> None:
+        """Load pipeline definitions from the pipeline registry."""
+        pipeline_registry = self._container.get_pipeline_registry()
+        self.pipeline_definitions = pipeline_registry.get_all()

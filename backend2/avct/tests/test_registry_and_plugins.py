@@ -37,7 +37,9 @@ def test_registry_duplicate_registration():
     with pytest.raises(ValueError):
         registry.register_plugin("test", TestPlugin)
         
-def test_video_downloader_plugin():
+@pytest.mark.asyncio
+async def test_video_downloader_plugin():
+    """Test video downloader plugin registration."""
     container = DependencyContainer()
     registry = StepRegistry(container)
     
@@ -48,8 +50,10 @@ def test_video_downloader_plugin():
     registry.register_plugin("test", TestPlugin)
     plugin = registry.getPlugin("test")
     assert isinstance(plugin, TestPlugin)
-    
-def test_video_downloader_missing_requirements():
+
+@pytest.mark.asyncio
+async def test_video_downloader_missing_requirements():
+    """Test video downloader plugin with missing requirements."""
     container = DependencyContainer()
     registry = StepRegistry(container)
     

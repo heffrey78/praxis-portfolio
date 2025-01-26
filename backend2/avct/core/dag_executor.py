@@ -1,15 +1,17 @@
-from typing import Dict, List, Set, Any, Callable, Optional
+from typing import Dict, List, Set, Any, Callable, Optional, TYPE_CHECKING
 import asyncio
 import logging
 from enum import Enum
 from avct.core.step_config import StepConfig
 from avct.core.step_registry import StepRegistry
 from avct.core.context import AVCTContext
-from avct.core.dependency_container import DependencyContainer
 from avct.plugins.plugin_base import PluginBase
 from dataclasses import dataclass
 import os
 import time
+
+if TYPE_CHECKING:
+    from avct.core.dependency_container import DependencyContainer
 
 logger = logging.getLogger(__name__)
 
@@ -42,12 +44,12 @@ class DAGExecutionError(Exception):
 class DAGExecutor:
     """Executes steps in dependency order with retries and partial execution support."""
 
-    def __init__(self, container: DependencyContainer | StepRegistry, max_workers: Optional[int] = None) -> None:
+    def __init__(self, container: "DependencyContainer | StepRegistry", max_workers: Optional[int] = None) -> None:
         """Initialize the DAG executor."""
-        if isinstance(container, DependencyContainer):
-            self._step_registry = container.get_step_registry()
-        else:
+        if isinstance(container, StepRegistry):
             self._step_registry = container
+        else:
+            self._step_registry = container.get_step_registry()
         
         self.max_workers = max_workers or min(32, (os.cpu_count() or 4))
         self._semaphore = asyncio.Semaphore(self.max_workers)
@@ -328,3 +330,32 @@ class DAGExecutor:
             
             # Log the timing report
             logger.info(timing_report)
+
+    def _print_summary(self) -> None:
+        """Print execution summary."""
+        if not self._steps:
+            return
+
+        summary = "\nPipeline Execution Summary:\n"
+        summary += "=" * 60 + "\n"
+        summary += f"{'Step':<30} {'Status':<10} {'Duration'}\n"
+        summary += "-" * 60 + "\n"
+
+        for step in self._steps:
+            duration = ""
+            if step.start_time and step.end_time:
+                duration = f"{step.end_time - step.start_time:.2f}s"
+            summary += f"{step.name:<30} {step.status.upper():<10} {duration}\n"
+
+        summary += "-" * 60 + "\n"
+        total_duration = self._end_time - self._start_time if self._end_time else 0
+        completed_steps = sum(1 for s in self._steps if s.status == "completed")
+        summary += f"Total Duration: {total_duration:.2f}s\n"
+        summary += f"Completed Steps: {completed_steps}/{len(self._steps)}\n"
+
+        # Only log at debug level to avoid duplicate printing
+        logger.debug(summary)
+        
+        # Print to console if not in quiet mode
+        if not self._quiet:
+            console.print(summary)

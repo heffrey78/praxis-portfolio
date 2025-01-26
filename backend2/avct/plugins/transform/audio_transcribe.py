@@ -6,6 +6,7 @@ import whisper
 from avct.plugins.plugin_base import PluginBase
 from avct.core.context import AVCTContext
 import logging
+import time
 
 logger = logging.getLogger(__name__)
 
@@ -42,24 +43,36 @@ def format_timestamp(seconds: float) -> str:
     return f"{hours:02d}:{minutes:02d}:{secs:02d}"
 
 # Pure functions for transcription
-def create_mock_transcript(config: TranscribeConfig) -> TranscribeResult:
+async def create_mock_transcript(config: TranscribeConfig) -> TranscribeResult:
     """Create a mock transcript for testing."""
-    transcript = "This is a mock transcript for testing purposes."
-    segments = [
-        Segment(start=0.0, end=2.0, text="This is"),
-        Segment(start=2.0, end=4.0, text="a mock transcript"),
-        Segment(start=4.0, end=6.0, text="for testing purposes.")
-    ]
+    transcript = {
+        "text": "This is a mock transcript for testing purposes. It contains multiple sentences to simulate real transcription output.",
+        "segments": [
+            {
+                "id": 0,
+                "start": 0.0,
+                "end": 5.0,
+                "text": "This is a mock transcript",
+                "words": [{"word": "mock", "start": 2.0, "end": 2.5, "confidence": 0.98}]
+            },
+            {
+                "id": 1,
+                "start": 5.0,
+                "end": 10.0,
+                "text": "for testing purposes.",
+                "words": [{"word": "testing", "start": 6.0, "end": 6.5, "confidence": 0.95}]
+            }
+        ],
+        "language": "en",
+        "metadata": {
+            "source": "mock",
+            "timestamp": time.time(),
+            "model": config.model,
+            "audio_path": config.audio_path
+        }
+    }
     
-    transcript_path = f"{config.output_dir}/transcript.txt"
-    segments_path = f"{config.output_dir}/segments.json"
-    
-    return TranscribeResult(
-        transcript=transcript,
-        segments=segments,
-        transcript_path=transcript_path,
-        segments_path=segments_path
-    )
+    return TranscribeResult(transcript)
 
 def transcribe_audio_data(config: TranscribeConfig, model) -> TranscribeResult:
     """Transcribe audio using Whisper model."""
@@ -133,6 +146,17 @@ class AudioTranscribePlugin(PluginBase):
     
     requirements = ["audio_path"]
     outputs = ["transcript_path", "segments_path"]
+    
+    # Data types for dynamic pipeline generation
+    INPUT_TYPES = {"audio_file"}  # Audio file to transcribe
+    OUTPUT_TYPES = {"transcript", "segments"}  # Produces transcript and timestamped segments
+    
+    # Type descriptions
+    TYPE_DESCRIPTIONS = {
+        "audio_file": "Single audio file to transcribe",
+        "transcript": "Full text transcript of the audio",
+        "segments": "Timestamped segments of the transcript"
+    }
 
     def __init__(
         self,
@@ -172,18 +196,25 @@ class AudioTranscribePlugin(PluginBase):
         try:
             logger.info("Starting transcription...")
             result = (
-                create_mock_transcript(config) if self.cfg.mock_mode
+                await create_mock_transcript(config) if self.cfg.mock_mode
                 else transcribe_audio_data(config, self.model)
             )
 
             # Update context with results
             context.update(update_context(result))
 
-            # Save artifacts
-            context.save_artifact("transcript.txt", result.transcript)
-            context.save_artifact(
+            # Save transcript text
+            await context.save_artifact("transcript.txt", result.transcript, "text")
+            
+            # Save segments as JSON
+            await context.save_artifact(
                 "segments.json",
-                json.dumps([{"start": s.start, "end": s.end, "text": s.text} for s in result.segments], indent=2)
+                json.dumps([{
+                    "start": s.start,
+                    "end": s.end,
+                    "text": s.text
+                } for s in result.segments], indent=2),
+                "json"
             )
 
             # Load transcript into context for downstream stages

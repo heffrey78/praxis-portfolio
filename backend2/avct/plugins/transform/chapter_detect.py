@@ -6,6 +6,7 @@ import asyncio
 from avct.plugins.plugin_base import PluginBase
 from avct.core.context import AVCTContext
 from avct.core.openai_client import OpenAIClient
+import time
 
 logger = logging.getLogger(__name__)
 
@@ -35,12 +36,15 @@ class ChapterResult:
 class ChapterDetector(Protocol):
     async def detect_chapters(self, config: ChapterConfig) -> ChapterResult: ...
 
-def format_timestamp(seconds: float) -> str:
-    """Format timestamp in HH:MM:SS format."""
+def format_timestamp(seconds: Optional[float]) -> str:
+    """Format seconds into HH:MM:SS."""
+    if seconds is None:
+        return "00:00:00"
+    
     hours = int(seconds // 3600)
     minutes = int((seconds % 3600) // 60)
-    secs = int(seconds % 60)
-    return f"{hours:02d}:{minutes:02d}:{secs:02d}"
+    seconds = int(seconds % 60)
+    return f"{hours:02d}:{minutes:02d}:{seconds:02d}"
 
 def parse_timestamp(timestamp: str) -> float:
     """Parse timestamp string to seconds."""
@@ -194,31 +198,40 @@ Important:
         logging.error(f"Failed to detect chapters in chunk {chunk_index+1}: {str(e)}")
         return []
 
-def create_mock_chapters(config: ChapterConfig) -> ChapterResult:
-    """Create mock chapters for testing."""
-    return ChapterResult(chapters=[
-        Chapter(
-            start=0.0,
-            end=120.0,
-            title="Introduction",
-            summary="Opening remarks and overview",
-            text="This is the introduction section"
-        ),
-        Chapter(
-            start=120.0,
-            end=240.0,
-            title="Main Topic",
-            summary="Discussion of the main subject",
-            text="This is the main topic section"
-        ),
-        Chapter(
-            start=240.0,
-            end=None,
-            title="Conclusion",
-            summary="Closing thoughts and summary",
-            text="This is the conclusion section"
-        )
-    ])
+async def create_mock_chapters(config: ChapterConfig) -> ChapterResult:
+    """Create mock chapter data for testing."""
+    chapters = [
+        {
+            "title": "Introduction",
+            "start": 0.0,
+            "end": 300.0,
+            "summary": "This is a mock introduction chapter.",
+            "key_points": ["Mock intro point 1", "Mock intro point 2"]
+        },
+        {
+            "title": "Main Content",
+            "start": 300.0,
+            "end": 900.0,
+            "summary": "This is a mock main content chapter.",
+            "key_points": ["Mock main point 1", "Mock main point 2"]
+        },
+        {
+            "title": "Conclusion",
+            "start": 900.0,
+            "end": 1200.0,
+            "summary": "This is a mock conclusion chapter.",
+            "key_points": ["Mock conclusion point 1", "Mock conclusion point 2"]
+        }
+    ]
+    
+    metadata = {
+        "source": "mock",
+        "timestamp": time.time(),
+        "chapter_count": len(chapters),
+        "total_duration": 1200.0
+    }
+    
+    return ChapterResult(chapters=chapters, metadata=metadata)
 
 def extract_chapter_text(transcript: str, start_time: float, end_time: Optional[float]) -> str:
     """Extract text content for a chapter from the transcript."""
@@ -401,18 +414,21 @@ def update_context(result: ChapterResult) -> Dict[str, Any]:
         ]
     }
 
-def save_artifacts(context: AVCTContext, result: ChapterResult) -> None:
+async def save_artifacts(context: AVCTContext, result: ChapterResult) -> None:
     """Save chapter detection artifacts."""
     # Save chapters as JSON
     chapters_json = [{
-        "start_time": chapter.start,
-        "end_time": chapter.end,
+        "start_time": format_timestamp(chapter.start),
+        "end_time": format_timestamp(chapter.end),
         "title": chapter.title,
         "summary": chapter.summary,
         "text": chapter.text
     } for chapter in result.chapters]
     
-    context.save_artifact("chapters.json", json.dumps(chapters_json, indent=2))
+    await context.save_artifact(
+        "chapters.json",
+        json.dumps(chapters_json, indent=2)
+    )
     
     # Generate readable chapter list
     chapter_text = []
@@ -420,7 +436,10 @@ def save_artifacts(context: AVCTContext, result: ChapterResult) -> None:
         start_time = format_timestamp(chapter.start)
         chapter_text.append(f"[{start_time}] {chapter.title}\n{chapter.summary}\n")
     
-    context.save_artifact("chapters.txt", "\n".join(chapter_text))
+    await context.save_artifact(
+        "chapters.txt",
+        "\n".join(chapter_text)
+    )
     logger.info(f"Generated {len(result.chapters)} chapters")
 
 def split_transcript(transcript: str, chunk_size: int = 8000) -> List[str]:
@@ -522,6 +541,16 @@ class ChapterDetectPlugin(PluginBase):
     
     requirements = ["transcript"]
     outputs = ["chapters"]
+    
+    # Data types for dynamic pipeline generation
+    INPUT_TYPES = {"transcript"}  # Transcript to analyze
+    OUTPUT_TYPES = {"chapters"}  # Produces chapter segments
+    
+    # Type descriptions
+    TYPE_DESCRIPTIONS = {
+        "transcript": "Single text transcript to analyze",
+        "chapters": "Detected chapter segments with titles and timestamps"
+    }
 
     def __init__(
         self,
@@ -552,7 +581,7 @@ class ChapterDetectPlugin(PluginBase):
         try:
             logger.info("Starting chapter detection...")
             result = (
-                create_mock_chapters(config) if self.cfg.mock_mode
+                await create_mock_chapters(config) if self.cfg.mock_mode
                 else await detect_chapters(self.openai_client, config)
             )
 
@@ -560,7 +589,7 @@ class ChapterDetectPlugin(PluginBase):
             context.update(update_context(result))
 
             # Save artifacts
-            save_artifacts(context, result)
+            await save_artifacts(context, result)
             
             logger.info("Chapter detection completed successfully")
 

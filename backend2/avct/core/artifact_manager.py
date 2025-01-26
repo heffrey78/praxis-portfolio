@@ -37,7 +37,7 @@ class ArtifactManager:
             task_dir = task_dir / subdir
         return task_dir / filename
     
-    def save_artifact(self, task_id: str, filename: str, content: Any, subdir: Optional[str] = None) -> Path:
+    async def save_artifact(self, task_id: str, filename: str, content: Any, subdir: Optional[str] = None) -> Path:
         """Save an artifact to disk and return its path."""
         logger.debug(f"Saving artifact: {filename} for task: {task_id}")
         with self._get_task_lock(task_id):
@@ -48,23 +48,33 @@ class ArtifactManager:
             if subdir:
                 task_dir = task_dir / subdir
             task_dir.mkdir(parents=True, exist_ok=True)
+            logger.debug(f"Created task directory: {task_dir}")
             
             # Save the artifact
             file_path = self._get_artifact_path(task_id, filename, subdir)
-            if isinstance(content, (dict, list)):
-                with open(file_path, 'w', encoding='utf-8') as f:
-                    json.dump(content, f)
-            elif isinstance(content, str):
-                with open(file_path, 'w', encoding='utf-8') as f:
-                    f.write(content)
-            elif isinstance(content, bytes):
-                with open(file_path, 'wb') as f:
-                    f.write(content)
-            else:
-                raise ValueError(f"Unsupported content type: {type(content)}")
-            
-            logger.debug(f"Successfully saved artifact: {file_path}")
-            return file_path
+            logger.debug(f"Saving to file path: {file_path}")
+            try:
+                if isinstance(content, (dict, list)):
+                    logger.debug("Saving JSON content")
+                    with open(file_path, 'w', encoding='utf-8') as f:
+                        json.dump(content, f)
+                elif isinstance(content, str):
+                    logger.debug("Saving text content")
+                    with open(file_path, 'w', encoding='utf-8') as f:
+                        f.write(content)
+                elif isinstance(content, bytes):
+                    logger.debug("Saving binary content")
+                    with open(file_path, 'wb') as f:
+                        f.write(content)
+                else:
+                    raise ValueError(f"Unsupported content type: {type(content)}")
+                
+                logger.debug(f"Successfully saved artifact: {file_path}")
+                logger.debug(f"File exists after save: {file_path.exists()}")
+                return file_path
+            except Exception as e:
+                logger.error(f"Failed to save artifact: {e}")
+                raise
             
     def get_artifact_path(self, task_id: str, filename: str, subdir: Optional[str] = None) -> Path:
         """Get the path to an artifact."""

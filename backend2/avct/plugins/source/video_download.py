@@ -6,6 +6,9 @@ import yt_dlp
 import logging
 from avct.plugins.plugin_base import PluginBase
 from avct.core.context import AVCTContext
+from pathlib import Path
+import asyncio
+import time
 
 logger = logging.getLogger(__name__)
 
@@ -29,31 +32,31 @@ class VideoDownloader(Protocol):
         ...
 
 # Pure functions for downloading
-def create_mock_video(config: DownloadConfig) -> DownloadResult:
+async def create_mock_video(config: DownloadConfig) -> DownloadResult:
     """Create a mock video file for testing."""
-    os.makedirs(config.output_dir, exist_ok=True)
+    # Create mock video file
+    output_dir = Path(config.output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
     
-    # Use provided filename or generate one from video ID
-    filename = config.filename or f"video_{_get_video_id(config.url)}.mp4"
-    output_path = os.path.join(config.output_dir, filename)
+    video_path = output_dir / f"mock_video_{int(time.time())}.mp4"
+    video_path.touch()  # Create empty file
     
-    # Create an empty file
-    with open(output_path, 'wb') as f:
-        f.write(b'mock video content')
+    # Create mock metadata
+    metadata = {
+        "title": "Mock Video",
+        "duration": 120,
+        "url": config.url,
+        "format": config.format,
+        "upload_date": "20240101",
+        "uploader": "Mock Uploader",
+        "view_count": 1000,
+        "like_count": 100,
+        "description": "This is a mock video for testing"
+    }
     
-    video_id = _get_video_id(config.url)
     return DownloadResult(
-        video_path=output_path,
-        metadata={
-            "format": config.format,
-            "source": "mock",
-            "url": config.url,
-            "title": f"Mock Video {video_id}",
-            "duration": 120,
-            "view_count": 1000,
-            "uploader": "Mock User",
-            "video_id": video_id
-        }
+        video_path=video_path,
+        metadata=metadata
     )
 
 def _get_video_id(url: str) -> str:
@@ -139,6 +142,17 @@ class VideoDownloadPlugin(PluginBase):
     
     requirements = ["video_url"]
     outputs = ["video_path", "video_metadata"]
+    
+    # Data types for dynamic pipeline generation
+    INPUT_TYPES = {"video_url"}  # Accepts video URLs (YouTube, etc.)
+    OUTPUT_TYPES = {"video_file", "video_metadata"}  # Produces video file and metadata
+    
+    # Type descriptions
+    TYPE_DESCRIPTIONS = {
+        "video_url": "Single video URL to process",
+        "video_file": "Single video file to process",
+        "video_metadata": "Metadata about the downloaded video"
+    }
 
     def __init__(
         self,
@@ -153,6 +167,90 @@ class VideoDownloadPlugin(PluginBase):
             video_format=config.get("video_format", "best")
         )
 
+    @property
+    def downloader(self):
+        """Get or create a yt-dlp downloader instance."""
+        if not hasattr(self, '_downloader'):
+            self._downloader = yt_dlp.YoutubeDL({'format': 'best'})
+        return self._downloader
+
+    async def download(self, config: DownloadConfig) -> DownloadResult:
+        """Download a video from the given URL.
+        
+        Args:
+            config: Download configuration
+            
+        Returns:
+            DownloadResult with video path and metadata
+        """
+        if self.get_config("mock_mode", False):
+            return await self.create_mock_video(config)
+            
+        return await self.download_youtube_video(config)
+
+    async def create_mock_video(self, config: DownloadConfig) -> DownloadResult:
+        """Create a mock video result for testing."""
+        mock_path = Path(config.output_dir) / "mock_video.mp4"
+        mock_path.write_text("Mock video content")
+        
+        return DownloadResult(
+            video_path=str(mock_path),
+            metadata={
+                "title": "Mock Video",
+                "duration": 120,
+                "format": "mp4"
+            }
+        )
+
+    async def download_youtube_video(self, config: DownloadConfig) -> DownloadResult:
+        """Download a video from YouTube.
+        
+        Args:
+            config: Download configuration
+            
+        Returns:
+            DownloadResult with video path and metadata
+        """
+        try:
+            # Extract info first
+            info = await asyncio.to_thread(self.downloader.extract_info, config.url, download=False)
+            
+            # Prepare output path using video ID
+            video_id = info['id']
+            output_path = Path(config.output_dir) / f"{video_id}.mp4"
+            
+            # Configure downloader with specific output template
+            ydl_opts = {
+                'format': 'best',
+                'outtmpl': str(output_path),
+                'quiet': False
+            }
+            
+            # Create new downloader with our options
+            downloader = yt_dlp.YoutubeDL(ydl_opts)
+            
+            # Download with progress tracking
+            self.logger.info(f"Downloading video from {config.url}")
+            await asyncio.to_thread(
+                downloader.download,
+                [config.url]
+            )
+            
+            return DownloadResult(
+                video_path=str(output_path),
+                metadata={
+                    "title": info.get("title", "Unknown"),
+                    "duration": info.get("duration"),
+                    "format": info.get("format"),
+                    "url": config.url,
+                    "video_id": video_id
+                }
+            )
+            
+        except Exception as e:
+            self.logger.error(f"Failed to download video: {str(e)}")
+            raise
+
     async def run(self, context: AVCTContext) -> None:
         """Run the video download plugin."""
         self.validate_requirements(context)
@@ -165,16 +263,13 @@ class VideoDownloadPlugin(PluginBase):
 
         try:
             logger.info(f"Starting video download from {download_config.url}")
-            result = (
-                create_mock_video(download_config) if self.cfg.mock_mode
-                else download_youtube_video(download_config)
-            )
+            result = await self.download(download_config)
             
             # Update context with results
             context.update(update_context(result))
             
             # Save metadata artifact
-            context.save_artifact(
+            await context.save_artifact(
                 "video_metadata.json",
                 json.dumps(result.metadata, indent=2)
             )

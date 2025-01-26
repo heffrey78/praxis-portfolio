@@ -6,6 +6,9 @@ import logging
 import yt_dlp
 from avct.plugins.plugin_base import PluginBase
 from avct.core.context import AVCTContext
+from pathlib import Path
+import asyncio
+import time
 
 logger = logging.getLogger(__name__)
 
@@ -28,18 +31,28 @@ class AudioExtractor(Protocol):
         ...
 
 # Pure functions for extraction
-def create_mock_audio(config: ExtractConfig) -> ExtractResult:
+async def create_mock_audio(config: ExtractConfig) -> ExtractResult:
     """Create a mock audio file for testing."""
-    os.makedirs(config.output_dir, exist_ok=True)
-    output_path = os.path.join(config.output_dir, f"audio.{config.format}")
+    # Create mock audio file
+    output_dir = Path(config.output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
     
-    # Create an empty file
-    with open(output_path, "wb") as f:
-        f.write(b"mock audio content")
+    audio_path = output_dir / f"mock_audio_{int(time.time())}.{config.format}"
+    audio_path.touch()  # Create empty file
+    
+    # Create mock metadata
+    metadata = {
+        "duration": 120,
+        "format": config.format,
+        "sample_rate": 44100,
+        "channels": 2,
+        "source_video": config.video_path,
+        "extraction_time": time.time()
+    }
     
     return ExtractResult(
-        audio_path=output_path,
-        metadata={"format": config.format, "source": "mock"}
+        audio_path=audio_path,
+        metadata=metadata
     )
 
 def extract_audio_from_video(config: ExtractConfig) -> ExtractResult:
@@ -106,6 +119,17 @@ class AudioExtractPlugin(PluginBase):
     
     requirements = ["video_path"]
     outputs = ["audio_path", "audio_metadata"]
+    
+    # Data types for dynamic pipeline generation
+    INPUT_TYPES = {"video_file"}  # Video file to extract audio from
+    OUTPUT_TYPES = {"audio_file", "audio_metadata"}  # Produces audio file and metadata
+    
+    # Type descriptions
+    TYPE_DESCRIPTIONS = {
+        "video_file": "Single video file to process",
+        "audio_file": "Single audio file extracted from video",
+        "audio_metadata": "Metadata about the extracted audio"
+    }
 
     def __init__(
         self,
@@ -132,16 +156,13 @@ class AudioExtractPlugin(PluginBase):
 
         try:
             logger.info(f"Starting audio extraction from {config.video_path}")
-            result = (
-                create_mock_audio(config) if self.cfg.mock_mode
-                else extract_audio_from_video(config)
-            )
+            result = await self.extract(config)
             
             # Update context with results
             context.update(update_context(result))
             
             # Save metadata artifact
-            context.save_artifact(
+            await context.save_artifact(
                 "audio_metadata.json",
                 json.dumps(result.metadata, indent=2)
             )
@@ -150,4 +171,78 @@ class AudioExtractPlugin(PluginBase):
             
         except Exception as e:
             logger.error(f"Failed to extract audio: {str(e)}")
+            raise
+
+    async def extract(self, config: ExtractConfig) -> ExtractResult:
+        """Extract audio from a video file.
+        
+        Args:
+            config: Extract configuration
+            
+        Returns:
+            ExtractResult with audio path and metadata
+        """
+        if self.get_config("mock_mode", False):
+            return await self.create_mock_audio(config)
+            
+        return await self.extract_audio_from_video(config)
+
+    async def create_mock_audio(self, config: ExtractConfig) -> ExtractResult:
+        """Create mock audio result for testing."""
+        mock_path = Path(config.output_dir) / "mock_audio.mp3"
+        mock_path.write_text("Mock audio content")
+        
+        return ExtractResult(
+            audio_path=str(mock_path),
+            metadata={
+                "duration": 120,
+                "format": "mp3",
+                "source_video": config.video_path
+            }
+        )
+
+    async def extract_audio_from_video(self, config: ExtractConfig) -> ExtractResult:
+        """Extract audio from a video file using ffmpeg.
+        
+        Args:
+            config: Extract configuration
+            
+        Returns:
+            ExtractResult with audio path and metadata
+        """
+        try:
+            video_path = Path(config.video_path)
+            output_path = Path(config.output_dir) / f"{video_path.stem}.mp3"
+            
+            # Build ffmpeg command
+            cmd = [
+                'ffmpeg', '-i', str(video_path),
+                '-q:a', '0', '-map', 'a',
+                str(output_path)
+            ]
+            
+            # Run ffmpeg
+            self.logger.info(f"Extracting audio from {video_path}")
+            process = await asyncio.create_subprocess_exec(
+                *cmd,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE
+            )
+            
+            stdout, stderr = await process.communicate()
+            
+            if process.returncode != 0:
+                raise RuntimeError(f"ffmpeg failed: {stderr.decode()}")
+            
+            return ExtractResult(
+                audio_path=str(output_path),
+                metadata={
+                    "duration": None,  # Could get this from ffprobe
+                    "format": "mp3",
+                    "source_video": str(video_path)
+                }
+            )
+            
+        except Exception as e:
+            self.logger.error(f"Failed to extract audio: {str(e)}")
             raise

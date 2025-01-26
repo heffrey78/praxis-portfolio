@@ -739,7 +739,83 @@ async def test_my_plugin():
 
 These requirements ensure consistency, maintainability, and reliability across all plugins in the system. Following these patterns makes the code more predictable and easier to understand for all developers.
 
+## Avoiding Unnecessary Abstraction
+
+1. Don't create wrapper functions that only call a single function
+   - If a function just forwards its arguments to another function, it's probably unnecessary
+   - Example of what NOT to do:
+     ```python
+     # Bad - unnecessary wrapper
+     async def save_artifacts(self, context, result):
+         await context.save_artifact("data.json", json.dumps(result))
+     
+     # Good - direct call
+     await context.save_artifact("data.json", json.dumps(result))
+     ```
+
+2. Keep abstraction meaningful
+   - Only create new functions when they provide real value:
+     - Reusable logic
+     - Complex transformations
+     - Meaningful grouping of operations
+   - If a function doesn't hide complexity or enable reuse, it probably shouldn't exist
+
+3. Prefer composition over inheritance
+   - Use inheritance only when there's true "is-a" relationship
+   - Favor small, focused classes over deep inheritance hierarchies
+
+4. Follow YAGNI (You Aren't Gonna Need It)
+   - Don't add abstraction layers for hypothetical future use
+   - Wait until you have concrete use cases before generalizing
+
 ---
 
 *Last Updated: 2024-01-25*  
 *Author: AVCT Team*  
+
+# Logging Configuration
+
+AVCT uses a centralized logging configuration system. All logging is configured through `avct.core.logging.setup_logging()`.
+
+## Default Behavior
+- Base logging level is INFO by default
+- Debug mode can be enabled with `--debug` flag in CLI
+- The 'avct' logger follows the base logging level
+- The 'asyncio' logger is always set to INFO level
+
+## Usage in Code
+
+```python
+from avct.core.logging import setup_logging
+
+# Basic usage with default settings
+setup_logging()
+
+# Enable debug logging
+setup_logging(debug=True)
+
+# Custom log format
+setup_logging(log_format='%(levelname)s: %(message)s')
+```
+
+## Getting a Logger
+
+```python
+import logging
+
+# Get the AVCT logger
+logger = logging.getLogger('avct')
+
+# Use the logger
+logger.debug("Debug message")
+logger.info("Info message")
+logger.warning("Warning message")
+logger.error("Error message")
+```
+
+## CLI Debug Mode
+The CLI provides a `--debug` flag that enables debug logging:
+
+```bash
+avct --debug pipeline run my_pipeline
+```

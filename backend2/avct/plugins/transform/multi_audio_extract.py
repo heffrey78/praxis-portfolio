@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 import os
 import json
 import logging
+from pathlib import Path
 
 # Local imports
 from avct.plugins.plugin_base import PluginBase
@@ -27,7 +28,12 @@ class MultiExtractConfig:
 @dataclass
 class MultiExtractResult:
     audio_paths: list[str]
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    metadata: Dict[str, Any] = field(default_factory=lambda: {
+        "processed_videos": 0,
+        "audio_files": [],  # Will contain dicts with path, video_index, and video_path
+        "format": "mp3",
+        "individual_metadata": []
+    })
 
 # Protocol definitions
 class MultiAudioExtractor(Protocol):
@@ -37,46 +43,43 @@ class MultiAudioExtractor(Protocol):
         ...
 
 # Pure functions
-def process_multiple_videos(config: MultiExtractConfig, mock_mode: bool = False) -> MultiExtractResult:
-    """Process multiple videos and extract audio from each.
-    
-    Pure function that handles the core logic of extracting audio from multiple videos.
-    """
-    audio_paths = []
-    all_metadata = []
+async def process_multiple_videos(config: MultiExtractConfig, mock_mode: bool = False) -> MultiExtractResult:
+    """Process multiple videos for audio extraction."""
+    results = []
+    output_dir = Path(config.output_dir)
     
     for i, video_path in enumerate(config.video_paths):
-        # Create a unique output directory for each video
-        video_output_dir = os.path.join(config.output_dir, f"video_{i}")
-        os.makedirs(video_output_dir, exist_ok=True)
-        
+        logger.info(f"Processing video {i+1}/{len(config.video_paths)}: {video_path}")
         extract_config = ExtractConfig(
             video_path=video_path,
-            output_dir=video_output_dir,
+            output_dir=str(output_dir),
             format=config.format
         )
         
-        try:
-            result = (
-                create_mock_audio(extract_config) if mock_mode
-                else extract_audio_from_video(extract_config)
-            )
-            audio_paths.append(result.audio_path)
-            all_metadata.append({
+        if mock_mode:
+            result = await create_mock_audio(extract_config)
+        else:
+            result = await extract_audio_from_video(extract_config)
+            
+        results.append(result)
+    
+    # Create aggregated metadata
+    metadata = {
+        "processed_videos": len(results),
+        "audio_files": [
+            {
+                "path": str(r.audio_path),
                 "video_index": i,
-                "video_path": video_path,
-                **result.metadata
-            })
-        except Exception as e:
-            logger.error(f"Failed to process video {i} ({video_path}): {str(e)}", exc_info=True)
-            raise RuntimeError(f"Failed to extract audio from video {i}: {str(e)}")
+                "video_path": video_path
+            } for i, (r, video_path) in enumerate(zip(results, config.video_paths))
+        ],
+        "format": config.format,
+        "individual_metadata": [r.metadata for r in results]
+    }
     
     return MultiExtractResult(
-        audio_paths=audio_paths,
-        metadata={
-            "processed_videos": len(audio_paths),
-            "audio_files": all_metadata
-        }
+        audio_paths=[str(r.audio_path) for r in results],
+        metadata=metadata
     )
 
 def update_context(result: MultiExtractResult) -> Dict[str, Any]:
@@ -109,6 +112,17 @@ class MultiAudioExtractPlugin(PluginBase):
     requirements = ["video_paths"]
     outputs = ["audio_paths", "audio_metadata"]
     
+    # Data types for dynamic pipeline generation
+    INPUT_TYPES = {"video_files"}  # List of video files to process
+    OUTPUT_TYPES = {"audio_files", "audio_metadata"}  # Produces audio files and metadata
+    
+    # Type descriptions
+    TYPE_DESCRIPTIONS = {
+        "video_files": "List of video files to process",
+        "audio_files": "List of extracted audio files",
+        "audio_metadata": "Metadata about the extracted audio files"
+    }
+
     def __init__(
         self,
         openai_client=None,
@@ -123,29 +137,30 @@ class MultiAudioExtractPlugin(PluginBase):
         )
     
     async def run(self, context: AVCTContext) -> None:
-        """Run the multi-audio extraction plugin."""
+        """Run the plugin to extract audio from multiple videos."""
         self.validate_requirements(context)
         
-        # Validate video paths is not empty
-        if not context["video_paths"]:
+        # Get video paths from context
+        video_paths = context["video_paths"]
+        if not video_paths:
             raise ValueError("No video paths provided")
         
         try:
-            logger.info(f"Starting audio extraction for {len(context['video_paths'])} videos")
+            logger.info(f"Starting audio extraction for {len(video_paths)} videos")
             
+            # Process videos using pure function
             config = MultiExtractConfig(
-                video_paths=context["video_paths"],
-                output_dir=context.artifacts_dir,
+                video_paths=video_paths,
+                output_dir=str(context.artifacts_dir),
                 format=self.cfg.format
             )
-            
-            result = process_multiple_videos(config, self.cfg.mock_mode)
+            result = await process_multiple_videos(config, self.cfg.mock_mode)
             
             # Update context with results
             context.update(update_context(result))
             
             # Save metadata artifact
-            context.save_artifact(
+            await context.save_artifact(
                 "multi_audio_metadata.json",
                 json.dumps(result.metadata, indent=2)
             )
@@ -153,5 +168,5 @@ class MultiAudioExtractPlugin(PluginBase):
             logger.info(f"Successfully extracted audio from {len(result.audio_paths)} videos")
             
         except Exception as e:
-            logger.error(f"Failed to process videos: {str(e)}", exc_info=True)
-            raise RuntimeError(f"Multi-audio extraction failed: {str(e)}") 
+            logger.error(f"Failed to extract audio: {str(e)}", exc_info=True)
+            raise RuntimeError(f"Failed to extract audio: {str(e)}") 

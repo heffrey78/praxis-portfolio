@@ -6,6 +6,7 @@ import asyncio
 from avct.plugins.plugin_base import PluginBase
 from avct.core.context import AVCTContext
 from avct.core.openai_client import OpenAIClient
+import time
 
 logger = logging.getLogger(__name__)
 
@@ -23,6 +24,13 @@ class Theme:
     title: str
     description: str
     key_terms: List[str]
+    
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "title": self.title,
+            "description": self.description,
+            "key_terms": self.key_terms
+        }
 
 @dataclass
 class SummarizeResult:
@@ -103,47 +111,61 @@ async def generate_themes(client: OpenAIClient, config: SummarizeConfig) -> List
         logging.error(f"Failed to generate themes: {e}")
         return []
 
-def create_mock_summary(config: SummarizeConfig) -> SummarizeResult:
-    """Create mock summary data for testing."""
-    return SummarizeResult(
-        summary="This is a mock summary of the content.",
-        key_points=[
-            "First key point about the content",
-            "Second important point to note",
-            "Third significant observation"
+async def create_mock_summary(config: SummarizeConfig) -> SummarizeResult:
+    """Create a mock summary for testing."""
+    summary = {
+        "summary": "This is a mock summary of the content. It provides a concise overview for testing purposes.",
+        "key_points": [
+            "First key point from the mock summary",
+            "Second important observation",
+            "Third significant takeaway"
         ],
-        themes=[
-            Theme(
-                title="Main Topic",
-                description="Description of the main topic",
-                key_terms=["term1", "term2"]
-            ),
-            Theme(
-                title="Secondary Theme",
-                description="Description of the secondary theme",
-                key_terms=["term3", "term4"]
-            )
-        ]
-    )
+        "metadata": {
+            "source": "mock",
+            "timestamp": time.time(),
+            "word_count": 250,
+            "original_length": 1000,
+            "compression_ratio": 0.25
+        }
+    }
+    
+    return SummarizeResult(summary)
 
 async def summarize_content(client: OpenAIClient, config: SummarizeConfig) -> SummarizeResult:
     """Generate complete content summary."""
-    summary, key_points, themes = await asyncio.gather(
-        generate_summary(client, config),
-        generate_key_points(client, config),
-        generate_themes(client, config)
-    )
-    
-    return SummarizeResult(
-        summary=summary,
-        key_points=key_points,
-        themes=themes,
-        metadata={
-            "temperature": config.temperature,
-            "max_points": config.max_points,
-            "max_themes": config.max_themes
-        }
-    )
+    try:
+        summary, key_points, themes = await asyncio.wait_for(
+            asyncio.gather(
+                generate_summary(client, config),
+                generate_key_points(client, config),
+                generate_themes(client, config)
+            ),
+            timeout=30  # 30 second timeout
+        )
+        
+        return SummarizeResult(
+            summary=summary,
+            key_points=key_points,
+            themes=themes,
+            metadata={
+                "temperature": config.temperature,
+                "max_points": config.max_points,
+                "max_themes": config.max_themes
+            }
+        )
+    except asyncio.TimeoutError:
+        logger.error("Content summarization timed out after 30 seconds")
+        return SummarizeResult(
+            summary="Summary generation timed out",
+            key_points=["Summary generation timed out"],
+            themes=[],
+            metadata={
+                "error": "timeout",
+                "temperature": config.temperature,
+                "max_points": config.max_points,
+                "max_themes": config.max_themes
+            }
+        )
 
 def update_context(result: SummarizeResult) -> Dict[str, Any]:
     """Update context with summary results."""
@@ -163,33 +185,15 @@ def update_context(result: SummarizeResult) -> Dict[str, Any]:
         }
     }
 
-def save_artifacts(context: AVCTContext, result: SummarizeResult) -> None:
-    """Save summary artifacts to files."""
-    # Save JSON format
-    summary_data = {
-        "summary": result.summary,
-        "key_points": result.key_points,
-        "themes": [
-            {
-                "title": t.title,
-                "description": t.description,
-                "key_terms": t.key_terms
-            }
-            for t in result.themes
-        ]
-    }
-    context.save_artifact("summary.json", json.dumps(summary_data, indent=2))
+def format_bullet_points(items: List[Any]) -> str:
+    """Format a list of items as bullet points."""
+    if not items:
+        return ""
     
-    # Save text format
-    text_content = f"""Summary:
-{result.summary}
-
-Key Points:
-{"".join(f"• {point}\n" for point in result.key_points)}
-
-Main Themes:
-{"".join(f"• {theme.title}: {theme.description}\n" for theme in result.themes)}"""
-    context.save_artifact("summary.txt", text_content)
+    if isinstance(items[0], Theme):
+        return "\n".join(f"• {item.title}: {item.description}" for item in items)
+    else:
+        return "\n".join(f"• {item}" for item in items)
 
 @dataclass
 class ContentSummarizePluginConfig:
@@ -221,6 +225,18 @@ class ContentSummarizePlugin(PluginBase):
     requirements = ["transcript"]
     outputs = ["summary"]
     
+    # Data types for dynamic pipeline generation
+    INPUT_TYPES = {"transcript"}  # Transcript to summarize
+    OUTPUT_TYPES = {"summary", "key_points", "themes"}  # Produces content summary
+    
+    # Type descriptions
+    TYPE_DESCRIPTIONS = {
+        "transcript": "Single text transcript to summarize",
+        "summary": "Concise summary of the content",
+        "key_points": "Main points and takeaways from the content",
+        "themes": "Major themes and topics discussed"
+    }
+
     def __init__(
         self,
         openai_client=None,
@@ -250,7 +266,7 @@ class ContentSummarizePlugin(PluginBase):
         try:
             logger.info("Starting content summarization...")
             result = (
-                create_mock_summary(config) if self.cfg.mock_mode
+                await create_mock_summary(config) if self.cfg.mock_mode
                 else await summarize_content(self.openai_client, config)
             )
             
@@ -258,7 +274,32 @@ class ContentSummarizePlugin(PluginBase):
             context.update(update_context(result))
             
             # Save artifacts
-            save_artifacts(context, result)
+            summary_data = {
+                "summary": result.summary,
+                "key_points": result.key_points,
+                "themes": [theme.to_dict() for theme in result.themes],
+                "metadata": result.metadata
+            }
+            await context.save_artifact(
+                "summary.json",
+                json.dumps(summary_data, indent=2)
+            )
+            
+            # Save readable text summary
+            text_content = [
+                "Summary:",
+                result.summary,
+                "",
+                "Key Points:",
+                *[f"- {point}" for point in result.key_points],
+                "",
+                "Themes:",
+                *[f"- {theme.title}: {theme.description}" for theme in result.themes]
+            ]
+            await context.save_artifact(
+                "summary.txt",
+                "\n".join(text_content)
+            )
             
             logger.info("Content summarization completed successfully")
             

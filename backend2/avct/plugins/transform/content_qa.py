@@ -6,6 +6,7 @@ import asyncio
 from avct.plugins.plugin_base import PluginBase
 from avct.core.context import AVCTContext
 from avct.core.openai_client import OpenAIClient
+import time
 
 logger = logging.getLogger(__name__)
 # Domain types
@@ -21,6 +22,13 @@ class Option:
     answer: str
     is_correct: bool
     explanation: str
+    
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "answer": self.answer,
+            "is_correct": self.is_correct,
+            "explanation": self.explanation
+        }
 
 @dataclass
 class MultipleChoiceQuestion:
@@ -29,6 +37,15 @@ class MultipleChoiceQuestion:
     chapter_title: Optional[str] = None
     chapter_start: Optional[float] = None
     options: List[Option] = field(default_factory=list)
+    
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "type": self.type,
+            "question": self.question,
+            "chapter_title": self.chapter_title,
+            "chapter_start": self.chapter_start,
+            "options": [opt.to_dict() for opt in self.options]
+        }
 
 @dataclass
 class FreeResponseQuestion:
@@ -37,6 +54,15 @@ class FreeResponseQuestion:
     chapter_title: Optional[str] = None
     chapter_start: Optional[float] = None
     expected_answer: str = ""
+    
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "type": self.type,
+            "question": self.question,
+            "chapter_title": self.chapter_title,
+            "chapter_start": self.chapter_start,
+            "expected_answer": self.expected_answer
+        }
 
 Question = MultipleChoiceQuestion | FreeResponseQuestion
 
@@ -44,6 +70,14 @@ Question = MultipleChoiceQuestion | FreeResponseQuestion
 class QAResult:
     qa_pairs: List[Question]
     metadata: Dict[str, Any] = field(default_factory=dict)
+    
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "qa_pairs": [
+                q.to_dict() for q in self.qa_pairs
+            ],
+            "metadata": self.metadata
+        }
 
 # Protocol for QA generators
 class ContentQAGenerator(Protocol):
@@ -143,87 +177,33 @@ For free-response questions:
         logging.error(f"Failed to generate Q&A for text{f' in section {title}' if title else ''}: {e}")
         return []
 
-def create_mock_qa(config: QAConfig) -> QAResult:
-    """Create mock Q&A pairs for testing."""
-    questions = []
+async def create_mock_qa(config: QAConfig) -> QAResult:
+    """Create mock Q&A data for testing."""
+    questions = [
+        MultipleChoiceQuestion(
+            question="What is the main topic of this mock content?",
+            options=[
+                Option("Mock Topic A", True),
+                Option("Mock Topic B", False),
+                Option("Mock Topic C", False)
+            ],
+            explanation="This is a mock explanation for the correct answer."
+        ),
+        FreeResponseQuestion(
+            question="Explain the significance of this mock content.",
+            answer="This is a mock model answer explaining the significance.",
+            key_points=["Mock point 1", "Mock point 2"]
+        )
+    ]
     
-    if config.chapters:
-        # Create mock questions for each chapter
-        for chapter in config.chapters:
-            questions.extend([
-                MultipleChoiceQuestion(
-                    type='MULTIPLE_CHOICE',
-                    question=f"Mock multiple choice question for {chapter['title']}?",
-                    chapter_title=chapter['title'],
-                    chapter_start=chapter.get('start', 0),
-                    options=[
-                        Option(
-                            answer="Correct answer",
-                            is_correct=True,
-                            explanation="This is the right answer"
-                        ),
-                        Option(
-                            answer="Wrong answer 1",
-                            is_correct=False,
-                            explanation="This is incorrect"
-                        ),
-                        Option(
-                            answer="Wrong answer 2",
-                            is_correct=False,
-                            explanation="This is also incorrect"
-                        ),
-                        Option(
-                            answer="Wrong answer 3",
-                            is_correct=False,
-                            explanation="This is wrong too"
-                        )
-                    ]
-                ),
-                FreeResponseQuestion(
-                    type='FREE_RESPONSE',
-                    question=f"Mock free response question for {chapter['title']}?",
-                    chapter_title=chapter['title'],
-                    chapter_start=chapter.get('start', 0),
-                    expected_answer="This is what we expect as an answer"
-                )
-            ])
-    else:
-        # Create mock questions for the whole text
-        questions.extend([
-            MultipleChoiceQuestion(
-                type='MULTIPLE_CHOICE',
-                question="Mock multiple choice question?",
-                options=[
-                    Option(
-                        answer="Correct answer",
-                        is_correct=True,
-                        explanation="This is the right answer"
-                    ),
-                    Option(
-                        answer="Wrong answer 1",
-                        is_correct=False,
-                        explanation="This is incorrect"
-                    ),
-                    Option(
-                        answer="Wrong answer 2",
-                        is_correct=False,
-                        explanation="This is also incorrect"
-                    ),
-                    Option(
-                        answer="Wrong answer 3",
-                        is_correct=False,
-                        explanation="This is wrong too"
-                    )
-                ]
-            ),
-            FreeResponseQuestion(
-                type='FREE_RESPONSE',
-                question="Mock free response question?",
-                expected_answer="This is what we expect as an answer"
-            )
-        ])
+    metadata = {
+        "source": "mock",
+        "timestamp": time.time(),
+        "question_count": len(questions),
+        "difficulty": "medium"
+    }
     
-    return QAResult(qa_pairs=questions)
+    return QAResult(questions=questions, metadata=metadata)
 
 async def process_content(client: OpenAIClient, config: QAConfig, existing_qa: List[Question]) -> QAResult:
     """Process content to generate Q&A pairs."""
@@ -276,28 +256,6 @@ def update_context(result: QAResult) -> Dict[str, Any]:
         ]
     }
 
-def save_artifacts(context: AVCTContext, result: QAResult) -> None:
-    """Save QA artifacts to files."""
-    # Save JSON format
-    qa_data = update_context(result)["qa_pairs"]
-    context.save_artifact("qa_pairs.json", json.dumps(qa_data, indent=2))
-    
-    # Save text format for easier reading
-    text_content = []
-    for i, qa in enumerate(result.qa_pairs, 1):
-        text_content.append(f"\nQ{i}. {qa.question}")
-        if isinstance(qa, MultipleChoiceQuestion):
-            for j, opt in enumerate(['A', 'B', 'C', 'D']):
-                text_content.append(f"{opt}. {qa.options[j].answer}")
-                if qa.options[j].is_correct:
-                    text_content.append(f"   ✓ Correct: {qa.options[j].explanation}")
-                else:
-                    text_content.append(f"   ✗ {qa.options[j].explanation}")
-        else:
-            text_content.append(f"Expected Answer: {qa.expected_answer}")
-    
-    context.save_artifact("qa_pairs.txt", "\n".join(text_content))
-
 @dataclass
 class ContentQAPluginConfig:
     temperature: float = 0.3
@@ -329,6 +287,17 @@ class ContentQAPlugin(PluginBase):
     
     requirements = ["transcript"]
     outputs = ["qa_pairs"]
+    
+    # Data types for dynamic pipeline generation
+    INPUT_TYPES = {"transcript", "chapters"}  # Transcript and chapters to analyze
+    OUTPUT_TYPES = {"qa_pairs"}  # Produces Q&A pairs
+    
+    # Type descriptions
+    TYPE_DESCRIPTIONS = {
+        "transcript": "Single text transcript to analyze",
+        "chapters": "Chapter segments to structure Q&A around",
+        "qa_pairs": "Generated question-answer pairs from the content"
+    }
 
     def __init__(
         self,
@@ -361,7 +330,7 @@ class ContentQAPlugin(PluginBase):
         try:
             logger.info("Starting Q&A generation...")
             result = (
-                create_mock_qa(config) if self.cfg.mock_mode
+                await create_mock_qa(config) if self.cfg.mock_mode
                 else await process_content(self.openai_client, config, [])
             )
             
@@ -369,7 +338,34 @@ class ContentQAPlugin(PluginBase):
             context.update(update_context(result))
 
             # Save artifacts
-            save_artifacts(context, result)
+            qa_data = {
+                "qa_pairs": [qa.to_dict() for qa in result.qa_pairs]
+            }
+            await context.save_artifact(
+                "qa_pairs.json",
+                json.dumps(qa_data, indent=2)
+            )
+            
+            # Save readable text Q&A
+            text_content = []
+            for i, qa in enumerate(result.qa_pairs, 1):
+                if isinstance(qa, MultipleChoiceQuestion):
+                    text_content.extend([
+                        f"Q{i}: {qa.question}",
+                        *[f"{chr(65+j)}. {opt.answer}" for j, opt in enumerate(qa.options)],
+                        f"Correct: {next(opt.answer for opt in qa.options if opt.is_correct)}",
+                        ""
+                    ])
+                else:
+                    text_content.extend([
+                        f"Q{i}: {qa.question}",
+                        f"A: {qa.expected_answer}",
+                        ""
+                    ])
+            await context.save_artifact(
+                "qa_pairs.txt",
+                "\n".join(text_content)
+            )
             
             logger.info(f"Generated {len(result.qa_pairs)} Q&A pairs")
             

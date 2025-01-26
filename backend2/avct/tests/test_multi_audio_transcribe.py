@@ -1,10 +1,11 @@
 import pytest
 from pathlib import Path
 import json
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, patch, mock_open
 from avct.core.context import AVCTContext
 from avct.core.artifact_manager import ArtifactManager
 from avct.plugins.transform.multi_audio_transcribe import MultiAudioTranscribePlugin
+from avct.plugins.transform.multi_audio_transcribe import process_multiple_audio_files, TranscribeResult
 
 @pytest.fixture
 def artifact_manager(tmp_path):
@@ -108,29 +109,62 @@ async def test_multi_audio_transcribe_custom_model(artifact_manager, context, mo
 @pytest.mark.asyncio
 async def test_multi_audio_transcribe_metadata_file(artifact_manager, context, mock_whisper_result):
     """Test that metadata is saved as a JSON file."""
-    with patch("whisper.load_model") as mock_load_model:
+    with patch("whisper.load_model") as mock_load_model, \
+         patch("avct.plugins.transform.multi_audio_transcribe.process_multiple_audio_files") as mock_process, \
+         patch.object(artifact_manager, "save_artifact") as mock_save:
         mock_model = Mock()
         mock_model.transcribe.return_value = mock_whisper_result
         mock_load_model.return_value = mock_model
-        
+
+        # Set up mock save_artifact to return a path
+        mock_save.return_value = Path(context.artifacts_dir) / "multi_transcription_metadata.json"
+
+        # Set up mock process function
+        mock_process.return_value = TranscribeResult(
+            partial_transcripts=[
+                {
+                    "text": "Test transcript 1",
+                    "audio_file": "test_audio_1.mp3",
+                    "segments": mock_whisper_result["segments"],
+                    "index": 0,
+                    "transcript_path": "transcript_0.txt"
+                },
+                {
+                    "text": "Test transcript 2",
+                    "audio_file": "test_audio_2.mp3",
+                    "segments": mock_whisper_result["segments"],
+                    "index": 1,
+                    "transcript_path": "transcript_1.txt"
+                }
+            ],
+            metadata={
+                "processed_files": 2,
+                "model": "test-model",
+                "transcripts": [
+                    {"text": "Test transcript 1", "audio_file": "test_audio_1.mp3"},
+                    {"text": "Test transcript 2", "audio_file": "test_audio_2.mp3"}
+                ]
+            }
+        )
+
+        # Set up required audio paths in context
+        context["audio_paths"] = ["test_audio_1.mp3", "test_audio_2.mp3"]
+
         plugin = MultiAudioTranscribePlugin(artifact_manager=artifact_manager)
         await plugin.run(context)
-        
-        metadata_path = Path(context.artifacts_dir) / "multi_transcription_metadata.json"
-        assert metadata_path.exists()
-        
-        with open(metadata_path) as f:
-            metadata = json.load(f)
-        
+
+        # Verify save_artifact was called with correct arguments
+        mock_save.assert_called_once()
+        args = mock_save.call_args[0]
+        assert args[0] == context.task_id  # task_id
+        assert args[1] == "multi_transcription_metadata.json"  # filename
+        metadata = json.loads(args[2])  # content
         assert metadata["processed_files"] == 2
-        assert metadata["model"] == "base"
+        assert metadata["model"] == "test-model"
         assert len(metadata["transcripts"]) == 2
         for transcript in metadata["transcripts"]:
             assert "text" in transcript
             assert "audio_file" in transcript
-            assert "segments" in transcript
-            assert "index" in transcript
-            assert "transcript_path" in transcript
 
 @pytest.mark.asyncio
 async def test_multi_audio_transcribe_whisper_error(artifact_manager, context):

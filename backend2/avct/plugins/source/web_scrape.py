@@ -22,7 +22,7 @@ class ScrapeResult:
     sanitized_url: str
 
 class MockWebScraper:
-    def scrape(self, url: str) -> Tuple[str, dict]:
+    async def scrape(self, url: str) -> Tuple[str, dict]:
         content = "This is mock web content for testing"
         metadata = {
             "url": url,
@@ -37,11 +37,11 @@ def _sanitize_url(url: str) -> str:
     sanitized = url.strip().replace('https://', '').replace('http://', '')
     return sanitized.replace('/', '_').replace('.', '_')
 
-def scrape_webpage(config: ScrapeConfig) -> ScrapeResult:
+async def scrape_webpage(config: ScrapeConfig) -> ScrapeResult:
     """Pure function to scrape webpage content."""
     if config.mock_mode:
         scraper = MockWebScraper()
-        content, metadata = scraper.scrape(config.url)
+        content, metadata = await scraper.scrape(config.url)
     else:
         import requests
         
@@ -95,6 +95,17 @@ class WebScrapePlugin(PluginBase):
     
     requirements = ["url"]
     outputs = ["transcript", "transcript_path", "metadata", "metadata_path", "output_dir"]
+    
+    # Data types for dynamic pipeline generation
+    INPUT_TYPES = {"web_url"}  # URL of webpage to scrape
+    OUTPUT_TYPES = {"transcript", "metadata"}  # Produces transcript and metadata
+    
+    # Type descriptions
+    TYPE_DESCRIPTIONS = {
+        "web_url": "URL of a webpage to process",
+        "transcript": "Single text transcript from webpage content",
+        "metadata": "Metadata about the scraped webpage"
+    }
 
     def __init__(self, openai_client=None, artifact_manager=None, config: Dict[str, Any] = None):
         super().__init__(openai_client, artifact_manager, config)
@@ -118,7 +129,7 @@ class WebScrapePlugin(PluginBase):
                 base_url=self.cfg.base_url, 
                 mock_mode=self.cfg.mock_mode
             )
-            result = scrape_webpage(scrape_config)
+            result = await scrape_webpage(scrape_config)
                 
             # Save content to file
             transcript_path = os.path.join(output_dir, "transcript.txt")

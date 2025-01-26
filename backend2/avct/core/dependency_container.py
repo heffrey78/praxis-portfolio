@@ -8,6 +8,7 @@ from avct.core.openai_client import OpenAIClient
 from avct.core.task_manager import TaskManager
 from avct.core.step_registry import StepRegistry
 from avct.core.pipeline_definition import PipelineDefinition, ParamDefinition, StepConfig
+from avct.core.orchestrator import PipelineOrchestrator
 
 class PipelineRegistry:
     """Registry for pipeline definitions."""
@@ -120,4 +121,10 @@ class DependencyContainer(ContainerBase):
         
     def get_instance(self, cls: Type) -> Any:
         """Get a registered instance for a type."""
-        return self._instances.get(cls) 
+        return self._instances.get(cls)
+
+    def get_orchestrator(self) -> PipelineOrchestrator:
+        """Get or create the pipeline orchestrator instance."""
+        if PipelineOrchestrator not in self._instances:
+            self._instances[PipelineOrchestrator] = PipelineOrchestrator(self)
+        return self._instances[PipelineOrchestrator] 

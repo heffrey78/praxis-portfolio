@@ -30,12 +30,12 @@ class MultiDownloadResult:
 
 # Protocol for downloaders
 class MultiVideoDownloader(Protocol):
-    def download(self, config: MultiDownloadConfig) -> MultiDownloadResult:
-        """Download multiple videos."""
+    async def download(self, config: MultiDownloadConfig) -> MultiDownloadResult:
+        """Download multiple videos from sources."""
         ...
 
 # Pure functions for downloading
-def process_single_video(url: str, output_dir: Path, video_format: str, mock_mode: bool) -> DownloadResult:
+async def process_single_video(url: str, output_dir: Path, video_format: str, mock_mode: bool) -> DownloadResult:
     """Process a single video URL."""
     config = DownloadConfig(
         url=url,
@@ -44,16 +44,19 @@ def process_single_video(url: str, output_dir: Path, video_format: str, mock_mod
         filename=None  # Let the download function handle the filename
     )
     
-    return create_mock_video(config) if mock_mode else download_youtube_video(config)
+    if mock_mode:
+        return await create_mock_video(config)
+    else:
+        return await download_youtube_video(config)
 
-def process_multiple_videos(config: MultiDownloadConfig) -> MultiDownloadResult:
+async def process_multiple_videos(config: MultiDownloadConfig) -> MultiDownloadResult:
     """Process multiple video URLs."""
     results = []
     output_dir = Path(config.output_dir)
     
     for i, url in enumerate(config.urls):
         logger.info(f"Processing video {i+1}/{len(config.urls)} from {url}")
-        result = process_single_video(
+        result = await process_single_video(
             url=url,
             output_dir=output_dir,
             video_format=config.format,
@@ -96,6 +99,17 @@ class MultiVideoDownloadPlugin(PluginBase):
     requirements = ["video_urls"]
     outputs = ["video_paths", "video_metadata"]
     
+    # Data types for dynamic pipeline generation
+    INPUT_TYPES = {"video_urls"}  # List of video URLs to process
+    OUTPUT_TYPES = {"video_files", "video_metadata"}  # Produces list of video files and metadata
+    
+    # Type descriptions
+    TYPE_DESCRIPTIONS = {
+        "video_urls": "List of video URLs to process",
+        "video_files": "List of video files to process",
+        "video_metadata": "Metadata about the downloaded videos"
+    }
+
     def __init__(
         self,
         openai_client=None,
@@ -133,13 +147,13 @@ class MultiVideoDownloadPlugin(PluginBase):
                 format=self.cfg.video_format,
                 mock_mode=self.cfg.mock_mode
             )
-            result = process_multiple_videos(config)
+            result = await process_multiple_videos(config)
                 
             # Update context with results
             context.update(update_context(result))
             
             # Save metadata artifact
-            context.save_artifact(
+            await context.save_artifact(
                 "multi_video_metadata.json",
                 json.dumps(result.metadata, indent=2)
             )
@@ -148,4 +162,11 @@ class MultiVideoDownloadPlugin(PluginBase):
             
         except Exception as e:
             logger.error(f"Failed to download videos: {str(e)}", exc_info=True)
-            raise RuntimeError(f"Failed to download videos: {str(e)}") 
+            raise RuntimeError(f"Failed to download videos: {str(e)}")
+
+    async def download(self, config: MultiDownloadConfig) -> MultiDownloadResult:
+        """Download multiple videos."""
+        if self.get_config("mock_mode", False):
+            return create_mock_videos(config)
+            
+        return await process_multiple_videos(config) 

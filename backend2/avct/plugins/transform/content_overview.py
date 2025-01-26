@@ -5,6 +5,7 @@ import logging
 import asyncio
 import tiktoken
 import re
+import time
 from avct.plugins.plugin_base import PluginBase
 from avct.core.context import AVCTContext
 from avct.core.openai_client import OpenAIClient
@@ -93,21 +94,29 @@ async def generate_key_questions(client: OpenAIClient, transcript: str) -> List[
         logging.error(f"Failed to generate key questions: {e}")
         return []
 
-def create_mock_overview(config: OverviewConfig) -> OverviewResult:
-    """Create mock overview data for testing."""
-    return OverviewResult(
-        overview="This is a mock overview of the content that spans multiple paragraphs to provide a high-level understanding.",
-        key_points=[
-            "First key point about the content",
-            "Second important observation",
-            "Third significant insight"
+async def create_mock_overview(config: OverviewConfig) -> OverviewResult:
+    """Create a mock overview for testing."""
+    overview = {
+        "title": "Mock Content Overview",
+        "summary": "This is a mock overview summary for testing purposes.",
+        "key_points": [
+            "Mock key point 1",
+            "Mock key point 2",
+            "Mock key point 3"
         ],
-        key_questions=[
-            "What are the main implications?",
-            "How does this relate to other topics?",
-            "What future developments might we expect?"
-        ]
-    )
+        "topics": [
+            {"name": "Topic 1", "relevance": 0.9},
+            {"name": "Topic 2", "relevance": 0.8},
+            {"name": "Topic 3", "relevance": 0.7}
+        ],
+        "metadata": {
+            "source": "mock",
+            "timestamp": time.time(),
+            "word_count": 500
+        }
+    }
+    
+    return OverviewResult(overview)
 
 def count_tokens(text: str, model: str = "gpt-3.5-turbo-0125") -> int:
     """Count the number of tokens in a text string."""
@@ -304,16 +313,37 @@ async def combine_results(client: OpenAIClient, chunk_results: List[Dict[str, An
 
 async def generate_overview(client: OpenAIClient, config: OverviewConfig) -> OverviewResult:
     """Generate complete content overview using map-reduce for long transcripts."""
-    # Split transcript into chunks
-    chunks = split_transcript(config.transcript, config.chunk_size)
-    
-    # Process chunks in parallel (map step)
-    chunk_results = await asyncio.gather(
-        *[process_chunk(client, chunk) for chunk in chunks]
-    )
-    
-    # Combine results (reduce step)
-    return await combine_results(client, chunk_results)
+    try:
+        # Split transcript into chunks
+        chunks = split_transcript(config.transcript, config.chunk_size)
+        
+        # Process chunks in parallel with timeout (map step)
+        chunk_results = await asyncio.wait_for(
+            asyncio.gather(
+                *[process_chunk(client, chunk) for chunk in chunks]
+            ),
+            timeout=30  # 30 second timeout for map step
+        )
+        
+        # Combine results with timeout (reduce step)
+        result = await asyncio.wait_for(
+            combine_results(client, chunk_results),
+            timeout=30  # 30 second timeout for reduce step
+        )
+        
+        return result
+    except asyncio.TimeoutError:
+        logger.error("Content overview generation timed out")
+        return OverviewResult(
+            overview="Overview generation timed out",
+            key_points=["Overview generation timed out"],
+            key_questions=["Overview generation timed out"],
+            metadata={
+                "error": "timeout",
+                "temperature": config.temperature,
+                "chunk_size": config.chunk_size
+            }
+        )
 
 def update_context(result: OverviewResult) -> Dict[str, Any]:
     """Update context with overview results."""
@@ -353,6 +383,18 @@ class ContentOverviewPlugin(PluginBase):
     
     requirements = ["transcript"]
     outputs = ["overview"]
+    
+    # Data types for dynamic pipeline generation
+    INPUT_TYPES = {"transcript"}  # Transcript to analyze
+    OUTPUT_TYPES = {"overview", "key_points", "key_questions"}  # Produces content analysis
+    
+    # Type descriptions
+    TYPE_DESCRIPTIONS = {
+        "transcript": "Single text transcript to analyze",
+        "overview": "High-level overview of the content",
+        "key_points": "Main points and takeaways from the content",
+        "key_questions": "Important questions raised in the content"
+    }
 
     def __init__(
         self,
@@ -381,7 +423,7 @@ class ContentOverviewPlugin(PluginBase):
         try:
             logger.info("Starting content overview generation...")
             result = (
-                create_mock_overview(config) if self.cfg.mock_mode
+                await create_mock_overview(config) if self.cfg.mock_mode
                 else await generate_overview(self.openai_client, config)
             )
 
@@ -389,25 +431,29 @@ class ContentOverviewPlugin(PluginBase):
             context.update(update_context(result))
 
             # Save artifacts
-            context.save_artifact(
+            overview_data = {
+                "overview": result.overview,
+                "key_points": result.key_points,
+                "key_questions": result.key_questions,
+                "metadata": result.metadata
+            }
+            await context.save_artifact(
                 "overview.json",
-                json.dumps(update_context(result)["overview"], indent=2)
+                json.dumps(overview_data, indent=2)
             )
             
-            # Save human-readable format
+            # Save readable text overview
             text_content = [
-                "Content Overview",
-                "=" * 80,
-                "\nOverview:",
+                "Overview:",
                 result.overview,
-                "\nKey Points:",
-                *[f"• {point}" for point in result.key_points],
-                "\nKey Questions:",
-                *[f"• {question}" for question in result.key_questions],
-                "\n" + "=" * 80
+                "",
+                "Key Points:",
+                *[f"- {point}" for point in result.key_points],
+                "",
+                "Key Questions:",
+                *[f"- {q}" for q in result.key_questions]
             ]
-            
-            context.save_artifact(
+            await context.save_artifact(
                 "overview.txt",
                 "\n".join(text_content)
             )

@@ -92,6 +92,17 @@ class MultiAudioTranscribePlugin(PluginBase):
     requirements = ["audio_paths"]
     outputs = ["partial_transcripts", "transcription_metadata"]
     
+    # Data types for dynamic pipeline generation
+    INPUT_TYPES = {"audio_files"}  # List of audio files to transcribe
+    OUTPUT_TYPES = {"transcripts", "transcription_metadata"}  # Produces transcripts and metadata
+    
+    # Type descriptions
+    TYPE_DESCRIPTIONS = {
+        "audio_files": "List of audio files to transcribe",
+        "transcripts": "List of text transcripts",
+        "transcription_metadata": "Metadata about the transcription process"
+    }
+
     def __init__(
         self,
         openai_client=None,
@@ -126,8 +137,8 @@ class MultiAudioTranscribePlugin(PluginBase):
             # Update context with results
             context.update(update_context(result))
             
-            # Save metadata artifact
-            context.save_artifact(
+            # Save metadata
+            await context.save_artifact(
                 "multi_transcription_metadata.json",
                 json.dumps(result.metadata, indent=2)
             )

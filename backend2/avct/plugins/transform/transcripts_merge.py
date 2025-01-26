@@ -103,6 +103,17 @@ class TranscriptsMergePlugin(PluginBase):
     requirements = ["partial_transcripts"]
     outputs = ["transcript", "transcript_path", "merge_metadata"]
     
+    # Data types for dynamic pipeline generation
+    INPUT_TYPES = {"transcripts"}  # List of transcripts to merge
+    OUTPUT_TYPES = {"transcript", "merge_metadata"}  # Produces merged transcript and metadata
+    
+    # Type descriptions
+    TYPE_DESCRIPTIONS = {
+        "transcripts": "List of transcripts to combine",
+        "transcript": "Single combined transcript",
+        "merge_metadata": "Metadata about the merge process"
+    }
+
     def __init__(
         self,
         openai_client=None,
@@ -137,8 +148,15 @@ class TranscriptsMergePlugin(PluginBase):
             # Update context with results
             context.update(update_context(result))
             
-            # Save metadata artifact
-            context.save_artifact(
+            # Save metadata
+            # Save merged transcript as text
+            await context.save_artifact(
+                "merged_transcript.txt",
+                result.transcript
+            )
+            
+            # Save metadata as JSON
+            await context.save_artifact(
                 "merge_metadata.json",
                 json.dumps(result.metadata, indent=2)
             )

@@ -107,6 +107,14 @@ async def test_multi_audio_extract_metadata_file(artifact_manager, context):
         config={"mock_mode": True}
     )
     
+    # Mock the save_artifact method
+    async def mock_save_artifact(task_id, filename, content, content_type=None, subdir=None):
+        metadata_path = Path(context.artifacts_dir) / filename
+        metadata_path.write_text(content)
+        return metadata_path
+    
+    artifact_manager.save_artifact = mock_save_artifact
+    
     await plugin.run(context)
     
     metadata_path = Path(context.artifacts_dir) / "multi_audio_metadata.json"

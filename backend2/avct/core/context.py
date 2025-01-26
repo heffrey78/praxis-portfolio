@@ -43,9 +43,39 @@ class AVCTContext:
             new_context._data = deepcopy(self._data)
             return new_context
 
-    def save_artifact(self, filename: str, content: str | bytes, subdir: Optional[str] = None) -> Path:
-        """Save an artifact for this task."""
-        return self.artifact_manager.save_artifact(self.task_id, filename, content, subdir)
+    async def save_artifact(self, filename: str, content: Any, content_type: Optional[str] = None) -> Path:
+        """Save an artifact for this task.
+        
+        Args:
+            filename: Name of the file to save
+            content: Content to save (str, bytes, or JSON-serializable)
+            content_type: Optional content type. If not provided, will be inferred from extension
+            
+        Returns:
+            Path to the saved artifact
+        """
+        # Infer content type from extension if not provided
+        if content_type is None:
+            ext = Path(filename).suffix.lower()
+            if ext == '.json':
+                content_type = 'json'
+            elif ext in ['.txt', '.md']:
+                content_type = 'text'
+            elif ext in ['.mp3', '.wav', '.m4a']:
+                content_type = 'audio'
+            elif ext in ['.mp4', '.mov', '.avi']:
+                content_type = 'video'
+            elif ext in ['.jpg', '.jpeg', '.png', '.gif']:
+                content_type = 'image'
+            else:
+                content_type = 'other'
+                
+        return await self.artifact_manager.save_artifact(
+            self.task_id,
+            filename,
+            content,
+            subdir=content_type
+        )
 
     def get_artifact_path(self, filename: str, subdir: Optional[str] = None) -> Path:
         """Get the path to an artifact for this task."""

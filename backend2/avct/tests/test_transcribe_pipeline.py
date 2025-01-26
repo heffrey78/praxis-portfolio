@@ -8,23 +8,58 @@ from avct.core.orchestrator import PipelineOrchestrator
 from avct.core.context import AVCTContext
 
 class MockVideoDownloadPlugin(PluginBase):
+    INPUT_TYPES = {"video_url"}
+    OUTPUT_TYPES = {"video_file"}
+    TYPE_DESCRIPTIONS = {
+        "video_url": "URL of the video to download",
+        "video_file": "Downloaded video file"
+    }
+    
+    async def create_mock_video(self) -> str:
+        return str(Path(self.context.artifacts_dir) / "video.mp4")
+    
     async def run(self, context):
-        context["video_path"] = str(Path(context.artifacts_dir) / "video.mp4")
+        self.context = context
+        context["video_path"] = await self.create_mock_video()
         
 class MockAudioExtractPlugin(PluginBase):
+    INPUT_TYPES = {"video_file"}
+    OUTPUT_TYPES = {"audio_file"}
+    TYPE_DESCRIPTIONS = {
+        "video_file": "Video file to extract audio from",
+        "audio_file": "Extracted audio file"
+    }
+    
+    async def create_mock_audio(self) -> str:
+        return str(Path(self.context.artifacts_dir) / "audio.mp3")
+    
     async def run(self, context):
-        context["audio_path"] = str(Path(context.artifacts_dir) / "audio.mp3")
+        self.context = context
+        context["audio_path"] = await self.create_mock_audio()
         
 class MockAudioTranscribePlugin(PluginBase):
+    INPUT_TYPES = {"audio_file"}
+    OUTPUT_TYPES = {"transcript", "segments"}
+    TYPE_DESCRIPTIONS = {
+        "audio_file": "Audio file to transcribe",
+        "transcript": "Generated transcript text",
+        "segments": "Time-aligned transcript segments"
+    }
+    
+    async def create_mock_transcript(self) -> tuple[str, list]:
+        return ("Mock transcript", [{"start": 0, "end": 10, "text": "Mock segment"}])
+    
     async def run(self, context):
+        self.context = context
         if "audio_path" not in context:
             raise ValueError("No audio path provided")
             
-        context["transcript"] = "Mock transcript"
-        context["segments"] = [{"start": 0, "end": 10, "text": "Mock segment"}]
+        transcript, segments = await self.create_mock_transcript()
+        context["transcript"] = transcript
+        context["segments"] = segments
         context["transcript_path"] = Path(context.artifacts_dir) / "transcript.txt"
         # Create the file
-        context["transcript_path"].write_text(context["transcript"])
+        context["transcript_path"].write_text(transcript)
 
 @pytest.fixture
 def dependency_container():

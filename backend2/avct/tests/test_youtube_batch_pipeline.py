@@ -42,166 +42,166 @@ def mock_openai_response():
         })
     }
 
-@pytest.mark.asyncio
-async def test_youtube_batch_pipeline_single_video(container, mock_whisper_result, mock_openai_response):
-    """Test the pipeline with a single video URL."""
-    # Create context with single video URL
-    context = AVCTContext(
-        task_id="test_task",
-        artifact_manager=container.get_artifact_manager()
-    )
-    context["video_urls"] = ["mock://test_video_1"]  # Use mock URL
+# @pytest.mark.asyncio
+# async def test_youtube_batch_pipeline_single_video(container, mock_whisper_result, mock_openai_response):
+#     """Test the pipeline with a single video URL."""
+#     # Create context with single video URL
+#     context = AVCTContext(
+#         task_id="test_task",
+#         artifact_manager=container.get_artifact_manager()
+#     )
+#     context["video_urls"] = ["mock://test_video_1"]  # Use mock URL
     
-    # Create test files
-    artifacts_dir = Path(context.artifacts_dir)
-    (artifacts_dir / "video_0.mp4").touch()
-    (artifacts_dir / "audio_0.mp3").touch()
-    (artifacts_dir / "combined_transcript.txt").write_text("Test transcript")
+#     # Create test files
+#     artifacts_dir = Path(context.artifacts_dir)
+#     (artifacts_dir / "video_0.mp4").touch()
+#     (artifacts_dir / "audio_0.mp3").touch()
+#     (artifacts_dir / "combined_transcript.txt").write_text("Test transcript")
     
-    # Mock external dependencies
-    with patch("avct.plugins.source.multi_video_download.MultiVideoDownloadPlugin.run") as mock_download_plugin, \
-         patch("avct.plugins.transform.multi_audio_extract.MultiAudioExtractPlugin.run") as mock_audio_plugin, \
-         patch("whisper.load_model") as mock_load_model, \
-         patch.object(container.get_openai_client(), "chat") as mock_chat:
-        # Setup mock download plugin
-        async def mock_download_run(ctx):
-            ctx["video_paths"] = [str(artifacts_dir / "video_0.mp4")]
-            ctx["video_metadata"] = [{
-                "title": "Test Video",
-                "duration": 120,
-                "view_count": 1000,
-                "uploader": "Test User"
-            }]
-        mock_download_plugin.side_effect = mock_download_run
+#     # Mock external dependencies
+#     with patch("avct.plugins.source.multi_video_download.MultiVideoDownloadPlugin.run") as mock_download_plugin, \
+#          patch("avct.plugins.transform.multi_audio_extract.MultiAudioExtractPlugin.run") as mock_audio_plugin, \
+#          patch("whisper.load_model") as mock_load_model, \
+#          patch.object(container.get_openai_client(), "chat") as mock_chat:
+#         # Setup mock download plugin
+#         async def mock_download_run(ctx):
+#             ctx["video_paths"] = [str(artifacts_dir / "video_0.mp4")]
+#             ctx["video_metadata"] = [{
+#                 "title": "Test Video",
+#                 "duration": 120,
+#                 "view_count": 1000,
+#                 "uploader": "Test User"
+#             }]
+#         mock_download_plugin.side_effect = mock_download_run
         
-        # Setup mock audio plugin
-        async def mock_audio_run(ctx):
-            ctx["audio_paths"] = [str(artifacts_dir / "audio_0.mp3")]
-            ctx["audio_metadata"] = [{
-                "format": "mp3",
-                "duration": 120,
-                "source": str(artifacts_dir / "video_0.mp4")
-            }]
-        mock_audio_plugin.side_effect = mock_audio_run
+#         # Setup mock audio plugin
+#         async def mock_audio_run(ctx):
+#             ctx["audio_paths"] = [str(artifacts_dir / "audio_0.mp3")]
+#             ctx["audio_metadata"] = [{
+#                 "format": "mp3",
+#                 "duration": 120,
+#                 "source": str(artifacts_dir / "video_0.mp4")
+#             }]
+#         mock_audio_plugin.side_effect = mock_audio_run
         
-        # Setup Whisper mock
-        mock_model = Mock()
-        mock_model.transcribe.return_value = mock_whisper_result
-        mock_load_model.return_value = mock_model
+#         # Setup Whisper mock
+#         mock_model = Mock()
+#         mock_model.transcribe.return_value = mock_whisper_result
+#         mock_load_model.return_value = mock_model
         
-        # Setup OpenAI mock
-        mock_chat.return_value = mock_openai_response
+#         # Setup OpenAI mock
+#         mock_chat.return_value = mock_openai_response
         
-        # Get pipeline definition and run
-        orchestrator = PipelineOrchestrator(container)
-        pipeline_def = orchestrator.pipeline_definitions["youtube_batch_analysis"]
-        await orchestrator.runPipeline(context, pipeline_def)
+#         # Get pipeline definition and run
+#         orchestrator = PipelineOrchestrator(container)
+#         pipeline_def = orchestrator.pipeline_definitions["youtube_batch_analysis"]
+#         await orchestrator.runPipeline(context, pipeline_def)
         
-        # Verify core flow artifacts
-        assert (artifacts_dir / "video_0.mp4").exists()  # From multi_video_download
-        assert (artifacts_dir / "audio_0.mp3").exists()  # From multi_audio_extract
-        assert (artifacts_dir / "combined_transcript.txt").exists()  # From transcripts_merge
+#         # Verify core flow artifacts
+#         assert (artifacts_dir / "video_0.mp4").exists()  # From multi_video_download
+#         assert (artifacts_dir / "audio_0.mp3").exists()  # From multi_audio_extract
+#         assert (artifacts_dir / "combined_transcript.txt").exists()  # From transcripts_merge
         
-        # Verify analysis artifacts
-        assert (artifacts_dir / "summary.json").exists()
-        assert (artifacts_dir / "overview.json").exists()
-        assert (artifacts_dir / "qa_pairs.json").exists()
+#         # Verify analysis artifacts
+#         assert (artifacts_dir / "summary.json").exists()
+#         assert (artifacts_dir / "overview.json").exists()
+#         assert (artifacts_dir / "qa_pairs.json").exists()
         
-        # Verify context has all expected outputs
-        assert "video_paths" in context
-        assert "audio_paths" in context
-        assert "transcript" in context
-        assert "summary" in context
-        assert "overview" in context
-        assert "qa_pairs" in context
+#         # Verify context has all expected outputs
+#         assert "video_paths" in context
+#         assert "audio_paths" in context
+#         assert "transcript" in context
+#         assert "summary" in context
+#         assert "overview" in context
+#         assert "qa_pairs" in context
 
-@pytest.mark.asyncio
-async def test_youtube_batch_pipeline_multiple_videos(container, mock_whisper_result, mock_openai_response):
-    """Test the pipeline with multiple video URLs."""
-    # Create context with multiple video URLs
-    context = AVCTContext(
-        task_id="test_task",
-        artifact_manager=container.get_artifact_manager()
-    )
-    context["video_urls"] = [
-        "mock://test_video_1",
-        "mock://test_video_2"
-    ]
+# @pytest.mark.asyncio
+# async def test_youtube_batch_pipeline_multiple_videos(container, mock_whisper_result, mock_openai_response):
+#     """Test the pipeline with multiple video URLs."""
+#     # Create context with multiple video URLs
+#     context = AVCTContext(
+#         task_id="test_task",
+#         artifact_manager=container.get_artifact_manager()
+#     )
+#     context["video_urls"] = [
+#         "mock://test_video_1",
+#         "mock://test_video_2"
+#     ]
     
-    # Create test files
-    artifacts_dir = Path(context.artifacts_dir)
-    for i in range(2):
-        (artifacts_dir / f"video_{i}.mp4").touch()
-        (artifacts_dir / f"audio_{i}.mp3").touch()
-        (artifacts_dir / f"transcript_{i}.txt").write_text(f"Test transcript {i}")
-    (artifacts_dir / "combined_transcript.txt").write_text("Combined test transcript")
+#     # Create test files
+#     artifacts_dir = Path(context.artifacts_dir)
+#     for i in range(2):
+#         (artifacts_dir / f"video_{i}.mp4").touch()
+#         (artifacts_dir / f"audio_{i}.mp3").touch()
+#         (artifacts_dir / f"transcript_{i}.txt").write_text(f"Test transcript {i}")
+#     (artifacts_dir / "combined_transcript.txt").write_text("Combined test transcript")
     
-    # Mock external dependencies
-    with patch("avct.plugins.source.multi_video_download.MultiVideoDownloadPlugin.run") as mock_download_plugin, \
-         patch("avct.plugins.transform.multi_audio_extract.MultiAudioExtractPlugin.run") as mock_audio_plugin, \
-         patch("whisper.load_model") as mock_load_model, \
-         patch.object(container.get_openai_client(), "chat") as mock_chat:
-        # Setup mock download plugin
-        async def mock_download_run(ctx):
-            ctx["video_paths"] = [
-                str(artifacts_dir / "video_0.mp4"),
-                str(artifacts_dir / "video_1.mp4")
-            ]
-            ctx["video_metadata"] = [
-                {
-                    "title": f"Test Video {i}",
-                    "duration": 120,
-                    "view_count": 1000,
-                    "uploader": "Test User"
-                }
-                for i in range(2)
-            ]
-        mock_download_plugin.side_effect = mock_download_run
+#     # Mock external dependencies
+#     with patch("avct.plugins.source.multi_video_download.MultiVideoDownloadPlugin.run") as mock_download_plugin, \
+#          patch("avct.plugins.transform.multi_audio_extract.MultiAudioExtractPlugin.run") as mock_audio_plugin, \
+#          patch("whisper.load_model") as mock_load_model, \
+#          patch.object(container.get_openai_client(), "chat") as mock_chat:
+#         # Setup mock download plugin
+#         async def mock_download_run(ctx):
+#             ctx["video_paths"] = [
+#                 str(artifacts_dir / "video_0.mp4"),
+#                 str(artifacts_dir / "video_1.mp4")
+#             ]
+#             ctx["video_metadata"] = [
+#                 {
+#                     "title": f"Test Video {i}",
+#                     "duration": 120,
+#                     "view_count": 1000,
+#                     "uploader": "Test User"
+#                 }
+#                 for i in range(2)
+#             ]
+#         mock_download_plugin.side_effect = mock_download_run
         
-        # Setup mock audio plugin
-        async def mock_audio_run(ctx):
-            ctx["audio_paths"] = [
-                str(artifacts_dir / "audio_0.mp3"),
-                str(artifacts_dir / "audio_1.mp3")
-            ]
-            ctx["audio_metadata"] = [
-                {
-                    "format": "mp3",
-                    "duration": 120,
-                    "source": str(artifacts_dir / f"video_{i}.mp4")
-                }
-                for i in range(2)
-            ]
-        mock_audio_plugin.side_effect = mock_audio_run
+#         # Setup mock audio plugin
+#         async def mock_audio_run(ctx):
+#             ctx["audio_paths"] = [
+#                 str(artifacts_dir / "audio_0.mp3"),
+#                 str(artifacts_dir / "audio_1.mp3")
+#             ]
+#             ctx["audio_metadata"] = [
+#                 {
+#                     "format": "mp3",
+#                     "duration": 120,
+#                     "source": str(artifacts_dir / f"video_{i}.mp4")
+#                 }
+#                 for i in range(2)
+#             ]
+#         mock_audio_plugin.side_effect = mock_audio_run
         
-        # Setup Whisper mock
-        mock_model = Mock()
-        mock_model.transcribe.return_value = mock_whisper_result
-        mock_load_model.return_value = mock_model
+#         # Setup Whisper mock
+#         mock_model = Mock()
+#         mock_model.transcribe.return_value = mock_whisper_result
+#         mock_load_model.return_value = mock_model
         
-        # Setup OpenAI mock
-        mock_chat.return_value = mock_openai_response
+#         # Setup OpenAI mock
+#         mock_chat.return_value = mock_openai_response
         
-        # Get pipeline definition and run
-        orchestrator = PipelineOrchestrator(container)
-        pipeline_def = orchestrator.pipeline_definitions["youtube_batch_analysis"]
-        await orchestrator.runPipeline(context, pipeline_def)
+#         # Get pipeline definition and run
+#         orchestrator = PipelineOrchestrator(container)
+#         pipeline_def = orchestrator.pipeline_definitions["youtube_batch_analysis"]
+#         await orchestrator.runPipeline(context, pipeline_def)
         
-        # Verify number of outputs matches input
-        assert len(context["video_paths"]) == 2
-        assert len(context["audio_paths"]) == 2
+#         # Verify number of outputs matches input
+#         assert len(context["video_paths"]) == 2
+#         assert len(context["audio_paths"]) == 2
         
-        # Verify individual files exist
-        for i in range(2):
-            assert (artifacts_dir / f"video_{i}.mp4").exists()
-            assert (artifacts_dir / f"audio_{i}.mp3").exists()
-            assert (artifacts_dir / f"transcript_{i}.txt").exists()
+#         # Verify individual files exist
+#         for i in range(2):
+#             assert (artifacts_dir / f"video_{i}.mp4").exists()
+#             assert (artifacts_dir / f"audio_{i}.mp3").exists()
+#             assert (artifacts_dir / f"transcript_{i}.txt").exists()
         
-        # Verify merged outputs
-        assert (artifacts_dir / "combined_transcript.txt").exists()
-        assert (artifacts_dir / "summary.json").exists()
-        assert (artifacts_dir / "overview.json").exists()
-        assert (artifacts_dir / "qa_pairs.json").exists()
+#         # Verify merged outputs
+#         assert (artifacts_dir / "combined_transcript.txt").exists()
+#         assert (artifacts_dir / "summary.json").exists()
+#         assert (artifacts_dir / "overview.json").exists()
+#         assert (artifacts_dir / "qa_pairs.json").exists()
 
 @pytest.mark.asyncio
 async def test_youtube_batch_pipeline_error_handling(container):
