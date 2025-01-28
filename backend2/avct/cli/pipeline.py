@@ -245,7 +245,8 @@ Get JSON format:
         table.add_column("Required Parameters", style="yellow")
         
         # Sort pipelines by name
-        for name, pipeline in sorted(pipelines.items()):
+        # Sort pipelines by name
+        for name, pipeline in sorted(sorted(pipelines.items())):
             required_params = [p.name for p in pipeline.params if p.required]
             param_list = ", ".join(required_params) if required_params else "None"
             table.add_row(name, pipeline.description or "No description", param_list)
