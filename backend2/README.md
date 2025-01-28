@@ -25,32 +25,74 @@ This project uses Poetry for dependency management:
    ```bash
    git clone <repository-url>
    cd avct/backend2
+   poetry env use python3.10
    poetry install
-   poetry shell
+   poetry env
    ```
 
-## Usage
-
-### CLI Commands
-
-1. Run a pipeline:
+   To enter into a poetry shell:
    ```bash
-   avct pipeline <pipeline-id> [parameters]
-   ```
-   Example:
-   ```bash
-   avct pipeline youtube_basic --video_url="https://www.youtube.com/watch?v=..."
+   source $(poetry env info --path)/bin/activate
    ```
 
-2. List available pipelines:
+## CLI Usage
+
+There are two ways to run AVCT commands:
+
+### Option 1: Using Poetry Run (Recommended for Quick Commands)
+
+Run commands directly using `poetry run`:
+```bash
+poetry run python -m avct --help
+poetry run python -m avct pipeline list
+poetry run python -m avct pipeline run <pipeline-id> [parameters]
+```
+
+### Option 2: Using Poetry Shell (Recommended for Development)
+
+1. Activate the poetry shell:
    ```bash
-   avct list
+   source $(poetry env info --path)/bin/activate
+   ```
+   Your prompt should now show the virtual environment name, e.g. `(avct-py3.11)`
+
+2. Run commands directly:
+   ```bash
+   avct --help
+   avct pipeline list
+   avct pipeline run <pipeline-id> [parameters]
    ```
 
-3. Show pipeline details:
+3. When finished, exit the shell:
    ```bash
-   avct show <pipeline-id>
+   deactivate
    ```
+
+### Available Commands
+
+- Show help and available commands:
+  ```bash
+  avct --help
+  ```
+
+- List available pipelines:
+  ```bash
+  avct pipeline list
+  ```
+
+- Show pipeline details:
+  ```bash
+  avct pipeline show <pipeline-id>
+  ```
+
+- Run a pipeline:
+  ```bash
+  avct pipeline run <pipeline-id> [parameters]
+  ```
+  Example:
+  ```bash
+  avct pipeline run youtube_basic --video_url="https://www.youtube.com/watch?v=..."
+  ```
 
 ### Pipeline Definitions
 

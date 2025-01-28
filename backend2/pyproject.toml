@@ -27,4 +27,7 @@ build-backend = "poetry.core.masonry.api"
 
 [tool.pytest.ini_options]
 testpaths = ["avct/tests"]
-python_files = ["test_*.py"] 
+python_files = ["test_*.py"]
+
+[tool.poetry.scripts]
+avct = "avct.cli:app" 
