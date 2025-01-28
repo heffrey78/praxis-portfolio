@@ -57,6 +57,11 @@ class OpenAIChatProvider(ChatProvider):
         if wait_time > 0:
             await asyncio.sleep(wait_time)
         
+        # Apply rate limiting
+        wait_time = await self.rate_limiter.acquire()
+        if wait_time > 0:
+            await asyncio.sleep(wait_time)
+        
         try:
             response = await self.client.chat.completions.create(
                 model=model,
