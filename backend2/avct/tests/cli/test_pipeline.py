@@ -205,14 +205,24 @@ def test_run_pipeline_dry_run(mock_container):
 
 def test_run_pipeline_interactive_mode(mock_container):
     """Test interactive mode prompts for parameters."""
-    result = runner.invoke(app, [
-        "run",
-        "youtube_basic",
-        "--interactive"
-    ], input="https://example.com/video\n")
-    assert result.exit_code == 0
-    assert "Enter parameters for YouTube Basic" in result.stdout
-    assert "video_url (YouTube video URL):" in result.stdout
+    with patch("avct.cli.pipeline.questionary") as mock_questionary:
+        # Mock questionary.text to return a value
+        mock_questionary.text.return_value.ask.return_value = "https://example.com/video"
+        
+        result = runner.invoke(app, [
+            "run",
+            "youtube_basic",
+            "--interactive"
+        ])
+        
+        assert result.exit_code == 0
+        assert "Pipeline completed successfully!" in result.stdout
+        
+        # Verify questionary was called with correct prompt
+        mock_questionary.text.assert_called_once()
+        args, kwargs = mock_questionary.text.call_args
+        assert "video_url" in args[0]  # Check that prompt contains parameter name
+        assert "YouTube video URL" in args[0]  # Check that prompt contains description
 
 def test_run_pipeline_container_error():
     """Test error handling when container initialization fails."""

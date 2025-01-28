@@ -11,6 +11,7 @@ import asyncio
 import threading
 from concurrent.futures import ThreadPoolExecutor
 import questionary
+import os
 
 from avct.core.dependency_container import DependencyContainer
 from avct.core.context import AVCTContext
@@ -215,7 +216,7 @@ Get JSON format:
     if format == "json":
         output = {
             name: pipeline.to_dict()
-            for name, pipeline in pipelines.items()
+            for name, pipeline in sorted(pipelines.items())
         }
         console.print(json.dumps(output, indent=2))
     else:
@@ -224,7 +225,8 @@ Get JSON format:
         table.add_column("Description", style="blue")
         table.add_column("Required Parameters", style="yellow")
         
-        for name, pipeline in pipelines.items():
+        # Sort pipelines by name
+        for name, pipeline in sorted(pipelines.items()):
             required_params = [p.name for p in pipeline.params if p.required]
             param_list = ", ".join(required_params) if required_params else "None"
             table.add_row(name, pipeline.description or "No description", param_list)
@@ -370,7 +372,18 @@ def collect_interactive_params(pipeline: PipelineDefinition) -> Dict[str, str]:
             prompt += " (optional)"
         prompt += ": "
         
-        value = typer.prompt(prompt, default=default, show_default=False)
+        # Use path completion only for transcript_path
+        if p.name == "transcript_path":
+            value = questionary.path(
+                prompt,
+                default=default or "",
+            ).ask()
+        else:
+            value = questionary.text(
+                prompt,
+                default=default or "",
+            ).ask()
+            
         if value:
             params[p.name] = value
     
