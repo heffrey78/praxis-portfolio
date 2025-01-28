@@ -5,7 +5,6 @@ import logging
 import asyncio
 from avct.plugins.plugin_base import PluginBase
 from avct.core.context import AVCTContext
-from avct.core.openai_client import OpenAIClient
 import time
 
 logger = logging.getLogger(__name__)
@@ -46,10 +45,11 @@ class ContentSummarizer(Protocol):
         ...
 
 # Pure functions for summarization
-async def generate_summary(client: OpenAIClient, config: SummarizeConfig) -> str:
+async def generate_summary(plugin: PluginBase, context: AVCTContext, config: SummarizeConfig) -> str:
     """Generate a concise summary of the transcript."""
     try:
-        response = await client.chat(
+        response = await plugin.chat(
+            context,
             messages=[
                 {"role": "system", "content": "You are a concise and accurate summarizer. Return your response as a JSON object with a 'summary' field containing the summary."},
                 {"role": "user", "content": f"Please provide a concise summary of this transcript:\n\n{config.transcript}"}
@@ -66,10 +66,11 @@ async def generate_summary(client: OpenAIClient, config: SummarizeConfig) -> str
         logging.error(f"Failed to generate summary: {e}")
         return ""
 
-async def generate_key_points(client: OpenAIClient, config: SummarizeConfig) -> List[str]:
+async def generate_key_points(plugin: PluginBase, context: AVCTContext, config: SummarizeConfig) -> List[str]:
     """Extract key points from the transcript."""
     try:
-        response = await client.chat(
+        response = await plugin.chat(
+            context,
             messages=[
                 {"role": "system", "content": "You are a precise content analyzer. Return your response as a JSON object with a 'key_points' array containing the important points."},
                 {"role": "user", "content": f"Please extract {config.max_points} key points from this transcript:\n\n{config.transcript}"}
@@ -86,10 +87,11 @@ async def generate_key_points(client: OpenAIClient, config: SummarizeConfig) -> 
         logging.error(f"Failed to extract key points: {e}")
         return []
 
-async def generate_themes(client: OpenAIClient, config: SummarizeConfig) -> List[Theme]:
+async def generate_themes(plugin: PluginBase, context: AVCTContext, config: SummarizeConfig) -> List[Theme]:
     """Identify main themes in the transcript."""
     try:
-        response = await client.chat(
+        response = await plugin.chat(
+            context,
             messages=[
                 {"role": "system", "content": "You are a skilled content analyzer. Return your response as a JSON object with a 'themes' array, where each theme has 'title', 'description', and 'key_terms' fields."},
                 {"role": "user", "content": f"Please identify {config.max_themes} main themes from this transcript:\n\n{config.transcript}"}
@@ -131,14 +133,14 @@ async def create_mock_summary(config: SummarizeConfig) -> SummarizeResult:
     
     return SummarizeResult(summary)
 
-async def summarize_content(client: OpenAIClient, config: SummarizeConfig) -> SummarizeResult:
+async def summarize_content(plugin: PluginBase, context: AVCTContext, config: SummarizeConfig) -> SummarizeResult:
     """Generate complete content summary."""
     try:
         summary, key_points, themes = await asyncio.wait_for(
             asyncio.gather(
-                generate_summary(client, config),
-                generate_key_points(client, config),
-                generate_themes(client, config)
+                generate_summary(plugin, context, config),
+                generate_key_points(plugin, context, config),
+                generate_themes(plugin, context, config)
             ),
             timeout=30  # 30 second timeout
         )
@@ -203,7 +205,7 @@ class ContentSummarizePluginConfig:
     mock_mode: bool = False
 
 class ContentSummarizePlugin(PluginBase):
-    """Plugin for generating content summaries using OpenAI.
+    """Plugin for generating content summaries using AI.
     
     Requirements:
         - transcript: Text content to summarize
@@ -216,7 +218,7 @@ class ContentSummarizePlugin(PluginBase):
             - metadata: Processing metadata
         
     Config Options:
-        - temperature: Temperature for OpenAI API calls (default: 0.3)
+        - temperature: Temperature for AI API calls (default: 0.3)
         - max_points: Maximum number of key points to generate (default: 7)
         - max_themes: Maximum number of themes to identify (default: 5)
         - mock_mode: If True, returns mock summary instead of processing (default: False)
@@ -239,11 +241,11 @@ class ContentSummarizePlugin(PluginBase):
 
     def __init__(
         self,
-        openai_client=None,
         artifact_manager=None,
-        config: Dict[str, Any] = None
+        config: Dict[str, Any] = None,
+        provider_manager=None
     ):
-        super().__init__(openai_client, artifact_manager, config)
+        super().__init__(artifact_manager=artifact_manager, config=config, provider_manager=provider_manager)
         config = config or {}
         self.cfg = ContentSummarizePluginConfig(
             temperature=config.get("temperature", 0.3),
@@ -267,7 +269,7 @@ class ContentSummarizePlugin(PluginBase):
             logger.info("Starting content summarization...")
             result = (
                 await create_mock_summary(config) if self.cfg.mock_mode
-                else await summarize_content(self.openai_client, config)
+                else await summarize_content(self, context, config)
             )
             
             # Update context with results

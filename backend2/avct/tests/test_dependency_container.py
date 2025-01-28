@@ -1,7 +1,6 @@
 import pytest
 from avct.core.dependency_container import DependencyContainer
 from avct.core.artifact_manager import ArtifactManager
-from avct.core.openai_client import OpenAIClient
 from avct.core.step_registry import StepRegistry
 import os
 
@@ -10,7 +9,6 @@ def test_dependency_container_initialization():
     
     # Test default initialization
     assert isinstance(container.get_artifact_manager(), ArtifactManager)
-    assert isinstance(container.get_openai_client(), OpenAIClient)
     assert isinstance(container.get_step_registry(), StepRegistry)
 
 def test_dependency_container_with_config():
@@ -23,9 +21,6 @@ def test_dependency_container_with_config():
     # Test custom configuration
     artifact_manager = container.get_artifact_manager()
     assert str(artifact_manager.base_dir).endswith('custom_artifacts')
-    
-    openai_client = container.get_openai_client()
-    assert openai_client.api_key == 'test-key'
 
 def test_dependency_container_instance_registration():
     container = DependencyContainer()

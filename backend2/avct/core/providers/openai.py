@@ -1,10 +1,20 @@
 """OpenAI service provider implementations."""
 
+import asyncio
 import os
 from typing import Dict, List, Optional
-from openai import AsyncOpenAI
+from openai import AsyncOpenAI, OpenAIError, APIError, RateLimitError as OpenAIRateLimitError
 
 from .base import ChatProvider, EmbeddingService
+from .errors import (
+    AuthenticationError,
+    RateLimitError,
+    ServiceUnavailableError,
+    InvalidRequestError,
+    ModelNotFoundError,
+    ContextLengthExceededError
+)
+from .utils import with_retries, RateLimiter
 
 
 class OpenAIChatProvider(ChatProvider):
@@ -12,12 +22,21 @@ class OpenAIChatProvider(ChatProvider):
     
     def __init__(self, config: Optional[Dict] = None):
         super().__init__(config)
+        config = config or {}
         self.client = AsyncOpenAI(
             api_key=config.get("api_key") or os.getenv("OPENAI_API_KEY"),
             base_url=config.get("base_url"),
         )
         self._models = config.get("models", [])
+        
+        # Initialize rate limiter - default to 60 RPM for GPT-4
+        rpm = config.get("rate_limit_rpm", 60)
+        self.rate_limiter = RateLimiter(
+            rate=rpm / 60,  # Convert RPM to RPS
+            capacity=rpm,   # Burst capacity = 1 minute worth
+        )
 
+    @with_retries()
     async def chat(self, messages: List[Dict], **params) -> Dict:
         """Chat completion using OpenAI's API.
         
@@ -29,9 +48,14 @@ class OpenAIChatProvider(ChatProvider):
             Dict containing the chat completion response
             
         Raises:
-            ValueError: If required parameters are missing
+            Various ProviderError subclasses based on the error type
         """
         model = params.pop("model", self.config.get("default_model", "gpt-4"))
+        
+        # Apply rate limiting
+        wait_time = await self.rate_limiter.acquire()
+        if wait_time > 0:
+            await asyncio.sleep(wait_time)
         
         try:
             response = await self.client.chat.completions.create(
@@ -49,9 +73,44 @@ class OpenAIChatProvider(ChatProvider):
                     "total_tokens": response.usage.total_tokens
                 }
             }
+            
+        except OpenAIRateLimitError as e:
+            retry_after = int(e.headers.get("retry-after", 30))
+            raise RateLimitError(
+                f"OpenAI rate limit exceeded: {str(e)}",
+                provider="openai",
+                retry_after=retry_after
+            ) from e
+            
+        except APIError as e:
+            if "invalid_request_error" in str(e):
+                if "context_length_exceeded" in str(e):
+                    raise ContextLengthExceededError(
+                        str(e),
+                        provider="openai",
+                        max_tokens=4096  # Update based on model
+                    )
+                raise InvalidRequestError(str(e), provider="openai")
+                
+            if "model_not_found" in str(e):
+                raise ModelNotFoundError(
+                    str(e),
+                    provider="openai",
+                    model=model
+                )
+                
+            raise ServiceUnavailableError(str(e), provider="openai")
+            
+        except OpenAIError as e:
+            if "auth" in str(e).lower() or "api key" in str(e).lower():
+                raise AuthenticationError(str(e), provider="openai")
+            raise ServiceUnavailableError(str(e), provider="openai")
+            
         except Exception as e:
-            # Re-raise with more context
-            raise ValueError(f"OpenAI chat completion failed: {str(e)}") from e
+            raise ServiceUnavailableError(
+                f"Unexpected error: {str(e)}",
+                provider="openai"
+            ) from e
 
     @property
     def supported_models(self) -> List[str]:
@@ -71,7 +130,15 @@ class OpenAIEmbeddingService(EmbeddingService):
             base_url=config.get("base_url"),
         )
         self._model = config.get("embedding_model", "text-embedding-3-small")
+        
+        # Initialize rate limiter - default to 200 RPM for embeddings
+        rpm = config.get("rate_limit_rpm", 200)
+        self.rate_limiter = RateLimiter(
+            rate=rpm / 60,  # Convert RPM to RPS
+            capacity=rpm,   # Burst capacity = 1 minute worth
+        )
 
+    @with_retries()
     async def embed(self, text: str, **params) -> List[float]:
         """Generate embeddings using OpenAI's API.
         
@@ -83,8 +150,13 @@ class OpenAIEmbeddingService(EmbeddingService):
             List of embedding values
             
         Raises:
-            ValueError: If the embedding request fails
+            Various ProviderError subclasses based on the error type
         """
+        # Apply rate limiting
+        wait_time = await self.rate_limiter.acquire()
+        if wait_time > 0:
+            await asyncio.sleep(wait_time)
+            
         try:
             response = await self.client.embeddings.create(
                 model=self._model,
@@ -92,8 +164,38 @@ class OpenAIEmbeddingService(EmbeddingService):
                 **params
             )
             return response.data[0].embedding
+            
+        except OpenAIRateLimitError as e:
+            retry_after = int(e.headers.get("retry-after", 30))
+            raise RateLimitError(
+                f"OpenAI rate limit exceeded: {str(e)}",
+                provider="openai",
+                retry_after=retry_after
+            ) from e
+            
+        except APIError as e:
+            if "invalid_request_error" in str(e):
+                raise InvalidRequestError(str(e), provider="openai")
+                
+            if "model_not_found" in str(e):
+                raise ModelNotFoundError(
+                    str(e),
+                    provider="openai",
+                    model=self._model
+                )
+                
+            raise ServiceUnavailableError(str(e), provider="openai")
+            
+        except OpenAIError as e:
+            if "auth" in str(e).lower() or "api key" in str(e).lower():
+                raise AuthenticationError(str(e), provider="openai")
+            raise ServiceUnavailableError(str(e), provider="openai")
+            
         except Exception as e:
-            raise ValueError(f"OpenAI embedding failed: {str(e)}") from e
+            raise ServiceUnavailableError(
+                f"Unexpected error: {str(e)}",
+                provider="openai"
+            ) from e
 
     @property
     def dimensions(self) -> int:

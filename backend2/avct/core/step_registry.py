@@ -35,10 +35,16 @@ class StepRegistry:
         if name not in self._plugins:
             raise ValueError(f"Plugin {name} not found")
         plugin_class = self._plugins[name]
+        
+        # Get required services from container
+        artifact_manager = self._container.get_artifact_manager()
+        service_registry = self._container.get_service_registry()
+        
+        # Create plugin instance with services
         return plugin_class(
-            openai_client=self._container.get_openai_client(),
-            artifact_manager=self._container.get_artifact_manager(),
-            config=config
+            artifact_manager=artifact_manager,
+            config=config,
+            provider_manager=service_registry
         )
         
     def create_plugin_instance(self, name: str, config: Dict[str, Any] = None) -> PluginBase:

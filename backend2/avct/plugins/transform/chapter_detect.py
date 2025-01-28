@@ -5,7 +5,6 @@ import logging
 import asyncio
 from avct.plugins.plugin_base import PluginBase
 from avct.core.context import AVCTContext
-from avct.core.openai_client import OpenAIClient
 import time
 
 logger = logging.getLogger(__name__)
@@ -76,7 +75,7 @@ def parse_timestamp(timestamp: str) -> float:
         return 0.0
 
 # Pure functions for chapter detection
-async def detect_chapters_in_chunk(client: OpenAIClient, chunk: str, chunk_index: int, total_chunks: int) -> List[Dict[str, Any]]:
+async def detect_chapters_in_chunk(plugin: PluginBase, chunk: str, chunk_index: int, total_chunks: int) -> List[Dict[str, Any]]:
     """Detect chapters in a single transcript chunk."""
     # Check if content has timestamps
     has_timestamps = any(line.strip().startswith('[') and ']' in line.split(' ')[0] for line in chunk.split('\n') if line.strip())
@@ -132,7 +131,7 @@ Important:
     prompt += f"\n\nHere is the text to analyze{' (part ' + str(chunk_index+1) + '/' + str(total_chunks) + ')' if total_chunks > 1 else ''}:\n\n{chunk}"
 
     try:
-        response = await client.chat(
+        response = await plugin.chat(
             messages=[
                 {"role": "system", "content": prompt},
                 {"role": "user", "content": f"Analyze this content and identify a logical chapter break. Return a single chapter object in JSON format:\n\n{chunk}"}
@@ -285,10 +284,11 @@ def _has_timestamps(text: str) -> bool:
         for line in text.split('\n') if line.strip()
     )
 
-async def _process_chunk(client: OpenAIClient, chunk: str, chunk_index: int, total_chunks: int, temperature: float) -> Optional[Dict[str, Any]]:
+async def _process_chunk(plugin: PluginBase, context: AVCTContext, chunk: str, chunk_index: int, total_chunks: int, temperature: float) -> Optional[Dict[str, Any]]:
     """Process a single chunk and return a chapter if valid."""
     try:
-        response = await client.chat(
+        response = await plugin.chat(
+            context,
             messages=[
                 {"role": "system", "content": 'You are a precise assistant that detects logical chapters in content. Your output must be valid JSON with this exact format:\n{\n    "title": "Chapter title",\n    "start_time": start_time_in_seconds,\n    "end_time": end_time_in_seconds,\n    "summary": "Brief chapter summary"\n}\n\nThe start_time and end_time must be numbers (not strings). Title and summary must be strings.'},
                 {"role": "user", "content": f"Analyze this content and identify a logical chapter break. Return a single chapter object in JSON format:\n\n{chunk}"}
@@ -370,7 +370,7 @@ def _process_untimed_chapters(chapters: List[Dict[str, Any]], config: ChapterCon
     
     return processed
 
-async def detect_chapters(client: OpenAIClient, config: ChapterConfig) -> ChapterResult:
+async def detect_chapters(plugin: PluginBase, context: AVCTContext, config: ChapterConfig) -> ChapterResult:
     """Detect chapters in the transcript using OpenAI."""
     try:
         has_timestamps = _has_timestamps(config.transcript)
@@ -380,7 +380,7 @@ async def detect_chapters(client: OpenAIClient, config: ChapterConfig) -> Chapte
         chapters = []
         for i, chunk in enumerate(chunks):
             logger.info(f"Processing chunk {i+1}/{len(chunks)}")
-            chapter = await _process_chunk(client, chunk, i, len(chunks), config.temperature)
+            chapter = await _process_chunk(plugin, context, chunk, i, len(chunks), config.temperature)
             if chapter:
                 chapters.append(chapter)
 
@@ -554,11 +554,11 @@ class ChapterDetectPlugin(PluginBase):
 
     def __init__(
         self,
-        openai_client=None,
         artifact_manager=None,
-        config: Dict[str, Any] = None
+        config: Dict[str, Any] = None,
+        provider_manager=None
     ):
-        super().__init__(openai_client, artifact_manager, config)
+        super().__init__(artifact_manager=artifact_manager, config=config, provider_manager=provider_manager)
         config = config or {}
         self.cfg = ChapterDetectPluginConfig(
             chunk_size=config.get("chunk_size", 4000),
@@ -582,7 +582,7 @@ class ChapterDetectPlugin(PluginBase):
             logger.info("Starting chapter detection...")
             result = (
                 await create_mock_chapters(config) if self.cfg.mock_mode
-                else await detect_chapters(self.openai_client, config)
+                else await detect_chapters(self, context, config)
             )
 
             # Update context with results
@@ -595,4 +595,4 @@ class ChapterDetectPlugin(PluginBase):
 
         except Exception as e:
             logger.error(f"Chapter detection failed: {str(e)}")
-            raise 
+            raise

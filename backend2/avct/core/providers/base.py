@@ -110,30 +110,59 @@ class ServiceRegistry:
             config = yaml.safe_load(f)
             self._process_config(config)
 
+    def _interpolate_env_vars(self, value: str) -> str:
+        """Interpolate environment variables in string values.
+        
+        Args:
+            value: String value that may contain ${VAR} references
+            
+        Returns:
+            String with environment variables interpolated
+        """
+        import re
+        import os
+        
+        def replace_env_var(match):
+            var_name = match.group(1)
+            return os.getenv(var_name, "")
+            
+        return re.sub(r'\${([^}]+)}', replace_env_var, value)
+
     def _process_config(self, config: Dict):
         """Process and validate provider configurations.
         
         Args:
             config: Provider configuration dictionary
         """
+        # Process providers
         for provider_id, provider_config in config.get("providers", {}).items():
-            capabilities = provider_config.get("capabilities", [])
+            # Interpolate environment variables in api_key
+            if "api_key" in provider_config:
+                provider_config["api_key"] = self._interpolate_env_vars(provider_config["api_key"])
             
-            if "chat" in capabilities:
+            if provider_id == "openai":
                 self.register_chat_provider(provider_id, provider_config)
-            if "transcription" in capabilities:
+                if "embedding" in provider_config.get("capabilities", []):
+                    self.register_embedding(provider_id, provider_config)
+            elif provider_id == "ollama":
+                self.register_chat_provider(provider_id, provider_config)
+            elif provider_id == "whisper":
                 self.register_transcription(provider_id, provider_config)
-            if "embedding" in capabilities:
-                self.register_embedding(provider_id, provider_config)
 
-            # Set defaults if specified
-            if provider_config.get("default", False):
-                if "chat" in capabilities:
-                    self._default_chat_provider = self._chat_providers[provider_id]
-                if "transcription" in capabilities:
-                    self._default_transcription = self._transcription_services[provider_id]
-                if "embedding" in capabilities:
-                    self._default_embedding = self._embedding_services[provider_id]
+        # Process defaults
+        defaults = config.get("defaults", {})
+        if "chat" in defaults:
+            chat_id = defaults["chat"]
+            if chat_id in self._chat_providers:
+                self._default_chat_provider = self._chat_providers[chat_id]
+        if "transcription" in defaults:
+            trans_id = defaults["transcription"]
+            if trans_id in self._transcription_services:
+                self._default_transcription = self._transcription_services[trans_id]
+        if "embedding" in defaults:
+            embed_id = defaults["embedding"]
+            if embed_id in self._embedding_services:
+                self._default_embedding = self._embedding_services[embed_id]
 
     def register_chat_provider(self, provider_id: str, config: Dict):
         """Register a chat completion provider.
@@ -184,11 +213,13 @@ class ServiceRegistry:
         provider_map = {
             "openai": {
                 "chat": "OpenAIChatProvider",
-                "transcription": "WhisperTranscriptionService",
                 "embedding": "OpenAIEmbeddingService"
             },
             "ollama": {
                 "chat": "OllamaChatProvider"
+            },
+            "whisper": {
+                "transcription": "WhisperTranscriptionService"
             }
         }
         

@@ -1,9 +1,19 @@
 """Ollama service provider implementation."""
 
+import asyncio
 from typing import Dict, List, Optional
 import aiohttp
+from aiohttp import ClientError, ClientResponseError
 
 from .base import ChatProvider
+from .errors import (
+    AuthenticationError,
+    RateLimitError,
+    ServiceUnavailableError,
+    InvalidRequestError,
+    ModelNotFoundError
+)
+from .utils import with_retries, RateLimiter
 
 
 class OllamaChatProvider(ChatProvider):
@@ -11,9 +21,18 @@ class OllamaChatProvider(ChatProvider):
     
     def __init__(self, config: Optional[Dict] = None):
         super().__init__(config)
+        config = config or {}
         self.base_url = config.get("base_url", "http://localhost:11434")
         self._models = config.get("models", [])
         
+        # Initialize rate limiter - default to 60 RPM
+        rpm = config.get("rate_limit_rpm", 60)
+        self.rate_limiter = RateLimiter(
+            rate=rpm / 60,  # Convert RPM to RPS
+            capacity=rpm,   # Burst capacity = 1 minute worth
+        )
+        
+    @with_retries()
     async def chat(self, messages: List[Dict], **params) -> Dict:
         """Chat completion using Ollama's API.
         
@@ -25,7 +44,7 @@ class OllamaChatProvider(ChatProvider):
             Dict containing the chat completion response
             
         Raises:
-            ValueError: If required parameters are missing or API call fails
+            Various ProviderError subclasses based on the error type
         """
         model = params.pop("model", self.config.get("default_model", "llama2"))
         
@@ -40,16 +59,39 @@ class OllamaChatProvider(ChatProvider):
             **params
         }
         
+        # Apply rate limiting
+        wait_time = await self.rate_limiter.acquire()
+        if wait_time > 0:
+            await asyncio.sleep(wait_time)
+        
         try:
             async with aiohttp.ClientSession() as session:
                 async with session.post(
                     f"{self.base_url}/api/generate",
                     json=payload
                 ) as response:
+                    if response.status == 404:
+                        raise ModelNotFoundError(
+                            f"Model '{model}' not found",
+                            provider="ollama",
+                            model=model
+                        )
+                        
+                    if response.status == 429:
+                        retry_after = int(response.headers.get("retry-after", 30))
+                        raise RateLimitError(
+                            "Ollama rate limit exceeded",
+                            provider="ollama",
+                            retry_after=retry_after
+                        )
+                        
                     if response.status != 200:
                         error_text = await response.text()
-                        raise ValueError(
-                            f"Ollama API error ({response.status}): {error_text}"
+                        if "invalid request" in error_text.lower():
+                            raise InvalidRequestError(error_text, provider="ollama")
+                        raise ServiceUnavailableError(
+                            f"Ollama API error ({response.status}): {error_text}",
+                            provider="ollama"
                         )
                     
                     result = await response.json()
@@ -63,10 +105,26 @@ class OllamaChatProvider(ChatProvider):
                         }
                     }
                     
-        except aiohttp.ClientError as e:
-            raise ValueError(f"Ollama API request failed: {str(e)}") from e
+        except ClientResponseError as e:
+            if e.status == 404:
+                raise ModelNotFoundError(
+                    f"Model '{model}' not found",
+                    provider="ollama",
+                    model=model
+                )
+            raise ServiceUnavailableError(str(e), provider="ollama") from e
+            
+        except ClientError as e:
+            raise ServiceUnavailableError(
+                f"Ollama API request failed: {str(e)}",
+                provider="ollama"
+            ) from e
+            
         except Exception as e:
-            raise ValueError(f"Ollama chat completion failed: {str(e)}") from e
+            raise ServiceUnavailableError(
+                f"Unexpected error: {str(e)}",
+                provider="ollama"
+            ) from e
 
     def _format_messages(self, messages: List[Dict]) -> str:
         """Format chat messages for Ollama API.

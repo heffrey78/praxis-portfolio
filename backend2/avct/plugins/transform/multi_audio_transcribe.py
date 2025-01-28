@@ -105,11 +105,11 @@ class MultiAudioTranscribePlugin(PluginBase):
 
     def __init__(
         self,
-        openai_client=None,
         artifact_manager=None,
-        config: Dict[str, Any] = None
+        config: Dict[str, Any] = None,
+        provider_manager = None
     ):
-        super().__init__(openai_client, artifact_manager, config)
+        super().__init__(artifact_manager, config, provider_manager=provider_manager)
         config = config or {}
         self.cfg = MultiAudioTranscribePluginConfig(
             model_name=config.get("model_name", "base")

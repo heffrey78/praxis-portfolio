@@ -5,7 +5,6 @@ import logging
 import asyncio
 from avct.plugins.plugin_base import PluginBase
 from avct.core.context import AVCTContext
-from avct.core.openai_client import OpenAIClient
 import time
 
 logger = logging.getLogger(__name__)
@@ -84,7 +83,7 @@ class ContentQAGenerator(Protocol):
     async def generate_qa(self, config: QAConfig) -> QAResult: ...
 
 # Pure functions for QA generation
-async def generate_qa_for_text(client: OpenAIClient, text: str, title: Optional[str] = None) -> List[Question]:
+async def generate_qa_for_text(plugin: PluginBase, context: AVCTContext, text: str, title: Optional[str] = None) -> List[Question]:
     """Generate Q&A pairs for a text segment."""
     if not text:
         return []
@@ -125,7 +124,8 @@ For free-response questions:
 }}"""
 
     try:
-        response = await client.chat(
+        response = await plugin.chat(
+            context,
             messages=[
                 {"role": "system", "content": "You are a precise and knowledgeable assistant specializing in generating educational questions. Return your response as a JSON array of questions."},
                 {"role": "user", "content": prompt}
@@ -181,18 +181,18 @@ async def create_mock_qa(config: QAConfig) -> QAResult:
     """Create mock Q&A data for testing."""
     questions = [
         MultipleChoiceQuestion(
+            type="MULTIPLE_CHOICE",
             question="What is the main topic of this mock content?",
             options=[
-                Option("Mock Topic A", True),
-                Option("Mock Topic B", False),
-                Option("Mock Topic C", False)
-            ],
-            explanation="This is a mock explanation for the correct answer."
+                Option("Mock Topic A", True, "This is the correct answer"),
+                Option("Mock Topic B", False, "This is incorrect"),
+                Option("Mock Topic C", False, "This is incorrect")
+            ]
         ),
         FreeResponseQuestion(
+            type="FREE_RESPONSE",
             question="Explain the significance of this mock content.",
-            answer="This is a mock model answer explaining the significance.",
-            key_points=["Mock point 1", "Mock point 2"]
+            expected_answer="This is a mock model answer explaining the significance."
         )
     ]
     
@@ -203,9 +203,9 @@ async def create_mock_qa(config: QAConfig) -> QAResult:
         "difficulty": "medium"
     }
     
-    return QAResult(questions=questions, metadata=metadata)
+    return QAResult(qa_pairs=questions, metadata=metadata)
 
-async def process_content(client: OpenAIClient, config: QAConfig, existing_qa: List[Question]) -> QAResult:
+async def process_content(plugin: PluginBase, context: AVCTContext, config: QAConfig, existing_qa: List[Question]) -> QAResult:
     """Process content to generate Q&A pairs."""
     if config.chapters:
         # Process each chapter in parallel
@@ -216,7 +216,7 @@ async def process_content(client: OpenAIClient, config: QAConfig, existing_qa: L
             if any(qa.chapter_title == chapter_title for qa in existing_qa):
                 continue
             
-            tasks.append(generate_qa_for_text(client, chapter['text'], chapter_title))
+            tasks.append(generate_qa_for_text(plugin, context, chapter['text'], chapter_title))
         
         if not tasks:
             return QAResult(qa_pairs=[])
@@ -228,7 +228,7 @@ async def process_content(client: OpenAIClient, config: QAConfig, existing_qa: L
         return QAResult(qa_pairs=questions)
     else:
         # Process the entire transcript as one unit
-        questions = await generate_qa_for_text(client, config.transcript)
+        questions = await generate_qa_for_text(plugin, context, config.transcript)
         return QAResult(qa_pairs=questions)
 
 def update_context(result: QAResult) -> Dict[str, Any]:
@@ -301,11 +301,11 @@ class ContentQAPlugin(PluginBase):
 
     def __init__(
         self,
-        openai_client=None,
         artifact_manager=None,
-        config: Dict[str, Any] = None
+        config: Dict[str, Any] = None,
+        provider_manager=None
     ):
-        super().__init__(openai_client, artifact_manager, config)
+        super().__init__(artifact_manager=artifact_manager, config=config, provider_manager=provider_manager)
         config = config or {}
         self.cfg = ContentQAPluginConfig(
             temperature=config.get("temperature", 0.3),
@@ -331,7 +331,7 @@ class ContentQAPlugin(PluginBase):
             logger.info("Starting Q&A generation...")
             result = (
                 await create_mock_qa(config) if self.cfg.mock_mode
-                else await process_content(self.openai_client, config, [])
+                else await process_content(self, context, config, [])
             )
             
             # Update context with results
@@ -372,23 +372,3 @@ class ContentQAPlugin(PluginBase):
         except Exception as e:
             logger.error(f"Q&A generation failed: {str(e)}")
             raise
-
-async def generate_qa_pairs(client: OpenAIClient, transcript: str) -> List[Dict[str, str]]:
-    """Generate Q&A pairs from the transcript."""
-    try:
-        response = await client.chat(
-            messages=[
-                {"role": "system", "content": "You are a skilled content analyzer. Generate insightful Q&A pairs from the content."},
-                {"role": "user", "content": f"Please generate 3-5 Q&A pairs from this transcript. Return them in a JSON array format:\n\n{transcript}"}
-            ],
-            temperature=0.3,
-            response_format={"type": "json_object"}
-        )
-        
-        if not response or "content" not in response:
-            return []
-            
-        return json.loads(response["content"])["qa_pairs"]
-    except Exception as e:
-        logging.error(f"Failed to generate Q&A pairs: {e}")
-        return []
