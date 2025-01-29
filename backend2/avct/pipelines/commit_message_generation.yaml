@@ -1,0 +1,14 @@
+id: "commit_message_generation"
+description: "Pipeline for generating commit messages based on git diffs."
+steps:
+  - name: Retrieve Git Diff
+    plugin: git_diff_handling
+    outputs:
+      - git_diff
+
+  - name: Generate Commit Message
+    plugin: commit_message_generation
+    inputs:
+      - git_diff
+    outputs:
+      - commit_message

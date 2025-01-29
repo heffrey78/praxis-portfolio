@@ -10,7 +10,7 @@ class OpenAIClient:
         self.client = OpenAI(api_key=api_key)
         self.async_client = AsyncOpenAI(api_key=api_key)
         
-    async def chat(self, messages: List[Dict[str, str]], model: str = "gpt-4", temperature: float = 0.7, response_format: Dict[str, str] = None) -> Dict[str, Any]:
+    async def chat(self, messages: List[Dict[str, str]], model: str = "gpt-4o", temperature: float = 0.7, response_format: Dict[str, str] = None) -> Dict[str, Any]:
         """Send a chat request to OpenAI API."""
         if not self.api_key:
             raise ValueError("OpenAI API key not provided")
