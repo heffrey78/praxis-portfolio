@@ -10,7 +10,7 @@ logger = logging.getLogger(__name__)
 # Domain types
 @dataclass(frozen=True)
 class LoadConfig:
-    transcript_path: str
+    file_path: str
     output_dir: str
 
 async def create_mock_transcript(config: LoadConfig) -> str:
@@ -21,11 +21,11 @@ async def create_mock_transcript(config: LoadConfig) -> str:
 
 def load_transcript_file(config: LoadConfig) -> str:
     """Load transcript file and return text."""
-    if not os.path.exists(config.transcript_path):
-        raise FileNotFoundError(f"Transcript file not found: {config.transcript_path}")
+    if not os.path.exists(config.file_path):
+        raise FileNotFoundError(f"Transcript file not found: {config.file_path}")
         
     try:
-        with open(config.transcript_path, 'r') as f:
+        with open(config.file_path, 'r') as f:
             lines = [line.rstrip() for line in f if line.rstrip()]
         return "\n".join(lines)
             
@@ -48,7 +48,7 @@ class LoadTranscriptPlugin(PluginBase):
     """Plugin for loading transcript files.
     
     Requirements:
-        - transcript_path: Path to the transcript file to load
+        - file_path: Path to the transcript file to load
         
     Outputs:
         - transcript: Full text of the transcript
@@ -58,16 +58,16 @@ class LoadTranscriptPlugin(PluginBase):
         - mock_mode: If True, returns mock transcript instead of loading file (default: False)
     """
     
-    requirements = ["transcript_path"]
+    requirements = ["file_path"]
     outputs = ["transcript", "transcript_path"]
     
     # Data types for dynamic pipeline generation
-    INPUT_TYPES = {"transcript_file"}
+    INPUT_TYPES = {"file_path"}
     OUTPUT_TYPES = {"transcript"}
     
     # Type descriptions
     TYPE_DESCRIPTIONS = {
-        "transcript_file": "Transcript file to load",
+        "file_path": "Transcript file to load",
         "transcript": "Full text transcript"
     }
 
@@ -87,12 +87,12 @@ class LoadTranscriptPlugin(PluginBase):
         self.validate_requirements(context)
 
         config = LoadConfig(
-            transcript_path=context["transcript_path"],
+            file_path=context["file_path"],
             output_dir=context.artifacts_dir
         )
 
         try:
-            logger.info(f"Loading transcript from {config.transcript_path}...")
+            logger.info(f"Loading transcript from {config.file_path}...")
             transcript = (
                 await create_mock_transcript(config) if self.cfg.mock_mode
                 else load_transcript_file(config)
