@@ -1,109 +1,67 @@
 import { useState, useEffect } from 'react';
 import { ArrowBack as ArrowBackIcon } from '@mui/icons-material';
 import { motion } from 'framer-motion';
-import type { QuizQuestion } from '../../types/quiz';
-import { getApiUrl } from '../../utils/env';
+import type { QuizQuestion as QuizQuestionType } from '../../types/quiz';
+import { MultipleChoiceQuestion } from './MultipleChoiceQuestion';
+import { FreeResponseQuestion } from './FreeResponseQuestion';
 
 interface QuizQuestionProps {
-  question: QuizQuestion;
-  onAnswer: (answer: string, isFirstAttempt?: boolean) => void;
-  handleAnswer: (answer: string, isCorrect: boolean, isFirstAttempt?: boolean) => void;
-  isAnswered: boolean;
-  selectedAnswer?: string;
-  isCorrect: boolean;
+  question: QuizQuestionType;
+  onAnswer: (answer: string, isCorrect: boolean, isFirstAttempt: boolean) => void;
   onBack: () => void;
+  onNext?: () => void;
+  onPrevious?: () => void;
   currentQuestion: number;
   totalQuestions: number;
-  chapterProgress: {
-    completedQuestions: number;
-    correctAnswers: number;
-    totalQuestions: number;
-    score: number;
-  };
+  isLastQuestion: boolean;
+  chapterProgress: { completedQuestions: number; correctAnswers: number; totalQuestions: number } | null;
 }
 
 export function QuizQuestion({ 
-  question, 
-  onAnswer, 
-  handleAnswer,
-  isAnswered,
-  selectedAnswer,
-  isCorrect,
+  question,
+  onAnswer,
   onBack,
+  onNext,
+  onPrevious,
   currentQuestion,
   totalQuestions,
+  isLastQuestion,
   chapterProgress
 }: QuizQuestionProps) {
-  const [answer, setAnswer] = useState('');
-  const [shake, setShake] = useState(false);
-  const [isFirstAttempt, setIsFirstAttempt] = useState(true);
-  const [incorrectAttempts, setIncorrectAttempts] = useState<string[]>([]);
-  const [isEvaluating, setIsEvaluating] = useState(false);
-  const [evaluationError, setEvaluationError] = useState<string | null>(null);
-  const [evaluation, setEvaluation] = useState<{
-    score: number;
-    feedback: string;
-    is_correct: boolean;
-  } | null>(null);
-  
+  const [selectedAnswer, setSelectedAnswer] = useState<string | null>(null);
+  const [isAnswered, setIsAnswered] = useState(false);
+  const [isCorrect, setIsCorrect] = useState(false);
+
+  // Reset state when question changes
   useEffect(() => {
-    if (isAnswered === false && selectedAnswer) {
-      setShake(true);
-      const timer = setTimeout(() => setShake(false), 500);
-      return () => clearTimeout(timer);
-    }
-  }, [isAnswered, selectedAnswer]);
+    setSelectedAnswer(null);
+    setIsAnswered(false);
+    setIsCorrect(false);
+  }, [question.question]); // Reset when question text changes
 
-  const handleSubmit = async (selectedAnswer: string) => {
-    if (isAnswered && !evaluationError) return;
-    
-    setEvaluationError(null);
-    
-    if (question.type === 'MULTIPLE_CHOICE' && question.options) {
-      const isCorrectAnswer = question.options.find(opt => opt.answer === selectedAnswer)?.isCorrect;
-      
-      if (!isCorrectAnswer) {
-        setIncorrectAttempts(prev => [...prev, selectedAnswer]);
-        setIsFirstAttempt(false);
-        setShake(true);
-        setTimeout(() => setShake(false), 500);
-        return;
-      }
-      onAnswer(selectedAnswer, isFirstAttempt);
-    } else {
-      // For free response questions, evaluate using the LLM
-      setIsEvaluating(true);
-      try {
-        const response = await fetch(`${getApiUrl()}/api/evaluate-answer`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            question: question.question,
-            user_answer: selectedAnswer,
-            expected_answer: question.expectedAnswer,
-          }),
-        });
+  const handleMultipleChoiceAnswer = (answer: string, isFirstAttempt: boolean) => {
+    const isCorrectAnswer = question.options?.find(opt => opt.answer === answer)?.isCorrect ?? false;
+    handleAnswer(answer, isCorrectAnswer, isFirstAttempt);
+  };
 
-        if (!response.ok) {
-          const error = await response.json();
-          throw new Error(error.error || 'Failed to evaluate answer');
-        }
+  const handleFreeResponseAnswer = (answer: string, isCorrect: boolean, isFirstAttempt: boolean) => {
+    handleAnswer(answer, isCorrect, isFirstAttempt);
+  };
 
-        const result = await response.json();
-        setEvaluation(result);
-        
-        // Consider score >= 65 as correct
-        const isCorrectAnswer = result.score >= 65;
-        handleAnswer(selectedAnswer, isCorrectAnswer, isFirstAttempt);
-      } catch (error) {
-        console.error('Error evaluating answer:', error);
-        setEvaluationError(error instanceof Error ? error.message : 'Failed to evaluate answer');
-      } finally {
-        setIsEvaluating(false);
-      }
-    }
+  const handleAnswer = (answer: string, isCorrect: boolean, isFirstAttempt: boolean) => {
+    setSelectedAnswer(answer);
+    setIsAnswered(true);
+    setIsCorrect(isCorrect);
+    onAnswer(answer, isCorrect, isFirstAttempt);
+  };
+
+  const handleBack = () => {
+    console.log('QuizQuestion: handleBack called');
+    // Reset local state before going back
+    setSelectedAnswer(null);
+    setIsAnswered(false);
+    setIsCorrect(false);
+    onBack();
   };
 
   return (
@@ -111,137 +69,77 @@ export function QuizQuestion({
       {/* Navigation and Title */}
       <div className="flex items-center justify-between mb-8">
         <motion.button
-          onClick={onBack}
+          onClick={handleBack}
           className="inline-flex items-center text-gray-600 hover:text-gray-900 transition-colors text-sm group"
           whileHover={{ scale: 1.05 }}
           whileTap={{ scale: 0.95 }}
         >
-          <ArrowBackIcon className="w-4 h-4 mr-1 group-hover:-translate-x-1 transition-transform" />
+          <ArrowBackIcon className="mr-1 text-base" />
           Back to chapters
         </motion.button>
-        <h2 className="text-lg font-medium text-gray-900">
-          {question.chapter_title}
-        </h2>
+
+        <div className="text-sm text-gray-600">
+          Question {currentQuestion} of {totalQuestions}
+        </div>
       </div>
 
       {/* Question Content */}
-      <div className="bg-white rounded-lg shadow-sm p-6">
-        <motion.h3 
-          className="text-2xl font-bold text-gray-900 mb-10"
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5 }}
-        >
-          {question.question}
-        </motion.h3>
+      <div className="mb-8">
+        <h1 className="text-2xl font-semibold mb-6">{question.question}</h1>
 
-        {question.type === 'MULTIPLE_CHOICE' && question.options && (
-          <div className="grid gap-3">
-            {question.options.map((option, index) => {
-              const isSelected = selectedAnswer === option.answer;
-              const wasIncorrect = incorrectAttempts.includes(option.answer);
-              const baseClasses = "relative w-full text-left px-6 py-4 rounded-xl border-2 transition-all duration-200 font-medium";
-              const stateClasses = isAnswered
-                ? option.isCorrect
-                  ? "bg-green-50 border-green-500 text-green-700 hover:bg-green-50"
-                  : isSelected
-                    ? "bg-red-50 border-red-500 text-red-700 hover:bg-red-50"
-                    : "border-gray-200 hover:border-gray-300"
-                : wasIncorrect
-                  ? "bg-red-50 border-red-500 text-red-700 opacity-50 cursor-not-allowed"
-                  : isSelected && shake
-                    ? "animate-shake border-blue-500 bg-blue-50"
-                    : isSelected
-                      ? "border-blue-500 bg-blue-50 text-blue-700"
-                      : "border-gray-200 hover:border-blue-200 hover:bg-blue-50 hover:text-blue-600";
-
-              return (
-                <button
-                  key={index}
-                  onClick={() => handleSubmit(option.answer)}
-                  disabled={isAnswered || wasIncorrect}
-                  className={`${baseClasses} ${stateClasses} ${
-                    isAnswered || wasIncorrect ? 'cursor-default' : 'cursor-pointer transform hover:scale-[1.02] active:scale-[0.98]'
-                  }`}
-                >
-                  <div className="flex items-center">
-                    <span className="flex-shrink-0 w-8 h-8 flex items-center justify-center rounded-lg bg-gray-100 text-gray-600 mr-4 font-semibold">
-                      {String.fromCharCode(65 + index)}
-                    </span>
-                    <span className="flex-grow">
-                      {option.answer}
-                    </span>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        )}
-
-        {question.type === 'FREE_RESPONSE' && (
-          <div className="space-y-6">
-            <textarea
-              value={answer}
-              onChange={(e) => setAnswer(e.target.value)}
-              disabled={isAnswered && !evaluationError}
-              placeholder="Type your answer here..."
-              className="w-full h-32 p-4 border-2 border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 disabled:bg-gray-50 disabled:text-gray-500 text-lg"
-            />
-            {(!isAnswered || evaluationError) && (
-              <button
-                onClick={() => handleSubmit(answer)}
-                disabled={(!answer.trim() && !evaluationError) || isEvaluating}
-                className="w-full px-6 py-3 text-lg font-semibold text-white bg-blue-500 rounded-xl hover:bg-blue-600 disabled:bg-gray-300 disabled:cursor-not-allowed transition-all duration-200 transform hover:scale-[1.02] active:scale-[0.98]"
-              >
-                {isEvaluating ? 'Evaluating...' : evaluationError ? 'Try Again' : 'Check Answer'}
-              </button>
-            )}
-          </div>
-        )}
-
-        {(isAnswered || evaluationError) && (
-          <div className={`mt-8 p-6 rounded-xl border-2 ${
-            evaluationError 
-              ? 'bg-yellow-50 border-yellow-500 text-yellow-700'
-              : isCorrect 
-                ? 'bg-green-50 border-green-500 text-green-700' 
-                : 'bg-red-50 border-red-500 text-red-700'
-          }`}>
-            <div className="font-semibold text-lg">
-              {evaluationError ? (
-                <>
-                  ⚠️ {evaluationError}
-                  <p className="mt-2 text-base font-normal">
-                    Please try submitting your answer again.
-                  </p>
-                </>
-              ) : (
-                <>
-                  {isCorrect ? '🎉 Correct!' : '❌ Incorrect.'} 
-                  {question.type === 'MULTIPLE_CHOICE' && question.options && isCorrect && (
-                    <p className="mt-2 text-base font-normal text-gray-600">
-                      {question.options.find(opt => opt.isCorrect)?.explanation}
-                    </p>
-                  )}
-                  {question.type === 'FREE_RESPONSE' && evaluation && (
-                    <div className="mt-4 space-y-2">
-                      <div className="flex items-center gap-2">
-                        <span className="text-base font-normal">Score:</span>
-                        <span className="px-2 py-1 bg-white bg-opacity-50 rounded-md">
-                          {evaluation.score}%
-                        </span>
-                      </div>
-                      <p className="text-base font-normal text-gray-600">
-                        {evaluation.feedback}
-                      </p>
-                    </div>
-                  )}
-                </>
-              )}
-            </div>
-          </div>
+        {question.type === 'MULTIPLE_CHOICE' ? (
+          <MultipleChoiceQuestion
+            question={question}
+            selectedAnswer={selectedAnswer}
+            isAnswered={isAnswered}
+            isCorrect={isCorrect}
+            onAnswer={handleMultipleChoiceAnswer}
+          />
+        ) : (
+          <FreeResponseQuestion
+            question={question}
+            isAnswered={isAnswered}
+            onAnswer={handleFreeResponseAnswer}
+            isLastQuestion={isLastQuestion}
+            currentQuestion={currentQuestion}
+            totalQuestions={totalQuestions}
+            onBack={onBack}
+            onNext={onNext}
+            onPrevious={onPrevious}
+            chapterProgress={chapterProgress}
+          />
         )}
       </div>
+
+      {/* Navigation Buttons */}
+      <div className="flex justify-between mt-8">
+        {onPrevious && (
+          <button
+            onClick={onPrevious}
+            className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50"
+          >
+            Previous
+          </button>
+        )}
+        {isAnswered && isCorrect && (
+          <button
+            onClick={onNext || onBack}
+            className="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-md hover:bg-blue-700 ml-auto"
+          >
+            {isLastQuestion ? 'Finished - Back to chapters' : 'Next'}
+          </button>
+        )}
+      </div>
+
+      {/* Progress */}
+      {chapterProgress && (
+        <div className="mt-8 text-sm text-gray-600">
+          <div>Completed: {chapterProgress.completedQuestions} of {chapterProgress.totalQuestions}</div>
+          {chapterProgress.completedQuestions > 0 && (
+            <div>Correct: {chapterProgress.correctAnswers} ({Math.round((chapterProgress.correctAnswers / chapterProgress.completedQuestions) * 100)}%)</div>
+          )}
+        </div>
+      )}
     </div>
   );
 } 

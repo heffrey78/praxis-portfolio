@@ -12,7 +12,8 @@ const Chapters = lazy(() => import('./pages/result/Chapters'));
 const Transcript = lazy(() => import('./pages/result/Transcript'));
 const Downloads = lazy(() => import('./pages/result/Downloads'));
 const Chat = lazy(() => import('./pages/result/Chat'));
-const Quiz = lazy(() => import('./pages/result/Quiz'));
+const QuizChapterList = lazy(() => import('./pages/result/QuizChapterList'));
+const QuizQuestion = lazy(() => import('./pages/result/QuizQuestion'));
 
 export const router = createBrowserRouter([
   {
@@ -62,7 +63,16 @@ export const router = createBrowserRouter([
           },
           {
             path: 'quiz',
-            element: <Quiz />,
+            children: [
+              {
+                path: '',
+                element: <QuizChapterList />,
+              },
+              {
+                path: 'chapters/:chapterTitle/questions/:questionIndex',
+                element: <QuizQuestion key={window.location.pathname} />,
+              }
+            ],
           },
         ],
       },

@@ -1,24 +1,42 @@
-import { Paper, Typography, LinearProgress, Box } from '@mui/material';
-import { CheckCircle as CheckCircleIcon, PlayArrow as PlayArrowIcon } from '@mui/icons-material';
+import { motion } from 'framer-motion';
+import { cva } from 'class-variance-authority';
+import { cn } from '../../utils/cn';
 import type { ChapterProgress } from '../../types/quiz';
-import { useQuiz } from '../../hooks/useQuiz';
+import { calculateChapterStats } from '../../store/quiz/quiz.store';
+
+const chapterCardVariants = cva(
+  'relative p-8 rounded-2xl border transition-all duration-300 shadow-sm hover:shadow-xl',
+  {
+    variants: {
+      state: {
+        default: 'border-gray-100 hover:border-blue-100 bg-white hover:bg-blue-50/50',
+        completed: 'border-green-100 hover:border-green-200 bg-green-50/50',
+        inProgress: 'border-blue-100 hover:border-blue-200 bg-blue-50/50'
+      }
+    },
+    defaultVariants: {
+      state: 'default'
+    }
+  }
+);
 
 interface ChapterListProps {
-  chapters: { title: string; questionCount: number }[];
+  chapters: { 
+    title: string; 
+    summary: string;
+    questionCount: number;
+  }[];
   progress: Record<string, ChapterProgress>;
   onChapterSelect: (chapter: string) => void;
-  onReset: (chapter: string) => void;
+  onReset: () => void;
 }
 
 export function ChapterList({ chapters, progress, onChapterSelect, onReset }: ChapterListProps) {
-  const { resetChapterProgress } = useQuiz();
-
-  const handleChapterClick = async (chapterTitle: string, questionCount: number) => {
+  const handleChapterClick = async (chapterTitle: string) => {
     const chapterProg = progress[chapterTitle];
     if (chapterProg) {
-      const completedQuestions = Math.min(chapterProg.completedQuestions, questionCount);
-      const isComplete = completedQuestions === questionCount;
-
+      const stats = calculateChapterStats(chapterProg);
+      const isComplete = stats.completedQuestions === stats.totalQuestions;
       if (isComplete) {
         const confirmed = confirm(
           `You have already completed "${chapterTitle}". Do you want to retake it? This will reset your progress for this chapter.`
@@ -26,127 +44,101 @@ export function ChapterList({ chapters, progress, onChapterSelect, onReset }: Ch
         if (!confirmed) {
           return;
         }
-        onReset(chapterTitle);
+        onReset();
       }
     }
 
     onChapterSelect(chapterTitle);
   };
 
+  const getChapterState = (chapterTitle: string) => {
+    const chapterProg = progress[chapterTitle];
+    if (!chapterProg) return 'default';
+    
+    const stats = calculateChapterStats(chapterProg);
+    return stats.completedQuestions === stats.totalQuestions
+      ? 'completed'
+      : stats.completedQuestions > 0
+        ? 'inProgress'
+        : 'default';
+  };
+
   return (
-    <div className="max-w-2xl mx-auto p-4">
-      {/* <div className="mb-8 overflow-x-auto">
-        <table className="min-w-full text-sm border-collapse border border-gray-300">
-          <thead>
-            <tr className="bg-gray-100">
-              <th className="border border-gray-300 px-4 py-2">Chapter</th>
-              <th className="border border-gray-300 px-4 py-2">Completed Questions</th>
-              <th className="border border-gray-300 px-4 py-2">Correct Answers</th>
-              <th className="border border-gray-300 px-4 py-2">Total Questions</th>
-              <th className="border border-gray-300 px-4 py-2">Score %</th>
-            </tr>
-          </thead>
-          <tbody>
-            {chapters.map((chapter) => {
-              const chapterProgress = progress[chapter.title] || {
-                completedQuestions: 0,
-                correctAnswers: 0,
-                totalQuestions: chapter.questionCount
-              };
-              
-              const completedQuestions = Math.min(chapterProgress.completedQuestions, chapter.questionCount);
-              const scorePercent = completedQuestions > 0
-                ? (chapterProgress.correctAnswers / completedQuestions) * 100
-                : 0;
-                
-              return (
-                <tr key={chapter.title}>
-                  <td className="border border-gray-300 px-4 py-2">{chapter.title}</td>
-                  <td className="border border-gray-300 px-4 py-2">{completedQuestions}</td>
-                  <td className="border border-gray-300 px-4 py-2">{chapterProgress.correctAnswers}</td>
-                  <td className="border border-gray-300 px-4 py-2">{chapter.questionCount}</td>
-                  <td className="border border-gray-300 px-4 py-2">{scorePercent.toFixed(0)}%</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div> */}
-
-      <Typography variant="h4" component="h1" className="mb-6 text-center">
-        Quiz Chapters
-      </Typography>
-      
-      <div className="grid gap-4">
-        {chapters.map((chapter) => {
-          const chapterProgress = progress[chapter.title] || {
-            completedQuestions: 0,
-            correctAnswers: 0,
-            totalQuestions: chapter.questionCount
-          };
-          
-          const completedQuestions = Math.min(chapterProgress.completedQuestions, chapter.questionCount);
-          
-          const completionPercent = (completedQuestions / chapter.questionCount) * 100;
-          const scorePercent = completedQuestions > 0
-            ? (chapterProgress.correctAnswers / completedQuestions) * 100
-            : 0;
-          const isComplete = completionPercent === 100;
+    <div className="min-h-screen bg-gray-50/50">
+      <div className="max-w-4xl mx-auto px-6 py-12">
+        <h1 className="text-4xl font-bold mb-3 text-gray-900">Quiz Chapters</h1>
+        <p className="text-lg text-gray-600 mb-8">Select a chapter to begin your journey</p>
+        
+        <div className="space-y-6">
+          {chapters.map((chapter) => {
+            const state = getChapterState(chapter.title);
+            const chapterProg = progress[chapter.title] || {
+              firstAttempts: {},
+              completedQuestions: {},
+              totalQuestions: chapter.questionCount
+            };
+            const stats = calculateChapterStats(chapterProg);
             
-          return (
-            <Paper
-              key={chapter.title}
-              className="transition-all duration-200 hover:shadow-md cursor-pointer"
-              onClick={() => handleChapterClick(chapter.title, chapter.questionCount)}
-            >
-              <Box className="p-4">
-                <div className="flex items-center justify-between mb-2">
-                  <Typography variant="h6" component="h2" className="font-medium">
-                    {chapter.title}
-                  </Typography>
-                  {isComplete ? (
-                    <CheckCircleIcon className="text-green-500" />
-                  ) : (
-                    <PlayArrowIcon className="text-blue-500" />
-                  )}
+            return (
+              <motion.button
+                key={chapter.title}
+                onClick={() => handleChapterClick(chapter.title)}
+                className={cn(chapterCardVariants({ state }), 'w-full text-left')}
+                whileHover={{ scale: 1.01, translateY: -2 }}
+                whileTap={{ scale: 0.99 }}
+                data-testid={`chapter-card-${chapter.title}`}
+              >
+                <div className="flex flex-col h-full">
+                  <div className="flex items-center justify-between mb-1">
+                    <h2 className="text-2xl font-bold text-gray-900">{chapter.title}</h2>
+                    {state === 'completed' && (
+                      <span className="px-3 py-1 text-sm font-medium text-green-700 bg-green-100 rounded-full">
+                        Completed
+                      </span>
+                    )}
+                  </div>
+                  
+                  <p className="text-base text-gray-600 mb-6 line-clamp-2">
+                    {chapter.summary}
+                  </p>
+                  
+                  <div className="mt-auto">
+                    <div className="flex items-center gap-3 mb-2">
+                      <div className="flex-1 bg-gray-200 rounded-full h-2">
+                        <div 
+                          className={cn(
+                            "h-2 rounded-full transition-all duration-300",
+                            state === 'completed' ? 'bg-green-500' : 'bg-blue-500'
+                          )}
+                          style={{ width: `${(stats.completedQuestions / chapter.questionCount) * 100}%` }}
+                        />
+                      </div>
+                      <span className="text-sm font-medium text-gray-700 whitespace-nowrap">
+                        {stats.completedQuestions} / {chapter.questionCount}
+                      </span>
+                    </div>
+                    
+                    <p className="text-sm text-gray-500">
+                      {state === 'completed' 
+                        ? 'All questions completed'
+                        : state === 'inProgress'
+                        ? 'Continue where you left off'
+                        : 'Start this chapter'}
+                    </p>
+                  </div>
                 </div>
-                
-                <div className="mb-2">
-                  <LinearProgress
-                    variant="determinate"
-                    value={scorePercent}
-                    className="h-2 rounded-full"
-                    sx={{
-                      backgroundColor: 'rgb(229 231 235)',
-                      '& .MuiLinearProgress-bar': {
-                        backgroundColor: scorePercent >= 75 ? '#22c55e' : '#3b82f6'
-                      }
-                    }}
-                  />
-                </div>
-                
-                <div className="flex justify-between text-sm text-gray-600">
-                  <span>
-                    Progress: {completedQuestions} of {chapter.questionCount} questions
-                  </span>
-                  {completedQuestions > 0 && (
-                    <span>
-                      {scorePercent.toFixed(0)}% correct
-                    </span>
-                  )}
-                </div>
-              </Box>
-            </Paper>
-          );
-        })}
-      </div>
+              </motion.button>
+            );
+          })}
+        </div>
 
-      <button 
-        onClick={() => onReset(chapters[0].title)}
-        className="mt-8 text-center w-full text-gray-500 text-sm hover:text-gray-700 transition-colors"
-      >
-        Reset Quiz Progress
-      </button>
+        <button 
+          onClick={onReset}
+          className="mt-8 text-center w-full text-gray-500 text-sm hover:text-gray-700 transition-colors"
+        >
+          Reset All Progress
+        </button>
+      </div>
     </div>
   );
 } 

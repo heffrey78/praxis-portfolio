@@ -1,15 +1,8 @@
-import { useOutletContext, useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import ChatContainer from '../../components/chat/ChatContainer';
-import type { ProcessedContent, Result } from '../../types/result';
 
-interface ResultContext {
-  result: Result;
-  processedContent: ProcessedContent;
-  getDownloadLink: (path: string) => string;
-}
 
 export default function Chat() {
-  const { processedContent } = useOutletContext<ResultContext>();
   const { id } = useParams();
   const navigate = useNavigate();
 
