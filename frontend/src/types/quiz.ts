@@ -1,3 +1,4 @@
+// Core domain types
 export interface QuizQuestion {
   type: 'MULTIPLE_CHOICE' | 'FREE_RESPONSE';
   question: string;
@@ -11,77 +12,107 @@ export interface QuizQuestion {
   expectedAnswer?: string;
 }
 
+// Progress tracking - only store essential data
 export interface ChapterProgress {
-  chapterTitle: string;
+  firstAttempts: Record<number, boolean>;
+  completedQuestions: Record<number, boolean>;
   totalQuestions: number;
-  completedQuestions: number;
-  correctAnswers: number;
-  lastAttempted?: Date;
-  isReset?: boolean;
-  currentQuestionIndex?: number;
-  lastQuestionCompleted?: boolean;
+  lastAttemptedQuestion: number;
 }
 
 export interface QuizProgress {
+  chapters: Record<string, ChapterProgress>;
   currentStreak: number;
   longestStreak: number;
-  totalAnswered: number;
-  totalCorrect: number;
-  chapterProgress: Record<string, ChapterProgress>;
-  lastQuestionTime?: Date;
 }
 
-export interface Achievement {
-  id: string;
-  title: string;
-  description: string;
-  icon: string;
-  earned: boolean;
-  earnedAt?: Date;
+// Navigation state
+export interface QuizNavigation {
+  currentChapter: string | null;
+  currentQuestionIndex: number;
 }
 
+// UI state
+export interface QuizUI {
+  showFeedback: boolean;
+  feedbackType: 'correct' | 'incorrect' | null;
+  isLoading: boolean;
+  error: string | null;
+}
+
+// Complete quiz state (without actions)
 export interface QuizState {
-  currentQuestion?: QuizQuestion;
-  progress: QuizProgress;
-  achievements: Achievement[];
-  selectedChapter?: string;
+  navigation: {
+    currentChapter: string | null;
+    currentQuestionIndex: number;
+  };
+  progress: {
+    chapters: Record<string, ChapterProgress>;
+    currentStreak: number;
+    longestStreak: number;
+  };
+  ui: QuizUI;
 }
 
-// Props interfaces
+// Component Props
 export interface ChapterListProps {
-  chapters: { title: string; questionCount: number }[];
+  chapters: Array<{
+    title: string;
+    questionCount: number;
+  }>;
   progress: Record<string, ChapterProgress>;
   onChapterSelect: (chapter: string) => void;
-  onReset: () => void;
+  onReset: (chapter: string) => void;
+}
+
+export interface QuizProgressProps {
+  current: number;
+  total: number;
+  streak: number;
+  correctAnswers: number;
+  totalAnswered: number;
 }
 
 export interface QuizQuestionProps {
   question: QuizQuestion;
   onAnswer: (answer: string) => void;
-  handleAnswer: (answer: string, isCorrect: boolean) => void;
-  isAnswered?: boolean;
+  isAnswered: boolean;
   selectedAnswer?: string;
-  isCorrect?: boolean;
+  isCorrect: boolean;
   onBack: () => void;
   currentQuestion: number;
   totalQuestions: number;
-  chapterScore: number;
+  chapterProgress: ChapterProgress;
 }
 
-export interface QuizFeedbackProps {
-  isCorrect: boolean;
-  explanation: string;
-  onContinue: () => void;
+// Store types (for Zustand)
+export interface QuizActions {
+  selectChapter: (chapter: string) => void;
+  clearChapterSelection: () => void;
+  goToNextQuestion: (totalQuestions: number) => void;
+  goToPreviousQuestion: () => void;
+  updateChapterProgress: (chapter: string, questionIndex: number, isCorrect: boolean) => void;
+  updateStreak: (isCorrect: boolean) => void;
+  resetProgress: () => void;
 }
 
-export interface QuizProgressBarProps {
-  current: number;
-  total: number;
-  streak: number;
-  chapterProgress?: {
-    completedQuestions: number;
-    correctAnswers: number;
-    totalQuestions: number;
-    score: number;
-  };
+// Helper types for calculating derived values
+export interface ChapterStats {
+  completedQuestions: number;
+  correctAnswers: number;
+  totalQuestions: number;
+  score: number;
+}
+
+export interface QuizStore extends QuizState {
+  selectChapter: (chapter: string) => void;
+  clearChapterSelection: () => void;
+  goToNextQuestion: (totalQuestions: number) => void;
+  goToPreviousQuestion: () => void;
+  updateChapterProgress: (chapter: string, questionIndex: number, isCorrect: boolean) => void;
+  updateStreak: (isCorrect: boolean) => void;
+  resetProgress: () => void;
+  getChapterStats: (chapter: string) => ChapterStats | null;
+  getResumePosition: (chapter: string) => { questionIndex: number; isChapterComplete: boolean };
+  setChapterProgress: (chapters: Record<string, ChapterProgress>) => void;
 } 
