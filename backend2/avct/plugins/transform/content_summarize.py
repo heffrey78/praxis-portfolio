@@ -133,41 +133,54 @@ async def create_mock_summary(config: SummarizeConfig) -> SummarizeResult:
     
     return SummarizeResult(summary)
 
+
 async def summarize_content(plugin: PluginBase, context: AVCTContext, config: SummarizeConfig) -> SummarizeResult:
     """Generate complete content summary."""
     try:
-        summary, key_points, themes = await asyncio.wait_for(
-            asyncio.gather(
-                generate_summary(plugin, context, config),
-                generate_key_points(plugin, context, config),
-                generate_themes(plugin, context, config)
-            ),
-            timeout=30  # 30 second timeout
+        # Create tasks for each operation
+        summary_task = asyncio.create_task(
+            run_with_timeout(generate_summary(plugin, context, config), 40, "summary")
+        )
+        key_points_task = asyncio.create_task(
+            run_with_timeout(generate_key_points(plugin, context, config), 40, "key_points")
+        )
+        themes_task = asyncio.create_task(
+            run_with_timeout(generate_themes(plugin, context, config), 40, "themes")
         )
         
+        results = await asyncio.gather(
+            summary_task, key_points_task, themes_task,
+            return_exceptions=True
+        )
+
+        summary, key_points, themes = [
+            r if not isinstance(r, Exception) else None 
+            for r in results
+        ]
+
         return SummarizeResult(
-            summary=summary,
-            key_points=key_points,
-            themes=themes,
+            summary=summary or "Summary generation failed",
+            key_points=key_points or ["Key points generation failed"],
+            themes=themes or [],
             metadata={
-                "temperature": config.temperature,
-                "max_points": config.max_points,
-                "max_themes": config.max_themes
+                "completion_status": {
+                    "summary": "completed" if summary else "failed",
+                    "key_points": "completed" if key_points else "failed",
+                    "themes": "completed" if themes else "failed"
+                }
             }
         )
+    except Exception as e:
+        logger.error(f"Error during content summarization: {str(e)}")
+        raise
+
+async def run_with_timeout(coro, timeout: int, task_name: str):
+    try:
+        async with asyncio.timeout(timeout):
+            return await coro
     except asyncio.TimeoutError:
-        logger.error("Content summarization timed out after 30 seconds")
-        return SummarizeResult(
-            summary="Summary generation timed out",
-            key_points=["Summary generation timed out"],
-            themes=[],
-            metadata={
-                "error": "timeout",
-                "temperature": config.temperature,
-                "max_points": config.max_points,
-                "max_themes": config.max_themes
-            }
-        )
+        logger.error(f"{task_name} timed out after {timeout}s")
+        return None
 
 def update_context(result: SummarizeResult) -> Dict[str, Any]:
     """Update context with summary results."""

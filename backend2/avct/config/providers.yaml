@@ -3,11 +3,11 @@ providers:
     name: OpenAI
     api_key: ${OPENAI_API_KEY}
     base_url: https://api.openai.com/v1
-    default_model: gpt-4
+    default_model: gpt-4o
     rate_limit_rpm: 60  # Rate limit for GPT-4
     models:
-      - id: gpt-4
-        name: GPT-4
+      - id: gpt-4o
+        name: GPT-4o
         capabilities: ["chat", "function_calling"]
       - id: gpt-3.5-turbo
         name: GPT-3.5 Turbo

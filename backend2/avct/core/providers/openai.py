@@ -50,7 +50,7 @@ class OpenAIChatProvider(ChatProvider):
         Raises:
             Various ProviderError subclasses based on the error type
         """
-        model = params.pop("model", self.config.get("default_model", "gpt-4"))
+        model = params.pop("model", self.config.get("default_model", "gpt-4o"))
         
         # Apply rate limiting
         wait_time = await self.rate_limiter.acquire()
@@ -117,7 +117,7 @@ class OpenAIChatProvider(ChatProvider):
         """List of supported model identifiers."""
         if self._models:
             return [m["id"] for m in self._models if "chat" in m.get("capabilities", [])]
-        return ["gpt-4", "gpt-3.5-turbo"]
+        return ["gpt-4o", "gpt-3.5-turbo"]
 
 
 class OpenAIEmbeddingService(EmbeddingService):

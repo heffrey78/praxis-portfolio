@@ -51,12 +51,18 @@ class OllamaChatProvider(ChatProvider):
         # Convert messages to Ollama format
         prompt = self._format_messages(messages)
         
+        # Filter out OpenAI-specific parameters
+        supported_params = {
+            k: v for k, v in params.items() 
+            if k not in ['response_format', 'function_call', 'functions', 'tools']
+        }
+        
         # Prepare request payload
         payload = {
             "model": model,
             "prompt": prompt,
             "stream": False,
-            **params
+            **supported_params
         }
         
         # Apply rate limiting
