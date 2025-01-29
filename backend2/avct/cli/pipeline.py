@@ -373,7 +373,7 @@ def collect_interactive_params(pipeline: PipelineDefinition) -> Dict[str, str]:
         prompt += ": "
         
         # Use path completion only for transcript_path
-        if p.name == "transcript_path":
+        if p.name == "file_path":
             value = questionary.path(
                 prompt,
                 default=default or "",

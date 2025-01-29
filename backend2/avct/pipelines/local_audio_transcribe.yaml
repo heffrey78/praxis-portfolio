@@ -1,0 +1,22 @@
+id: local_audio_analysis
+name: local_audio_analysis
+description: Pipeline for analyzing local audio files
+
+params:
+  - name: file_path
+    required: true
+    description: "Path to the local audio file to analyze"
+    type: string
+
+steps:
+  - name: open
+    plugin: audio_open
+    depends_on: []
+    critical: true
+    config:
+      validate: ${validate}
+    
+  - name: transcribe
+    plugin: audio_transcribe
+    depends_on: [open]
+    critical: true

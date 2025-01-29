@@ -2,7 +2,6 @@ import pytest
 import os
 import tempfile
 from pathlib import Path
-from typing import get_type_hints, Any
 from avct.core.orchestrator import PipelineOrchestrator
 from avct.core.context import AVCTContext
 from avct.core.dependency_container import DependencyContainer
@@ -10,10 +9,10 @@ from avct.plugins.plugin_base import PluginBase
 from avct.core.pipeline_definition import PipelineDefinition, StepConfig, ParamDefinition
 
 class MockLoadTranscriptPlugin(PluginBase):
-    INPUT_TYPES = {"transcript_file"}
+    INPUT_TYPES = {"file_path"}
     OUTPUT_TYPES = {"transcript"}
     TYPE_DESCRIPTIONS = {
-        "transcript_file": "Transcript file to load",
+        "file_path": "Path to transcript file",
         "transcript": "Full text transcript"
     }
     

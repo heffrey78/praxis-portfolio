@@ -3,7 +3,7 @@ name: "transcript_full_analysis"
 description: "Full analysis pipeline for transcripts"
 
 params:
-  - name: transcript_path
+  - name: file_path
     required: true
     description: "Path to the transcript file to analyze"
     type: string
