@@ -1,1 +1,3 @@
-"""CLI package for AVCT.""" 
+"""CLI package for AVCT."""
+
+from .main import app 

@@ -1,0 +1,37 @@
+id: "transcript_full_analysis"
+name: "transcript_full_analysis"
+description: "Full analysis pipeline for transcripts"
+
+params:
+  - name: transcript_path
+    required: true
+    description: "Path to the transcript file to analyze"
+    type: string
+
+steps:
+  # Core flow
+  - name: "load_transcript"
+    plugin: "load_transcript"
+    depends_on: []
+    fail_on_error: true
+
+  # Parallel analysis tasks
+  - name: "summarize"
+    plugin: "content_summarize"
+    depends_on: ["load_transcript"]
+    fail_on_error: false
+
+  - name: "overview"
+    plugin: "content_overview"
+    depends_on: ["load_transcript"]
+    fail_on_error: false
+
+  - name: "chapter_detect"
+    plugin: "chapter_detect"
+    depends_on: ["load_transcript"]
+    fail_on_error: false
+
+  - name: "qa"
+    plugin: "content_qa"
+    depends_on: ["load_transcript"] 
+    fail_on_error: false
