@@ -217,7 +217,9 @@ class AudioExtractPlugin(PluginBase):
             # Build ffmpeg command
             cmd = [
                 'ffmpeg', '-i', str(video_path),
-                '-q:a', '0', '-map', 'a',
+                '-vn',  # Disable video output
+                '-acodec', 'libmp3lame',  # Use MP3 codec
+                '-q:a', '0',  # Highest quality
                 str(output_path)
             ]
             
