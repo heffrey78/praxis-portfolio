@@ -1,0 +1,27 @@
+id: local_video_transcribe
+name: "Local Video Transcription"
+description: Pipeline for analyzing local video files
+
+params:
+  - name: file_path
+    required: true
+    description: "Path to the local video file to analyze"
+    type: string
+
+steps:
+  - name: open
+    plugin: video_open
+    depends_on: []
+    critical: true
+
+  - name: extract_audio
+    plugin: audio_extract
+    depends_on: [open]
+    critical: true
+    
+  - name: transcribe
+    plugin: audio_transcribe
+    depends_on: [extract_audio]
+    critical: true
+    config:
+      audio_path: ${context.audio_path}

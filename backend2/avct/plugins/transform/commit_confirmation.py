@@ -24,7 +24,7 @@ class CommitConfirmationPlugin(PluginBase):
     async def run(self, context: AVCTContext) -> None:
         """Run the commit confirmation process."""
         self.validate_requirements(context)
-        commit_message = context["commit_message"]
+        commit_message = context["edited_text"]
 
         # Show the commit message and get confirmation
         print("\nCommit Message:")
