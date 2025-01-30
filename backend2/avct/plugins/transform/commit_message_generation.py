@@ -4,19 +4,6 @@ from avct.core.context import AVCTContext
 
 logger = logging.getLogger(__name__)
 
-COMMIT_MESSAGE_TEMPLATE = """# Write your commit message above this line
-# Lines starting with '#' will be ignored
-#
-# Guidelines for a good commit message:
-# 1. Start with a short summary (50 chars or less)
-# 2. Follow with a blank line
-# 3. Add detailed description if needed
-# 4. Use present tense ("Add feature" not "Added feature")
-#
-# Changes to be committed:
-# {diff_summary}
-"""
-
 class CommitMessageGenerationPlugin(PluginBase):
     requirements = ["git_diff"]
     outputs = ["commit_message"]
@@ -56,24 +43,8 @@ class CommitMessageGenerationPlugin(PluginBase):
         # Log the final commit message
         print("Generated Commit Message:\n", final_commit_message)
 
-        # Format the commit message with template
-        diff_summary = self._generate_diff_summary(git_diff)
-        formatted_message = final_commit_message + "\n\n" + COMMIT_MESSAGE_TEMPLATE.format(
-            diff_summary=diff_summary
-        )
-        
         # Store in context
-        context["commit_message"] = formatted_message
-
-    def _generate_diff_summary(self, git_diff: str) -> str:
-        """Generate a summary of the git diff for the commit template."""
-        summary_lines = []
-        for line in git_diff.splitlines():
-            if line.startswith('diff --git'):
-                # Extract file name from diff --git a/path/to/file b/path/to/file
-                file_path = line.split()[-1].lstrip('b/')
-                summary_lines.append(f"#     {file_path}")
-        return "\n".join(summary_lines)
+        context["commit_message"] = final_commit_message
 
     def chunk_git_diff(self, git_diff: str) -> list:
         # Implement a simple chunking strategy

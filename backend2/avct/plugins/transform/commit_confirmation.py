@@ -1,5 +1,7 @@
 import subprocess
 import logging
+import tempfile
+import os
 from typing import Optional
 from ..plugin_base import PluginBase
 from avct.core.context import AVCTContext
@@ -42,13 +44,27 @@ class CommitConfirmationPlugin(PluginBase):
     async def _execute_commit(self, message: str) -> str:
         """Execute the git commit command."""
         try:
-            # Create temporary file for commit message to handle multi-line messages
-            process = subprocess.Popen(
-                ['git', 'commit', '-m', message],
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE
-            )
-            stdout, stderr = process.communicate()
+            # Create temporary file for commit message
+            with tempfile.NamedTemporaryFile(mode='w', suffix='.txt', delete=False) as temp_file:
+                temp_path = temp_file.name
+                # Write commit message to file
+                temp_file.write(message)
+                temp_file.flush()
+
+            try:
+                # Use git commit with file containing message
+                process = subprocess.Popen(
+                    ['git', 'commit', '-F', temp_path],
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE
+                )
+                stdout, stderr = process.communicate()
+            finally:
+                # Clean up temp file
+                try:
+                    os.unlink(temp_path)
+                except Exception as e:
+                    logger.error(f"Failed to remove temporary commit message file: {e}")
             
             if process.returncode == 0:
                 result = stdout.decode('utf-8').strip()
