@@ -74,7 +74,7 @@ class CommitMessageGenerationPlugin(PluginBase):
         messages = [
             {
                 "role": "system",
-                "content": "Combine these commit message drafts into one coherent, professional, concise commit message:"
+                "content": "Combine these commit message drafts into one coherent, concise Conventional commit message:"
             },
             {
                 "role": "user",
