@@ -74,128 +74,6 @@ def parse_timestamp(timestamp: str) -> float:
     except:
         return 0.0
 
-# Pure functions for chapter detection
-async def detect_chapters_in_chunk(plugin: PluginBase, chunk: str, chunk_index: int, total_chunks: int) -> List[Dict[str, Any]]:
-    """Detect chapters in a single transcript chunk."""
-    # Check if content has timestamps
-    has_timestamps = any(line.strip().startswith('[') and ']' in line.split(' ')[0] for line in chunk.split('\n') if line.strip())
-    
-    # Adjust prompt based on content type
-    if has_timestamps:
-        prompt = f"""You are a precise assistant that detects logical chapters in content. 
-Your output must be valid JSON with this exact format:
-{
-    "title": "Chapter title",
-    "start_time": start_time_in_seconds,
-    "end_time": end_time_in_seconds,
-    "summary": "Brief chapter summary"
-}
-
-The start_time and end_time must be numbers (not strings). Title and summary must be strings."""
-    else:
-        prompt = f"""You are a precise and knowledgeable assistant specializing in detecting logical breaks and transitions in content.
-
-Your task is to analyze this text segment and identify logical sections or chapters.
-The text may contain markdown formatting which should be preserved.
-
-Focus on detecting:
-1. Major topic transitions and natural breaks
-2. Section headings or topic changes
-3. Distinct content areas
-4. Natural thematic groupings
-5. Hierarchical content structure
-
-You MUST return a JSON object with a "chapters" array. Each chapter object MUST have:
-1. "title": clear, concise chapter title (max 50 chars)
-2. "text": the full text content of the chapter
-3. "summary": brief chapter summary (1-2 sentences)
-
-Example format:
-{{
-    "chapters": [
-        {{
-            "title": "Introduction",
-            "text": "The content of this section...",
-            "summary": "Brief overview of the main concepts"
-        }}
-    ]
-}}
-
-Important:
-- Preserve any markdown formatting in the text
-- Each chapter should be a meaningful, self-contained segment
-- Chapter titles should be descriptive but concise
-- Look for clear topic transitions
-- If unsure about a transition, don't create a chapter break"""
-
-    prompt += f"\n\nHere is the text to analyze{' (part ' + str(chunk_index+1) + '/' + str(total_chunks) + ')' if total_chunks > 1 else ''}:\n\n{chunk}"
-
-    try:
-        response = await plugin.chat(
-            messages=[
-                {"role": "system", "content": prompt},
-                {"role": "user", "content": f"Analyze this content and identify a logical chapter break. Return a single chapter object in JSON format:\n\n{chunk}"}
-            ],
-            temperature=0.2,
-            response_format={"type": "json_object"}
-        )
-        
-        if not response or "content" not in response:
-            return []
-
-        # Parse the response
-        result = json.loads(response["content"])
-        
-        # Handle both list and dictionary responses
-        chapters = []
-        if isinstance(result, dict):
-            if "chapters" in result:
-                chapters = result["chapters"]
-            else:
-                # Try to find any array in the response
-                for key, value in result.items():
-                    if isinstance(value, list):
-                        chapters = value
-                        break
-        elif isinstance(result, list):
-            chapters = result
-        
-        # Process chapters based on content type
-        processed_chapters = []
-        for i, chapter in enumerate(chapters):
-            if not isinstance(chapter, dict):
-                continue
-                
-            if has_timestamps:
-                # For timestamped content
-                if not chapter.get("start") or not chapter.get("title"):
-                    continue
-                # Clean up timestamp format
-                timestamp = chapter["start"].strip('[]')
-                if not timestamp.endswith('.000000'):
-                    if '.' not in timestamp:
-                        timestamp += '.000000'
-                    else:
-                        ts, ms = timestamp.split('.')
-                        timestamp = f"{ts}.{ms.ljust(6, '0')}"
-                chapter["start"] = f"[{timestamp}]"
-                processed_chapters.append(chapter)
-            else:
-                # For web content
-                if not all(key in chapter for key in ["title", "text", "summary"]):
-                    continue
-                processed_chapters.append({
-                    "id": i + 1,
-                    "title": chapter["title"],
-                    "text": chapter["text"],
-                    "summary": chapter["summary"]
-                })
-        
-        return processed_chapters
-        
-    except Exception as e:
-        logging.error(f"Failed to detect chapters in chunk {chunk_index+1}: {str(e)}")
-        return []
 
 async def create_mock_chapters(config: ChapterConfig) -> ChapterResult:
     """Create mock chapter data for testing."""
@@ -283,33 +161,6 @@ def _has_timestamps(text: str) -> bool:
         line.strip().startswith('[') and ']' in line.split(' ')[0]
         for line in text.split('\n') if line.strip()
     )
-
-async def _process_chunk(plugin: PluginBase, context: AVCTContext, chunk: str, chunk_index: int, total_chunks: int, temperature: float) -> Optional[Dict[str, Any]]:
-    """Process a single chunk and return a chapter if valid."""
-    try:
-        response = await plugin.chat(
-            context,
-            messages=[
-                {"role": "system", "content": 'You are a precise assistant that detects logical chapters in content. Your output must be valid JSON with this exact format:\n{\n    "title": "Chapter title",\n    "start_time": start_time_in_seconds,\n    "end_time": end_time_in_seconds,\n    "summary": "Brief chapter summary"\n}\n\nThe start_time and end_time must be numbers (not strings). Title and summary must be strings.'},
-                {"role": "user", "content": f"Analyze this content and identify a logical chapter break. Return a single chapter object in JSON format:\n\n{chunk}"}
-            ],
-            temperature=temperature,
-            response_format={"type": "json_object"}
-        )
-
-        if response and "content" in response:
-            chapter = json.loads(response["content"])
-            if all(key in chapter for key in ["title", "start_time", "end_time", "summary"]):
-                logger.info(f"Detected chapter: {chapter['title']}")
-                return chapter
-            else:
-                logger.warning("Invalid chapter format in response")
-    except json.JSONDecodeError as e:
-        logger.error(f"Failed to parse chapter JSON in chunk {chunk_index+1}: {e}")
-    except Exception as e:
-        logger.error(f"Failed to process chunk {chunk_index+1}: {e}")
-    
-    return None
 
 def _merge_close_chapters(chapters: List[Dict[str, Any]], min_duration: int) -> List[Dict[str, Any]]:
     """Merge chapters that are too close together based on min_duration."""
@@ -596,3 +447,153 @@ class ChapterDetectPlugin(PluginBase):
         except Exception as e:
             logger.error(f"Chapter detection failed: {str(e)}")
             raise
+
+# Pure functions for chapter detection
+async def detect_chapters_in_chunk(self, chunk: str, chunk_index: int, total_chunks: int) -> List[Dict[str, Any]]:
+    """Detect chapters in a single transcript chunk."""
+    # Check if content has timestamps
+    has_timestamps = any(line.strip().startswith('[') and ']' in line.split(' ')[0] for line in chunk.split('\n') if line.strip())
+    
+    # Adjust prompt based on content type
+    if has_timestamps:
+        prompt = f"""You are a precise assistant that detects logical chapters in content. 
+Your output must be valid JSON with this exact format:
+{
+    "title": "Chapter title",
+    "start_time": start_time_in_seconds,
+    "end_time": end_time_in_seconds,
+    "summary": "Brief chapter summary"
+}
+
+The start_time and end_time must be numbers (not strings). Title and summary must be strings."""
+    else:
+        prompt = f"""You are a precise and knowledgeable assistant specializing in detecting logical breaks and transitions in content.
+
+Your task is to analyze this text segment and identify logical sections or chapters.
+The text may contain markdown formatting which should be preserved.
+
+Focus on detecting:
+1. Major topic transitions and natural breaks
+2. Section headings or topic changes
+3. Distinct content areas
+4. Natural thematic groupings
+5. Hierarchical content structure
+
+You MUST return a JSON object with a "chapters" array. Each chapter object MUST have:
+1. "title": clear, concise chapter title (max 50 chars)
+2. "text": the full text content of the chapter
+3. "summary": brief chapter summary (1-2 sentences)
+
+Example format:
+{{
+    "chapters": [
+        {{
+            "title": "Introduction",
+            "text": "The content of this section...",
+            "summary": "Brief overview of the main concepts"
+        }}
+    ]
+}}
+
+Important:
+- Preserve any markdown formatting in the text
+- Each chapter should be a meaningful, self-contained segment
+- Chapter titles should be descriptive but concise
+- Look for clear topic transitions
+- If unsure about a transition, don't create a chapter break"""
+
+    prompt += f"\n\nHere is the text to analyze{' (part ' + str(chunk_index+1) + '/' + str(total_chunks) + ')' if total_chunks > 1 else ''}:\n\n{chunk}"
+
+    try:
+        response = await self.chat(
+            messages=[
+                {"role": "system", "content": prompt},
+                {"role": "user", "content": f"Analyze this content and identify a logical chapter break. Return a single chapter object in JSON format:\n\n{chunk}"}
+            ],
+            temperature=0.2,
+            response_format={"type": "json_object"}
+        )
+        
+        if not response or "content" not in response:
+            return []
+
+        # Parse the response
+        result = json.loads(response["content"])
+        
+        # Handle both list and dictionary responses
+        chapters = []
+        if isinstance(result, dict):
+            if "chapters" in result:
+                chapters = result["chapters"]
+            else:
+                # Try to find any array in the response
+                for key, value in result.items():
+                    if isinstance(value, list):
+                        chapters = value
+                        break
+        elif isinstance(result, list):
+            chapters = result
+        
+        # Process chapters based on content type
+        processed_chapters = []
+        for i, chapter in enumerate(chapters):
+            if not isinstance(chapter, dict):
+                continue
+                
+            if has_timestamps:
+                # For timestamped content
+                if not chapter.get("start") or not chapter.get("title"):
+                    continue
+                # Clean up timestamp format
+                timestamp = chapter["start"].strip('[]')
+                if not timestamp.endswith('.000000'):
+                    if '.' not in timestamp:
+                        timestamp += '.000000'
+                    else:
+                        ts, ms = timestamp.split('.')
+                        timestamp = f"{ts}.{ms.ljust(6, '0')}"
+                chapter["start"] = f"[{timestamp}]"
+                processed_chapters.append(chapter)
+            else:
+                # For web content
+                if not all(key in chapter for key in ["title", "text", "summary"]):
+                    continue
+                processed_chapters.append({
+                    "id": i + 1,
+                    "title": chapter["title"],
+                    "text": chapter["text"],
+                    "summary": chapter["summary"]
+                })
+        
+        return processed_chapters
+        
+    except Exception as e:
+        logging.error(f"Failed to detect chapters in chunk {chunk_index+1}: {str(e)}")
+        return []
+    
+async def _process_chunk(self, context: AVCTContext, chunk: str, chunk_index: int, total_chunks: int, temperature: float) -> Optional[Dict[str, Any]]:
+    """Process a single chunk and return a chapter if valid."""
+    try:
+        response = await self.chat(
+            context,
+            messages=[
+                {"role": "system", "content": 'You are a precise assistant that detects logical chapters in content. Your output must be valid JSON with this exact format:\n{\n    "title": "Chapter title",\n    "start_time": start_time_in_seconds,\n    "end_time": end_time_in_seconds,\n    "summary": "Brief chapter summary"\n}\n\nThe start_time and end_time must be numbers (not strings). Title and summary must be strings.'},
+                {"role": "user", "content": f"Analyze this content and identify a logical chapter break. Return a single chapter object in JSON format:\n\n{chunk}"}
+            ],
+            temperature=temperature,
+            response_format={"type": "json_object"}
+        )
+
+        if response and "content" in response:
+            chapter = json.loads(response["content"])
+            if all(key in chapter for key in ["title", "start_time", "end_time", "summary"]):
+                logger.info(f"Detected chapter: {chapter['title']}")
+                return chapter
+            else:
+                logger.warning("Invalid chapter format in response")
+    except json.JSONDecodeError as e:
+        logger.error(f"Failed to parse chapter JSON in chunk {chunk_index+1}: {e}")
+    except Exception as e:
+        logger.error(f"Failed to process chunk {chunk_index+1}: {e}")
+    
+    return None

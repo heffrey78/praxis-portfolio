@@ -78,183 +78,6 @@ class QAResult:
             "metadata": self.metadata
         }
 
-# Protocol for QA generators
-class ContentQAGenerator(Protocol):
-    async def generate_qa(self, config: QAConfig) -> QAResult: ...
-
-# Pure functions for QA generation
-async def generate_qa_for_text(plugin: PluginBase, context: AVCTContext, text: str, title: Optional[str] = None) -> List[Question]:
-    """Generate Q&A pairs for a text segment."""
-    if not text:
-        return []
-
-    prompt = f"""You are an expert question generator designed to help learners recall and apply concepts.
-Your goal is to produce quiz questions that cover a variety of learning objectives:
-- Basic recall
-- Conceptual understanding
-- Application/scenario-based
-- Reflection prompts (open-ended)
-
-For the following content{f' from section "{title}"' if title else ''}, generate 4 questions:
-- 3 multiple-choice questions with 4 options each
-- 1 free-response question
-
-Content: {text}
-
-Return your response as a JSON array of questions. Each question must follow this format:
-
-For multiple-choice questions:
-{{
-    "type": "MULTIPLE_CHOICE",
-    "question": "string",
-    "options": [
-        {{
-            "answer": "string",
-            "isCorrect": boolean,
-            "explanation": "string"
-        }}
-    ]
-}}
-
-For free-response questions:
-{{
-    "type": "FREE_RESPONSE",
-    "question": "string",
-    "expectedAnswer": "string"
-}}"""
-
-    try:
-        response = await plugin.chat(
-            context,
-            messages=[
-                {"role": "system", "content": "You are a precise and knowledgeable assistant specializing in generating educational questions. Return your response as a JSON array of questions."},
-                {"role": "user", "content": prompt}
-            ],
-            temperature=0.3,
-            response_format={"type": "json_object"}
-        )
-        
-        if response and "content" in response:
-            try:
-                parsed_response = json.loads(response["content"])
-                # Handle both array and object responses
-                qa_items = parsed_response if isinstance(parsed_response, list) else parsed_response.get("questions", [])
-                
-                if not qa_items:
-                    return []
-                
-                questions: List[Question] = []
-                for qa in qa_items:
-                    if qa['type'] == 'MULTIPLE_CHOICE':
-                        questions.append(MultipleChoiceQuestion(
-                            type='MULTIPLE_CHOICE',
-                            question=qa['question'],
-                            chapter_title=title,
-                            options=[
-                                Option(
-                                    answer=opt['answer'],
-                                    is_correct=opt['isCorrect'],
-                                    explanation=opt['explanation']
-                                )
-                                for opt in qa['options']
-                            ]
-                        ))
-                    elif qa['type'] == 'FREE_RESPONSE':
-                        questions.append(FreeResponseQuestion(
-                            type='FREE_RESPONSE',
-                            question=qa['question'],
-                            chapter_title=title,
-                            expected_answer=qa['expectedAnswer']
-                        ))
-                
-                return questions
-                
-            except (json.JSONDecodeError, KeyError):
-                return []
-        return []
-        
-    except Exception as e:
-        logging.error(f"Failed to generate Q&A for text{f' in section {title}' if title else ''}: {e}")
-        return []
-
-async def create_mock_qa(config: QAConfig) -> QAResult:
-    """Create mock Q&A data for testing."""
-    questions = [
-        MultipleChoiceQuestion(
-            type="MULTIPLE_CHOICE",
-            question="What is the main topic of this mock content?",
-            options=[
-                Option("Mock Topic A", True, "This is the correct answer"),
-                Option("Mock Topic B", False, "This is incorrect"),
-                Option("Mock Topic C", False, "This is incorrect")
-            ]
-        ),
-        FreeResponseQuestion(
-            type="FREE_RESPONSE",
-            question="Explain the significance of this mock content.",
-            expected_answer="This is a mock model answer explaining the significance."
-        )
-    ]
-    
-    metadata = {
-        "source": "mock",
-        "timestamp": time.time(),
-        "question_count": len(questions),
-        "difficulty": "medium"
-    }
-    
-    return QAResult(qa_pairs=questions, metadata=metadata)
-
-async def process_content(plugin: PluginBase, context: AVCTContext, config: QAConfig, existing_qa: List[Question]) -> QAResult:
-    """Process content to generate Q&A pairs."""
-    if config.chapters:
-        # Process each chapter in parallel
-        tasks = []
-        for chapter in config.chapters:
-            # Skip if we already have Q&A pairs for this chapter
-            chapter_title = chapter.get('title', '')
-            if any(qa.chapter_title == chapter_title for qa in existing_qa):
-                continue
-            
-            tasks.append(generate_qa_for_text(plugin, context, chapter['text'], chapter_title))
-        
-        if not tasks:
-            return QAResult(qa_pairs=[])
-            
-        # Run all tasks concurrently
-        results = await asyncio.gather(*tasks)
-        # Flatten results list and filter out empty results
-        questions = [qa for chapter_qas in results for qa in chapter_qas if qa]
-        return QAResult(qa_pairs=questions)
-    else:
-        # Process the entire transcript as one unit
-        questions = await generate_qa_for_text(plugin, context, config.transcript)
-        return QAResult(qa_pairs=questions)
-
-def update_context(result: QAResult) -> Dict[str, Any]:
-    """Update context with QA results."""
-    return {
-        "qa_pairs": [
-            {
-                "type": qa.type,
-                "question": qa.question,
-                "chapter_title": qa.chapter_title,
-                "chapter_start": qa.chapter_start,
-                **(
-                    {"options": [
-                        {
-                            "answer": opt.answer,
-                            "isCorrect": opt.is_correct,
-                            "explanation": opt.explanation
-                        }
-                        for opt in qa.options
-                    ]} if isinstance(qa, MultipleChoiceQuestion) else
-                    {"expectedAnswer": qa.expected_answer}
-                )
-            }
-            for qa in result.qa_pairs
-        ]
-    }
 
 @dataclass
 class ContentQAPluginConfig:
@@ -372,3 +195,179 @@ class ContentQAPlugin(PluginBase):
         except Exception as e:
             logger.error(f"Q&A generation failed: {str(e)}")
             raise
+
+async def generate_qa(self, config: QAConfig) -> QAResult: ...
+
+# Pure functions for QA generation
+async def generate_qa_for_text(self, context: AVCTContext, text: str, title: Optional[str] = None) -> List[Question]:
+    """Generate Q&A pairs for a text segment."""
+    if not text:
+        return []
+
+    prompt = f"""You are an expert question generator designed to help learners recall and apply concepts.
+Your goal is to produce quiz questions that cover a variety of learning objectives:
+- Basic recall
+- Conceptual understanding
+- Application/scenario-based
+- Reflection prompts (open-ended)
+
+For the following content{f' from section "{title}"' if title else ''}, generate 4 questions:
+- 3 multiple-choice questions with 4 options each
+- 1 free-response question
+
+Content: {text}
+
+Return your response as a JSON array of questions. Each question must follow this format:
+
+For multiple-choice questions:
+{{
+    "type": "MULTIPLE_CHOICE",
+    "question": "string",
+    "options": [
+        {{
+            "answer": "string",
+            "isCorrect": boolean,
+            "explanation": "string"
+        }}
+    ]
+}}
+
+For free-response questions:
+{{
+    "type": "FREE_RESPONSE",
+    "question": "string",
+    "expectedAnswer": "string"
+}}"""
+
+    try:
+        response = await self.chat(
+            context,
+            messages=[
+                {"role": "system", "content": "You are a precise and knowledgeable assistant specializing in generating educational questions. Return your response as a JSON array of questions."},
+                {"role": "user", "content": prompt}
+            ],
+            temperature=0.3,
+            response_format={"type": "json_object"}
+        )
+        
+        if response and "content" in response:
+            try:
+                parsed_response = json.loads(response["content"])
+                # Handle both array and object responses
+                qa_items = parsed_response if isinstance(parsed_response, list) else parsed_response.get("questions", [])
+                
+                if not qa_items:
+                    return []
+                
+                questions: List[Question] = []
+                for qa in qa_items:
+                    if qa['type'] == 'MULTIPLE_CHOICE':
+                        questions.append(MultipleChoiceQuestion(
+                            type='MULTIPLE_CHOICE',
+                            question=qa['question'],
+                            chapter_title=title,
+                            options=[
+                                Option(
+                                    answer=opt['answer'],
+                                    is_correct=opt['isCorrect'],
+                                    explanation=opt['explanation']
+                                )
+                                for opt in qa['options']
+                            ]
+                        ))
+                    elif qa['type'] == 'FREE_RESPONSE':
+                        questions.append(FreeResponseQuestion(
+                            type='FREE_RESPONSE',
+                            question=qa['question'],
+                            chapter_title=title,
+                            expected_answer=qa['expectedAnswer']
+                        ))
+                
+                return questions
+                
+            except (json.JSONDecodeError, KeyError):
+                return []
+        return []
+        
+    except Exception as e:
+        logging.error(f"Failed to generate Q&A for text{f' in section {title}' if title else ''}: {e}")
+        return []
+
+async def create_mock_qa(config: QAConfig) -> QAResult:
+    """Create mock Q&A data for testing."""
+    questions = [
+        MultipleChoiceQuestion(
+            type="MULTIPLE_CHOICE",
+            question="What is the main topic of this mock content?",
+            options=[
+                Option("Mock Topic A", True, "This is the correct answer"),
+                Option("Mock Topic B", False, "This is incorrect"),
+                Option("Mock Topic C", False, "This is incorrect")
+            ]
+        ),
+        FreeResponseQuestion(
+            type="FREE_RESPONSE",
+            question="Explain the significance of this mock content.",
+            expected_answer="This is a mock model answer explaining the significance."
+        )
+    ]
+    
+    metadata = {
+        "source": "mock",
+        "timestamp": time.time(),
+        "question_count": len(questions),
+        "difficulty": "medium"
+    }
+    
+    return QAResult(qa_pairs=questions, metadata=metadata)
+
+async def process_content(self, context: AVCTContext, config: QAConfig, existing_qa: List[Question]) -> QAResult:
+    """Process content to generate Q&A pairs."""
+    if config.chapters:
+        # Process each chapter in parallel
+        tasks = []
+        for chapter in config.chapters:
+            # Skip if we already have Q&A pairs for this chapter
+            chapter_title = chapter.get('title', '')
+            if any(qa.chapter_title == chapter_title for qa in existing_qa):
+                continue
+            
+            tasks.append(generate_qa_for_text(self, context, chapter['text'], chapter_title))
+        
+        if not tasks:
+            return QAResult(qa_pairs=[])
+            
+        # Run all tasks concurrently
+        results = await asyncio.gather(*tasks)
+        # Flatten results list and filter out empty results
+        questions = [qa for chapter_qas in results for qa in chapter_qas if qa]
+        return QAResult(qa_pairs=questions)
+    else:
+        # Process the entire transcript as one unit
+        questions = await generate_qa_for_text(self, context, config.transcript)
+        return QAResult(qa_pairs=questions)
+
+def update_context(result: QAResult) -> Dict[str, Any]:
+    """Update context with QA results."""
+    return {
+        "qa_pairs": [
+            {
+                "type": qa.type,
+                "question": qa.question,
+                "chapter_title": qa.chapter_title,
+                "chapter_start": qa.chapter_start,
+                **(
+                    {"options": [
+                        {
+                            "answer": opt.answer,
+                            "isCorrect": opt.is_correct,
+                            "explanation": opt.explanation
+                        }
+                        for opt in qa.options
+                    ]} if isinstance(qa, MultipleChoiceQuestion) else
+                    {"expectedAnswer": qa.expected_answer}
+                )
+            }
+            for qa in result.qa_pairs
+        ]
+    }

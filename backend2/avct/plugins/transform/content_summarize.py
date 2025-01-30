@@ -44,172 +44,6 @@ class ContentSummarizer(Protocol):
         """Generate content summary."""
         ...
 
-# Pure functions for summarization
-async def generate_summary(plugin: PluginBase, context: AVCTContext, config: SummarizeConfig) -> str:
-    """Generate a concise summary of the transcript."""
-    try:
-        response = await plugin.chat(
-            context,
-            messages=[
-                {"role": "system", "content": "You are a concise and accurate summarizer. Return your response as a JSON object with a 'summary' field containing the summary."},
-                {"role": "user", "content": f"Please provide a concise summary of this transcript:\n\n{config.transcript}"}
-            ],
-            temperature=config.temperature,
-            response_format={"type": "json_object"}
-        )
-        
-        if not response or "content" not in response:
-            return ""
-            
-        return json.loads(response["content"])["summary"]
-    except Exception as e:
-        logging.error(f"Failed to generate summary: {e}")
-        return ""
-
-async def generate_key_points(plugin: PluginBase, context: AVCTContext, config: SummarizeConfig) -> List[str]:
-    """Extract key points from the transcript."""
-    try:
-        response = await plugin.chat(
-            context,
-            messages=[
-                {"role": "system", "content": "You are a precise content analyzer. Return your response as a JSON object with a 'key_points' array containing the important points."},
-                {"role": "user", "content": f"Please extract {config.max_points} key points from this transcript:\n\n{config.transcript}"}
-            ],
-            temperature=config.temperature,
-            response_format={"type": "json_object"}
-        )
-        
-        if not response or "content" not in response:
-            return []
-            
-        return json.loads(response["content"])["key_points"]
-    except Exception as e:
-        logging.error(f"Failed to extract key points: {e}")
-        return []
-
-async def generate_themes(plugin: PluginBase, context: AVCTContext, config: SummarizeConfig) -> List[Theme]:
-    """Identify main themes in the transcript."""
-    try:
-        response = await plugin.chat(
-            context,
-            messages=[
-                {"role": "system", "content": "You are a skilled content analyzer. Return your response as a JSON object with a 'themes' array, where each theme has 'title', 'description', and 'key_terms' fields."},
-                {"role": "user", "content": f"Please identify {config.max_themes} main themes from this transcript:\n\n{config.transcript}"}
-            ],
-            temperature=config.temperature,
-            response_format={"type": "json_object"}
-        )
-        
-        if not response or "content" not in response:
-            return []
-            
-        themes_data = json.loads(response["content"])["themes"]
-        return [Theme(
-            title=t["title"],
-            description=t["description"],
-            key_terms=t.get("key_terms", [])
-        ) for t in themes_data]
-    except Exception as e:
-        logging.error(f"Failed to generate themes: {e}")
-        return []
-
-async def create_mock_summary(config: SummarizeConfig) -> SummarizeResult:
-    """Create a mock summary for testing."""
-    summary = {
-        "summary": "This is a mock summary of the content. It provides a concise overview for testing purposes.",
-        "key_points": [
-            "First key point from the mock summary",
-            "Second important observation",
-            "Third significant takeaway"
-        ],
-        "metadata": {
-            "source": "mock",
-            "timestamp": time.time(),
-            "word_count": 250,
-            "original_length": 1000,
-            "compression_ratio": 0.25
-        }
-    }
-    
-    return SummarizeResult(summary)
-
-
-async def summarize_content(plugin: PluginBase, context: AVCTContext, config: SummarizeConfig) -> SummarizeResult:
-    """Generate complete content summary."""
-    try:
-        # Create tasks for each operation
-        summary_task = asyncio.create_task(
-            run_with_timeout(generate_summary(plugin, context, config), 40, "summary")
-        )
-        key_points_task = asyncio.create_task(
-            run_with_timeout(generate_key_points(plugin, context, config), 40, "key_points")
-        )
-        themes_task = asyncio.create_task(
-            run_with_timeout(generate_themes(plugin, context, config), 40, "themes")
-        )
-        
-        results = await asyncio.gather(
-            summary_task, key_points_task, themes_task,
-            return_exceptions=True
-        )
-
-        summary, key_points, themes = [
-            r if not isinstance(r, Exception) else None 
-            for r in results
-        ]
-
-        return SummarizeResult(
-            summary=summary or "Summary generation failed",
-            key_points=key_points or ["Key points generation failed"],
-            themes=themes or [],
-            metadata={
-                "completion_status": {
-                    "summary": "completed" if summary else "failed",
-                    "key_points": "completed" if key_points else "failed",
-                    "themes": "completed" if themes else "failed"
-                }
-            }
-        )
-    except Exception as e:
-        logger.error(f"Error during content summarization: {str(e)}")
-        raise
-
-async def run_with_timeout(coro, timeout: int, task_name: str):
-    try:
-        async with asyncio.timeout(timeout):
-            return await coro
-    except asyncio.TimeoutError:
-        logger.error(f"{task_name} timed out after {timeout}s")
-        return None
-
-def update_context(result: SummarizeResult) -> Dict[str, Any]:
-    """Update context with summary results."""
-    return {
-        "summary": {
-            "summary": result.summary,
-            "key_points": result.key_points,
-            "themes": [
-                {
-                    "title": t.title,
-                    "description": t.description,
-                    "key_terms": t.key_terms
-                }
-                for t in result.themes
-            ],
-            "metadata": result.metadata
-        }
-    }
-
-def format_bullet_points(items: List[Any]) -> str:
-    """Format a list of items as bullet points."""
-    if not items:
-        return ""
-    
-    if isinstance(items[0], Theme):
-        return "\n".join(f"• {item.title}: {item.description}" for item in items)
-    else:
-        return "\n".join(f"• {item}" for item in items)
-
 @dataclass
 class ContentSummarizePluginConfig:
     temperature: float = 0.3
@@ -267,6 +101,122 @@ class ContentSummarizePlugin(PluginBase):
             mock_mode=config.get("mock_mode", False)
         )
 
+    async def _generate_summary(self, context: AVCTContext, config: SummarizeConfig) -> str:
+        """Generate a concise summary of the transcript."""
+        try:
+            response = await self.chat(
+                context,
+                messages=[
+                    {"role": "system", "content": "You are a concise and accurate summarizer. Return your response as a JSON object with a 'summary' field containing the summary."},
+                    {"role": "user", "content": f"Please provide a concise summary of this transcript:\n\n{config.transcript}"}
+                ],
+                temperature=config.temperature,
+                response_format={"type": "json_object"}
+            )
+            
+            if not response or "content" not in response:
+                return ""
+                
+            return json.loads(response["content"])["summary"]
+        except Exception as e:
+            logging.error(f"Failed to generate summary: {e}")
+            return ""
+
+    async def _generate_key_points(self, context: AVCTContext, config: SummarizeConfig) -> List[str]:
+        """Extract key points from the transcript."""
+        try:
+            response = await self.chat(
+                context,
+                messages=[
+                    {"role": "system", "content": "You are a precise content analyzer. Return your response as a JSON object with a 'key_points' array containing the important points."},
+                    {"role": "user", "content": f"Please extract {config.max_points} key points from this transcript:\n\n{config.transcript}"}
+                ],
+                temperature=config.temperature,
+                response_format={"type": "json_object"}
+            )
+            
+            if not response or "content" not in response:
+                return []
+                
+            return json.loads(response["content"])["key_points"]
+        except Exception as e:
+            logging.error(f"Failed to extract key points: {e}")
+            return []
+
+    async def _generate_themes(self, context: AVCTContext, config: SummarizeConfig) -> List[Theme]:
+        """Identify main themes in the transcript."""
+        try:
+            response = await self.chat(
+                context,
+                messages=[
+                    {"role": "system", "content": "You are a skilled content analyzer. Return your response as a JSON object with a 'themes' array, where each theme has 'title', 'description', and 'key_terms' fields."},
+                    {"role": "user", "content": f"Please identify {config.max_themes} main themes from this transcript:\n\n{config.transcript}"}
+                ],
+                temperature=config.temperature,
+                response_format={"type": "json_object"}
+            )
+            
+            if not response or "content" not in response:
+                return []
+                
+            themes_data = json.loads(response["content"])["themes"]
+            return [Theme(
+                title=t["title"],
+                description=t["description"],
+                key_terms=t.get("key_terms", [])
+            ) for t in themes_data]
+        except Exception as e:
+            logging.error(f"Failed to generate themes: {e}")
+            return []
+
+    async def _summarize_content(self, context: AVCTContext, config: SummarizeConfig) -> SummarizeResult:
+        """Generate complete content summary."""
+        try:
+            # Create tasks for each operation
+            summary_task = asyncio.create_task(
+                self._run_with_timeout(self._generate_summary(context, config), 40, "summary")
+            )
+            key_points_task = asyncio.create_task(
+                self._run_with_timeout(self._generate_key_points(context, config), 40, "key_points")
+            )
+            themes_task = asyncio.create_task(
+                self._run_with_timeout(self._generate_themes(context, config), 40, "themes")
+            )
+            
+            results = await asyncio.gather(
+                summary_task, key_points_task, themes_task,
+                return_exceptions=True
+            )
+
+            summary, key_points, themes = [
+                r if not isinstance(r, Exception) else None 
+                for r in results
+            ]
+
+            return SummarizeResult(
+                summary=summary or "Summary generation failed",
+                key_points=key_points or ["Key points generation failed"],
+                themes=themes or [],
+                metadata={
+                    "completion_status": {
+                        "summary": "completed" if summary else "failed",
+                        "key_points": "completed" if key_points else "failed",
+                        "themes": "completed" if themes else "failed"
+                    }
+                }
+            )
+        except Exception as e:
+            logger.error(f"Error during content summarization: {str(e)}")
+            raise
+
+    async def _run_with_timeout(self, coro, timeout: int, task_name: str):
+        try:
+            async with asyncio.timeout(timeout):
+                return await coro
+        except asyncio.TimeoutError:
+            logger.error(f"{task_name} timed out after {timeout}s")
+            return None
+
     async def run(self, context: AVCTContext) -> None:
         self.validate_requirements(context)
 
@@ -282,7 +232,7 @@ class ContentSummarizePlugin(PluginBase):
             logger.info("Starting content summarization...")
             result = (
                 await create_mock_summary(config) if self.cfg.mock_mode
-                else await summarize_content(self, context, config)
+                else await self._summarize_content(context, config)
             )
             
             # Update context with results
@@ -321,3 +271,50 @@ class ContentSummarizePlugin(PluginBase):
         except Exception as e:
             logger.error(f"Content summarization failed: {str(e)}")
             raise
+
+async def create_mock_summary(config: SummarizeConfig) -> SummarizeResult:
+    """Create a mock summary for testing."""
+    summary = {
+        "summary": "This is a mock summary of the content. It provides a concise overview for testing purposes.",
+        "key_points": [
+            "First key point from the mock summary",
+            "Second important observation",
+            "Third significant takeaway"
+        ],
+        "metadata": {
+            "source": "mock",
+            "timestamp": time.time(),
+            "word_count": 250,
+            "original_length": 1000,
+            "compression_ratio": 0.25
+        }
+    }
+    return SummarizeResult(**summary)
+
+def update_context(result: SummarizeResult) -> Dict[str, Any]:
+    """Update context with summary results."""
+    return {
+        "summary": {
+            "summary": result.summary,
+            "key_points": result.key_points,
+            "themes": [
+                {
+                    "title": t.title,
+                    "description": t.description,
+                    "key_terms": t.key_terms
+                }
+                for t in result.themes
+            ],
+            "metadata": result.metadata
+        }
+    }
+
+def format_bullet_points(items: List[Any]) -> str:
+    """Format a list of items as bullet points."""
+    if not items:
+        return ""
+    
+    if isinstance(items[0], Theme):
+        return "\n".join(f"• {item.title}: {item.description}" for item in items)
+    else:
+        return "\n".join(f"• {item}" for item in items)
