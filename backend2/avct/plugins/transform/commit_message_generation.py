@@ -29,11 +29,20 @@ class CommitMessageGenerationPlugin(PluginBase):
                 {"role": "system", "content": "You are a helpful assistant."},
                 {"role": "user", "content": f"Generate a commit message for the following git diff:\n{chunk}"}
             ]
-            commit_message = await self.openai_client.chat(messages)
+            response = await self.openai_client.chat(messages)
+            # Extract content from response, handling both string and dict formats
+            commit_message = response.get('content', '') if isinstance(response, dict) else response
+            if not commit_message and isinstance(response, dict):
+                # Try to get content from nested structure
+                commit_message = response.get('role') == 'assistant' and response.get('content', '')
             commit_messages.append(commit_message)
-
-        # Combine commit messages into a final message
-        final_commit_message = await self.combine_commit_messages(commit_messages)
+        
+        # If we only have one chunk, use its message directly
+        if len(commit_messages) == 1:
+            final_commit_message = commit_messages[0]
+        else:
+            # Combine commit messages into a final message
+            final_commit_message = await self.combine_commit_messages(commit_messages)
         
         context["commit_message"] = final_commit_message
         # Log the final commit message
@@ -66,9 +75,9 @@ class CommitMessageGenerationPlugin(PluginBase):
         return chunks
 
     async def combine_commit_messages(self, commit_messages: list) -> str:
-        # Extract content from each commit message dictionary
-        commit_texts = [message['content'] if isinstance(message, dict) else message for message in commit_messages]
-        
+        if not commit_messages:
+            return ""
+            
         # Create a prompt for combining messages
         messages = [
             {
@@ -77,14 +86,20 @@ class CommitMessageGenerationPlugin(PluginBase):
             },
             {
                 "role": "user",
-                "content": "\n".join(commit_texts)
+                "content": "\n".join(commit_messages)
             }
         ]
         
         try:
             response = await self.openai_client.chat(messages)
-            return response['content'].strip()
+            # Extract content from response, handling both string and dict formats
+            if isinstance(response, dict):
+                if response.get('role') == 'assistant':
+                    return response.get('content', '')
+                return response.get('content', '')
+            return response
         except Exception as e:
             logger.error(f"Failed to combine commit messages: {str(e)}")
             # Fallback to simple concatenation
-            return "\n\n".join(commit_texts)
+            return "\n\n".join(commit_messages)
+

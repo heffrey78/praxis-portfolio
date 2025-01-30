@@ -12,6 +12,8 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 import questionary
 import os
+from datetime import datetime
+import pytz
 
 from avct.core.dependency_container import DependencyContainer
 from avct.core.context import AVCTContext
@@ -576,6 +578,189 @@ async def execute_pipeline(pipeline_id: str, params: Dict[str, Any], quiet: bool
     except Exception as e:
         print(f"Error: {type(e).__name__}: {str(e)}")
         return 1
+
+@app.command(name="history")
+def list_task_history():
+    """List all tasks from the task history."""
+    try:
+        container = DependencyContainer()
+        task_manager = container.get_task_manager()
+        
+        tasks = task_manager.get_task_history()
+        if not tasks:
+            console.print("[yellow]No tasks found in history[/yellow]")
+            return
+        
+        # Print header
+        console.print(f"\nTasks ({len(tasks)} total)")
+        console.print("=" * 14)
+        console.print()
+        
+        # Print each task
+        for task in tasks:
+            # Format parameters
+            params = task["params"]
+            if params:
+                param_strs = [f'{k}="{v}"' for k, v in params.items()]
+                param_display = ", ".join(param_strs)
+            else:
+                param_display = "none"
+            
+            # Print task info
+            console.print(f"● Task {task['id']} ({task['pipeline_id']})")
+            console.print(f"  └─ Created: {task['created_at']}")
+            console.print(f"  └─ Params: {param_display}")
+            console.print()
+            
+    except ValueError as e:
+        console.print(f"[red]Error: {str(e)}[/red]")
+        raise typer.Exit(1)
+    except Exception as e:
+        console.print(f"[red]Error: {str(e)}[/red]")
+        raise typer.Exit(1)
+
+def select_task(task_manager) -> Optional[str]:
+    """Interactive task selection using questionary."""
+    tasks = task_manager.get_task_history()
+    if not tasks:
+        console.print("[yellow]No tasks found in history[/yellow]")
+        return None
+    
+    choices = []
+    for task in tasks:
+        # Format parameters for display
+        params = task["params"]
+        if params:
+            param_strs = [f'{k}="{v}"' for k, v in params.items()]
+            param_display = ", ".join(param_strs)
+        else:
+            param_display = "none"
+            
+        # Create choice display string
+        display = (
+            f"Task {task['id']} ({task['pipeline_id']}) - "
+            f"Created: {task['created_at']}"
+        )
+        if param_display != "none":
+            display += f" - Params: {param_display}"
+            
+        choices.append({
+            "name": display,
+            "value": task["full_id"]  # Store full task ID as value
+        })
+    
+    result = questionary.select(
+        "Select a task to export:",
+        choices=choices,
+    ).ask()
+    
+    return result
+
+@app.command(name="export")
+def export_task(
+    task_id: Optional[str] = typer.Argument(
+        None,
+        help="ID of the task to export. If not provided, shows an interactive selection menu."
+    ),
+    destination: Optional[Path] = typer.Option(
+        None,
+        "--dest", "-d",
+        help="Destination path for export. If not provided, will prompt for input."
+    ),
+    compress: bool = typer.Option(
+        False,
+        "--zip", "-z",
+        help="Create a zip archive instead of copying directory."
+    )
+):
+    """Export a task's artifact directory to a destination.
+    
+    If no task ID is provided, shows an interactive selection menu.
+    If no destination is provided, prompts for path input.
+    If compression is not specified, prompts for choice.
+    
+    Examples:
+        Interactive mode:
+            $ avct pipeline export
+            
+        Export with task ID:
+            $ avct pipeline export abc123 --dest ./exports
+            
+        Export with compression:
+            $ avct pipeline export --zip
+    """
+    try:
+        container = DependencyContainer()
+        task_manager = container.get_task_manager()
+        
+        # If no task ID provided, use interactive selection
+        if not task_id:
+            task_id = select_task(task_manager)
+            if not task_id:
+                console.print("[yellow]No task selected[/yellow]")
+                return  # Exit with success for user cancellation
+        
+        # Get task details for confirmation
+        task = task_manager.get_task_details(task_id)
+        if not task:
+            console.print(f"[red]Error: Task not found: {task_id}[/red]")
+            raise typer.Exit(1)
+            
+        # Use the full task ID for export
+        task_id = task["full_id"]
+        
+        # If no destination provided, prompt for it
+        if not destination:
+            destination_str = questionary.path(
+                "Enter destination path:",
+                default=str(Path.cwd() / f"task_{task['id']}"),
+            ).ask()
+            if not destination_str:
+                console.print("\n[yellow]Export cancelled[/yellow]")
+                return  # Exit with success for user cancellation
+            destination = Path(destination_str)
+        
+        # If compression not specified, prompt for it
+        if compress is None:
+            compress = questionary.select(
+                "Create zip archive?",
+                choices=[
+                    {
+                        "name": "Yes - Create a zip archive",
+                        "value": True
+                    },
+                    {
+                        "name": "No - Copy directory as is",
+                        "value": False
+                    }
+                ]
+            ).ask()
+            if compress is None:  # User cancelled
+                console.print("\n[yellow]Export cancelled[/yellow]")
+                return  # Exit with success for user cancellation
+        
+        # Show export plan
+        console.print("\n[bold]Export Plan:[/bold]")
+        console.print(f"Task: {task['id']} ({task['pipeline_id']})")
+        console.print(f"Created: {task['created_at']}")
+        if task['params']:
+            param_strs = [f'{k}="{v}"' for k, v in task['params'].items()]
+            console.print(f"Params: {', '.join(param_strs)}")
+        console.print(f"Destination: {destination}")
+        console.print(f"Format: {'ZIP archive' if compress else 'Directory copy'}")
+        
+        # Perform export
+        console.print("\nExporting task artifacts...")
+        result_path = task_manager.export_task(task_id, destination, compress)
+        
+        console.print(f"\n[green]Successfully exported to: {result_path}[/green]")
+        
+    except ValueError as e:
+        console.print(f"[red]Error: {str(e)}[/red]")
+        raise typer.Exit(1)
+    except Exception as e:
+        console.print(f"[red]Error: {str(e)}[/red]")
+        raise typer.Exit(1)
 
 if __name__ == "__main__":
     app() 
