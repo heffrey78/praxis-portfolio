@@ -29,11 +29,16 @@ class CommitMessageGenerationPlugin(PluginBase):
                 {"role": "system", "content": "You are a helpful assistant."},
                 {"role": "user", "content": f"Generate a commit message for the following git diff:\n{chunk}"}
             ]
-            commit_message = await self.openai_client.chat(messages)
+            response = await self.chat(context, messages)
+            commit_message = response if isinstance(response, str) else response.get('content', '')
             commit_messages.append(commit_message)
 
-        # Combine commit messages into a final message
-        final_commit_message = await self.combine_commit_messages(commit_messages)
+        # If we only have one message, use it directly
+        # Otherwise combine the messages
+        if len(commit_messages) == 1:
+            final_commit_message = commit_messages[0]
+        else:
+            final_commit_message = await self.combine_commit_messages(commit_messages, context)
         
         context["commit_message"] = final_commit_message
         # Log the final commit message
@@ -65,7 +70,7 @@ class CommitMessageGenerationPlugin(PluginBase):
 
         return chunks
 
-    async def combine_commit_messages(self, commit_messages: list) -> str:
+    async def combine_commit_messages(self, commit_messages: list, context: AVCTContext) -> str:
         # Extract content from each commit message dictionary
         commit_texts = [message['content'] if isinstance(message, dict) else message for message in commit_messages]
         
@@ -82,8 +87,8 @@ class CommitMessageGenerationPlugin(PluginBase):
         ]
         
         try:
-            response = await self.openai_client.chat(messages)
-            return response['content'].strip()
+            response = await self.chat(context, messages)
+            return response if isinstance(response, str) else response.get('content', '').strip()
         except Exception as e:
             logger.error(f"Failed to combine commit messages: {str(e)}")
             # Fallback to simple concatenation

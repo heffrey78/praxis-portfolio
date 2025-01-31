@@ -5,15 +5,22 @@ from unittest.mock import AsyncMock
 
 @pytest.mark.asyncio
 async def test_commit_message_generation():
-    # Mock OpenAIClient
-    mock_openai_client = AsyncMock()
-    mock_openai_client.chat.return_value = "Mock commit message"
+    # Create mock provider manager
+    mock_provider = AsyncMock()
+    mock_provider.chat.return_value = "Mock commit message"
+    
+    mock_provider_manager = AsyncMock()
+    mock_provider_manager.get_chat_provider = lambda: mock_provider
 
-    # Create plugin instance with mock client
-    plugin = CommitMessageGenerationPlugin(openai_client=mock_openai_client)
+    # Create plugin instance with mock provider manager
+    plugin = CommitMessageGenerationPlugin(provider_manager=mock_provider_manager)
 
+    # Create mock artifact manager
+    mock_artifact_manager = AsyncMock()
+    mock_artifact_manager.save_artifact = AsyncMock()
+    
     # Create context with git_diff
-    context = AVCTContext()
+    context = AVCTContext("test_task", mock_artifact_manager)
     context["git_diff"] = "Mock git diff"
 
     # Run plugin
@@ -21,6 +28,7 @@ async def test_commit_message_generation():
 
     # Assert commit message is generated
     assert context["commit_message"] == "Mock commit message"
-    mock_openai_client.chat.assert_called_once_with(
-        "Generate a commit message for the following git diff:\nMock git diff"
-    )
+    mock_provider.chat.assert_called_once_with([
+        {"role": "system", "content": "You are a helpful assistant."},
+        {"role": "user", "content": "Generate a commit message for the following git diff:\nMock git diff"}
+    ])

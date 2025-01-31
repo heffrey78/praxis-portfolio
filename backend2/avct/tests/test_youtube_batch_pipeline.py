@@ -271,7 +271,7 @@ async def test_youtube_batch_pipeline_partial_failure(container, mock_whisper_re
                     "key_points": ["Point 1", "Point 2"]
                 })
             }
-        mock_chat.side_effect = mock_chat_response
+            mock_chat.side_effect = mock_chat_response
         
         # Setup QA plugin to fail
         mock_qa_run.side_effect = Exception("QA generation failed")

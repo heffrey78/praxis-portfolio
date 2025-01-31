@@ -75,7 +75,7 @@ def test_provider_registration(service_registry):
 def test_supported_models():
     """Test provider supported models."""
     openai = OpenAIChatProvider()
-    assert "gpt-4" in openai.supported_models
+    assert "gpt-4o" in openai.supported_models
     assert "gpt-3.5-turbo" in openai.supported_models
     
     ollama = OllamaChatProvider()
@@ -197,18 +197,18 @@ async def test_context_provider_integration(context, service_registry):
     provider = service_registry.get_chat_provider("openai")
     
     # Set in context
-    context.set_provider(provider, "gpt-4")
+    context.set_provider(provider, "gpt-4o")
     
     # Verify provider and model
     assert context.has_provider
     assert context.get_provider() == provider
-    assert context.get_model() == "gpt-4"
+    assert context.get_model() == "gpt-4o"
     
     # Test context copying
     new_context = context.copy()
     assert new_context.has_provider
     assert new_context.get_provider() == provider
-    assert new_context.get_model() == "gpt-4"
+    assert new_context.get_model() == "gpt-4o"
 
 
     @pytest.mark.asyncio
@@ -216,7 +216,7 @@ async def test_context_provider_integration(context, service_registry):
         """Test provider integration with plugins."""
         # Configure context with provider
         provider = service_registry.get_chat_provider("openai")
-        context.set_provider(provider, "gpt-4")
+        context.set_provider(provider, "gpt-4o")
         
         # Create test plugin
         plugin = TestPlugin()
