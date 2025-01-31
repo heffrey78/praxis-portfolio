@@ -1,8 +1,9 @@
 import uuid
 import json
+import shutil
 from datetime import datetime, UTC
 from pathlib import Path
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Optional, List, Tuple
 
 class TaskManager:
     def __init__(self, base_dir: str):
@@ -71,3 +72,148 @@ class TaskManager:
                 return task_id
         
         return None 
+
+    def _format_task_record(self, task_id: str, task: Dict[str, Any]) -> Dict[str, Any]:
+        """Format a task record for display/API use."""
+        created_at = self._parse_iso_date(task["created_at"])
+        return {
+            "id": task_id[:8],
+            "full_id": task_id,
+            "pipeline_id": task["pipeline_id"],
+            "created_at": created_at.strftime("%b %d, %Y %H:%M"),
+            "params": task.get("params", {}),
+            "status": task.get("status", "unknown")
+        }
+        
+    def _read_task_history(self) -> Optional[Dict[str, Dict[str, Any]]]:
+        """Read and parse the task history file."""
+        if not self.history_file.exists():
+            return None
+            
+        try:
+            with open(self.history_file, "r", encoding="utf-8") as f:
+                history = json.load(f)
+            return history.get("tasks", {})
+        except json.JSONDecodeError:
+            raise ValueError("Task history file is corrupted")
+        except Exception as e:
+            raise ValueError(f"Failed to read task history: {str(e)}")
+            
+    def _parse_iso_date(self, date_str: str) -> datetime:
+        """Parse an ISO format date string to datetime."""
+        return datetime.fromisoformat(date_str.replace("Z", "+00:00"))
+
+    def get_task_history(self) -> List[Dict[str, Any]]:
+        """Get all tasks from history, sorted by creation date (newest first).
+        
+        Returns:
+            List of task records with formatted fields for display
+        """
+        tasks = self._read_task_history()
+        if not tasks:
+            return []
+            
+        # Convert tasks dict to list and format records
+        task_list = [
+            self._format_task_record(task_id, task)
+            for task_id, task in tasks.items()
+        ]
+        
+        # Sort by creation date (newest first)
+        return sorted(task_list, key=lambda x: x["created_at"], reverse=True)
+            
+    def export_task(self, task_id: str, destination: Path, compress: bool = False) -> Path:
+        """Export a task's artifact directory to a destination.
+        
+        Args:
+            task_id: The ID of the task to export
+            destination: Path to export to
+            compress: Whether to create a zip archive
+            
+        Returns:
+            Path to the exported directory or zip file
+            
+        Raises:
+            ValueError: If task doesn't exist or destination is invalid
+        """
+        task_dir = self.get_task_dir(task_id)
+        if not task_dir.exists():
+            raise ValueError(f"Task directory not found: {task_id}")
+            
+        # Ensure destination parent exists
+        destination = Path(destination)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+            
+        if compress:
+            # For zip archives, ensure we create the zip in the destination directory
+            if destination.is_dir() or not destination.suffix:
+                # If destination is a directory or has no extension, create zip inside it
+                zip_path = destination / f"{task_id}.zip"
+                base_name = str(destination / task_id)
+            else:
+                # If destination specifies a file name, use that
+                zip_path = destination.with_suffix('.zip')
+                base_name = str(destination.with_suffix(''))
+                
+            # Create zip archive
+            shutil.make_archive(
+                base_name,  # Base name for the archive
+                'zip',
+                task_dir
+            )
+            return zip_path
+        else:
+            # For directory copy, ensure we create a subdirectory with the task ID
+            if destination.is_dir() or not destination.suffix:
+                # If destination is a directory, create task_id subdirectory
+                target_dir = destination / task_id
+            else:
+                # If destination specifies a name, use that
+                target_dir = destination
+                
+            if target_dir.exists():
+                raise ValueError(f"Destination already exists: {target_dir}")
+                
+            # Copy directory
+            shutil.copytree(task_dir, target_dir)
+            return target_dir
+            
+    def get_task_details(self, task_id: str) -> Optional[Dict[str, Any]]:
+        """Get formatted details for a specific task.
+        
+        Args:
+            task_id: The ID of the task (can be full UUID or short 8-char version)
+            
+        Returns:
+            Formatted task details or None if task not found
+            
+        Raises:
+            ValueError: If task history file is corrupted or multiple tasks match
+        """
+        try:
+            tasks = self._read_task_history()
+            if not tasks:
+                return None
+                
+            # First try exact match
+            if task_id in tasks:
+                task = tasks[task_id]
+            else:
+                # Try to match against short ID (first 8 chars)
+                matching_tasks = [
+                    (tid, t) for tid, t in tasks.items()
+                    if tid.startswith(task_id) or tid[:8] == task_id
+                ]
+                
+                if not matching_tasks:
+                    return None
+                    
+                if len(matching_tasks) > 1:
+                    raise ValueError(f"Multiple tasks match ID '{task_id}'. Please use a more specific ID.")
+                    
+                task_id, task = matching_tasks[0]
+            
+            return self._format_task_record(task_id, task)
+            
+        except ValueError:
+            raise 

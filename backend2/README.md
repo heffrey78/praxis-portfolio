@@ -94,6 +94,25 @@ poetry run python -m avct pipeline run <pipeline-id> [parameters]
   avct pipeline run youtube_basic --video_url="https://www.youtube.com/watch?v=..."
   ```
 
+- View task history:
+  ```bash
+  avct pipeline history
+  ```
+
+- Export task artifacts:
+  ```bash
+  # Interactive mode (will prompt for task, destination, and format)
+  avct pipeline export
+
+  # Export specific task as directory
+  avct pipeline export <task-id> --dest /path/to/destination
+
+  # Export specific task as zip archive
+  avct pipeline export <task-id> --dest /path/to/destination --zip
+
+  # Note: task-id can be the full UUID or just the first 8 characters
+  ```
+
 ### Pipeline Definitions
 
 Pipelines are defined in YAML files under `pipelines/`. Example:
