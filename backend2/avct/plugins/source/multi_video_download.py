@@ -112,11 +112,11 @@ class MultiVideoDownloadPlugin(PluginBase):
 
     def __init__(
         self,
-        openai_client=None,
         artifact_manager=None,
-        config: Dict[str, Any] = None
+        config: Dict[str, Any] = None,
+        provider_manager=None
     ):
-        super().__init__(openai_client, artifact_manager, config)
+        super().__init__(artifact_manager=artifact_manager, config=config, provider_manager=provider_manager)
         config = config or {}
         self.cfg = MultiVideoDownloadPluginConfig(
             mock_mode=config.get("mock_mode", False),
@@ -169,4 +169,4 @@ class MultiVideoDownloadPlugin(PluginBase):
         if self.get_config("mock_mode", False):
             return create_mock_videos(config)
             
-        return await process_multiple_videos(config) 
+        return await process_multiple_videos(config)

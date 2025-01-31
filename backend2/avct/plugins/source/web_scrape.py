@@ -107,8 +107,13 @@ class WebScrapePlugin(PluginBase):
         "metadata": "Metadata about the scraped webpage"
     }
 
-    def __init__(self, openai_client=None, artifact_manager=None, config: Dict[str, Any] = None):
-        super().__init__(openai_client, artifact_manager, config)
+    def __init__(
+        self,
+        artifact_manager=None,
+        config: Dict[str, Any] = None,
+        provider_manager=None
+    ):
+        super().__init__(artifact_manager=artifact_manager, config=config, provider_manager=provider_manager)
         config = config or {}
         self.cfg = WebScrapePluginConfig(
             base_url=config.get('base_url', 'https://r.jina.ai'),
@@ -151,4 +156,4 @@ class WebScrapePlugin(PluginBase):
             
         except Exception as e:
             logger.error(f"Failed to scrape webpage: {str(e)}")
-            raise 
+            raise

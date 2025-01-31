@@ -62,7 +62,6 @@ def mock_openai_response():
 #     with patch("avct.plugins.source.multi_video_download.MultiVideoDownloadPlugin.run") as mock_download_plugin, \
 #          patch("avct.plugins.transform.multi_audio_extract.MultiAudioExtractPlugin.run") as mock_audio_plugin, \
 #          patch("whisper.load_model") as mock_load_model, \
-#          patch.object(container.get_openai_client(), "chat") as mock_chat:
 #         # Setup mock download plugin
 #         async def mock_download_run(ctx):
 #             ctx["video_paths"] = [str(artifacts_dir / "video_0.mp4")]
@@ -140,7 +139,6 @@ def mock_openai_response():
 #     with patch("avct.plugins.source.multi_video_download.MultiVideoDownloadPlugin.run") as mock_download_plugin, \
 #          patch("avct.plugins.transform.multi_audio_extract.MultiAudioExtractPlugin.run") as mock_audio_plugin, \
 #          patch("whisper.load_model") as mock_load_model, \
-#          patch.object(container.get_openai_client(), "chat") as mock_chat:
 #         # Setup mock download plugin
 #         async def mock_download_run(ctx):
 #             ctx["video_paths"] = [
@@ -238,7 +236,6 @@ async def test_youtube_batch_pipeline_partial_failure(container, mock_whisper_re
     with patch("avct.plugins.source.multi_video_download.MultiVideoDownloadPlugin.run") as mock_download_plugin, \
          patch("avct.plugins.transform.multi_audio_extract.MultiAudioExtractPlugin.run") as mock_audio_plugin, \
          patch("whisper.load_model") as mock_load_model, \
-         patch.object(container.get_openai_client(), "chat") as mock_chat, \
          patch("avct.plugins.transform.content_qa.ContentQAPlugin.run") as mock_qa_run:
         # Setup mock download plugin
         async def mock_download_run(ctx):
@@ -274,7 +271,7 @@ async def test_youtube_batch_pipeline_partial_failure(container, mock_whisper_re
                     "key_points": ["Point 1", "Point 2"]
                 })
             }
-        mock_chat.side_effect = mock_chat_response
+            mock_chat.side_effect = mock_chat_response
         
         # Setup QA plugin to fail
         mock_qa_run.side_effect = Exception("QA generation failed")

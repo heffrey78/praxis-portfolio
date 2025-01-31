@@ -1,0 +1,163 @@
+"""Ollama service provider implementation."""
+
+import asyncio
+from typing import Dict, List, Optional
+import aiohttp
+from aiohttp import ClientError, ClientResponseError
+
+from .base import ChatProvider
+from .errors import (
+    AuthenticationError,
+    RateLimitError,
+    ServiceUnavailableError,
+    InvalidRequestError,
+    ModelNotFoundError
+)
+from .utils import with_retries, RateLimiter
+
+
+class OllamaChatProvider(ChatProvider):
+    """Ollama's local chat completion provider."""
+    
+    def __init__(self, config: Optional[Dict] = None):
+        super().__init__(config)
+        config = config or {}
+        self.base_url = config.get("base_url", "http://localhost:11434")
+        self._models = config.get("models", [])
+        
+        # Initialize rate limiter - default to 60 RPM
+        rpm = config.get("rate_limit_rpm", 60)
+        self.rate_limiter = RateLimiter(
+            rate=rpm / 60,  # Convert RPM to RPS
+            capacity=rpm,   # Burst capacity = 1 minute worth
+        )
+        
+    @with_retries()
+    async def chat(self, messages: List[Dict], **params) -> Dict:
+        """Chat completion using Ollama's API.
+        
+        Args:
+            messages: List of message dictionaries with 'role' and 'content'
+            **params: Additional parameters like model, temperature, etc.
+            
+        Returns:
+            Dict containing the chat completion response
+            
+        Raises:
+            Various ProviderError subclasses based on the error type
+        """
+        model = params.pop("model", self.config.get("default_model", "llama2"))
+        
+        # Convert messages to Ollama format
+        prompt = self._format_messages(messages)
+        
+        # Filter out OpenAI-specific parameters
+        supported_params = {
+            k: v for k, v in params.items() 
+            if k not in ['response_format', 'function_call', 'functions', 'tools']
+        }
+        
+        # Prepare request payload
+        payload = {
+            "model": model,
+            "prompt": prompt,
+            "stream": False,
+            **supported_params
+        }
+        
+        # Apply rate limiting
+        wait_time = await self.rate_limiter.acquire()
+        if wait_time > 0:
+            await asyncio.sleep(wait_time)
+        
+        try:
+            async with aiohttp.ClientSession() as session:
+                async with session.post(
+                    f"{self.base_url}/api/generate",
+                    json=payload
+                ) as response:
+                    if response.status == 404:
+                        raise ModelNotFoundError(
+                            f"Model '{model}' not found",
+                            provider="ollama",
+                            model=model
+                        )
+                        
+                    if response.status == 429:
+                        retry_after = int(response.headers.get("retry-after", 30))
+                        raise RateLimitError(
+                            "Ollama rate limit exceeded",
+                            provider="ollama",
+                            retry_after=retry_after
+                        )
+                        
+                    if response.status != 200:
+                        error_text = await response.text()
+                        if "invalid request" in error_text.lower():
+                            raise InvalidRequestError(error_text, provider="ollama")
+                        raise ServiceUnavailableError(
+                            f"Ollama API error ({response.status}): {error_text}",
+                            provider="ollama"
+                        )
+                    
+                    result = await response.json()
+                    
+                    return {
+                        "content": result["response"],
+                        "role": "assistant",
+                        "model": model,
+                        "usage": {
+                            "total_tokens": result.get("eval_count", 0)
+                        }
+                    }
+                    
+        except ClientResponseError as e:
+            if e.status == 404:
+                raise ModelNotFoundError(
+                    f"Model '{model}' not found",
+                    provider="ollama",
+                    model=model
+                )
+            raise ServiceUnavailableError(str(e), provider="ollama") from e
+            
+        except ClientError as e:
+            raise ServiceUnavailableError(
+                f"Ollama API request failed: {str(e)}",
+                provider="ollama"
+            ) from e
+            
+        except Exception as e:
+            raise ServiceUnavailableError(
+                f"Unexpected error: {str(e)}",
+                provider="ollama"
+            ) from e
+
+    def _format_messages(self, messages: List[Dict]) -> str:
+        """Format chat messages for Ollama API.
+        
+        Args:
+            messages: List of message dictionaries
+            
+        Returns:
+            Formatted prompt string
+        """
+        formatted = []
+        for msg in messages:
+            role = msg["role"]
+            content = msg["content"]
+            
+            if role == "system":
+                formatted.append(f"[INST]<<SYS>>{content}<</SYS>>[/INST]")
+            elif role == "user":
+                formatted.append(f"[INST]{content}[/INST]")
+            elif role == "assistant":
+                formatted.append(content)
+                
+        return "\n".join(formatted)
+
+    @property
+    def supported_models(self) -> List[str]:
+        """List of supported model identifiers."""
+        if self._models:
+            return [m["id"] for m in self._models if "chat" in m.get("capabilities", [])]
+        return ["llama2", "mistral", "codellama", "mixtral"]

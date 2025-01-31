@@ -1,10 +1,10 @@
 import pytest
 from avct.core.context import AVCTContext
-from avct.plugins.git_diff_handling import GitDiffHandlingPlugin
+from avct.plugins.source.git_diff_handling import GitDiffHandlingPlugin
 from unittest.mock import patch
 
 @pytest.mark.asyncio
-async def test_git_diff_handling():
+async def test_git_diff_handling(container):
     # Mock subprocess.run to return a mock git diff
     with patch("subprocess.run") as mock_run:
         mock_run.return_value.returncode = 0
@@ -13,8 +13,11 @@ async def test_git_diff_handling():
         # Create plugin instance
         plugin = GitDiffHandlingPlugin()
 
-        # Create context
-        context = AVCTContext()
+        # Create context with container's artifact manager
+        context = AVCTContext(
+            task_id="test_task",
+            artifact_manager=container.get_artifact_manager()
+        )
 
         # Run plugin
         await plugin.run(context)
@@ -22,7 +25,7 @@ async def test_git_diff_handling():
         # Assert git diff is retrieved
         assert context["git_diff"] == "Mock git diff"
         mock_run.assert_called_once_with(
-            ["git", "diff", "--cached"],
+            ["git", "diff", "--staged"],
             capture_output=True,
             text=True
         )
