@@ -419,38 +419,59 @@ async def combine_results(self, context: AVCTContext, chunk_results: List[Dict[s
         return OverviewResult(overview="", key_points=[], key_questions=[])
 
 async def generate_overview(self, context: AVCTContext, config: OverviewConfig) -> OverviewResult:
-    """Generate complete content overview using map-reduce for long transcripts."""
+    """Generate complete content overview using map-reduce with partial success handling."""
     try:
         # Split transcript into chunks
         chunks = split_transcript(config.transcript, config.chunk_size)
+        logger.info(f"Split transcript into {len(chunks)} chunks")
         
-        # Process chunks in parallel with timeout (map step)
-        chunk_results = await asyncio.wait_for(
-            asyncio.gather(
-                *[process_chunk(self, context, chunk) for chunk in chunks]
-            ),
-            timeout=30  # 30 second timeout for map step
-        )
+        # Process chunks with individual error handling
+        chunk_results = []
+        for i, chunk in enumerate(chunks):
+            try:
+                result = await asyncio.wait_for(
+                    process_chunk(self, context, chunk),
+                    timeout=60  # Increased timeout per chunk
+                )
+                chunk_results.append(result)
+                logger.info(f"Processed chunk {i+1}/{len(chunks)}")
+            except asyncio.TimeoutError:
+                logger.warning(f"Chunk {i+1} processing timed out")
+            except Exception as e:
+                logger.error(f"Error processing chunk {i+1}: {str(e)}")
         
-        # Combine results with timeout (reduce step)
-        result = await asyncio.wait_for(
-            combine_results(self, context, chunk_results),
-            timeout=30  # 30 second timeout for reduce step
-        )
+        if not chunk_results:
+            logger.warning("No chunks were successfully processed")
+            return OverviewResult(
+                overview="Content processing incomplete",
+                key_points=["Processing timed out"],
+                key_questions=["Processing timed out"],
+                metadata={"error": "all_chunks_failed"}
+            )
         
-        return result
-    except asyncio.TimeoutError:
-        logger.error("Content overview generation timed out")
-        return OverviewResult(
-            overview="Overview generation timed out",
-            key_points=["Overview generation timed out"],
-            key_questions=["Overview generation timed out"],
-            metadata={
-                "error": "timeout",
-                "temperature": config.temperature,
-                "chunk_size": config.chunk_size
-            }
-        )
+        # Combine available results
+        try:
+            result = await asyncio.wait_for(
+                combine_results(self, context, chunk_results),
+                timeout=60  # Increased timeout for combine step
+            )
+            return result
+        except asyncio.TimeoutError:
+            logger.warning("Results combination timed out, returning partial results")
+            # Create a basic overview from available chunks
+            return OverviewResult(
+                overview="\n".join(r["summary"] for r in chunk_results if r["summary"]),
+                key_points=[p for r in chunk_results for p in r["points"][:3]],
+                key_questions=["Content analysis incomplete"],
+                metadata={
+                    "partial_success": True,
+                    "processed_chunks": len(chunk_results),
+                    "total_chunks": len(chunks)
+                }
+            )
+    except Exception as e:
+        logger.error(f"Overview generation failed: {str(e)}")
+        raise
 
 def update_context(result: OverviewResult) -> Dict[str, Any]:
     """Update context with overview results."""

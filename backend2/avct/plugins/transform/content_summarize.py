@@ -101,16 +101,16 @@ class ContentSummarizePlugin(PluginBase):
             mock_mode=config.get("mock_mode", False)
         )
 
-    async def _generate_summary(self, context: AVCTContext, config: SummarizeConfig) -> str:
+    async def _generate_summary(self, context: AVCTContext) -> str:
         """Generate a concise summary of the transcript."""
         try:
             response = await self.chat(
                 context,
                 messages=[
                     {"role": "system", "content": "You are a concise and accurate summarizer. Return your response as a JSON object with a 'summary' field containing the summary."},
-                    {"role": "user", "content": f"Please provide a concise summary of this transcript:\n\n{config.transcript}"}
+                    {"role": "user", "content": f"Please provide a concise summary of this transcript:\n\n{context['transcript']}"}
                 ],
-                temperature=config.temperature,
+                temperature=self.cfg.temperature,
                 response_format={"type": "json_object"}
             )
             
@@ -122,16 +122,16 @@ class ContentSummarizePlugin(PluginBase):
             logging.error(f"Failed to generate summary: {e}")
             return ""
 
-    async def _generate_key_points(self, context: AVCTContext, config: SummarizeConfig) -> List[str]:
+    async def _generate_key_points(self, context: AVCTContext) -> List[str]:
         """Extract key points from the transcript."""
         try:
             response = await self.chat(
                 context,
                 messages=[
                     {"role": "system", "content": "You are a precise content analyzer. Return your response as a JSON object with a 'key_points' array containing the important points."},
-                    {"role": "user", "content": f"Please extract {config.max_points} key points from this transcript:\n\n{config.transcript}"}
+                    {"role": "user", "content": f"Please extract {self.cfg.max_points} key points from this transcript:\n\n{context['transcript']}"}
                 ],
-                temperature=config.temperature,
+                temperature=self.cfg.temperature,
                 response_format={"type": "json_object"}
             )
             
@@ -143,16 +143,16 @@ class ContentSummarizePlugin(PluginBase):
             logging.error(f"Failed to extract key points: {e}")
             return []
 
-    async def _generate_themes(self, context: AVCTContext, config: SummarizeConfig) -> List[Theme]:
+    async def _generate_themes(self, context: AVCTContext) -> List[Theme]:
         """Identify main themes in the transcript."""
         try:
             response = await self.chat(
                 context,
                 messages=[
                     {"role": "system", "content": "You are a skilled content analyzer. Return your response as a JSON object with a 'themes' array, where each theme has 'title', 'description', and 'key_terms' fields."},
-                    {"role": "user", "content": f"Please identify {config.max_themes} main themes from this transcript:\n\n{config.transcript}"}
+                    {"role": "user", "content": f"Please identify {self.cfg.max_themes} main themes from this transcript:\n\n{context['transcript']}"}
                 ],
-                temperature=config.temperature,
+                temperature=self.cfg.temperature,
                 response_format={"type": "json_object"}
             )
             
@@ -169,71 +169,95 @@ class ContentSummarizePlugin(PluginBase):
             logging.error(f"Failed to generate themes: {e}")
             return []
 
-    async def _summarize_content(self, context: AVCTContext, config: SummarizeConfig) -> SummarizeResult:
-        """Generate complete content summary."""
+    async def _run_with_timeout(self, coro, timeout: int, task_name: str):
+        """Run a coroutine with timeout and guaranteed cleanup."""
+        task = asyncio.create_task(coro)
+        
         try:
-            # Create tasks for each operation
-            summary_task = asyncio.create_task(
-                self._run_with_timeout(self._generate_summary(context, config), 40, "summary")
-            )
-            key_points_task = asyncio.create_task(
-                self._run_with_timeout(self._generate_key_points(context, config), 40, "key_points")
-            )
-            themes_task = asyncio.create_task(
-                self._run_with_timeout(self._generate_themes(context, config), 40, "themes")
-            )
-            
-            results = await asyncio.gather(
-                summary_task, key_points_task, themes_task,
-                return_exceptions=True
-            )
+            return await asyncio.wait_for(task, timeout=timeout)
+        except* (asyncio.TimeoutError, Exception) as eg:
+            exc = eg.exceptions[0]
+            error_type = "timeout" if isinstance(exc, asyncio.TimeoutError) else "error"
+            logger.warning(f"{task_name} {error_type} after {timeout}s: {str(exc)}")
+            raise
+        finally:
+            # Ensure task is properly cleaned up even if wait_for raises
+            if not task.done():
+                task.cancel()
+                try:
+                    # Shield the cleanup to prevent it from being cancelled
+                    await asyncio.shield(asyncio.wait_for(task, timeout=1.0))
+                except (asyncio.CancelledError, asyncio.TimeoutError, Exception):
+                    pass
 
-            summary, key_points, themes = [
-                r if not isinstance(r, Exception) else None 
-                for r in results
-            ]
+    async def _summarize_content(self, context: AVCTContext) -> SummarizeResult:
+        """Generate complete content summary with partial success handling."""
+        summary = ""
+        key_points = []
+        themes = []
+        completion_status = {}
 
+        # Create tasks
+        tasks = [
+            ("summary", self._run_with_timeout(self._generate_summary(context), 60, "summary")),
+            ("key_points", self._run_with_timeout(self._generate_key_points(context), 60, "key_points")),
+            ("themes", self._run_with_timeout(self._generate_themes(context), 60, "themes"))
+        ]
+
+        try:
+            # Run tasks concurrently with individual error handling
+            for name, task_coro in tasks:
+                try:
+                    result = await task_coro
+                    if name == "summary":
+                        summary = result
+                    elif name == "key_points":
+                        key_points = result
+                    elif name == "themes":
+                        themes = result
+                    completion_status[name] = "completed"
+                except asyncio.TimeoutError:
+                    logger.warning(f"{name} generation timed out")
+                    completion_status[name] = "timeout"
+                except Exception as e:
+                    logger.error(f"Error generating {name}: {str(e)}")
+                    completion_status[name] = "error"
+
+            # Return partial results if any component succeeded
             return SummarizeResult(
-                summary=summary or "Summary generation failed",
-                key_points=key_points or ["Key points generation failed"],
+                summary=summary or "Summary generation incomplete",
+                key_points=key_points or ["Key points generation incomplete"],
                 themes=themes or [],
                 metadata={
-                    "completion_status": {
-                        "summary": "completed" if summary else "failed",
-                        "key_points": "completed" if key_points else "failed",
-                        "themes": "completed" if themes else "failed"
-                    }
+                    "completion_status": completion_status,
+                    "partial_success": any(status == "completed" for status in completion_status.values())
                 }
             )
         except Exception as e:
             logger.error(f"Error during content summarization: {str(e)}")
             raise
 
-    async def _run_with_timeout(self, coro, timeout: int, task_name: str):
-        try:
-            async with asyncio.timeout(timeout):
-                return await coro
-        except asyncio.TimeoutError:
-            logger.error(f"{task_name} timed out after {timeout}s")
-            return None
-
     async def run(self, context: AVCTContext) -> None:
         self.validate_requirements(context)
 
-        config = SummarizeConfig(
-            transcript=context["transcript"],
-            output_dir=context.artifacts_dir,
-            temperature=self.cfg.temperature,
-            max_points=self.cfg.max_points,
-            max_themes=self.cfg.max_themes
-        )
-
         try:
             logger.info("Starting content summarization...")
-            result = (
-                await create_mock_summary(config) if self.cfg.mock_mode
-                else await self._summarize_content(context, config)
+            
+            # Set up configuration
+            config = SummarizeConfig(
+                transcript=context["transcript"],
+                output_dir=context.artifacts_dir,
+                temperature=self.cfg.temperature,
+                max_points=self.cfg.max_points,
+                max_themes=self.cfg.max_themes
             )
+            
+            # Run summarization with proper task cleanup
+            result = await create_mock_summary(config) if self.cfg.mock_mode else await self._summarize_content(context)
+            
+            # Check if we got any useful results
+            if not result.summary and not result.key_points and not result.themes:
+                raise Exception("No content could be generated")
             
             # Update context with results
             context.update(update_context(result))

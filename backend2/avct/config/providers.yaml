@@ -63,6 +63,6 @@ defaults:
 # Global settings
 settings:
   max_retries: 3
-  base_delay: 1.0
-  max_delay: 60.0
-  timeout: 30.0
+  base_delay: 2.0
+  max_delay: 120.0
+  timeout: 180.0  # Increased to handle complex Q&A generation tasks

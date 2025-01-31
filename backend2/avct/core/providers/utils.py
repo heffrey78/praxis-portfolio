@@ -4,8 +4,9 @@ import asyncio
 import functools
 import logging
 import time
-from typing import Type, Callable, TypeVar, ParamSpec, Awaitable, Optional
+from typing import Type, Callable, TypeVar, ParamSpec, Awaitable, Optional, Protocol, runtime_checkable
 import random
+from datetime import timedelta
 
 from .errors import (
     ProviderError,
@@ -20,9 +21,18 @@ logger = logging.getLogger(__name__)
 P = ParamSpec("P")
 T = TypeVar("T")
 
+@runtime_checkable
+class TimeProvider(Protocol):
+    def now(self) -> float: ...
+
+class DefaultTimeProvider:
+    def now(self) -> float:
+        return time.monotonic()
+
 def with_retries(
-    max_retries: int = 3,
-    base_delay: float = 1.0,
+    base_delay: float = 2.0,
+    max_retries: int = 5, 
+    jitter: float = 0.2,
     max_delay: float = 60.0,
     retryable_errors: Optional[tuple[Type[Exception], ...]] = None
 ) -> Callable[[Callable[P, Awaitable[T]]], Callable[P, Awaitable[T]]]:
@@ -72,7 +82,7 @@ def with_retries(
                         
                     # Calculate delay with jitter
                     delay = min(
-                        base_delay * (2 ** attempt) + random.uniform(0, 0.1),
+                        base_delay * (2 ** attempt) + random.uniform(0, jitter * base_delay),
                         max_delay
                     )
                     
@@ -108,7 +118,8 @@ class RateLimiter:
         self,
         rate: float,
         capacity: int,
-        initial_tokens: Optional[int] = None
+        initial_tokens: Optional[int] = None,
+        time_provider: TimeProvider = DefaultTimeProvider()
     ):
         """Initialize rate limiter.
         
@@ -122,8 +133,9 @@ class RateLimiter:
         self.tokens = initial_tokens if initial_tokens is not None else capacity
         self.last_update = time.monotonic()
         self._lock = asyncio.Lock()
+        self._time_provider = time_provider
         
-    async def acquire(self, tokens: int = 1) -> float:
+    async def acquire(self, tokens: int = 1, max_wait_time: Optional[float] = None) -> float:
         """Acquire tokens from the bucket.
         
         Args:
@@ -135,6 +147,9 @@ class RateLimiter:
         Raises:
             ValueError: If requested tokens exceed capacity
         """
+        if max_wait_time is not None and wait_time > max_wait_time:
+            raise RateLimitError(f"Wait time {wait_time} exceeds maximum {max_wait_time}")
+    
         if tokens > self.capacity:
             raise ValueError(
                 f"Requested tokens ({tokens}) exceed capacity ({self.capacity})"

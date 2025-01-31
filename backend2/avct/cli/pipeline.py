@@ -109,7 +109,7 @@ class PipelineExecutor:
         
         try:
             logger.debug("Starting pipeline execution in execute")
-            success, error = self._executor.submit(run_async).result(timeout=60)  # Increase timeout to 60 seconds
+            success, error = self._executor.submit(run_async).result(timeout=120)  # Increase timeout to 120 seconds
             if not success:
                 logger.debug(f"Pipeline execution failed in execute: {error}")
                 return False, error
