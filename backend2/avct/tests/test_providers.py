@@ -42,8 +42,8 @@ def context(artifact_manager):
     """Create test context."""
     return AVCTContext("test_task", artifact_manager)
 
-class TestPlugin(PluginBase):
-    """Test plugin implementation."""
+class MockPlugin(PluginBase):
+    """Mock plugin implementation for testing."""
     async def run(self, context: AVCTContext) -> None:
         pass
 
@@ -219,7 +219,7 @@ async def test_context_provider_integration(context, service_registry):
         context.set_provider(provider, "gpt-4o")
         
         # Create test plugin
-        plugin = TestPlugin()
+        plugin = MockPlugin()
         
         # Test provider access
         retrieved_provider = await plugin.get_provider(context)
