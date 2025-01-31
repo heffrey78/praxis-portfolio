@@ -1,9 +1,11 @@
 from abc import ABC, abstractmethod
-from typing import List, Dict, Any, Optional, Set
+from typing import List, Dict, Any, Optional, Set, TYPE_CHECKING
 from avct.core.context import AVCTContext
-from avct.core.openai_client import OpenAIClient
 from avct.core.artifact_manager import ArtifactManager
 import logging
+
+if TYPE_CHECKING:
+    from avct.core.providers import ChatProvider
 
 class PluginBase(ABC):
     """Base class for all plugins.
@@ -44,24 +46,67 @@ class PluginBase(ABC):
 
     def __init__(
         self,
-        openai_client: Optional[OpenAIClient] = None,
         artifact_manager: Optional[ArtifactManager] = None,
-        config: Optional[Dict[str, Any]] = None
+        config: Optional[Dict[str, Any]] = None,
+        provider_manager: Optional[Any] = None
     ):
         """Initialize the plugin.
         
         Args:
-            openai_client: OpenAI client for API calls
             artifact_manager: Manager for saving/loading artifacts
             config: Configuration dictionary that overrides constructor parameters
+            provider_manager: Optional provider manager for AI services
         """
-        self.openai_client = openai_client
         self.artifact_manager = artifact_manager
         self._config = config or {}
+        self.provider_manager = provider_manager
         self.logger = logging.getLogger(f"avct.plugins.{self.__class__.__name__}")
         
         # Validate type descriptions
         self._validate_type_descriptions()
+
+    async def get_provider(self, context: AVCTContext) -> 'ChatProvider':
+        """Get the AI provider from context or provider manager.
+        
+        Args:
+            context: The shared context object
+            
+        Returns:
+            ChatProvider instance
+            
+        Raises:
+            ValueError: If no provider is available
+        """
+        # First try getting provider from context
+        provider = context.get_provider()
+        if provider is not None:
+            return provider
+            
+        # If no provider in context and we have a provider manager, try getting default provider
+        if self.provider_manager is not None:
+            try:
+                return self.provider_manager.get_chat_provider()
+            except Exception as e:
+                self.logger.warning(f"Failed to get provider from manager: {e}")
+                
+        raise ValueError("No AI provider configured in context or available from provider manager")
+
+    async def chat(self, context: AVCTContext, messages: List[Dict], **params) -> Dict:
+        """Execute a chat completion using the context's provider.
+        
+        Args:
+            context: The shared context object
+            messages: List of message dictionaries
+            **params: Additional parameters for the chat completion
+            
+        Returns:
+            Chat completion response
+        """
+        provider = await self.get_provider(context)
+        model = context.get_model()
+        if model:
+            params["model"] = model
+        return await provider.chat(messages, **params)
 
     def get_config(self, key: str, default: Any = None) -> Any:
         """Get a configuration value, falling back to default if not found.

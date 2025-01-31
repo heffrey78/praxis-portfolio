@@ -4,11 +4,11 @@ from pathlib import Path
 from typing import Dict, Any, Optional, Type
 from avct.core.container_base import ContainerBase
 from avct.core.artifact_manager import ArtifactManager
-from avct.core.openai_client import OpenAIClient
 from avct.core.task_manager import TaskManager
 from avct.core.step_registry import StepRegistry
 from avct.core.pipeline_definition import PipelineDefinition, ParamDefinition, StepConfig
 from avct.core.orchestrator import PipelineOrchestrator
+from avct.core.providers import ServiceRegistry
 
 class PipelineRegistry:
     """Registry for pipeline definitions."""
@@ -45,13 +45,14 @@ class DependencyContainer(ContainerBase):
         # Initialize core components
         artifacts_dir = Path(self._config["artifacts_dir"])
         self._instances[ArtifactManager] = ArtifactManager(artifacts_dir)
-        self._instances[OpenAIClient] = OpenAIClient(api_key=self._config["openai_api_key"])
         self._instances[TaskManager] = TaskManager(artifacts_dir)
         self._instances[StepRegistry] = StepRegistry(self)
         self._instances[PipelineRegistry] = PipelineRegistry()
+        self._instances[ServiceRegistry] = ServiceRegistry()
         
-        # Load pipeline definitions
+        # Load configurations
         self._load_pipeline_definitions()
+        self._load_provider_config()
         
     def _load_pipeline_definitions(self) -> None:
         """Load pipeline definitions from YAML files in the pipelines directory."""
@@ -99,10 +100,6 @@ class DependencyContainer(ContainerBase):
         """Get the artifact manager instance."""
         return self._instances[ArtifactManager]
         
-    def get_openai_client(self) -> OpenAIClient:
-        """Get the OpenAI client instance."""
-        return self._instances[OpenAIClient]
-        
     def get_task_manager(self) -> TaskManager:
         """Get the task manager instance."""
         return self._instances[TaskManager]
@@ -123,8 +120,20 @@ class DependencyContainer(ContainerBase):
         """Get a registered instance for a type."""
         return self._instances.get(cls)
 
+    def _load_provider_config(self) -> None:
+        """Load provider configuration from YAML."""
+        config_path = Path(__file__).parent.parent / "config" / "providers.yaml"
+        if not config_path.exists():
+            return
+        registry = self.get_service_registry()
+        registry.load_config(config_path)
+    
+    def get_service_registry(self) -> ServiceRegistry:
+        """Get the service registry instance."""
+        return self._instances[ServiceRegistry]
+    
     def get_orchestrator(self) -> PipelineOrchestrator:
         """Get or create the pipeline orchestrator instance."""
         if PipelineOrchestrator not in self._instances:
             self._instances[PipelineOrchestrator] = PipelineOrchestrator(self)
-        return self._instances[PipelineOrchestrator] 
+        return self._instances[PipelineOrchestrator]

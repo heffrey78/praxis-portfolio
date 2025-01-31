@@ -351,13 +351,13 @@ Always use a consistent constructor signature, especially for advanced plugins:
 class MyPlugin(PluginBase):
     def __init__(
         self,
-        openai_client=None,
         artifact_manager=None,
         config=None,
         specific_param: str = "default",
-        mock_mode: bool = False
+        mock_mode: bool = False,
+        provider_manager = None
     ):
-        super().__init__(openai_client, artifact_manager, config)
+        super().__init__(artifact_manager, config, provider_manager=provider_manager)
         self.specific_param = specific_param
         self.mock_mode = mock_mode
         # Override from config if present

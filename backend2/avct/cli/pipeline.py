@@ -15,6 +15,8 @@ import os
 from datetime import datetime
 import pytz
 
+from avct.core.providers import ServiceRegistry, ChatProvider
+
 from avct.core.dependency_container import DependencyContainer
 from avct.core.context import AVCTContext
 from avct.core.pipeline_definition import PipelineDefinition
@@ -85,6 +87,7 @@ class PipelineExecutor:
     def __init__(self, container: DependencyContainer):
         self.container = container
         self._executor = ThreadPoolExecutor(max_workers=1)
+        self.service_registry = container.get_service_registry()
     
     def close(self):
         """Close the executor and clean up resources."""
@@ -108,7 +111,7 @@ class PipelineExecutor:
         
         try:
             logger.debug("Starting pipeline execution in execute")
-            success, error = self._executor.submit(run_async).result(timeout=60)  # Increase timeout to 60 seconds
+            success, error = self._executor.submit(run_async).result(timeout=120)  # Increase timeout to 120 seconds
             if not success:
                 logger.debug(f"Pipeline execution failed in execute: {error}")
                 return False, error
@@ -126,14 +129,30 @@ class PipelineExecutor:
         task_manager = self.container.get_task_manager()
         artifact_manager = self.container.get_artifact_manager()
         
+        # Configure AI provider
+        provider_id = params.pop("provider", None)
+        model = params.pop("model", None)
+        
+        try:
+            provider = self.service_registry.get_chat_provider(provider_id)
+            if model and model not in provider.supported_models:
+                raise ValueError(f"Model '{model}' not supported by provider '{provider_id}'")
+        except Exception as e:
+            logger.warning(f"Error configuring provider: {e}. Using defaults.")
+            provider = None
+        
         logger.debug("Creating task")
         task_id = task_manager.create_task(pipeline.id, params)
         logger.debug(f"Created task with ID: {task_id}")
         
-        # Create context with task ID and artifact manager
+        # Create context with task ID, artifact manager, and provider
         logger.debug("Creating context")
         context = AVCTContext(task_id=task_id, artifact_manager=artifact_manager)
         context.update(params)
+        
+        # Add provider to context if available
+        if provider:
+            context.set_provider(provider, model)
         
         if verbose:
             console.print(f"\nTask ID: {task_id}")
@@ -228,7 +247,8 @@ Get JSON format:
         table.add_column("Required Parameters", style="yellow")
         
         # Sort pipelines by name
-        for name, pipeline in sorted(pipelines.items()):
+        # Sort pipelines by name
+        for name, pipeline in sorted(sorted(pipelines.items())):
             required_params = [p.name for p in pipeline.params if p.required]
             param_list = ", ".join(required_params) if required_params else "None"
             table.add_row(name, pipeline.description or "No description", param_list)
@@ -763,4 +783,4 @@ def export_task(
         raise typer.Exit(1)
 
 if __name__ == "__main__":
-    app() 
+    app()

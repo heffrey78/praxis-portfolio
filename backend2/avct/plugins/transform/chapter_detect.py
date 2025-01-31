@@ -5,7 +5,6 @@ import logging
 import asyncio
 from avct.plugins.plugin_base import PluginBase
 from avct.core.context import AVCTContext
-from avct.core.openai_client import OpenAIClient
 import time
 
 logger = logging.getLogger(__name__)
@@ -31,10 +30,6 @@ class Chapter:
 class ChapterResult:
     chapters: List[Chapter]
     metadata: Dict[str, Any] = field(default_factory=dict)
-
-# Protocol for chapter detectors
-class ChapterDetector(Protocol):
-    async def detect_chapters(self, config: ChapterConfig) -> ChapterResult: ...
 
 def format_timestamp(seconds: Optional[float]) -> str:
     """Format seconds into HH:MM:SS."""
@@ -75,153 +70,31 @@ def parse_timestamp(timestamp: str) -> float:
     except:
         return 0.0
 
-# Pure functions for chapter detection
-async def detect_chapters_in_chunk(client: OpenAIClient, chunk: str, chunk_index: int, total_chunks: int) -> List[Dict[str, Any]]:
-    """Detect chapters in a single transcript chunk."""
-    # Check if content has timestamps
-    has_timestamps = any(line.strip().startswith('[') and ']' in line.split(' ')[0] for line in chunk.split('\n') if line.strip())
-    
-    # Adjust prompt based on content type
-    if has_timestamps:
-        prompt = f"""You are a precise assistant that detects logical chapters in content. 
-Your output must be valid JSON with this exact format:
-{
-    "title": "Chapter title",
-    "start_time": start_time_in_seconds,
-    "end_time": end_time_in_seconds,
-    "summary": "Brief chapter summary"
-}
-
-The start_time and end_time must be numbers (not strings). Title and summary must be strings."""
-    else:
-        prompt = f"""You are a precise and knowledgeable assistant specializing in detecting logical breaks and transitions in content.
-
-Your task is to analyze this text segment and identify logical sections or chapters.
-The text may contain markdown formatting which should be preserved.
-
-Focus on detecting:
-1. Major topic transitions and natural breaks
-2. Section headings or topic changes
-3. Distinct content areas
-4. Natural thematic groupings
-5. Hierarchical content structure
-
-You MUST return a JSON object with a "chapters" array. Each chapter object MUST have:
-1. "title": clear, concise chapter title (max 50 chars)
-2. "text": the full text content of the chapter
-3. "summary": brief chapter summary (1-2 sentences)
-
-Example format:
-{{
-    "chapters": [
-        {{
-            "title": "Introduction",
-            "text": "The content of this section...",
-            "summary": "Brief overview of the main concepts"
-        }}
-    ]
-}}
-
-Important:
-- Preserve any markdown formatting in the text
-- Each chapter should be a meaningful, self-contained segment
-- Chapter titles should be descriptive but concise
-- Look for clear topic transitions
-- If unsure about a transition, don't create a chapter break"""
-
-    prompt += f"\n\nHere is the text to analyze{' (part ' + str(chunk_index+1) + '/' + str(total_chunks) + ')' if total_chunks > 1 else ''}:\n\n{chunk}"
-
-    try:
-        response = await client.chat(
-            messages=[
-                {"role": "system", "content": prompt},
-                {"role": "user", "content": f"Analyze this content and identify a logical chapter break. Return a single chapter object in JSON format:\n\n{chunk}"}
-            ],
-            temperature=0.2,
-            response_format={"type": "json_object"}
-        )
-        
-        if not response or "content" not in response:
-            return []
-
-        # Parse the response
-        result = json.loads(response["content"])
-        
-        # Handle both list and dictionary responses
-        chapters = []
-        if isinstance(result, dict):
-            if "chapters" in result:
-                chapters = result["chapters"]
-            else:
-                # Try to find any array in the response
-                for key, value in result.items():
-                    if isinstance(value, list):
-                        chapters = value
-                        break
-        elif isinstance(result, list):
-            chapters = result
-        
-        # Process chapters based on content type
-        processed_chapters = []
-        for i, chapter in enumerate(chapters):
-            if not isinstance(chapter, dict):
-                continue
-                
-            if has_timestamps:
-                # For timestamped content
-                if not chapter.get("start") or not chapter.get("title"):
-                    continue
-                # Clean up timestamp format
-                timestamp = chapter["start"].strip('[]')
-                if not timestamp.endswith('.000000'):
-                    if '.' not in timestamp:
-                        timestamp += '.000000'
-                    else:
-                        ts, ms = timestamp.split('.')
-                        timestamp = f"{ts}.{ms.ljust(6, '0')}"
-                chapter["start"] = f"[{timestamp}]"
-                processed_chapters.append(chapter)
-            else:
-                # For web content
-                if not all(key in chapter for key in ["title", "text", "summary"]):
-                    continue
-                processed_chapters.append({
-                    "id": i + 1,
-                    "title": chapter["title"],
-                    "text": chapter["text"],
-                    "summary": chapter["summary"]
-                })
-        
-        return processed_chapters
-        
-    except Exception as e:
-        logging.error(f"Failed to detect chapters in chunk {chunk_index+1}: {str(e)}")
-        return []
 
 async def create_mock_chapters(config: ChapterConfig) -> ChapterResult:
     """Create mock chapter data for testing."""
     chapters = [
-        {
-            "title": "Introduction",
-            "start": 0.0,
-            "end": 300.0,
-            "summary": "This is a mock introduction chapter.",
-            "key_points": ["Mock intro point 1", "Mock intro point 2"]
-        },
-        {
-            "title": "Main Content",
-            "start": 300.0,
-            "end": 900.0,
-            "summary": "This is a mock main content chapter.",
-            "key_points": ["Mock main point 1", "Mock main point 2"]
-        },
-        {
-            "title": "Conclusion",
-            "start": 900.0,
-            "end": 1200.0,
-            "summary": "This is a mock conclusion chapter.",
-            "key_points": ["Mock conclusion point 1", "Mock conclusion point 2"]
-        }
+        Chapter(
+            start=0.0,
+            end=300.0,
+            title="Introduction",
+            summary="This is a mock introduction chapter.",
+            text="Mock introduction content"
+        ),
+        Chapter(
+            start=300.0,
+            end=900.0,
+            title="Main Content",
+            summary="This is a mock main content chapter.",
+            text="Mock main content"
+        ),
+        Chapter(
+            start=900.0,
+            end=1200.0,
+            title="Conclusion",
+            summary="This is a mock conclusion chapter.",
+            text="Mock conclusion content"
+        )
     ]
     
     metadata = {
@@ -285,32 +158,6 @@ def _has_timestamps(text: str) -> bool:
         for line in text.split('\n') if line.strip()
     )
 
-async def _process_chunk(client: OpenAIClient, chunk: str, chunk_index: int, total_chunks: int, temperature: float) -> Optional[Dict[str, Any]]:
-    """Process a single chunk and return a chapter if valid."""
-    try:
-        response = await client.chat(
-            messages=[
-                {"role": "system", "content": 'You are a precise assistant that detects logical chapters in content. Your output must be valid JSON with this exact format:\n{\n    "title": "Chapter title",\n    "start_time": start_time_in_seconds,\n    "end_time": end_time_in_seconds,\n    "summary": "Brief chapter summary"\n}\n\nThe start_time and end_time must be numbers (not strings). Title and summary must be strings.'},
-                {"role": "user", "content": f"Analyze this content and identify a logical chapter break. Return a single chapter object in JSON format:\n\n{chunk}"}
-            ],
-            temperature=temperature,
-            response_format={"type": "json_object"}
-        )
-
-        if response and "content" in response:
-            chapter = json.loads(response["content"])
-            if all(key in chapter for key in ["title", "start_time", "end_time", "summary"]):
-                logger.info(f"Detected chapter: {chapter['title']}")
-                return chapter
-            else:
-                logger.warning("Invalid chapter format in response")
-    except json.JSONDecodeError as e:
-        logger.error(f"Failed to parse chapter JSON in chunk {chunk_index+1}: {e}")
-    except Exception as e:
-        logger.error(f"Failed to process chunk {chunk_index+1}: {e}")
-    
-    return None
-
 def _merge_close_chapters(chapters: List[Dict[str, Any]], min_duration: int) -> List[Dict[str, Any]]:
     """Merge chapters that are too close together based on min_duration."""
     if not chapters:
@@ -334,70 +181,6 @@ def _merge_close_chapters(chapters: List[Dict[str, Any]], min_duration: int) -> 
     
     return merged
 
-def _process_timestamped_chapters(chapters: List[Dict[str, Any]], config: ChapterConfig) -> List[Chapter]:
-    """Process chapters with timestamps, including merging and text extraction."""
-    merged = _merge_close_chapters(chapters, config.min_chapter_duration)
-    processed = []
-    
-    for i, chapter in enumerate(merged):
-        # Get end time from next chapter if available
-        end_time = merged[i + 1]["start_time"] if i < len(merged) - 1 else None
-        
-        # Create Chapter object
-        processed_chapter = Chapter(
-            start=chapter["start_time"],
-            end=end_time,
-            title=chapter["title"],
-            summary=chapter["summary"],
-            text=extract_chapter_text(config.transcript, chapter["start_time"], end_time)
-        )
-        processed.append(processed_chapter)
-    
-    return processed
-
-def _process_untimed_chapters(chapters: List[Dict[str, Any]], config: ChapterConfig) -> List[Chapter]:
-    """Process chapters without timestamps, using sequential indices."""
-    processed = []
-    for i, chapter in enumerate(chapters):
-        processed_chapter = Chapter(
-            start=float(i),  # Use sequential float for consistency
-            end=float(i + 1),
-            title=chapter["title"],
-            summary=chapter["summary"],
-            text=extract_chapter_text(config.transcript, float(i), float(i + 1))
-        )
-        processed.append(processed_chapter)
-    
-    return processed
-
-async def detect_chapters(client: OpenAIClient, config: ChapterConfig) -> ChapterResult:
-    """Detect chapters in the transcript using OpenAI."""
-    try:
-        has_timestamps = _has_timestamps(config.transcript)
-        chunks = split_transcript(config.transcript, config.chunk_size)
-        logger.info(f"Split transcript into {len(chunks)} chunks")
-
-        chapters = []
-        for i, chunk in enumerate(chunks):
-            logger.info(f"Processing chunk {i+1}/{len(chunks)}")
-            chapter = await _process_chunk(client, chunk, i, len(chunks), config.temperature)
-            if chapter:
-                chapters.append(chapter)
-
-        if not chapters:
-            logger.warning("No chapters were detected")
-            return ChapterResult(chapters=[])
-
-        # Process chapters based on whether they have timestamps
-        processed_chapters = (_process_timestamped_chapters(chapters, config) 
-                            if has_timestamps 
-                            else _process_untimed_chapters(chapters, config))
-        
-        return ChapterResult(chapters=processed_chapters)
-
-    except Exception as e:
-        logger.error(f"Chapter detection failed: {str(e)}")
-        raise
 
 def update_context(result: ChapterResult) -> Dict[str, Any]:
     """Update context with chapter detection results."""
@@ -554,11 +337,11 @@ class ChapterDetectPlugin(PluginBase):
 
     def __init__(
         self,
-        openai_client=None,
         artifact_manager=None,
-        config: Dict[str, Any] = None
+        config: Dict[str, Any] = None,
+        provider_manager=None
     ):
-        super().__init__(openai_client, artifact_manager, config)
+        super().__init__(artifact_manager=artifact_manager, config=config, provider_manager=provider_manager)
         config = config or {}
         self.cfg = ChapterDetectPluginConfig(
             chunk_size=config.get("chunk_size", 4000),
@@ -582,7 +365,7 @@ class ChapterDetectPlugin(PluginBase):
             logger.info("Starting chapter detection...")
             result = (
                 await create_mock_chapters(config) if self.cfg.mock_mode
-                else await detect_chapters(self.openai_client, config)
+                else await self._detect_chapters(context, config)
             )
 
             # Update context with results
@@ -595,4 +378,152 @@ class ChapterDetectPlugin(PluginBase):
 
         except Exception as e:
             logger.error(f"Chapter detection failed: {str(e)}")
-            raise 
+            raise
+
+    async def _detect_chapters(self, context: AVCTContext, config: ChapterConfig) -> ChapterResult:
+        """Detect chapters in the transcript using OpenAI with partial success handling."""
+        metadata = {
+            "total_chunks": 0,
+            "processed_chunks": 0,
+            "errors": [],
+            "has_timestamps": False
+        }
+
+        try:
+            has_timestamps = _has_timestamps(config.transcript)
+            metadata["has_timestamps"] = has_timestamps
+            
+            chunks = split_transcript(config.transcript, config.chunk_size)
+            metadata["total_chunks"] = len(chunks)
+            logger.info(f"Split transcript into {len(chunks)} chunks")
+
+            chapters = []
+            for i, chunk in enumerate(chunks):
+                try:
+                    logger.info(f"Processing chunk {i+1}/{len(chunks)}")
+                    chapter = await asyncio.wait_for(
+                        self._process_chunk(context, chunk, i, len(chunks), config.temperature),
+                        timeout=60  # Increased timeout per chunk
+                    )
+                    if chapter:
+                        chapters.append(chapter)
+                        metadata["processed_chunks"] += 1
+                except asyncio.TimeoutError:
+                    logger.warning(f"Chunk {i+1} processing timed out")
+                    metadata["errors"].append(f"Timeout: chunk {i+1}")
+                except Exception as e:
+                    logger.error(f"Error processing chunk {i+1}: {str(e)}")
+                    metadata["errors"].append(f"Error in chunk {i+1}: {str(e)}")
+
+            if not chapters:
+                logger.warning("No chapters were detected")
+                return ChapterResult(
+                    chapters=[],
+                    metadata={
+                        **metadata,
+                        "error": "No chapters could be detected",
+                        "success": False
+                    }
+                )
+
+            try:
+                # Process chapters based on whether they have timestamps
+                processed_chapters = await asyncio.wait_for(
+                    self._process_timestamped_chapters(chapters, config) if has_timestamps 
+                    else self._process_untimed_chapters(chapters, config),
+                    timeout=30  # Timeout for final processing
+                )
+                
+                return ChapterResult(
+                    chapters=processed_chapters,
+                    metadata={
+                        **metadata,
+                        "success": True,
+                        "chapters_detected": len(processed_chapters)
+                    }
+                )
+            except asyncio.TimeoutError:
+                logger.warning("Chapter processing timed out, returning raw chapters")
+                # Return unprocessed chapters as fallback
+                return ChapterResult(
+                    chapters=[Chapter(
+                        start=0.0,
+                        end=None,
+                        title=c["title"],
+                        summary=c.get("summary", "Processing incomplete"),
+                        text=c.get("text", "")
+                    ) for c in chapters],
+                    metadata={
+                        **metadata,
+                        "success": "partial",
+                        "error": "Processing timed out",
+                        "chapters_detected": len(chapters)
+                    }
+                )
+
+        except Exception as e:
+            logger.error(f"Chapter detection failed: {str(e)}")
+            raise
+
+    async def _process_timestamped_chapters(self, chapters: List[Dict[str, Any]], config: ChapterConfig) -> List[Chapter]:
+        """Process chapters with timestamps, including merging and text extraction."""
+        merged = _merge_close_chapters(chapters, config.min_chapter_duration)
+        processed = []
+        
+        for i, chapter in enumerate(merged):
+            # Get end time from next chapter if available
+            end_time = merged[i + 1]["start_time"] if i < len(merged) - 1 else None
+            
+            # Create Chapter object
+            processed_chapter = Chapter(
+                start=chapter["start_time"],
+                end=end_time,
+                title=chapter["title"],
+                summary=chapter["summary"],
+                text=extract_chapter_text(config.transcript, chapter["start_time"], end_time)
+            )
+            processed.append(processed_chapter)
+        
+        return processed
+
+    async def _process_untimed_chapters(self, chapters: List[Dict[str, Any]], config: ChapterConfig) -> List[Chapter]:
+        """Process chapters without timestamps, using sequential indices."""
+        processed = []
+        for i, chapter in enumerate(chapters):
+            processed_chapter = Chapter(
+                start=float(i),  # Use sequential float for consistency
+                end=float(i + 1),
+                title=chapter["title"],
+                summary=chapter["summary"],
+                text=extract_chapter_text(config.transcript, float(i), float(i + 1))
+            )
+            processed.append(processed_chapter)
+        
+        return processed
+
+    async def _process_chunk(self, context: AVCTContext, chunk: str, chunk_index: int, total_chunks: int, temperature: float) -> Optional[Dict[str, Any]]:
+        """Process a single chunk and return a chapter if valid."""
+        try:
+            response = await self.chat(
+                context,
+                messages=[
+                    {"role": "system", "content": 'You are a precise assistant that detects logical chapters in content. Your output must be valid JSON with this exact format:\n{\n    "title": "Chapter title",\n    "start_time": start_time_in_seconds,\n    "end_time": end_time_in_seconds,\n    "summary": "Brief chapter summary"\n}\n\nThe start_time and end_time must be numbers (not strings). Title and summary must be strings.'},
+                    {"role": "user", "content": f"Analyze this content and identify a logical chapter break. Return a single chapter object in JSON format:\n\n{chunk}"}
+                ],
+                temperature=temperature,
+                response_format={"type": "json_object"}
+            )
+
+            if response and "content" in response:
+                chapter = json.loads(response["content"])
+                if all(key in chapter for key in ["title", "start_time", "end_time", "summary"]):
+                    logger.info(f"Detected chapter: {chapter['title']}")
+                    return chapter
+                else:
+                    logger.warning("Invalid chapter format in response")
+        except json.JSONDecodeError as e:
+            logger.error(f"Failed to parse chapter JSON in chunk {chunk_index+1}: {e}")
+        except Exception as e:
+            logger.error(f"Failed to process chunk {chunk_index+1}: {e}")
+        
+        return None

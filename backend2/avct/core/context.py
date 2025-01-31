@@ -1,8 +1,11 @@
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, TYPE_CHECKING
 from pathlib import Path
 from threading import Lock
 from copy import deepcopy
 from avct.core.artifact_manager import ArtifactManager
+
+if TYPE_CHECKING:
+    from avct.core.providers import ChatProvider
 
 class AVCTContext:
     def __init__(self, task_id: str, artifact_manager: ArtifactManager):
@@ -10,6 +13,8 @@ class AVCTContext:
         self._data: Dict[str, Any] = {}
         self._lock = Lock()
         self.artifact_manager = artifact_manager
+        self._provider: Optional['ChatProvider'] = None
+        self._model: Optional[str] = None
 
     @property
     def artifacts_dir(self) -> str:
@@ -41,7 +46,33 @@ class AVCTContext:
         with self._lock:
             new_context = AVCTContext(self.task_id, self.artifact_manager)
             new_context._data = deepcopy(self._data)
+            new_context._provider = self._provider
+            new_context._model = self._model
             return new_context
+            
+    def set_provider(self, provider: 'ChatProvider', model: Optional[str] = None) -> None:
+        """Set the AI provider and optional model for this context.
+        
+        Args:
+            provider: ChatProvider instance to use
+            model: Optional model identifier. If not provided, uses provider's default
+        """
+        with self._lock:
+            self._provider = provider
+            self._model = model
+            
+    def get_provider(self) -> Optional['ChatProvider']:
+        """Get the current AI provider."""
+        return self._provider
+        
+    def get_model(self) -> Optional[str]:
+        """Get the current model identifier."""
+        return self._model
+        
+    @property
+    def has_provider(self) -> bool:
+        """Check if a provider is configured."""
+        return self._provider is not None
 
     async def save_artifact(self, filename: str, content: Any, content_type: Optional[str] = None) -> Path:
         """Save an artifact for this task.

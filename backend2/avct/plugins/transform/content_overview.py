@@ -8,7 +8,6 @@ import re
 import time
 from avct.plugins.plugin_base import PluginBase
 from avct.core.context import AVCTContext
-from avct.core.openai_client import OpenAIClient
 
 logger = logging.getLogger(__name__)
 
@@ -27,17 +26,123 @@ class OverviewResult:
     key_questions: List[str]
     metadata: Dict[str, Any] = field(default_factory=dict)
 
-# Protocol for overview generators
-class ContentOverviewer(Protocol):
-    async def generate_overview(self, config: OverviewConfig) -> OverviewResult: 
+@dataclass
+class ContentOverviewPluginConfig:
+    temperature: float = 0.3
+    mock_mode: bool = False
+    chunk_size: int = 8000
+
+class ContentOverviewPlugin(PluginBase):
+    """Plugin for generating high-level content overviews using AI.
+    
+    Requirements:
+        - transcript: Text content to analyze
+        
+    Outputs:
+        - overview: Dictionary containing:
+            - overview: High-level overview of the content
+            - key_points: List of main points
+            - key_questions: List of questions the content answers
+            - metadata: Processing metadata
+        
+    Config Options:
+        - temperature: Temperature for AI API calls (default: 0.3)
+        - mock_mode: If True, returns mock overview instead of processing (default: False)
+        - chunk_size: Size of chunks for map-reduce processing (default: 8000)
+    """
+    
+    requirements = ["transcript"]
+    outputs = ["overview"]
+    
+    # Data types for dynamic pipeline generation
+    INPUT_TYPES = {"transcript"}  # Transcript to analyze
+    OUTPUT_TYPES = {"overview", "key_points", "key_questions"}  # Produces content analysis
+    
+    # Type descriptions
+    TYPE_DESCRIPTIONS = {
+        "transcript": "Single text transcript to analyze",
+        "overview": "High-level overview of the content",
+        "key_points": "Main points and takeaways from the content",
+        "key_questions": "Important questions raised in the content"
+    }
+
+    def __init__(
+        self,
+        artifact_manager=None,
+        config: Dict[str, Any] = None,
+        provider_manager=None
+    ):
+        super().__init__(artifact_manager=artifact_manager, config=config, provider_manager=provider_manager)
+        config = config or {}
+        self.cfg = ContentOverviewPluginConfig(
+            temperature=config.get("temperature", 0.3),
+            mock_mode=config.get("mock_mode", False),
+            chunk_size=config.get("chunk_size", 8000)
+        )
+
+    async def run(self, context: AVCTContext) -> None:
+        self.validate_requirements(context)
+
+        config = OverviewConfig(
+            transcript=context["transcript"],
+            output_dir=context.artifacts_dir,
+            temperature=self.cfg.temperature,
+            chunk_size=self.cfg.chunk_size
+        )
+
+        try:
+            logger.info("Starting content overview generation...")
+            result = (
+                await create_mock_overview(config) if self.cfg.mock_mode
+                else await generate_overview(self, context, config)
+            )
+
+            # Update context with results
+            context.update(update_context(result))
+
+            # Save artifacts
+            overview_data = {
+                "overview": result.overview,
+                "key_points": result.key_points,
+                "key_questions": result.key_questions,
+                "metadata": result.metadata
+            }
+            await context.save_artifact(
+                "overview.json",
+                json.dumps(overview_data, indent=2)
+            )
+            
+            # Save readable text overview
+            text_content = [
+                "Overview:",
+                result.overview,
+                "",
+                "Key Points:",
+                *[f"- {point}" for point in result.key_points],
+                "",
+                "Key Questions:",
+                *[f"- {q}" for q in result.key_questions]
+            ]
+            await context.save_artifact(
+                "overview.txt",
+                "\n".join(text_content)
+            )
+            
+            logger.info("Content overview generation completed successfully")
+
+        except Exception as e:
+            logger.error(f"Content overview generation failed: {str(e)}")
+            raise
+
+async def generate_overview(self, config: OverviewConfig) -> OverviewResult: 
         """Generate content overview."""
         ...
 
 # Pure functions for overview generation
-async def generate_summary(client: OpenAIClient, transcript: str) -> str:
+async def generate_summary(self, transcript: str) -> str:
     """Generate a concise overview summary of the transcript."""
     try:
-        response = await client.chat(
+        response = await self.chat(
             messages=[
                 {"role": "system", "content": "You are a concise and accurate summarizer. Return your response as a JSON object with a 'summary' field containing the overview."},
                 {"role": "user", "content": f"Please provide a concise overview summary of this transcript:\n\n{transcript}"}
@@ -54,10 +159,10 @@ async def generate_summary(client: OpenAIClient, transcript: str) -> str:
         logging.error(f"Failed to generate summary: {e}")
         return ""
 
-async def extract_key_points(client: OpenAIClient, transcript: str) -> List[str]:
+async def extract_key_points(self, transcript: str) -> List[str]:
     """Extract key points from the transcript."""
     try:
-        response = await client.chat(
+        response = await self.chat(
             messages=[
                 {"role": "system", "content": "You are a precise content analyzer. Return your response as a JSON object with a 'key_points' array containing the important points."},
                 {"role": "user", "content": f"Please extract 3-5 key points from this transcript:\n\n{transcript}"}
@@ -74,10 +179,10 @@ async def extract_key_points(client: OpenAIClient, transcript: str) -> List[str]
         logging.error(f"Failed to extract key points: {e}")
         return []
 
-async def generate_key_questions(client: OpenAIClient, transcript: str) -> List[str]:
+async def generate_key_questions(self, transcript: str) -> List[str]:
     """Generate key questions that the content answers."""
     try:
-        response = await client.chat(
+        response = await self.chat(
             messages=[
                 {"role": "system", "content": "You are a skilled content analyzer. Return your response as a JSON object with a 'questions' array containing the key questions."},
                 {"role": "user", "content": f"Please generate 2-3 key questions that this content answers:\n\n{transcript}"}
@@ -253,10 +358,11 @@ def split_transcript(transcript: str, chunk_size: int = 8000, model: str = "gpt-
         # For markdown or plain text, use markdown splitter
         return split_markdown(transcript, available_tokens, model)
 
-async def process_chunk(client: OpenAIClient, chunk: str) -> Dict[str, Any]:
+async def process_chunk(self, context: AVCTContext, chunk: str) -> Dict[str, Any]:
     """Process a single chunk using a faster model."""
     try:
-        response = await client.chat(
+        response = await self.chat(
+            context,
             messages=[
                 {"role": "system", "content": "Extract key information from this content chunk. Be concise."},
                 {"role": "user", "content": f"Please provide a brief summary and key points from this text:\n\n{chunk}"}
@@ -281,14 +387,15 @@ async def process_chunk(client: OpenAIClient, chunk: str) -> Dict[str, Any]:
         logging.error(f"Failed to process chunk: {e}")
         return {"summary": "", "points": []}
 
-async def combine_results(client: OpenAIClient, chunk_results: List[Dict[str, Any]]) -> OverviewResult:
+async def combine_results(self, context: AVCTContext, chunk_results: List[Dict[str, Any]]) -> OverviewResult:
     """Combine chunk results into final overview using a more capable model."""
     # Combine all summaries and points
     all_summaries = "\n\n".join(r["summary"] for r in chunk_results if r["summary"])
     all_points = [p for r in chunk_results for p in r["points"]]
     
     try:
-        response = await client.chat(
+        response = await self.chat(
+            context,
             messages=[
                 {"role": "system", "content": "You are a concise content analyzer. Return your response as a JSON object with three fields: 'summary' (a concise overview), 'key_points' (3-5 main points), and 'questions' (2-3 key questions the content answers)."},
                 {"role": "user", "content": f"Please analyze and combine this information into a final overview:\n\nSummaries:\n{all_summaries}\n\nKey Points:\n{', '.join(all_points)}"}
@@ -311,39 +418,60 @@ async def combine_results(client: OpenAIClient, chunk_results: List[Dict[str, An
         logging.error(f"Failed to combine results: {e}")
         return OverviewResult(overview="", key_points=[], key_questions=[])
 
-async def generate_overview(client: OpenAIClient, config: OverviewConfig) -> OverviewResult:
-    """Generate complete content overview using map-reduce for long transcripts."""
+async def generate_overview(self, context: AVCTContext, config: OverviewConfig) -> OverviewResult:
+    """Generate complete content overview using map-reduce with partial success handling."""
     try:
         # Split transcript into chunks
         chunks = split_transcript(config.transcript, config.chunk_size)
+        logger.info(f"Split transcript into {len(chunks)} chunks")
         
-        # Process chunks in parallel with timeout (map step)
-        chunk_results = await asyncio.wait_for(
-            asyncio.gather(
-                *[process_chunk(client, chunk) for chunk in chunks]
-            ),
-            timeout=30  # 30 second timeout for map step
-        )
+        # Process chunks with individual error handling
+        chunk_results = []
+        for i, chunk in enumerate(chunks):
+            try:
+                result = await asyncio.wait_for(
+                    process_chunk(self, context, chunk),
+                    timeout=60  # Increased timeout per chunk
+                )
+                chunk_results.append(result)
+                logger.info(f"Processed chunk {i+1}/{len(chunks)}")
+            except asyncio.TimeoutError:
+                logger.warning(f"Chunk {i+1} processing timed out")
+            except Exception as e:
+                logger.error(f"Error processing chunk {i+1}: {str(e)}")
         
-        # Combine results with timeout (reduce step)
-        result = await asyncio.wait_for(
-            combine_results(client, chunk_results),
-            timeout=30  # 30 second timeout for reduce step
-        )
+        if not chunk_results:
+            logger.warning("No chunks were successfully processed")
+            return OverviewResult(
+                overview="Content processing incomplete",
+                key_points=["Processing timed out"],
+                key_questions=["Processing timed out"],
+                metadata={"error": "all_chunks_failed"}
+            )
         
-        return result
-    except asyncio.TimeoutError:
-        logger.error("Content overview generation timed out")
-        return OverviewResult(
-            overview="Overview generation timed out",
-            key_points=["Overview generation timed out"],
-            key_questions=["Overview generation timed out"],
-            metadata={
-                "error": "timeout",
-                "temperature": config.temperature,
-                "chunk_size": config.chunk_size
-            }
-        )
+        # Combine available results
+        try:
+            result = await asyncio.wait_for(
+                combine_results(self, context, chunk_results),
+                timeout=60  # Increased timeout for combine step
+            )
+            return result
+        except asyncio.TimeoutError:
+            logger.warning("Results combination timed out, returning partial results")
+            # Create a basic overview from available chunks
+            return OverviewResult(
+                overview="\n".join(r["summary"] for r in chunk_results if r["summary"]),
+                key_points=[p for r in chunk_results for p in r["points"][:3]],
+                key_questions=["Content analysis incomplete"],
+                metadata={
+                    "partial_success": True,
+                    "processed_chunks": len(chunk_results),
+                    "total_chunks": len(chunks)
+                }
+            )
+    except Exception as e:
+        logger.error(f"Overview generation failed: {str(e)}")
+        raise
 
 def update_context(result: OverviewResult) -> Dict[str, Any]:
     """Update context with overview results."""
@@ -355,111 +483,3 @@ def update_context(result: OverviewResult) -> Dict[str, Any]:
             "metadata": result.metadata
         }
     }
-
-@dataclass
-class ContentOverviewPluginConfig:
-    temperature: float = 0.3
-    mock_mode: bool = False
-    chunk_size: int = 8000
-
-class ContentOverviewPlugin(PluginBase):
-    """Plugin for generating high-level content overviews using OpenAI.
-    
-    Requirements:
-        - transcript: Text content to analyze
-        
-    Outputs:
-        - overview: Dictionary containing:
-            - overview: High-level overview of the content
-            - key_points: List of main points
-            - key_questions: List of questions the content answers
-            - metadata: Processing metadata
-        
-    Config Options:
-        - temperature: Temperature for OpenAI API calls (default: 0.3)
-        - mock_mode: If True, returns mock overview instead of processing (default: False)
-        - chunk_size: Size of chunks for map-reduce processing (default: 8000)
-    """
-    
-    requirements = ["transcript"]
-    outputs = ["overview"]
-    
-    # Data types for dynamic pipeline generation
-    INPUT_TYPES = {"transcript"}  # Transcript to analyze
-    OUTPUT_TYPES = {"overview", "key_points", "key_questions"}  # Produces content analysis
-    
-    # Type descriptions
-    TYPE_DESCRIPTIONS = {
-        "transcript": "Single text transcript to analyze",
-        "overview": "High-level overview of the content",
-        "key_points": "Main points and takeaways from the content",
-        "key_questions": "Important questions raised in the content"
-    }
-
-    def __init__(
-        self,
-        openai_client=None,
-        artifact_manager=None,
-        config: Dict[str, Any] = None
-    ):
-        super().__init__(openai_client, artifact_manager, config)
-        config = config or {}
-        self.cfg = ContentOverviewPluginConfig(
-            temperature=config.get("temperature", 0.3),
-            mock_mode=config.get("mock_mode", False),
-            chunk_size=config.get("chunk_size", 8000)
-        )
-
-    async def run(self, context: AVCTContext) -> None:
-        self.validate_requirements(context)
-
-        config = OverviewConfig(
-            transcript=context["transcript"],
-            output_dir=context.artifacts_dir,
-            temperature=self.cfg.temperature,
-            chunk_size=self.cfg.chunk_size
-        )
-
-        try:
-            logger.info("Starting content overview generation...")
-            result = (
-                await create_mock_overview(config) if self.cfg.mock_mode
-                else await generate_overview(self.openai_client, config)
-            )
-
-            # Update context with results
-            context.update(update_context(result))
-
-            # Save artifacts
-            overview_data = {
-                "overview": result.overview,
-                "key_points": result.key_points,
-                "key_questions": result.key_questions,
-                "metadata": result.metadata
-            }
-            await context.save_artifact(
-                "overview.json",
-                json.dumps(overview_data, indent=2)
-            )
-            
-            # Save readable text overview
-            text_content = [
-                "Overview:",
-                result.overview,
-                "",
-                "Key Points:",
-                *[f"- {point}" for point in result.key_points],
-                "",
-                "Key Questions:",
-                *[f"- {q}" for q in result.key_questions]
-            ]
-            await context.save_artifact(
-                "overview.txt",
-                "\n".join(text_content)
-            )
-            
-            logger.info("Content overview generation completed successfully")
-
-        except Exception as e:
-            logger.error(f"Content overview generation failed: {str(e)}")
-            raise 
