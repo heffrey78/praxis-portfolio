@@ -18,6 +18,8 @@ rich = "^13.7.0"
 questionary = "^2.0.1"
 aiohttp = "^3.11.11"
 pytz = "^2024.2"
+pypdf = "^5.2.0"
+pymupdf = "^1.25.2"
 
 [tool.poetry.group.dev.dependencies]
 pytest = "^7.0.0"

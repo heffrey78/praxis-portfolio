@@ -1,0 +1,52 @@
+id: "pdf_full_analysis"
+name: "PDF Full Analysis"
+description: "Comprehensive analysis pipeline for PDF documents"
+
+params:
+  - name: file_path
+    required: true
+    description: "Path to the PDF file to analyze"
+    type: string
+  - name: extract_images
+    required: false
+    description: "Whether to extract and analyze images"
+    type: string
+    default: false
+
+steps:
+  # Core processing
+  - name: "pdf_to_markdown"
+    plugin: "pdf_to_markdown"
+    depends_on: []
+    fail_on_error: true
+    config:
+      preserve_tables: true
+
+  # Analysis tasks
+  - name: "summarize"
+    plugin: "content_summarize"
+    depends_on: ["pdf_to_markdown"]
+    fail_on_error: false
+    inputs:
+      - name: transcript
+
+  - name: "overview"
+    plugin: "content_overview" 
+    depends_on: ["pdf_to_markdown"]
+    fail_on_error: false
+    inputs:
+      - name: transcript
+
+  - name: "chapter_detect"
+    plugin: "chapter_detect"
+    depends_on: ["pdf_to_markdown"]
+    fail_on_error: false
+    inputs:
+      - name: transcript
+
+  - name: "qa"
+    plugin: "content_qa"
+    depends_on: ["pdf_to_markdown"]
+    fail_on_error: false
+    inputs:
+      - name: transcript
