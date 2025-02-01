@@ -42,8 +42,9 @@ def context(artifact_manager):
     """Create test context."""
     return AVCTContext("test_task", artifact_manager)
 
-class MockPlugin(PluginBase):
-    """Mock plugin implementation for testing."""
+# Test helper class - not a test class itself
+class HelperPlugin(PluginBase):
+    """Helper plugin implementation for testing."""
     async def run(self, context: AVCTContext) -> None:
         pass
 
@@ -218,8 +219,8 @@ async def test_context_provider_integration(context, service_registry):
         provider = service_registry.get_chat_provider("openai")
         context.set_provider(provider, "gpt-4o")
         
-        # Create test plugin
-        plugin = MockPlugin()
+        # Create helper plugin
+        plugin = HelperPlugin()
         
         # Test provider access
         retrieved_provider = await plugin.get_provider(context)

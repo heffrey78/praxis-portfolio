@@ -1,0 +1,21 @@
+id: "text_analysis"
+name: "Text Analysis Pipeline"
+description: "Comprehensive NLP analysis pipeline including categorization"
+
+params:
+  - name: input_text
+    required: true
+    description: "Text content to analyze"
+    type: string
+  - name: analysis_depth
+    required: false
+    description: "Depth of analysis (basic/full)"
+    type: string
+    default: "full"
+
+steps:
+  # Core Analysis
+  - name: "categorize_text"
+    plugin: "text_categorizer"
+    depends_on: []
+    fail_on_error: true

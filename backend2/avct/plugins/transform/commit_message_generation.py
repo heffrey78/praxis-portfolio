@@ -1,6 +1,6 @@
 import json
 import logging
-from avct.plugins.plugin_base import PluginBase
+from ..plugin_base import PluginBase
 from avct.core.context import AVCTContext
 
 logger = logging.getLogger(__name__)
@@ -44,6 +44,9 @@ class CommitMessageGenerationPlugin(PluginBase):
         # Log the final commit message
         print("Generated Commit Message:\n", final_commit_message)
 
+        # Store in context
+        context["commit_message"] = final_commit_message
+
         # Save the commit message as an artifact
         await context.save_artifact(
             "commit_message.json",
@@ -78,7 +81,7 @@ class CommitMessageGenerationPlugin(PluginBase):
         messages = [
             {
                 "role": "system",
-                "content": "Combine these commit message drafts into one coherent, professional, concise commit message:"
+                "content": "Combine these commit message drafts. Return ONLY one terse commit messages, maximum 70 characters per line. Follow Conventional commits standards. Provide no additional comment:"
             },
             {
                 "role": "user",
