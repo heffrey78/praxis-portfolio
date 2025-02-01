@@ -45,10 +45,10 @@ Response format example:
 {{"informational": 0.8, "technical": 0.6}}"""
 
     def _parse_categorization_response(self, response: Dict) -> Tuple[List[str], Dict[str, float]]:
-        """Parse the OpenAI response into categories and scores."""
+        """Parse the AI provider response into categories and scores."""
         try:
             # Extract the JSON from the response
-            result = json.loads(response["content"])
+            result = json.loads(response.choices[0].message.content)
             
             # Sort categories by confidence score
             sorted_categories = sorted(
@@ -71,9 +71,10 @@ Response format example:
         """Execute the text categorization."""
         text = context["input_text"]
         
-        # Use OpenAI to categorize text
+        # Use AI provider to categorize text
         prompt = self._build_categorization_prompt(text)
-        response = await self.openai_client.chat(
+        response = await self.chat(
+            context,
             messages=[
                 {"role": "system", "content": "You are a text classification expert."},
                 {"role": "user", "content": prompt}

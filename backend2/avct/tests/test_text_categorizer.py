@@ -1,16 +1,29 @@
 import pytest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, patch, AsyncMock
 from avct.plugins.transform.text_categorizer import TextCategorizerPlugin
 from avct.core.context import AVCTContext
 
 @pytest.fixture
-def plugin():
-    openai_mock = Mock()
-    return TextCategorizerPlugin(openai_client=openai_mock)
+def mock_provider():
+    provider = Mock()
+    provider.chat = AsyncMock()
+    return provider
 
 @pytest.fixture
-def context():
-    return AVCTContext()
+def mock_artifact_manager():
+    manager = Mock()
+    manager.save_artifact = AsyncMock()
+    return manager
+
+@pytest.fixture
+def context(mock_provider, mock_artifact_manager):
+    context = AVCTContext(task_id="test_task", artifact_manager=mock_artifact_manager)
+    context.set_provider(mock_provider)
+    return context
+
+@pytest.fixture
+def plugin():
+    return TextCategorizerPlugin()
 
 def test_plugin_initialization(plugin):
     """Test plugin initialization and attributes."""
@@ -60,7 +73,7 @@ async def test_run_categorization(plugin, context):
             )
         )
     ]
-    plugin.openai_client.chat_completion.return_value = mock_response
+    context.get_provider().chat.return_value = mock_response
     
     # Setup context
     context["input_text"] = "Sample technical documentation"

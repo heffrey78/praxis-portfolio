@@ -1,3 +1,4 @@
+import json
 import logging
 from ..plugin_base import PluginBase
 from avct.core.context import AVCTContext
@@ -46,6 +47,12 @@ class CommitMessageGenerationPlugin(PluginBase):
         # Store in context
         context["commit_message"] = final_commit_message
 
+        # Save the commit message as an artifact
+        await context.save_artifact(
+            "commit_message.json",
+            json.dumps({"commit_message": final_commit_message}, indent=2)
+        )
+
     def chunk_git_diff(self, git_diff: str) -> list:
         # Implement a simple chunking strategy
         # This is a placeholder implementation; adjust as needed
@@ -74,7 +81,7 @@ class CommitMessageGenerationPlugin(PluginBase):
         messages = [
             {
                 "role": "system",
-                "content": "Combine these commit message drafts into one coherent, concise Conventional commit message:"
+                "content": "Combine these commit message drafts. Return ONLY one terse commit messages, maximum 70 characters per line. Follow Conventional commits standards. Provide no additional comment:"
             },
             {
                 "role": "user",
