@@ -10,7 +10,7 @@ params:
   - name: extract_images
     required: false
     description: "Whether to extract and analyze images"
-    type: boolean
+    type: string
     default: false
 
 steps:

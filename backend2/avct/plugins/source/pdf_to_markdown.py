@@ -1,203 +1,120 @@
-from typing import Dict, Any
-from dataclasses import dataclass
-import os
-import json
+from typing import Dict, Any, Optional
 import logging
 from pathlib import Path
-import pypdf
-import re
+import fitz  # PyMuPDF
 from avct.plugins.plugin_base import PluginBase
 from avct.core.context import AVCTContext
+from avct.core.artifact_manager import ArtifactManager
 
 logger = logging.getLogger(__name__)
 
-@dataclass(frozen=True)
-class PDFConversionConfig:
-    file_path: str
-    output_dir: str
-    extract_images: bool = False  # Future enhancement option
-    preserve_tables: bool = True  # Try to maintain table structure
-
-@dataclass
-class PDFConversionResult:
-    markdown_path: str
-    metadata: Dict[str, Any]
-    original_path: str
-
-def extract_text_from_pdf(pdf_path: str) -> tuple[str, Dict[str, Any]]:
-    """Extract text and metadata from PDF file."""
-    try:
-        reader = pypdf.PdfReader(pdf_path)
-        
-        # Extract metadata
-        metadata = {
-            'title': reader.metadata.get('/Title', ''),
-            'author': reader.metadata.get('/Author', ''),
-            'subject': reader.metadata.get('/Subject', ''),
-            'creator': reader.metadata.get('/Creator', ''),
-            'producer': reader.metadata.get('/Producer', ''),
-            'page_count': len(reader.pages),
-        }
-        
-        # Extract text with basic formatting preservation
-        markdown_lines = []
-        
-        for page_num, page in enumerate(reader.pages, 1):
-            text = page.extract_text()
-            
-            # Add page header
-            markdown_lines.append(f"\n## Page {page_num}\n")
-            
-            # Basic formatting conversions
-            lines = text.split('\n')
-            current_list = False
-            
-            for line in lines:
-                # Strip excessive whitespace while preserving indentation
-                line = re.sub(r'\s+', ' ', line).strip()
-                if not line:
-                    continue
-                    
-                # Detect and format headers
-                if re.match(r'^[A-Z][^.!?]*$', line) and len(line) < 100:
-                    markdown_lines.append(f"\n### {line}\n")
-                    current_list = False
-                    continue
-                
-                # Detect bullet points
-                if line.startswith(('•', '-', '*', '○', '·')):
-                    if not current_list:
-                        markdown_lines.append("")
-                        current_list = True
-                    markdown_lines.append(f"- {line[1:].strip()}")
-                    continue
-                    
-                # Detect numbered lists
-                if re.match(r'^\d+[\.)]\s', line):
-                    if not current_list:
-                        markdown_lines.append("")
-                        current_list = True
-                    markdown_lines.append(f"1. {re.sub(r'^\d+[\.)]\s', '', line)}")
-                    continue
-                
-                # Regular paragraph text
-                if current_list:
-                    markdown_lines.append("")
-                    current_list = False
-                markdown_lines.append(line)
-        
-        return "\n".join(markdown_lines), metadata
-        
-    except Exception as e:
-        logger.error(f"Failed to extract text from PDF: {str(e)}")
-        raise
-
-async def convert_pdf_to_markdown(config: PDFConversionConfig) -> PDFConversionResult:
-    """Convert PDF to Markdown format."""
-    if not os.path.exists(config.file_path):
-        raise FileNotFoundError(f"PDF file not found: {config.file_path}")
-        
-    # Create output directory
-    os.makedirs(config.output_dir, exist_ok=True)
-    
-    # Extract text and metadata
-    markdown_text, metadata = extract_text_from_pdf(config.file_path)
-    
-    # Save markdown file
-    input_path = Path(config.file_path)
-    output_filename = f"{input_path.stem}.md"
-    output_path = Path(config.output_dir) / output_filename
-    
-    with open(output_path, 'w', encoding='utf-8') as f:
-        f.write(markdown_text)
-    
-    return PDFConversionResult(
-        markdown_path=str(output_path),
-        metadata=metadata,
-        original_path=str(input_path)
-    )
-
-@dataclass
-class PDFToMarkdownPluginConfig:
-    extract_images: bool = False
-    preserve_tables: bool = True
-
-class PDFToMarkdownPlugin(PluginBase):
-    """Plugin for converting PDF files to Markdown format.
+class PdfToMarkdownPlugin(PluginBase):
+    """Plugin for converting PDF documents to Markdown format.
     
     Requirements:
         - file_path: Path to the PDF file
         
     Outputs:
-        - markdown_path: Path to the generated markdown file
-        - markdown_content: The converted markdown text
-        - metadata: Dictionary containing PDF metadata
+        - transcript: Markdown text extracted from PDF
+        - metadata: PDF document metadata
         
     Config Options:
-        - extract_images: Whether to extract and include images (default: False)
-        - preserve_tables: Try to maintain table structure (default: True)
+        - preserve_tables: Whether to preserve table structure (default: True)
     """
     
     requirements = ["file_path"]
-    outputs = ["markdown_path", "transcript", "metadata"]
+    outputs = ["transcript", "metadata"]
     
     # Data types for dynamic pipeline generation
-    INPUT_TYPES = {"file_path"}  # PDF file path
-    OUTPUT_TYPES = {"markdown_file", "markdown_content", "pdf_metadata"}
+    INPUT_TYPES = {"file_path"}  # PDF file path to process
+    OUTPUT_TYPES = {"markdown_text", "document_metadata"}
     
     # Type descriptions
     TYPE_DESCRIPTIONS = {
         "file_path": "Path to PDF file",
-        "markdown_file": "Converted markdown file",
-        "markdown_content": "Raw markdown content",
-        "pdf_metadata": "Metadata from the PDF file"
+        "markdown_text": "Extracted text in Markdown format",
+        "document_metadata": "Metadata about the PDF document"
     }
 
     def __init__(
         self,
-        artifact_manager=None,
-        config: Dict[str, Any] = None,
-        provider_manager=None
+        artifact_manager: Optional[ArtifactManager] = None,
+        config: Optional[Dict[str, Any]] = None,
+        provider_manager: Optional[Any] = None
     ):
-        super().__init__(artifact_manager=artifact_manager, config=config, provider_manager=provider_manager)
-        config = config or {}
-        self.cfg = PDFToMarkdownPluginConfig(
-            extract_images=config.get("extract_images", False),
-            preserve_tables=config.get("preserve_tables", True)
-        )
-
+        """Initialize the plugin with proper signature matching PluginBase."""
+        super().__init__(artifact_manager, config, provider_manager)
+        self.preserve_tables = self.get_config("preserve_tables", True)
+        
     async def run(self, context: AVCTContext) -> None:
         """Run the PDF to Markdown conversion."""
         self.validate_requirements(context)
-
-        config = PDFConversionConfig(
-            file_path=context["file_path"],
-            output_dir=context.artifacts_dir,
-            extract_images=self.cfg.extract_images,
-            preserve_tables=self.cfg.preserve_tables
-        )
-
+        
+        file_path = context["file_path"]
+        if not Path(file_path).exists():
+            raise FileNotFoundError(f"PDF file not found: {file_path}")
+            
         try:
-            logger.info(f"Converting PDF to Markdown: {config.file_path}")
-            result = await convert_pdf_to_markdown(config)
+            # Open PDF document
+            doc = fitz.open(file_path)
             
-            # Read the markdown content
-            with open(result.markdown_path, 'r', encoding='utf-8') as f:
-                markdown_content = f.read()
+            # Extract metadata
+            metadata = {
+                "title": doc.metadata.get("title", ""),
+                "author": doc.metadata.get("author", ""),
+                "subject": doc.metadata.get("subject", ""),
+                "keywords": doc.metadata.get("keywords", ""),
+                "page_count": len(doc),
+                "file_size": Path(file_path).stat().st_size
+            }
             
-            # Update context
-            context["markdown_path"] = result.markdown_path
-            context["transcript"] = markdown_content
-            context["metadata"] = result.metadata
+            # Convert to markdown
+            markdown_content = []
             
-            # Save metadata artifact
+            for page_num in range(len(doc)):
+                page = doc[page_num]
+                
+                # Extract text blocks
+                blocks = page.get_text("blocks")
+                
+                for block in blocks:
+                    text = block[4]  # Block text content
+                    
+                    # Basic formatting
+                    if len(text.strip()) > 0:
+                        # Detect and format headers based on font size
+                        if block[5] > 14:  # Font size > 14
+                            text = f"## {text}\n"
+                        elif block[5] > 12:  # Font size > 12
+                            text = f"### {text}\n"
+                        else:
+                            text = f"{text}\n"
+                            
+                        markdown_content.append(text)
+                
+                # Add page break
+                markdown_content.append("\n---\n")
+            
+            # Join all content
+            final_markdown = "\n".join(markdown_content)
+            
+            # Update context with results
+            context["transcript"] = final_markdown
+            context["metadata"] = metadata
+            
+            # Save as artifacts
             await context.save_artifact(
-                "pdf_metadata.json",
-                json.dumps(result.metadata, indent=2)
+                "transcript.md",
+                final_markdown
             )
             
-            logger.info(f"PDF converted successfully: {result.markdown_path}")
+            await context.save_artifact(
+                "metadata.json",
+                metadata
+            )
+            
+            logger.info(f"Successfully converted PDF to Markdown: {file_path}")
             
         except Exception as e:
-            logger.error(f"Failed to convert PDF: {str(e)}")
+            logger.error(f"Failed to convert PDF to Markdown: {str(e)}")
             raise
