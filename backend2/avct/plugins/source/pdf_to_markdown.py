@@ -25,11 +25,9 @@ class PdfToMarkdownPlugin(PluginBase):
     requirements = ["file_path"]
     outputs = ["transcript", "metadata"]
     
-    # Data types for dynamic pipeline generation
-    INPUT_TYPES = {"file_path"}  # PDF file path to process
+    INPUT_TYPES = {"file_path"}
     OUTPUT_TYPES = {"markdown_text", "document_metadata"}
     
-    # Type descriptions
     TYPE_DESCRIPTIONS = {
         "file_path": "Path to PDF file",
         "markdown_text": "Extracted text in Markdown format",
@@ -42,23 +40,19 @@ class PdfToMarkdownPlugin(PluginBase):
         config: Optional[Dict[str, Any]] = None,
         provider_manager: Optional[Any] = None
     ):
-        """Initialize the plugin with proper signature matching PluginBase."""
         super().__init__(artifact_manager, config, provider_manager)
         self.preserve_tables = self.get_config("preserve_tables", True)
         
     async def run(self, context: AVCTContext) -> None:
-        """Run the PDF to Markdown conversion."""
         self.validate_requirements(context)
-        
         file_path = context["file_path"]
         if not Path(file_path).exists():
             raise FileNotFoundError(f"PDF file not found: {file_path}")
             
         try:
-            # Open PDF document
             doc = fitz.open(file_path)
             
-            # Extract metadata
+            # Extract PDF metadata
             metadata = {
                 "title": doc.metadata.get("title", ""),
                 "author": doc.metadata.get("author", ""),
@@ -68,53 +62,125 @@ class PdfToMarkdownPlugin(PluginBase):
                 "file_size": Path(file_path).stat().st_size
             }
             
-            # Convert to markdown
             markdown_content = []
+            supported_image_types = {"jpg", "jpeg", "png", "gif"}
             
+            # Process each page in the PDF
             for page_num in range(len(doc)):
                 page = doc[page_num]
+                # Use dict output to preserve ordering of text and images
+                page_dict = page.get_text("dict")
+                blocks = page_dict.get("blocks", [])
                 
-                # Extract text blocks
-                blocks = page.get_text("blocks")
+                # Counter for images on the page
+                img_counter = 0
                 
                 for block in blocks:
-                    text = block[4]  # Block text content
-                    
-                    # Basic formatting
-                    if len(text.strip()) > 0:
-                        # Detect and format headers based on font size
-                        if block[5] > 14:  # Font size > 14
-                            text = f"## {text}\n"
-                        elif block[5] > 12:  # Font size > 12
-                            text = f"### {text}\n"
-                        else:
-                            text = f"{text}\n"
-                            
-                        markdown_content.append(text)
+                    if block.get("type") == 0:
+                        block_text = ""
+                        max_font_size = 0
+                        for line in block.get("lines", []):
+                            for span in line.get("spans", []):
+                                block_text += span.get("text", "") + " "
+                                try:
+                                    size_val = float(span.get("size", 0))
+                                except Exception:
+                                    size_val = 0
+                                max_font_size = max(max_font_size, size_val)
+                        block_text = block_text.strip()
+                        if block_text:
+                            if max_font_size > 14:
+                                markdown_content.append(f"## {block_text}\n")
+                            elif max_font_size > 12:
+                                markdown_content.append(f"### {block_text}\n")
+                            else:
+                                markdown_content.append(f"{block_text}\n")
+                    elif block.get("type") == 1:
+                        # Image block: extract image using the provided xref in block["image"]
+                        try:
+                            # Validate block structure
+                            if not isinstance(block, dict):
+                                logger.warning("Invalid image block structure")
+                                continue
+                                
+                            # Get image data
+                            image_data = block.get("image")
+                            if not image_data:
+                                continue
+
+                            # Determine image type and handle accordingly
+                            image_ext = "jpg"  # Default to jpg
+                            image_bytes = None
+
+                            if isinstance(image_data, bytes):
+                                # Direct image bytes
+                                if image_data.startswith(b'\xff\xd8'):  # JPEG magic number
+                                    image_ext = "jpg"
+                                    image_bytes = image_data
+                                elif image_data.startswith(b'\x89PNG'):  # PNG magic number
+                                    image_ext = "png"
+                                    image_bytes = image_data
+                                elif image_data.startswith(b'GIF8'):  # GIF magic number
+                                    image_ext = "gif"
+                                    image_bytes = image_data
+                            elif isinstance(image_data, int):
+                                # Handle xref case
+                                try:
+                                    image_info = doc.extract_image(image_data)
+                                    if not image_info:
+                                        continue
+                                    image_bytes = image_info.get("image")
+                                    if not image_bytes:
+                                        logger.warning("Image data is empty")
+                                        continue
+                                        
+                                    # Get extension from image info
+                                    raw_ext = image_info.get("ext", "")
+                                    try:
+                                        # Convert bytes to string if necessary
+                                        if isinstance(raw_ext, bytes):
+                                            raw_ext = raw_ext.decode("utf-8", errors="replace")
+                                        elif not isinstance(raw_ext, str):
+                                            raw_ext = str(raw_ext)
+                                        image_ext = raw_ext.lower().strip()
+                                    except Exception as e:
+                                        logger.warning(f"Failed to process image extension: {e}")
+                                        image_ext = "png"  # Default to PNG if extension processing fails
+                                except Exception as e:
+                                    logger.warning(f"Failed to extract image: {e}")
+                                    continue
+                                    
+                            if image_ext not in supported_image_types:
+                                logger.info(f"Skipping unsupported image type: {image_ext}")
+                                continue
+                                
+                            img_counter += 1
+                        except Exception as e:
+                            logger.warning(f"Failed to process image block: {e}")
+                            continue
+                        # Create a unique filename for the image artifact
+                        image_filename = f"page_{page_num+1}_img_{img_counter}.{image_ext}"
+                        
+                        # Save the image artifact via context
+                        await context.save_artifact(image_filename, image_bytes)
+                        # Insert markdown image reference at this location
+                        markdown_content.append(f"![Image]({image_filename})\n")
                 
-                # Add page break
+                # Insert a page break after each page
                 markdown_content.append("\n---\n")
             
-            # Join all content
+            # Join the markdown content
             final_markdown = "\n".join(markdown_content)
             
             # Update context with results
             context["transcript"] = final_markdown
             context["metadata"] = metadata
             
-            # Save as artifacts
-            await context.save_artifact(
-                "transcript.md",
-                final_markdown
-            )
-            
-            await context.save_artifact(
-                "metadata.json",
-                metadata
-            )
+            # Save markdown transcript and metadata as artifacts
+            await context.save_artifact("transcript.md", final_markdown)
+            await context.save_artifact("metadata.json", metadata)
             
             logger.info(f"Successfully converted PDF to Markdown: {file_path}")
-            
         except Exception as e:
             logger.error(f"Failed to convert PDF to Markdown: {str(e)}")
             raise
