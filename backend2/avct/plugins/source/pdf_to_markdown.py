@@ -158,13 +158,13 @@ class PdfToMarkdownPlugin(PluginBase):
                         except Exception as e:
                             logger.warning(f"Failed to process image block: {e}")
                             continue
-                        # Create a unique filename for the image artifact
+                        # Create unique filename for the image artifact
                         image_filename = f"page_{page_num+1}_img_{img_counter}.{image_ext}"
                         
-                        # Save the image artifact via context
+                        # Save the image artifact via context (artifact manager will handle the image/ prefix)
                         await context.save_artifact(image_filename, image_bytes)
-                        # Insert markdown image reference at this location
-                        markdown_content.append(f"![Image]({image_filename})\n")
+                        # Insert markdown image reference with ../image/ path
+                        markdown_content.append(f"![Image](../image/{image_filename})\n")
                 
                 # Insert a page break after each page
                 markdown_content.append("\n---\n")
