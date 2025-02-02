@@ -27,7 +27,7 @@ def plugin():
 
 def test_plugin_initialization(plugin):
     """Test plugin initialization and attributes."""
-    assert plugin.requirements == ["input_text"]
+    assert plugin.requirements == ["transcript"]
     assert "text_categories" in plugin.outputs
     assert "category_confidence_scores" in plugin.outputs
     assert "text" in plugin.INPUT_TYPES
@@ -76,7 +76,7 @@ async def test_run_categorization(plugin, context):
     context.get_provider().chat.return_value = mock_response
     
     # Setup context
-    context["input_text"] = "Sample technical documentation"
+    context["transcript"] = "Sample technical documentation"
     
     # Run categorization
     await plugin.run(context)
@@ -101,5 +101,47 @@ def test_error_handling_invalid_json(plugin):
     
     categories, scores = plugin._parse_categorization_response(mock_response)
     
+    assert categories == []
+    assert scores == {}
+
+def test_error_handling_invalid_types(plugin):
+    """Test handling of responses with invalid value types."""
+    # Test with string values instead of numbers
+    mock_response = Mock()
+    mock_response.choices = [
+        Mock(
+            message=Mock(
+                content='{"category1": "0.8", "category2": "not a number"}'
+            )
+        )
+    ]
+    categories, scores = plugin._parse_categorization_response(mock_response)
+    assert categories == []
+    assert scores == {}
+    
+    # Test with mixed valid and invalid values
+    mock_response.choices[0].message.content = '{"valid": 0.8, "invalid": "0.6"}'
+    categories, scores = plugin._parse_categorization_response(mock_response)
+    assert categories == ["valid"]
+    assert scores == {"valid": 0.8}
+
+def test_error_handling_non_dict_response(plugin):
+    """Test handling of non-dictionary responses."""
+    # Test with array response
+    mock_response = Mock()
+    mock_response.choices = [
+        Mock(
+            message=Mock(
+                content='[0.8, 0.6]'
+            )
+        )
+    ]
+    categories, scores = plugin._parse_categorization_response(mock_response)
+    assert categories == []
+    assert scores == {}
+    
+    # Test with null response
+    mock_response.choices[0].message.content = 'null'
+    categories, scores = plugin._parse_categorization_response(mock_response)
     assert categories == []
     assert scores == {}

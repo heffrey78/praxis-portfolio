@@ -1,0 +1,55 @@
+id: "rss_feed_analysis"
+name: "RSS Feed Analysis"
+description: "Pipeline for processing and analyzing multiple RSS feeds"
+
+params:
+  - name: feed_urls
+    required: true
+    description: "Comma-separated list of RSS feed URLs to process"
+    type: list
+  - name: max_items_per_feed
+    required: false
+    description: "Maximum number of items to process per feed"
+    type: number
+    default: 10
+steps:
+  # Core feed processing
+  - name: "process_feeds"
+    plugin: "multi_feed_reader"
+    depends_on: []
+    fail_on_error: true
+    config:
+      max_items_per_feed: ${max_items_per_feed}
+
+  # Analysis tasks using feed content
+  - name: "summarize"
+    plugin: "content_summarize"
+    depends_on: ["process_feeds"]
+    fail_on_error: false
+    inputs:
+      - name: transcript
+        from: transcript
+
+  - name: "overview"
+    plugin: "content_overview"
+    depends_on: ["process_feeds"]
+    fail_on_error: false
+    inputs:
+      - name: transcript
+        from: transcript
+
+  - name: "categorize"
+    plugin: "text_categorizer"
+    depends_on: ["process_feeds"]
+    fail_on_error: false
+    inputs:
+      - name: transcript
+        from: transcript
+
+  - name: "qa"
+    plugin: "content_qa"
+    depends_on: ["process_feeds"]
+    fail_on_error: false
+    inputs:
+      - name: transcript
+        from: transcript
