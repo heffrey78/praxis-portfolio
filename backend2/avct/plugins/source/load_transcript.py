@@ -1,9 +1,11 @@
-from typing import Dict, Any
+from typing import Dict, Any, Optional
 from dataclasses import dataclass
 import os
 from avct.plugins.plugin_base import PluginBase
 from avct.core.context import AVCTContext
 import logging
+
+from avct.core.artifact_manager import ArtifactManager
 
 logger = logging.getLogger(__name__)
 
@@ -73,14 +75,13 @@ class LoadTranscriptPlugin(PluginBase):
 
     def __init__(
         self,
-        openai_client=None,
-        artifact_manager=None,
-        config: Dict[str, Any] = None
+        artifact_manager: Optional[ArtifactManager] = None,
+        config: Optional[Dict[str, Any]] = None,
+        provider_manager: Optional[Any] = None
     ):
-        super().__init__(openai_client, artifact_manager, config)
-        config = config or {}
+        super().__init__(artifact_manager=artifact_manager, config=config, provider_manager=provider_manager)
         self.cfg = LoadTranscriptPluginConfig(
-            mock_mode=config.get("mock_mode", False)
+            mock_mode=self._config.get("mock_mode", False)
         )
 
     async def run(self, context: AVCTContext) -> None:
