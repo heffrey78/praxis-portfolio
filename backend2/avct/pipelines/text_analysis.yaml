@@ -3,7 +3,7 @@ name: "Text Analysis Pipeline"
 description: "Comprehensive NLP analysis pipeline including categorization"
 
 params:
-  - name: input_text
+  - name: transcript
     required: true
     description: "Text content to analyze"
     type: string
