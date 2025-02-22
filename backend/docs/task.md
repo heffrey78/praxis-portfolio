@@ -379,6 +379,25 @@ By doing this incrementally and writing unit tests at each stage, you'll maintai
   - Removed redundant status tracking code in favor of core system's functionality
   - Added support for both full UUID and short task ID lookup
   - Added tests for task status tracking and error handling
+- Implemented plugin toggle functionality:
+  - Added toggle support in `MockContentQAPlugin` and `MockSummaryPlugin`
+  - Created comprehensive tests in `test_plugin_toggles.py` to verify toggle behavior
+  - Added parameter validation for toggle flags
+  - Ensured plugins handle disabled state appropriately (empty list/string)
+  - Added test coverage for all toggle combinations
+- Implemented standardized toggle handling (Step D):
+  - Created `TogglePluginMixin` base class for toggle-aware plugins
+  - Added support for automatic toggle state checking
+  - Standardized disabled value handling
+  - Added validation for toggle name definition
+  - Implemented proper inheritance from `PluginBase`
+  - Added comprehensive test coverage for toggle functionality
+- Created `src/graphql/pipeline_mutations.py` with:
+  - `PipelineRunInput` and `PipelineRunPayload` types
+  - `run_dynamic_pipeline` mutation for executing pipelines
+  - `pipeline_status` query for checking task status
+- Updated `src/graphql/schema.py` to include pipeline mutations and queries
+- Added comprehensive tests in `src/tests/graphql/test_pipeline_mutations.py`
 
 ## Additional Improvements:
 - Could add more test cases for concurrent pipeline runs
@@ -388,6 +407,14 @@ By doing this incrementally and writing unit tests at each stage, you'll maintai
 - Could add endpoint to retrieve pipeline artifacts using existing artifact manager
 - Could add endpoint to cancel running pipelines
 - Could add bulk status check endpoint for multiple task IDs
+- Could add test cases for plugin error handling during toggle state changes
+- Could add performance tests for toggled vs non-toggled execution
+- Could add validation for interdependent toggles
+- Could add toggle state persistence in task history
+- Could add toggle configuration validation at pipeline definition time
+- Could add toggle state reporting in task status
+- Could add toggle inheritance for dependent steps
+- Could add dynamic toggle documentation generation
 
 ## Learnings and Notes:
 - FastAPI's TrustedHostMiddleware requires proper host header configuration in test clients
@@ -407,6 +434,22 @@ By doing this incrementally and writing unit tests at each stage, you'll maintai
 - Mocking background tasks in tests is essential to prevent actual pipeline execution
 - Using short task IDs (first 8 characters) improves UX while maintaining uniqueness
 - The core system's progress tracking through StepProgress objects provides rich execution details
+- Plugin toggle implementation learnings:
+  - Direct plugin testing is more effective than testing through orchestrator
+  - Boolean parameter validation is important for type safety
+  - Empty results ([] or "") are good indicators of disabled functionality
+  - Toggle flags should default to True for backward compatibility
+  - Parameter validation should happen before plugin execution
+  - Mock plugins are effective for testing toggle behavior
+  - Separating toggle logic from core plugin functionality improves maintainability
+- Toggle standardization learnings:
+  - Using a base class promotes consistent toggle behavior
+  - Automatic toggle state checking reduces code duplication
+  - Standardized disabled values improve predictability
+  - Proper inheritance hierarchy is crucial for plugin functionality
+  - Type descriptions are essential for plugin validation
+  - Toggle name validation prevents configuration errors
+  - Default-enabled behavior maintains backward compatibility
 
 NEVER REMOVE THIS!!!
 ========================================

@@ -82,7 +82,8 @@ class TaskManager:
             "pipeline_id": task["pipeline_id"],
             "created_at": created_at.strftime("%b %d, %Y %H:%M"),
             "params": task.get("params", {}),
-            "status": task.get("status", "unknown")
+            "status": task.get("status", "unknown"),
+            "error": task.get("error")
         }
         
     def _read_task_history(self) -> Optional[Dict[str, Dict[str, Any]]]:

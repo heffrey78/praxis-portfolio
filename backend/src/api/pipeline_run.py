@@ -1,8 +1,12 @@
 from fastapi import APIRouter, HTTPException, Depends, BackgroundTasks
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Optional, List
 from uuid import uuid4
 import asyncio
+import json
+import os
+from pathlib import Path
 
 from src.core.dependency_container import DependencyContainer
 from src.core.context import PraxisContext
@@ -85,6 +89,19 @@ class PipelineStatusResponse(BaseModel):
     status: str = Field(..., description="Current task status")
     error: Optional[str] = Field(None, description="Error message if task failed")
 
+class ArtifactInfo(BaseModel):
+    """Information about a pipeline artifact."""
+    path: str = Field(..., description="Relative path to the artifact file")
+    type: str = Field(..., description="Type of artifact (json, text, etc.)")
+    size: int = Field(..., description="Size of the artifact in bytes")
+
+class PipelineResultResponse(BaseModel):
+    """Response model for pipeline results."""
+    task_id: str = Field(..., description="Task ID")
+    pipeline_id: str = Field(..., description="Pipeline ID")
+    artifacts: Dict[str, ArtifactInfo] = Field(..., description="Map of artifact names to their file information")
+    status: str = Field(..., description="Current task status")
+
 async def _run_pipeline_in_background(task_id: str, options: Dict[str, Any]) -> None:
     """Execute pipeline in background.
     
@@ -102,19 +119,42 @@ async def _run_pipeline_in_background(task_id: str, options: Dict[str, Any]) -> 
         pipeline = pipeline_registry.get(options["base_pipeline"])
         if not pipeline:
             task_manager.set_task_error(task_id, "Pipeline not found")
+            task_manager.update_task_status(task_id, "failed")
             return
 
-        # Create context with task ID and options
+        # Map parameters to pipeline-specific names
+        pipeline_params = {
+            "video_url": options["url"],  # Map url to video_url for youtube_basic pipeline
+            "structured_overview": options["structuredOverview"],
+            "sections": options["sections"],
+            "qa_generation": options["qaGeneration"],
+            "content_summary": options["contentSummary"],
+            "section_summaries": options["sectionSummaries"],
+            "overwrite_existing": options["overwriteExisting"],
+            "whisper_model": options["whisperModel"],
+            "language_model": options["languageModel"]
+        }
+
+        # Create context with task ID and mapped parameters
         context = PraxisContext(
             task_id=task_id,
             artifact_manager=container.get_artifact_manager()
         )
-        context.update(options)
+        context.update(pipeline_params)
+
+        # Update task status to running
+        task_manager.update_task_status(task_id, "running")
 
         # Run pipeline
         await orchestrator.run_pipeline(pipeline.id, context)
+
+        # Update task status to completed
+        task_manager.update_task_status(task_id, "completed")
     except Exception as e:
-        task_manager.set_task_error(task_id, str(e))
+        error_msg = str(e)
+        task_manager.set_task_error(task_id, error_msg)
+        task_manager.update_task_status(task_id, "failed")
+        # Don't re-raise the exception since this is running in the background
 
 @router.post("/v1/pipelines/run", 
     response_model=PipelineRunResponse,
@@ -212,4 +252,160 @@ async def get_pipeline_status(task_id: str):
             detail=f"Task '{task_id}' not found"
         )
 
-    return PipelineStatusResponse(**details) 
+    return PipelineStatusResponse(**details)
+
+@router.get("/v1/pipelines/results/{task_id}",
+    response_model=PipelineResultResponse,
+    summary="Get pipeline run results",
+    description="""
+    Get the results and artifacts from a completed pipeline run.
+    This endpoint returns information about all artifacts produced by the pipeline.
+    """
+)
+async def get_pipeline_results(task_id: str):
+    """
+    Get the results of a pipeline run.
+    
+    Args:
+        task_id: The ID of the task to get results for
+        
+    Returns:
+        PipelineResultResponse: Contains task details and artifact information
+        
+    Raises:
+        HTTPException: If the task is not found or results are not available
+    """
+    container = DependencyContainer()
+    task_manager = container.get_task_manager()
+
+    # Get task details
+    details = task_manager.get_task_details(task_id)
+    if not details:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Task '{task_id}' not found"
+        )
+
+    # Check if task is completed
+    if details["status"] != "completed":
+        raise HTTPException(
+            status_code=400,
+            detail=f"Results not available - task status is '{details['status']}'"
+        )
+
+    # Get task directory
+    task_dir = task_manager.get_task_dir(task_id)
+    if not task_dir.exists():
+        raise HTTPException(
+            status_code=404,
+            detail=f"Task directory not found: {task_id}"
+        )
+
+    # Collect artifact information
+    artifacts = {}
+    
+    # Process JSON artifacts
+    json_dir = task_dir / "json"
+    if json_dir.exists():
+        for file in json_dir.glob("*.json"):
+            name = file.stem  # filename without extension
+            artifacts[name] = ArtifactInfo(
+                path=str(file.relative_to(task_dir)),
+                type="json",
+                size=file.stat().st_size
+            )
+    
+    # Process text artifacts
+    text_dir = task_dir / "text"
+    if text_dir.exists():
+        for file in text_dir.glob("*.txt"):
+            name = file.stem
+            artifacts[name] = ArtifactInfo(
+                path=str(file.relative_to(task_dir)),
+                type="text",
+                size=file.stat().st_size
+            )
+    
+    # Process root directory artifacts
+    for file in task_dir.glob("*.{json,txt}"):
+        name = file.stem
+        artifacts[name] = ArtifactInfo(
+            path=str(file.relative_to(task_dir)),
+            type=file.suffix.lstrip("."),
+            size=file.stat().st_size
+        )
+
+    return PipelineResultResponse(
+        task_id=details["full_id"],
+        pipeline_id=details["pipeline_id"],
+        artifacts=artifacts,
+        status=details["status"]
+    )
+
+@router.get("/v1/pipelines/artifacts/{task_id}/{artifact_path:path}",
+    summary="Get pipeline artifact file",
+    description="""
+    Get the contents of a specific artifact file from a pipeline run.
+    The artifact_path should be the relative path returned by the results endpoint.
+    """
+)
+async def get_pipeline_artifact(task_id: str, artifact_path: str):
+    """
+    Get the contents of a specific artifact file.
+    
+    Args:
+        task_id: The ID of the task
+        artifact_path: Relative path to the artifact file
+        
+    Returns:
+        FileResponse: The artifact file contents
+        
+    Raises:
+        HTTPException: If the task or file is not found
+    """
+    container = DependencyContainer()
+    task_manager = container.get_task_manager()
+
+    # Get task directory
+    task_dir = task_manager.get_task_dir(task_id)
+    if not task_dir.exists():
+        raise HTTPException(
+            status_code=404,
+            detail=f"Task directory not found: {task_id}"
+        )
+
+    # Get the file
+    file_path = task_dir / artifact_path
+    if not file_path.exists() or not file_path.is_file():
+        raise HTTPException(
+            status_code=404,
+            detail=f"Artifact file not found: {artifact_path}"
+        )
+    
+    # Ensure the file is within the task directory (prevent directory traversal)
+    try:
+        file_path.relative_to(task_dir)
+    except ValueError:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid artifact path"
+        )
+
+    # Determine media type based on file extension
+    media_types = {
+        ".json": "application/json",
+        ".txt": "text/plain",
+        ".md": "text/markdown",
+        ".csv": "text/csv",
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+        ".png": "image/png",
+        ".pdf": "application/pdf"
+    }
+    media_type = media_types.get(file_path.suffix.lower(), "application/octet-stream")
+
+    return FileResponse(
+        path=file_path,
+        media_type=media_type,
+        filename=file_path.name
+    ) 
