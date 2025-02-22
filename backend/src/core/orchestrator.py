@@ -1,0 +1,203 @@
+from typing import Dict, Any, Optional, List, TYPE_CHECKING, Set, Callable
+import asyncio
+import logging
+from src.core.pipeline_definition import PipelineDefinition, ParamDefinition, StepConfig
+from src.core.dag_executor import DAGExecutor, DAGExecutionError, StepProgress, StepStatus
+from src.core.context import PraxisContext
+import yaml
+
+if TYPE_CHECKING:
+    from src.core.dependency_container import DependencyContainer
+
+class PipelineOrchestrator:
+    """Orchestrates the execution of pipelines."""
+    
+    def __init__(self, container: "DependencyContainer", max_workers: Optional[int] = None) -> None:
+        """Initialize the orchestrator with a dependency container."""
+        self._container = container
+        self._dag_executor = DAGExecutor(container, max_workers)
+        self._progress_callback: Optional[Callable[[str, StepProgress], None]] = None
+        self._current_pipeline_id: Optional[str] = None
+        self.pipeline_definitions = {}
+        self._load_pipeline_definitions()
+        self.logger = logging.getLogger(__name__)
+    
+    def set_progress_callback(self, callback: Optional[Callable[[str, StepProgress], None]]) -> None:
+        """Set a callback for progress updates."""
+        self._progress_callback = callback
+        if callback and self._dag_executor:
+            self._dag_executor.set_progress_callback(
+                lambda progress: callback(self._current_pipeline_id or "", progress)
+            )
+    
+    async def runPipeline(self, context: PraxisContext, pipeline_def: PipelineDefinition) -> None:
+        """Run a pipeline with the given context."""
+        try:
+            self._current_pipeline_id = pipeline_def.id
+            
+            # Report initial pending status for all steps
+            if self._progress_callback:
+                for step in pipeline_def.steps:
+                    self._progress_callback(pipeline_def.id, StepProgress(step.name, StepStatus.PENDING))
+            
+            # Run the pipeline
+            await self._dag_executor.executeDAG(context, pipeline_def.steps)
+            
+            # Report completion status
+            if self._progress_callback:
+                for step in pipeline_def.steps:
+                    self._progress_callback(pipeline_def.id, StepProgress(step.name, StepStatus.COMPLETED))
+        except DAGExecutionError:
+            # Re-raise DAGExecutionError directly
+            raise
+        except Exception as e:
+            if self._progress_callback:
+                for step in pipeline_def.steps:
+                    self._progress_callback(pipeline_def.id, StepProgress(step.name, StepStatus.FAILED, str(e)))
+            raise
+
+    def _loadPipelineConfig(self, yaml_path: str) -> PipelineDefinition:
+        """Load a pipeline definition from a YAML file."""
+        with open(yaml_path, "r") as f:
+            data = yaml.safe_load(f)
+            
+        # Load params if defined
+        params = [
+            ParamDefinition(
+                name=param["name"],
+                required=param.get("required", True),
+                description=param.get("description", ""),
+                type=param.get("type", "string")
+            )
+            for param in data.get("params", [])
+        ]
+            
+        steps = [
+            StepConfig(
+                name=step["name"],
+                plugin=step["plugin"],
+                depends_on=step.get("depends_on", []),
+                fail_on_error=step.get("fail_on_error", False)
+            )
+            for step in data["steps"]
+        ]
+        
+        return PipelineDefinition(
+            id=data["id"],
+            name=data.get("name", data["id"]),
+            description=data.get("description", ""),
+            params=params,
+            steps=steps
+        )
+
+    def validate_params(self, context: PraxisContext, definition: PipelineDefinition) -> None:
+        """Validate that all required parameters are present in the context."""
+        missing_params = []
+        invalid_types = []
+        
+        for param in definition.params:
+            if param.required and param.name not in context:
+                missing_params.append(param.name)
+            elif param.name in context:
+                value = context[param.name]
+                # Basic type validation
+                if param.type == "string" and not isinstance(value, str):
+                    invalid_types.append(f"{param.name} (expected string)")
+                elif param.type == "integer" and not isinstance(value, int):
+                    invalid_types.append(f"{param.name} (expected integer)")
+                elif param.type == "boolean" and not isinstance(value, bool):
+                    invalid_types.append(f"{param.name} (expected boolean)")
+        
+        if missing_params:
+            raise ValueError(
+                f"Missing required parameters for pipeline '{definition.id}': {', '.join(missing_params)}"
+            )
+        
+        if invalid_types:
+            raise ValueError(
+                f"Invalid parameter types in pipeline '{definition.id}': {', '.join(invalid_types)}"
+            )
+
+    def validate_pipeline(self, definition: PipelineDefinition) -> None:
+        """Validate a pipeline definition for correctness."""
+        # Check for duplicate step names
+        step_names = {step.name for step in definition.steps}
+        if len(step_names) != len(definition.steps):
+            raise ValueError("Pipeline contains duplicate step names")
+
+        # Check for duplicate param names
+        param_names = {param.name for param in definition.params}
+        if len(param_names) != len(definition.params):
+            raise ValueError("Pipeline contains duplicate parameter names")
+
+        # Check for invalid plugin references
+        for step in definition.steps:
+            if not self._step_registry.hasPlugin(step.plugin):
+                raise ValueError(f"Unknown plugin '{step.plugin}' referenced in step '{step.name}'")
+
+        # Check for invalid dependencies
+        for step in definition.steps:
+            for dep in step.depends_on:
+                if dep not in step_names:
+                    raise ValueError(f"Step '{step.name}' depends on unknown step: '{dep}'")
+
+            # Check that fail_on_error steps only depend on other fail_on_error steps
+            if step.fail_on_error:
+                for dep in step.depends_on:
+                    dep_step = next(s for s in definition.steps if s.name == dep)
+                    if not dep_step.fail_on_error:
+                        raise ValueError(
+                            f"Critical step '{step.name}' cannot depend on non-critical step '{dep}'"
+                        )
+
+        # Detect cycles using DFS
+        visited: Set[str] = set()
+        rec_stack: Set[str] = set()
+
+        def dfs(step_name: str) -> None:
+            if step_name in rec_stack:
+                raise ValueError(f"Pipeline contains a circular dependency at step: {step_name}")
+            if step_name in visited:
+                return
+
+            visited.add(step_name)
+            rec_stack.add(step_name)
+            
+            step = next(s for s in definition.steps if s.name == step_name)
+            for dep in step.depends_on:
+                dfs(dep)
+                
+            rec_stack.remove(step_name)
+
+        # Run cycle detection for each step
+        for step in definition.steps:
+            if step.name not in visited:
+                dfs(step.name)
+
+    async def run_pipeline(self, pipeline_id: str, context: PraxisContext) -> None:
+        """Run a pipeline with the given context."""
+        pipeline = self.pipeline_definitions.get(pipeline_id)
+        if not pipeline:
+            raise ValueError(f"Pipeline {pipeline_id} not found")
+            
+        # Validate parameters
+        self.validate_params(context, pipeline)
+        
+        # Set progress callback if provided
+        if self._progress_callback:
+            self._dag_executor.set_progress_callback(
+                lambda progress: self._progress_callback(pipeline_id, progress)
+            )
+        
+        # Execute DAG
+        try:
+            self._current_pipeline_id = pipeline_id
+            await self._dag_executor.executeDAG(context, pipeline.steps)
+        except Exception as e:
+            self.logger.error(f"Pipeline execution failed: {str(e)}")
+            raise
+
+    def _load_pipeline_definitions(self) -> None:
+        """Load pipeline definitions from the pipeline registry."""
+        pipeline_registry = self._container.get_pipeline_registry()
+        self.pipeline_definitions = pipeline_registry.get_all()

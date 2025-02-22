@@ -1,7 +1,7 @@
 # React + TypeScript + Vite
 
-![E2E Tests](https://github.com/avcompressiontoolkit/avct/actions/workflows/playwright.yml/badge.svg)
-![Unit Tests](https://github.com/avcompressiontoolkit/avct/actions/workflows/unit-tests.yml/badge.svg)
+![E2E Tests](https://github.com/praxis/praxis/actions/workflows/playwright.yml/badge.svg)
+![Unit Tests](https://github.com/praxis/praxis/actions/workflows/unit-tests.yml/badge.svg)
 
 This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
 

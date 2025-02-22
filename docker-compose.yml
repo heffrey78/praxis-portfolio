@@ -1,20 +1,26 @@
 services:
-  backend:
-    build:
+
+  api:
+    build: 
       context: .
       dockerfile: backend/Dockerfile
-      cache_from:
-        - avct-backend:latest
-    image: avct-backend:latest
     ports:
-      - "8888:8888"
-    volumes:
-      - ./backend/downloads:/app/backend/downloads
-    env_file:
-      - .env
+      - "8080:8080"
     environment:
-      - FLASK_ENV=development
-    restart: unless-stopped
+      - PORT=8080
+      # Add other environment variables as needed, for example:
+      # - API_KEY=${API_KEY}
+    volumes:
+      - ./backend/artifacts:/app/backend/artifacts
+    command: uvicorn src.main:app --host 0.0.0.0 --port 8080 --reload
+    # If you need to wait for other services (like a database), you can use depends_on:
+    # depends_on:
+    #   - db
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
 
   frontend:
     build:

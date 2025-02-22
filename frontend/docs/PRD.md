@@ -1,4 +1,4 @@
-# AudioVideo Compression Toolkit Frontend: Vite + TypeScript + Tailwind CSS
+# Praxis Frontend: Vite + TypeScript + Tailwind CSS
 
 Project structure:
 

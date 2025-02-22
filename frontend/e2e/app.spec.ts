@@ -6,10 +6,10 @@ test('should load the homepage', async ({ page }) => {
   await page.content();
   
   // Check page title
-  await expect(page).toHaveTitle(/AudioVideo Compression Toolkit/);
+  await expect(page).toHaveTitle(/Praxis/);
   
   // Check main heading using semantic role selector
-  const mainHeading = page.getByRole('heading', { name: 'AudioVideo Compression Toolkit', level: 1 }).first();
+  const mainHeading = page.getByRole('heading', { name: 'Praxis', level: 1 }).first();
   await expect(mainHeading).toBeVisible();
   
   // Verify URL input exists

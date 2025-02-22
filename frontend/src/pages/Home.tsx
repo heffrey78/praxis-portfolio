@@ -111,7 +111,7 @@ export default function Home() {
     <main className="container max-w-3xl mx-auto py-8">
       <div className="bg-white rounded-lg shadow-md p-8">
         <Typography variant="h4" component="h1" gutterBottom>
-          AudioVideo Compression Toolkit
+          Praxis
         </Typography>
         
         <form onSubmit={handleSubmit} className="space-y-6">
