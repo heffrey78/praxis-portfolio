@@ -1,4 +1,4 @@
-from typing import Dict, List, Set, Any, Callable, Optional, TYPE_CHECKING
+from typing import Dict, List, Set, Any, Callable, Optional, TYPE_CHECKING, Union
 import asyncio
 import logging
 from enum import Enum
@@ -35,21 +35,23 @@ class StepProgress:
     group_name: Optional[str] = None  # Name of the parallel execution group
 
 class DAGExecutionError(Exception):
-    """Exception raised when a critical step fails in the DAG execution."""
-    def __init__(self, step_name: str, original_error: Exception):
+    """Error raised when a critical step fails."""
+    def __init__(self, step_name: str, error: Exception):
         self.step_name = step_name
-        self.original_error = original_error
-        super().__init__(f"Critical step '{step_name}' failed: {str(original_error)}")
+        self.error = error
+        super().__init__(f"Step '{step_name}' failed: {str(error)}")
 
 class DAGExecutor:
     """Executes steps in dependency order with retries and partial execution support."""
 
-    def __init__(self, container: "DependencyContainer | StepRegistry", max_workers: Optional[int] = None) -> None:
+    def __init__(self, container: Union["DependencyContainer", StepRegistry], max_workers: Optional[int] = None) -> None:
         """Initialize the DAG executor."""
         if isinstance(container, StepRegistry):
             self._step_registry = container
+            self._container = None
         else:
             self._step_registry = container.get_step_registry()
+            self._container = container
         
         self.max_workers = max_workers or min(32, (os.cpu_count() or 4))
         self._semaphore = asyncio.Semaphore(self.max_workers)
@@ -60,6 +62,10 @@ class DAGExecutor:
         self._step_numbers: Dict[str, int] = {}
         self._parallel_groups: Dict[str, str] = {}
         self._step_timings: Dict[str, Dict[str, float]] = {}
+        self._current_context: Optional[PraxisContext] = None
+        self._start_time: Optional[float] = None
+        self._end_time: Optional[float] = None
+        self._steps: List[StepConfig] = []
 
     def set_progress_callback(self, callback: Callable[[StepProgress], None]) -> None:
         """Set a callback to be called when step progress changes."""
@@ -109,6 +115,20 @@ class DAGExecutor:
                 group_name=self._parallel_groups.get(step_name)
             )
             self._progress_callback(progress)
+            
+            # Update task manager with step progress
+            if self._container is not None:
+                task_manager = self._container.get_task_manager()
+                context = self._current_context
+                if context and hasattr(context, "task_id"):
+                    task_manager.update_step_progress(
+                        task_id=context.task_id,
+                        step_name=step_name,
+                        status=status,
+                        error=str(error) if error else None,
+                        start_time=self._step_timings.get(step_name, {}).get("start"),
+                        end_time=self._step_timings.get(step_name, {}).get("end")
+                    )
 
     async def _run_with_retries(self, plugin: PluginBase, context: PraxisContext, step: StepConfig) -> None:
         """Run a plugin with retries."""
@@ -229,6 +249,10 @@ class DAGExecutor:
         else:
             step_configs = steps
             
+        # Store current context and steps
+        self._current_context = context
+        self._steps = step_configs
+            
         # Validate steps before execution
         self._validate_steps(step_configs)
             
@@ -238,98 +262,102 @@ class DAGExecutor:
         # Identify parallel execution groups
         self._identify_parallel_groups(step_configs)
         self._step_timings.clear()
+        
+        # Record start time
+        self._start_time = time.time()
             
         tasks: Dict[str, asyncio.Task] = {}
-        pipeline_start_time = time.time()
         
-        while True:
-            # Find steps that are ready to execute (all dependencies completed)
-            ready_steps = [
-                step for step in step_configs
-                if step.name not in self._completed_steps
-                and step.name not in self._failed_steps
-                and step.name not in tasks
-                and all(dep in self._completed_steps for dep in step.depends_on)
-            ]
-            
-            if not ready_steps and not tasks:
-                # No steps ready and no tasks running - we're stuck or done
-                remaining = set(s.name for s in step_configs) - self._completed_steps - self._failed_steps
-                if remaining:
-                    raise ValueError(f"Unable to complete pipeline. Remaining steps: {remaining}")
-                break
-            
-            # Start new tasks for ready steps
-            for step in ready_steps:
-                if step.name not in tasks:
-                    plugin = self._step_registry.getPlugin(step.plugin)
-                    task = asyncio.create_task(
-                        self._run_with_retries(plugin, context, step),
-                        name=step.name
-                    )
-                    tasks[step.name] = task
-            
-            if not tasks:
-                break
+        try:
+            while True:
+                # Find steps that are ready to execute (all dependencies completed)
+                ready_steps = [
+                    step for step in step_configs
+                    if step.name not in self._completed_steps
+                    and step.name not in self._failed_steps
+                    and step.name not in tasks
+                    and all(dep in self._completed_steps for dep in step.depends_on)
+                ]
                 
-            # Wait for any task to complete
-            done, pending = await asyncio.wait(
-                tasks.values(),
-                return_when=asyncio.FIRST_COMPLETED
-            )
-            
-            # Process completed tasks
-            for task in done:
-                step_name = task.get_name()
-                try:
-                    await task
-                    self._completed_steps.add(step_name)
-                except DAGExecutionError:
-                    # Re-raise DAGExecutionError directly
-                    raise
-                except Exception as e:
-                    # Non-critical step failed - continue with others
-                    self._failed_steps.add(step_name)
-                finally:
-                    del tasks[step_name]
-        
-        pipeline_end_time = time.time()
-        pipeline_duration = pipeline_end_time - pipeline_start_time
-        
-        # Generate final timing report
-        if self._progress_callback:
-            timing_report = "\nPipeline Execution Summary:\n"
-            timing_report += "=" * 60 + "\n"
-            timing_report += f"{'Step':<30} {'Status':<10} {'Duration':<10}\n"
-            timing_report += "-" * 60 + "\n"
-            
-            for step in step_configs:
-                status = "COMPLETED" if step.name in self._completed_steps else "FAILED" if step.name in self._failed_steps else "SKIPPED"
-                duration = "-"
-                if step.name in self._step_timings:
-                    start = self._step_timings[step.name].get("start", 0)
-                    end = self._step_timings[step.name].get("end", start)
-                    duration = f"{end - start:.2f}s"
+                if not ready_steps and not tasks:
+                    # No steps ready and no tasks running - we're stuck or done
+                    remaining = set(s.name for s in step_configs) - self._completed_steps - self._failed_steps
+                    if remaining:
+                        raise ValueError(f"Unable to complete pipeline. Remaining steps: {remaining}")
+                    break
                 
-                timing_report += f"{step.name:<30} {status:<10} {duration:<10}\n"
+                # Start new tasks for ready steps
+                for step in ready_steps:
+                    if step.name not in tasks:
+                        plugin = self._step_registry.getPlugin(step.plugin)
+                        task = asyncio.create_task(
+                            self._run_with_retries(plugin, context, step),
+                            name=step.name
+                        )
+                        tasks[step.name] = task
+                
+                if not tasks:
+                    break
+                    
+                # Wait for any task to complete
+                done, pending = await asyncio.wait(
+                    tasks.values(),
+                    return_when=asyncio.FIRST_COMPLETED
+                )
+                
+                # Process completed tasks
+                for task in done:
+                    step_name = task.get_name()
+                    try:
+                        await task
+                        self._completed_steps.add(step_name)
+                    except DAGExecutionError:
+                        # Re-raise DAGExecutionError directly
+                        raise
+                    except Exception as e:
+                        # Non-critical step failed - continue with others
+                        self._failed_steps.add(step_name)
+                    finally:
+                        del tasks[step_name]
+        finally:
+            # Record end time
+            self._end_time = time.time()
             
-            timing_report += "-" * 60 + "\n"
-            timing_report += f"Total Duration: {pipeline_duration:.2f}s\n"
-            timing_report += f"Completed Steps: {len(self._completed_steps)}/{self._total_steps}\n"
-            if self._failed_steps:
-                timing_report += f"Failed Steps: {len(self._failed_steps)}\n"
-            
-            # Send timing report as a special progress update
-            self._progress_callback(StepProgress(
-                step_name="pipeline_summary",
-                status="summary",
-                error=None,
-                start_time=pipeline_start_time,
-                end_time=pipeline_end_time
-            ))
-            
-            # Log the timing report
-            logger.info(timing_report)
+            # Generate final timing report
+            if self._progress_callback:
+                timing_report = "\nPipeline Execution Summary:\n"
+                timing_report += "=" * 60 + "\n"
+                timing_report += f"{'Step':<30} {'Status':<10} {'Duration':<10}\n"
+                timing_report += "-" * 60 + "\n"
+                
+                for step in step_configs:
+                    status = "COMPLETED" if step.name in self._completed_steps else "FAILED" if step.name in self._failed_steps else "SKIPPED"
+                    duration = "-"
+                    if step.name in self._step_timings:
+                        start = self._step_timings[step.name].get("start", 0)
+                        end = self._step_timings[step.name].get("end", start)
+                        duration = f"{end - start:.2f}s"
+                    
+                    timing_report += f"{step.name:<30} {status:<10} {duration:<10}\n"
+                
+                timing_report += "-" * 60 + "\n"
+                pipeline_duration = self._end_time - self._start_time if self._end_time and self._start_time else 0
+                timing_report += f"Total Duration: {pipeline_duration:.2f}s\n"
+                timing_report += f"Completed Steps: {len(self._completed_steps)}/{self._total_steps}\n"
+                if self._failed_steps:
+                    timing_report += f"Failed Steps: {len(self._failed_steps)}\n"
+                
+                # Send timing report as a special progress update
+                self._progress_callback(StepProgress(
+                    step_name="pipeline_summary",
+                    status="summary",
+                    error=None,
+                    start_time=self._start_time,
+                    end_time=self._end_time
+                ))
+                
+                # Log the timing report
+                logger.info(timing_report)
 
     def _print_summary(self) -> None:
         """Print execution summary."""
@@ -342,20 +370,21 @@ class DAGExecutor:
         summary += "-" * 60 + "\n"
 
         for step in self._steps:
-            duration = ""
-            if step.start_time and step.end_time:
-                duration = f"{step.end_time - step.start_time:.2f}s"
-            summary += f"{step.name:<30} {step.status.upper():<10} {duration}\n"
+            status = "COMPLETED" if step.name in self._completed_steps else "FAILED" if step.name in self._failed_steps else "SKIPPED"
+            duration = "-"
+            if step.name in self._step_timings:
+                start = self._step_timings[step.name].get("start", 0)
+                end = self._step_timings[step.name].get("end", start)
+                duration = f"{end - start:.2f}s"
+            
+            summary += f"{step.name:<30} {status:<10} {duration}\n"
 
         summary += "-" * 60 + "\n"
-        total_duration = self._end_time - self._start_time if self._end_time else 0
-        completed_steps = sum(1 for s in self._steps if s.status == "completed")
-        summary += f"Total Duration: {total_duration:.2f}s\n"
-        summary += f"Completed Steps: {completed_steps}/{len(self._steps)}\n"
+        pipeline_duration = self._end_time - self._start_time if self._end_time and self._start_time else 0
+        summary += f"Total Duration: {pipeline_duration:.2f}s\n"
+        summary += f"Completed Steps: {len(self._completed_steps)}/{len(self._steps)}\n"
+        if self._failed_steps:
+            summary += f"Failed Steps: {len(self._failed_steps)}\n"
 
-        # Only log at debug level to avoid duplicate printing
+        # Only log at debug level
         logger.debug(summary)
-        
-        # Print to console if not in quiet mode
-        if not self._quiet:
-            console.print(summary)

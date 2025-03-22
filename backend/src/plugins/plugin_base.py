@@ -1,11 +1,13 @@
 from abc import ABC, abstractmethod
-from typing import List, Dict, Any, Optional, Set, TYPE_CHECKING
+from typing import List, Dict, Any, Optional, Set, TYPE_CHECKING, TypeVar, Union, Awaitable
 from src.core.context import PraxisContext
 from src.core.artifact_manager import ArtifactManager
 import logging
 
 if TYPE_CHECKING:
     from src.core.providers import ChatProvider
+
+T = TypeVar('T')
 
 class PluginBase(ABC):
     """Base class for all plugins.
@@ -91,7 +93,7 @@ class PluginBase(ABC):
                 
         raise ValueError("No AI provider configured in context or available from provider manager")
 
-    async def chat(self, context: PraxisContext, messages: List[Dict], **params) -> Dict:
+    async def chat(self, context: PraxisContext, messages: List[Dict[str, str]], **params: Any) -> Dict[str, Any]:
         """Execute a chat completion using the context's provider.
         
         Args:
@@ -137,9 +139,9 @@ class PluginBase(ABC):
 
     def _validate_type_descriptions(self) -> None:
         """Validate that all input and output types have meaningful descriptions."""
-        input_types = getattr(self.__class__, 'INPUT_TYPES', set())
-        output_types = getattr(self.__class__, 'OUTPUT_TYPES', set())
-        type_descriptions = getattr(self.__class__, 'TYPE_DESCRIPTIONS', {})
+        input_types: Set[str] = getattr(self.__class__, 'INPUT_TYPES', set())
+        output_types: Set[str] = getattr(self.__class__, 'OUTPUT_TYPES', set())
+        type_descriptions: Dict[str, str] = getattr(self.__class__, 'TYPE_DESCRIPTIONS', {})
         
         # Check all types have descriptions
         missing_descriptions = []

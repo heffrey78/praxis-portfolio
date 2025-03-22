@@ -9,6 +9,7 @@ from src.core.dependency_container import DependencyContainer
 from src.core.pipeline_definition import PipelineDefinition, ParamDefinition, StepConfig
 from src.plugins.plugin_base import PluginBase
 from src.main import app
+import os
 
 @pytest.fixture(autouse=True)
 def cleanup_artifacts():
@@ -63,81 +64,35 @@ def temp_artifacts_dir(tmp_path):
     return artifacts_dir
 
 @pytest.fixture
-def container(temp_artifacts_dir):
-    """Create a container with temporary artifacts directory."""
-    container = DependencyContainer({"artifacts_dir": str(temp_artifacts_dir)})
-    
-    # Register test plugins
-    registry = container.get_step_registry()
-    
-    class TestPlugin(PluginBase):
-        INPUT_TYPES = {"test_input"}
-        OUTPUT_TYPES = {"test_output"}
-        async def run(self, context):
-            context["test"] = "done"
-    
-    registry.register_plugin("test_plugin", TestPlugin)
-    
-    # Register test pipelines
-    pipeline_registry = container.get_pipeline_registry()
-    
-    # Basic test pipeline
-    test_pipeline = PipelineDefinition(
-        id="test_pipeline",
-        name="Test Pipeline",
-        description="A test pipeline",
-        params=[
-            ParamDefinition(
-                name="test_param",
-                required=True,
-                description="Test parameter",
-                type="string"
-            )
-        ],
-        steps=[
-            StepConfig(
-                name="test_step",
-                plugin="test_plugin",
-                depends_on=[]
-            )
-        ]
-    )
-    pipeline_registry.register(test_pipeline)
-    
-    # YouTube basic pipeline
-    youtube_basic = PipelineDefinition(
-        id="youtube_basic",
-        name="YouTube Basic Analysis",
-        description="Basic analysis of a YouTube video",
-        params=[
-            ParamDefinition(
-                name="video_url",
-                required=True,
-                description="YouTube video URL",
-                type="string"
-            )
-        ],
-        steps=[
-            StepConfig(
-                name="download",
-                plugin="video_download",
-                depends_on=[]
-            ),
-            StepConfig(
-                name="extract",
-                plugin="audio_extract",
-                depends_on=["download"]
-            ),
-            StepConfig(
-                name="transcribe",
-                plugin="audio_transcribe",
-                depends_on=["extract"]
-            )
-        ]
-    )
-    pipeline_registry.register(youtube_basic)
-    
-    return container
+def test_artifacts_dir(tmp_path):
+    """Create a temporary directory for test artifacts."""
+    artifacts_dir = tmp_path / "artifacts"
+    artifacts_dir.mkdir(parents=True)
+    yield artifacts_dir
+    # Cleanup
+    if artifacts_dir.exists():
+        shutil.rmtree(artifacts_dir)
+
+@pytest.fixture
+def container(test_artifacts_dir):
+    """Create a DependencyContainer with test configuration."""
+    config = {
+        "artifacts_dir": str(test_artifacts_dir),
+        "openai_api_key": "test_key"
+    }
+    container = DependencyContainer(config)
+    yield container
+
+@pytest.fixture(autouse=True)
+def cleanup_task_history(container):
+    """Ensure task history is clean before each test."""
+    task_manager = container.get_task_manager()
+    if task_manager.history_file.exists():
+        task_manager.history_file.write_text('{"tasks": {}}')
+    yield
+    # Cleanup after test
+    if task_manager.history_file.exists():
+        task_manager.history_file.write_text('{"tasks": {}}')
 
 @pytest.fixture
 def mock_container():

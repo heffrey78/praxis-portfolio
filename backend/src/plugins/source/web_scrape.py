@@ -1,11 +1,12 @@
+from typing import Dict, Any, List, Optional, Tuple
+from dataclasses import dataclass, field
 import os
 import json
 import logging
-from dataclasses import dataclass
-from typing import Tuple, Dict, Any
 from pathlib import Path
 from src.plugins.plugin_base import PluginBase
 from src.core.context import PraxisContext
+from src.core.artifact_manager import ArtifactManager
 
 logger = logging.getLogger(__name__)
 
@@ -17,13 +18,13 @@ class ScrapeConfig:
 
 @dataclass
 class ScrapeResult:
-    content: str
+    text: str
     metadata: Dict[str, Any]
     sanitized_url: str
 
 class MockWebScraper:
     async def scrape(self, url: str) -> Tuple[str, dict]:
-        content = "This is mock web content for testing"
+        text = "This is mock web content for testing"
         metadata = {
             "url": url,
             "title": "Mock Page Title",
@@ -31,7 +32,7 @@ class MockWebScraper:
             "author": "Mock Author",
             "date": "2024-01-01"
         }
-        return content, metadata
+        return text, metadata
 
 def _sanitize_url(url: str) -> str:
     sanitized = url.strip().replace('https://', '').replace('http://', '')
@@ -41,7 +42,7 @@ async def scrape_webpage(config: ScrapeConfig) -> ScrapeResult:
     """Pure function to scrape webpage content."""
     if config.mock_mode:
         scraper = MockWebScraper()
-        content, metadata = await scraper.scrape(config.url)
+        text, metadata = await scraper.scrape(config.url)
     else:
         import requests
         
@@ -51,7 +52,7 @@ async def scrape_webpage(config: ScrapeConfig) -> ScrapeResult:
         content_type = response.headers.get('content-type', '')
         if 'application/json' in content_type:
             data = response.json()
-            content = data['content']
+            text = data['content']
             metadata = {
                 'url': config.url,
                 'title': data.get('title', ''),
@@ -60,7 +61,7 @@ async def scrape_webpage(config: ScrapeConfig) -> ScrapeResult:
                 'date': data.get('date', ''),
             }
         else:
-            content = response.text
+            text = response.text
             metadata = {
                 'url': config.url,
                 'title': config.url.split('/')[-1],
@@ -68,12 +69,21 @@ async def scrape_webpage(config: ScrapeConfig) -> ScrapeResult:
             }
     
     sanitized_url = _sanitize_url(config.url)
-    return ScrapeResult(content, metadata, sanitized_url)
+    return ScrapeResult(text, metadata, sanitized_url)
 
 @dataclass
 class WebScrapePluginConfig:
     base_url: str = 'https://r.jina.ai'
     mock_mode: bool = False
+
+    @classmethod
+    def from_dict(cls, config: Optional[Dict[str, Any]] = None) -> 'WebScrapePluginConfig':
+        if config is None:
+            config = {}
+        return cls(
+            base_url=config.get('base_url', 'https://r.jina.ai'),
+            mock_mode=config.get('mock_mode', False)
+        )
 
 class WebScrapePlugin(PluginBase):
     """Plugin for scraping content from web pages.
@@ -82,8 +92,8 @@ class WebScrapePlugin(PluginBase):
         - url: URL of the webpage to scrape
         
     Outputs:
-        - transcript: Raw content from the webpage
-        - transcript_path: Path to the saved content file
+        - text: Raw content from the webpage
+        - file_path: Path to the saved text file
         - metadata: Dictionary containing page metadata (title, description, etc)
         - metadata_path: Path to the saved metadata file
         - output_dir: Directory containing all saved artifacts
@@ -103,57 +113,57 @@ class WebScrapePlugin(PluginBase):
     # Type descriptions
     TYPE_DESCRIPTIONS = {
         "web_url": "URL of a webpage to process",
-        "transcript": "Single text transcript from webpage content",
+        "text": "Single text transcript from webpage content",
         "metadata": "Metadata about the scraped webpage"
     }
 
     def __init__(
         self,
-        artifact_manager=None,
-        config: Dict[str, Any] = None,
-        provider_manager=None
-    ):
-        super().__init__(artifact_manager=artifact_manager, config=config, provider_manager=provider_manager)
-        config = config or {}
-        self.cfg = WebScrapePluginConfig(
-            base_url=config.get('base_url', 'https://r.jina.ai'),
-            mock_mode=config.get('mock_mode', False)
-        )
-            
+        artifact_manager: Optional[ArtifactManager] = None,
+        config: Optional[Dict[str, Any]] = None,
+        provider_manager: Optional[Any] = None
+    ) -> None:
+        super().__init__(artifact_manager, config, provider_manager)
+        self.cfg = WebScrapePluginConfig.from_dict(config)
+
     async def run(self, context: PraxisContext) -> None:
+        """Run the web scraping plugin."""
         self.validate_requirements(context)
-            
+        
         url = context["url"]
         output_dir = context.artifacts_dir
         os.makedirs(output_dir, exist_ok=True)
         
         try:
+            logger.info("Starting web scraping...")
+            
             # Pure function call
             scrape_config = ScrapeConfig(
-                url=url, 
-                base_url=self.cfg.base_url, 
+                url=url,
+                base_url=self.cfg.base_url,
                 mock_mode=self.cfg.mock_mode
             )
             result = await scrape_webpage(scrape_config)
-                
+            
             # Save content to file
-            transcript_path = os.path.join(output_dir, "transcript.txt")
-            with open(transcript_path, "w") as f:
-                f.write(result.content)
-                
+            file_path = os.path.join(output_dir, "text.txt")
+            with open(file_path, "w") as f:
+                f.write(result.text)
+            
             # Save metadata to file
             metadata_path = os.path.join(output_dir, "metadata.json")
             with open(metadata_path, "w") as f:
                 json.dump(result.metadata, f, indent=2)
-                
+            
             # Update context
-            context["transcript"] = result.content
-            context["transcript_path"] = transcript_path
+            context["text"] = result.text
+            context["file_path"] = file_path
             context["metadata"] = result.metadata
             context["metadata_path"] = metadata_path
             context["output_dir"] = output_dir
-            logger.info(f"Scraped content saved to {transcript_path}")
+            
+            logger.info(f"Scraped content saved to {file_path}")
             
         except Exception as e:
-            logger.error(f"Failed to scrape webpage: {str(e)}")
+            logger.error(f"Web scraping failed: {str(e)}")
             raise

@@ -1,14 +1,16 @@
-from typing import Dict, Any, List
+from typing import Dict, Any, List, Optional
 from dataclasses import dataclass, field
 import os
 import json
 import logging
+from pathlib import Path
 from src.plugins.plugin_base import PluginBase
 from src.core.context import PraxisContext
+from src.core.artifact_manager import ArtifactManager
 
 logger = logging.getLogger(__name__)
 
-@dataclass(frozen=True)
+@dataclass
 class MergeConfig:
     partial_transcripts: List[Dict[str, Any]]
     output_dir: str
@@ -80,12 +82,22 @@ def update_context(result: MergeResult) -> Dict[str, Any]:
 @dataclass
 class TranscriptsMergePluginConfig:
     separator: str = "\n\n---\n\n"
+    additional_transcripts: List[str] = field(default_factory=list)
+
+    @classmethod
+    def from_dict(cls, config: Optional[Dict[str, Any]] = None) -> 'TranscriptsMergePluginConfig':
+        if config is None:
+            config = {}
+        return cls(
+            separator=config.get("separator", "\n\n---\n\n"),
+            additional_transcripts=config.get("additional_transcripts", [])
+        )
 
 class TranscriptsMergePlugin(PluginBase):
     """Plugin for merging multiple transcripts into a single document.
     
     Requirements:
-        - partial_transcripts: List of transcript dictionaries, each containing:
+        - partial_transcripts: List of transcript dictionaries or file paths, each containing:
             - text: The transcript text
             - index: (optional) Order index
             - audio_file: (optional) Source audio file path
@@ -109,36 +121,65 @@ class TranscriptsMergePlugin(PluginBase):
     
     # Type descriptions
     TYPE_DESCRIPTIONS = {
-        "transcripts": "List of transcripts to combine",
-        "transcript": "Single combined transcript",
-        "merge_metadata": "Metadata about the merge process"
+        "transcripts": "List of transcripts to merge",
+        "transcript": "Combined transcript text",
+        "merge_metadata": "Information about the merge operation"
     }
 
     def __init__(
         self,
-        artifact_manager=None,
-        config: Dict[str, Any] = None,
-        provider_manager = None
+        artifact_manager: Optional[ArtifactManager] = None,
+        config: Optional[Dict[str, Any]] = None,
+        provider_manager: Optional[Any] = None
     ):
-        super().__init__(artifact_manager, config, provider_manager=provider_manager)
-        config = config or {}
-        self.cfg = TranscriptsMergePluginConfig(
-            separator=config.get("separator", "\n\n---\n\n")
-        )
+        super().__init__(artifact_manager, config, provider_manager)
+        self.cfg = TranscriptsMergePluginConfig.from_dict(config)
+    
+    def _load_transcript_from_path(self, path: Path, index: int) -> Dict[str, Any]:
+        """Load transcript from a file path."""
+        with open(path, 'r', encoding='utf-8') as f:
+            text = f.read()
+        return {
+            "text": text,
+            "index": index,
+            "transcript_path": str(path)
+        }
     
     async def run(self, context: PraxisContext) -> None:
         """Run the transcript merge plugin."""
         self.validate_requirements(context)
         
-        # Validate partial_transcripts is not empty
-        if not context["partial_transcripts"]:
-            raise ValueError("No partial transcripts provided")
+        # Handle both file paths and transcript dictionaries
+        partial_transcripts = context["partial_transcripts"]
+        if isinstance(partial_transcripts, (str, Path)):
+            # Single file path
+            partial_transcripts = [Path(partial_transcripts)]
+        elif isinstance(partial_transcripts, list):
+            # List of paths or dictionaries
+            partial_transcripts = [
+                Path(t) if isinstance(t, (str, Path)) else t
+                for t in partial_transcripts
+            ]
+        else:
+            raise ValueError("partial_transcripts must be a file path or list of file paths/transcript dictionaries")
+
+        # Add additional transcripts from config
+        for path in self.cfg.additional_transcripts:
+            partial_transcripts.append(Path(path))
+
+        # Convert file paths to transcript dictionaries
+        transcripts = []
+        for i, t in enumerate(partial_transcripts):
+            if isinstance(t, Path):
+                transcripts.append(self._load_transcript_from_path(t, i))
+            else:
+                transcripts.append(t)
         
         try:
-            logger.info(f"Starting merge of {len(context['partial_transcripts'])} transcripts")
+            logger.info(f"Starting merge of {len(transcripts)} transcripts")
             
             config = MergeConfig(
-                partial_transcripts=context["partial_transcripts"],
+                partial_transcripts=transcripts,
                 output_dir=context.artifacts_dir,
                 separator=self.cfg.separator
             )

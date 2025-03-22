@@ -1,16 +1,37 @@
+"""Manages artifact storage and retrieval using a command pattern."""
+
 import os
 import json
 import logging
-from typing import Dict, Any, Optional, Union
+from typing import Dict, Any, Optional, Union, List
 from threading import Lock
 from pathlib import Path
+from datetime import datetime
+from .artifacts import (
+    ArtifactCommand,
+    ArtifactOperation,
+    CommandStatus,
+    ArtifactCommandHandler
+)
 
 logger = logging.getLogger(__name__)
 
 class ArtifactManager:
-    def __init__(self, base_dir: Union[str, Path]):
-        self.base_dir = Path(base_dir)
-        self.base_dir.mkdir(parents=True, exist_ok=True)
+    """Manages artifact storage and retrieval using a command pattern.
+    
+    This class provides a high-level interface for storing and retrieving
+    artifacts, using the command pattern to track all operations.
+    """
+
+    def __init__(self, base_dir: Path):
+        """Initialize the ArtifactManager.
+        
+        Args:
+            base_dir: Base directory for storing artifacts
+        """
+        self.base_dir = base_dir
+        self.command_handler = ArtifactCommandHandler(base_dir)
+        self.command_handler.setup_default_handlers()
         self._locks: Dict[str, Lock] = {}
         self._locks_lock = Lock()
         logger.debug(f"Initialized ArtifactManager with base_dir: {self.base_dir}")
@@ -30,71 +51,95 @@ class ArtifactManager:
                 self._locks[task_id] = Lock()
             return self._locks[task_id]
     
-    def _get_artifact_path(self, task_id: str, filename: str, subdir: Optional[str] = None) -> Path:
-        """Internal method to get the path to an artifact without locking."""
-        task_dir = self.base_dir / task_id
-        if subdir:
-            task_dir = task_dir / subdir
-        return task_dir / filename
-    
-    async def save_artifact(self, task_id: str, filename: str, content: Any, subdir: Optional[str] = None) -> Path:
-        """Save an artifact to disk and return its path."""
-        logger.debug(f"Saving artifact: {filename} for task: {task_id}")
-        with self._get_task_lock(task_id):
-            logger.debug(f"Acquired lock for task: {task_id}")
+    def _get_content_type(self, content: Any) -> str:
+        """Determine content type."""
+        if isinstance(content, (dict, list)):
+            return "json"
+        elif isinstance(content, str):
+            return "text"
+        elif isinstance(content, bytes):
+            return "binary"
+        else:
+            return "unknown"
             
-            # Create task directory if it doesn't exist
-            task_dir = self.base_dir / task_id
-            if subdir:
-                task_dir = task_dir / subdir
-            task_dir.mkdir(parents=True, exist_ok=True)
-            logger.debug(f"Created task directory: {task_dir}")
+    async def save_artifact(
+        self,
+        task_id: str,
+        filename: str,
+        content: Union[str, bytes, dict, list],
+        subdir: Optional[str] = None,
+        metadata: Optional[Dict] = None
+    ) -> ArtifactCommand:
+        """Save an artifact using the command pattern.
+        
+        Args:
+            task_id: ID of the task this artifact belongs to
+            filename: Name of the artifact file
+            content: Content to save
+            subdir: Optional subdirectory within task directory
+            metadata: Optional metadata to store with artifact
             
-            # Save the artifact
-            file_path = self._get_artifact_path(task_id, filename, subdir)
-            logger.debug(f"Saving to file path: {file_path}")
-            try:
-                if isinstance(content, (dict, list)):
-                    logger.debug("Saving JSON content")
-                    with open(file_path, 'w', encoding='utf-8') as f:
-                        json.dump(content, f)
-                elif isinstance(content, str):
-                    logger.debug("Saving text content")
-                    with open(file_path, 'w', encoding='utf-8') as f:
-                        f.write(content)
-                elif isinstance(content, bytes):
-                    logger.debug("Saving binary content")
-                    with open(file_path, 'wb') as f:
-                        f.write(content)
-                else:
-                    raise ValueError(f"Unsupported content type: {type(content)}")
-                
-                logger.debug(f"Successfully saved artifact: {file_path}")
-                logger.debug(f"File exists after save: {file_path.exists()}")
-                return file_path
-            except Exception as e:
-                logger.error(f"Failed to save artifact: {e}")
-                raise
+        Returns:
+            Command object with execution result
             
+        Raises:
+            RuntimeError: If saving fails
+        """
+        content_type = self._get_content_type(content)
+        command = ArtifactCommand(
+            operation=ArtifactOperation.SAVE,
+            task_id=task_id,
+            filename=filename,
+            content=content,
+            content_type=content_type,
+            subdir=subdir,
+            metadata=metadata or {}
+        )
+        
+        result = await self.command_handler.execute(command)
+        if not result:
+            raise RuntimeError("Failed to save artifact: Command execution terminated")
+        if result.status == CommandStatus.FAILED:
+            raise RuntimeError(f"Failed to save artifact: {result.error}")
+        return result
+
+    def get_task_artifacts(self, task_id: str) -> List[ArtifactCommand]:
+        """Get all artifacts for a task.
+        
+        Args:
+            task_id: ID of task to get artifacts for
+            
+        Returns:
+            List of artifact commands for the task
+        """
+        return self.command_handler.get_task_artifacts(task_id)
+
     def get_artifact_path(self, task_id: str, filename: str, subdir: Optional[str] = None) -> Path:
         """Get the path to an artifact."""
-        logger.debug(f"Getting artifact path: {filename} for task: {task_id}")
-        with self._get_task_lock(task_id):
-            logger.debug(f"Acquired lock for task: {task_id}")
-            path = self._get_artifact_path(task_id, filename, subdir)
-            logger.debug(f"Returning artifact path: {path}")
-            return path
+        path = self.base_dir / task_id
+        if subdir:
+            path = path / subdir
+        return path / filename
             
     def artifact_exists(self, task_id: str, filename: str, subdir: Optional[str] = None) -> bool:
         """Check if an artifact exists."""
-        logger.debug(f"Checking if artifact exists: {filename} for task: {task_id}")
-        with self._get_task_lock(task_id):
-            logger.debug(f"Acquired lock for task: {task_id}")
-            path = self._get_artifact_path(task_id, filename, subdir)
-            exists = path.exists()
-            logger.debug(f"Artifact exists: {exists} at path: {path}")
-            return exists
+        path = self.get_artifact_path(task_id, filename, subdir)
+        return path.exists()
             
+    def _get_artifact_path(self, command: ArtifactCommand) -> Path:
+        """Get the full path for an artifact.
+        
+        Args:
+            command: Command containing artifact details
+            
+        Returns:
+            Path to the artifact file
+        """
+        path = self.base_dir / command.task_id
+        if command.subdir:
+            path = path / command.subdir
+        return path / command.filename
+
     def read_artifact(self, task_id: str, filename: str, subdir: Optional[str] = None) -> Any:
         """Read an artifact from disk."""
         logger.debug(f"Reading artifact: {filename} for task: {task_id}")
@@ -117,3 +162,32 @@ class ArtifactManager:
                     
             logger.debug(f"Successfully read artifact: {path}")
             return content 
+
+    def list_artifacts(self, task_id: str) -> List[ArtifactCommand]:
+        """List all artifacts for a given task.
+        
+        Args:
+            task_id: ID of the task to list artifacts for
+            
+        Returns:
+            List of ArtifactCommand objects representing the artifacts
+        """
+        task_dir = self.get_task_dir(task_id)
+        if not task_dir.exists():
+            return []
+            
+        artifacts = []
+        for file_path in task_dir.glob("*"):
+            if file_path.is_file():
+                with open(file_path, "rb") as f:
+                    content = f.read()
+                artifacts.append(ArtifactCommand(
+                    operation=ArtifactOperation.SAVE,
+                    task_id=task_id,
+                    filename=file_path.name,
+                    content=content,
+                    content_type=self._get_content_type(content),
+                    subdir=None,
+                    metadata={}
+                ))
+        return artifacts 

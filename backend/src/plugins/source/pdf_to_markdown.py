@@ -1,4 +1,4 @@
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Optional, cast, List
 import logging
 from pathlib import Path
 import fitz  # PyMuPDF
@@ -8,6 +8,10 @@ from src.core.artifact_manager import ArtifactManager
 
 logger = logging.getLogger(__name__)
 
+# Add type hint for PyMuPDF Page class to help linter
+class Page(fitz.Page):
+    def get_text(self, option: str) -> Any: ...
+
 class PdfToMarkdownPlugin(PluginBase):
     """Plugin for converting PDF documents to Markdown format.
     
@@ -15,7 +19,7 @@ class PdfToMarkdownPlugin(PluginBase):
         - file_path: Path to the PDF file
         
     Outputs:
-        - transcript: Markdown text extracted from PDF
+        - text: Markdown text extracted from PDF
         - metadata: PDF document metadata
         
     Config Options:
@@ -23,7 +27,7 @@ class PdfToMarkdownPlugin(PluginBase):
     """
     
     requirements = ["file_path"]
-    outputs = ["transcript", "metadata"]
+    outputs = ["text", "metadata"]
     
     INPUT_TYPES = {"file_path"}
     OUTPUT_TYPES = {"markdown_text", "document_metadata"}
@@ -52,24 +56,25 @@ class PdfToMarkdownPlugin(PluginBase):
         try:
             doc = fitz.open(file_path)
             
-            # Extract PDF metadata
-            metadata = {
-                "title": doc.metadata.get("title", ""),
-                "author": doc.metadata.get("author", ""),
-                "subject": doc.metadata.get("subject", ""),
-                "keywords": doc.metadata.get("keywords", ""),
+            # Extract PDF metadata with None check
+            doc_metadata = doc.metadata or {}
+            metadata: Dict[str, Any] = {
+                "title": doc_metadata.get("title", ""),
+                "author": doc_metadata.get("author", ""),
+                "subject": doc_metadata.get("subject", ""),
+                "keywords": doc_metadata.get("keywords", ""),
                 "page_count": len(doc),
                 "file_size": Path(file_path).stat().st_size
             }
             
-            markdown_content = []
+            markdown_content: List[str] = []
             supported_image_types = {"jpg", "jpeg", "png", "gif"}
             
             # Process each page in the PDF
             for page_num in range(len(doc)):
-                page = doc[page_num]
+                page = cast(Any, doc[page_num])  # Cast to Any to avoid type checking
                 # Use dict output to preserve ordering of text and images
-                page_dict = page.get_text("dict")
+                page_dict = cast(Dict[str, Any], page.get_text("dict"))
                 blocks = page_dict.get("blocks", [])
                 
                 # Counter for images on the page
@@ -78,14 +83,14 @@ class PdfToMarkdownPlugin(PluginBase):
                 for block in blocks:
                     if block.get("type") == 0:
                         block_text = ""
-                        max_font_size = 0
+                        max_font_size: float = 0.0
                         for line in block.get("lines", []):
                             for span in line.get("spans", []):
                                 block_text += span.get("text", "") + " "
                                 try:
                                     size_val = float(span.get("size", 0))
                                 except Exception:
-                                    size_val = 0
+                                    size_val = 0.0
                                 max_font_size = max(max_font_size, size_val)
                         block_text = block_text.strip()
                         if block_text:
@@ -173,11 +178,11 @@ class PdfToMarkdownPlugin(PluginBase):
             final_markdown = "\n".join(markdown_content)
             
             # Update context with results
-            context["transcript"] = final_markdown
+            context["text"] = final_markdown
             context["metadata"] = metadata
             
-            # Save markdown transcript and metadata as artifacts
-            await context.save_artifact("transcript.md", final_markdown)
+            # Save markdown text and metadata as artifacts
+            await context.save_artifact("text.md", final_markdown)
             await context.save_artifact("metadata.json", metadata)
             
             logger.info(f"Successfully converted PDF to Markdown: {file_path}")

@@ -6,7 +6,7 @@ from src.core.context import PraxisContext
 import asyncio
 import json
 from pathlib import Path
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 @strawberry.input
 @dataclass
@@ -32,6 +32,33 @@ class PipelineRunPayload:
 
 @strawberry.type
 @dataclass
+class ArtifactInfo:
+    """Information about a pipeline artifact."""
+    path: str
+    type: str
+    size: int
+
+@strawberry.type
+@dataclass
+class ArtifactEntry:
+    """Entry in the artifacts list."""
+    name: str
+    info: ArtifactInfo
+
+@strawberry.type
+@dataclass
+class StepStatusPayload:
+    """Status information for a pipeline step."""
+    name: str
+    plugin: str
+    status: str
+    start_time: Optional[float] = None
+    end_time: Optional[float] = None
+    error: Optional[str] = None
+    artifacts: List[ArtifactEntry] = field(default_factory=list)
+
+@strawberry.type
+@dataclass
 class PipelineStatusPayload:
     """Response type for pipeline status query."""
     id: str
@@ -40,6 +67,7 @@ class PipelineStatusPayload:
     created_at: str
     status: str
     error: Optional[str] = None
+    steps: List[StepStatusPayload] = field(default_factory=list)
 
 @strawberry.scalar(description="JSON-like value that can be string, number, boolean, list, or object")
 class JSONScalar:
@@ -53,21 +81,6 @@ class JSONScalar:
     def parse_value(value: Any) -> Any:
         """Parse the value from JSON."""
         return value
-
-@strawberry.type
-@dataclass
-class ArtifactInfo:
-    """Information about a pipeline artifact."""
-    path: str
-    type: str
-    size: int
-
-@strawberry.type
-@dataclass
-class ArtifactEntry:
-    """Entry in the artifacts list."""
-    name: str
-    info: ArtifactInfo
 
 @strawberry.type
 @dataclass
@@ -109,7 +122,7 @@ class Mutation:
         }
         
         # Get container and services
-        container = info.context.get("container", DependencyContainer())
+        container = info.context.container if hasattr(info.context, "container") else DependencyContainer()
         pipeline_registry = container.get_pipeline_registry()
         task_manager = container.get_task_manager()
 
@@ -201,6 +214,35 @@ async def _run_pipeline_in_background(task_id: str, options: dict, container: De
         # Don't re-raise the exception since this is running in the background
 
 @strawberry.type
+@dataclass
+class ParamDefinition:
+    """Definition of a pipeline parameter."""
+    name: str
+    required: bool
+    description: str
+    type: str
+    default: Optional[JSONScalar] = None
+
+@strawberry.type
+@dataclass
+class StepConfig:
+    """Configuration for a pipeline step."""
+    name: str
+    plugin: str
+    depends_on: List[str] = field(default_factory=list)
+    fail_on_error: bool = True
+
+@strawberry.type
+@dataclass
+class PipelineDefinition:
+    """Definition of a pipeline."""
+    id: str
+    name: str
+    description: str
+    params: List[ParamDefinition] = field(default_factory=list)
+    steps: List[StepConfig] = field(default_factory=list)
+
+@strawberry.type
 class Query:
     @strawberry.field
     def pipeline_status(self, task_id: str, info: Info) -> PipelineStatusPayload:
@@ -216,12 +258,37 @@ class Query:
         Raises:
             Exception: If the task is not found
         """
-        container = info.context.get("container", DependencyContainer())
+        container = info.context.container if hasattr(info.context, "container") else DependencyContainer()
         task_manager = container.get_task_manager()
 
         details = task_manager.get_task_details(task_id)
         if not details:
             raise Exception(f"Task '{task_id}' not found")
+
+        # Convert steps' artifacts from dict to list
+        steps = []
+        for step in details.get("steps", []):
+            artifacts_list = [
+                ArtifactEntry(
+                    name=name,
+                    info=ArtifactInfo(
+                        path=info["path"],
+                        type=info["type"],
+                        size=info["size"]
+                    )
+                )
+                for name, info in step.get("artifacts", {}).items()
+            ]
+            step_payload = StepStatusPayload(
+                name=step["name"],
+                plugin=step["plugin"],
+                status=step["status"],
+                start_time=step.get("start_time"),
+                end_time=step.get("end_time"),
+                error=step.get("error"),
+                artifacts=artifacts_list
+            )
+            steps.append(step_payload)
 
         return PipelineStatusPayload(
             id=details["id"],
@@ -229,8 +296,65 @@ class Query:
             pipeline_id=details["pipeline_id"],
             created_at=details["created_at"],
             status=details["status"],
-            error=details.get("error")
+            error=details.get("error"),
+            steps=steps
         )
+
+    @strawberry.field
+    def processed_pipelines(self, info: Info) -> List[PipelineStatusPayload]:
+        """Get a list of all processed pipelines.
+        
+        Args:
+            info: GraphQL request info containing context
+            
+        Returns:
+            List of PipelineStatusPayload containing task details and status
+        """
+        container = info.context.container if hasattr(info.context, "container") else DependencyContainer()
+        task_manager = container.get_task_manager()
+        
+        # Get task history sorted by creation date (newest first)
+        tasks = task_manager.get_task_history()
+        
+        # Convert to GraphQL type with proper artifact conversion
+        result = []
+        for task in tasks:
+            # Convert steps' artifacts from dict to list
+            steps = []
+            for step in task.get("steps", []):
+                artifacts_list = [
+                    ArtifactEntry(
+                        name=name,
+                        info=ArtifactInfo(
+                            path=info["path"],
+                            type=info["type"],
+                            size=info["size"]
+                        )
+                    )
+                    for name, info in step.get("artifacts", {}).items()
+                ]
+                step_payload = StepStatusPayload(
+                    name=step["name"],
+                    plugin=step["plugin"],
+                    status=step["status"],
+                    start_time=step.get("start_time"),
+                    end_time=step.get("end_time"),
+                    error=step.get("error"),
+                    artifacts=artifacts_list
+                )
+                steps.append(step_payload)
+            
+            result.append(PipelineStatusPayload(
+                id=task["id"],
+                full_id=task["full_id"],
+                pipeline_id=task["pipeline_id"],
+                created_at=task["created_at"],
+                status=task["status"],
+                error=task.get("error"),
+                steps=steps
+            ))
+        
+        return result
 
     @strawberry.field
     def pipeline_results(self, task_id: str, info: Info) -> PipelineResultPayload:
@@ -246,7 +370,7 @@ class Query:
         Raises:
             Exception: If the task is not found, not completed, or results cannot be loaded
         """
-        container = info.context.get("container", DependencyContainer())
+        container = info.context.container if hasattr(info.context, "container") else DependencyContainer()
         task_manager = container.get_task_manager()
 
         # Get task details
@@ -314,4 +438,74 @@ class Query:
             pipeline_id=details["pipeline_id"],
             artifacts=artifacts,
             status=details["status"]
+        )
+
+    @strawberry.field
+    def pipelines(self, info: Info) -> List[PipelineDefinition]:
+        """Get all available pipeline definitions."""
+        container = info.context.container if hasattr(info.context, "container") else DependencyContainer()
+        pipeline_registry = container.get_pipeline_registry()
+        pipelines = pipeline_registry.get_all()
+        
+        return [
+            PipelineDefinition(
+                id=pipeline.id,
+                name=pipeline.name,
+                description=pipeline.description,
+                params=[
+                    ParamDefinition(
+                        name=param.name,
+                        required=param.required,
+                        description=param.description,
+                        type=param.type,
+                        default=param.default
+                    )
+                    for param in pipeline.params
+                ],
+                steps=[
+                    StepConfig(
+                        name=step.name,
+                        plugin=step.plugin,
+                        depends_on=step.depends_on,
+                        fail_on_error=step.fail_on_error
+                    )
+                    for step in pipeline.steps
+                ]
+            )
+            for pipeline in pipelines.values()
+        ]
+    
+    @strawberry.field
+    def pipeline(self, info: Info, id: str) -> Optional[PipelineDefinition]:
+        """Get a specific pipeline definition."""
+        container = info.context.container if hasattr(info.context, "container") else DependencyContainer()
+        pipeline_registry = container.get_pipeline_registry()
+        pipeline = pipeline_registry.get(id)
+        
+        if not pipeline:
+            return None
+            
+        return PipelineDefinition(
+            id=pipeline.id,
+            name=pipeline.name,
+            description=pipeline.description,
+            params=[
+                ParamDefinition(
+                    name=param.name,
+                    required=param.required,
+                    description=param.description,
+                    type=param.type,
+                    default=param.default
+                )
+                for param in pipeline.params
+            ],
+            steps=[
+                StepConfig(
+                    name=step.name,
+                    plugin=step.plugin,
+                    depends_on=step.depends_on,
+                    fail_on_error=step.fail_on_error
+                )
+                for step in pipeline.steps
+            ]
         ) 

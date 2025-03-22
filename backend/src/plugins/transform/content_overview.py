@@ -1,4 +1,4 @@
-from typing import Dict, Any, List, Protocol, Tuple
+from typing import Dict, Any, List, Protocol, Tuple, Optional
 from dataclasses import dataclass, field
 import json
 import logging
@@ -8,13 +8,14 @@ import re
 import time
 from src.plugins.plugin_base import PluginBase
 from src.core.context import PraxisContext
+from src.core.artifact_manager import ArtifactManager
 
 logger = logging.getLogger(__name__)
 
 # Domain types
 @dataclass(frozen=True)
 class OverviewConfig:
-    transcript: str
+    text: str
     output_dir: str
     temperature: float = 0.3
     chunk_size: int = 8000  # Tokens per chunk for map-reduce
@@ -32,11 +33,20 @@ class ContentOverviewPluginConfig:
     mock_mode: bool = False
     chunk_size: int = 8000
 
+    @classmethod
+    def from_dict(cls, config: Optional[Dict[str, Any]] = None) -> 'ContentOverviewPluginConfig':
+        config_dict = config or {}
+        return cls(
+            temperature=config_dict.get("temperature", 0.3),
+            mock_mode=config_dict.get("mock_mode", False),
+            chunk_size=config_dict.get("chunk_size", 8000)
+        )
+
 class ContentOverviewPlugin(PluginBase):
     """Plugin for generating high-level content overviews using AI.
     
     Requirements:
-        - transcript: Text content to analyze
+        - text: Text content to analyze
         
     Outputs:
         - overview: Dictionary containing:
@@ -51,16 +61,16 @@ class ContentOverviewPlugin(PluginBase):
         - chunk_size: Size of chunks for map-reduce processing (default: 8000)
     """
     
-    requirements = ["transcript"]
+    requirements = ["text"]
     outputs = ["overview"]
     
     # Data types for dynamic pipeline generation
-    INPUT_TYPES = {"transcript"}  # Transcript to analyze
+    INPUT_TYPES = {"text"}  # text to analyze
     OUTPUT_TYPES = {"overview", "key_points", "key_questions"}  # Produces content analysis
     
     # Type descriptions
     TYPE_DESCRIPTIONS = {
-        "transcript": "Single text transcript to analyze",
+        "text": "Single text text to analyze",
         "overview": "High-level overview of the content",
         "key_points": "Main points and takeaways from the content",
         "key_questions": "Important questions raised in the content"
@@ -68,23 +78,18 @@ class ContentOverviewPlugin(PluginBase):
 
     def __init__(
         self,
-        artifact_manager=None,
-        config: Dict[str, Any] = None,
-        provider_manager=None
-    ):
-        super().__init__(artifact_manager=artifact_manager, config=config, provider_manager=provider_manager)
-        config = config or {}
-        self.cfg = ContentOverviewPluginConfig(
-            temperature=config.get("temperature", 0.3),
-            mock_mode=config.get("mock_mode", False),
-            chunk_size=config.get("chunk_size", 8000)
-        )
+        artifact_manager: Optional[ArtifactManager] = None,
+        config: Optional[Dict[str, Any]] = None,
+        provider_manager: Optional[Any] = None
+    ) -> None:
+        super().__init__(artifact_manager, config, provider_manager)
+        self.cfg = ContentOverviewPluginConfig.from_dict(config)
 
     async def run(self, context: PraxisContext) -> None:
         self.validate_requirements(context)
 
         config = OverviewConfig(
-            transcript=context["transcript"],
+            text=context["text"],
             output_dir=context.artifacts_dir,
             temperature=self.cfg.temperature,
             chunk_size=self.cfg.chunk_size
@@ -134,18 +139,133 @@ class ContentOverviewPlugin(PluginBase):
             logger.error(f"Content overview generation failed: {str(e)}")
             raise
 
-async def generate_overview(self, config: OverviewConfig) -> OverviewResult: 
-        """Generate content overview."""
-        ...
+    def _chunk_text(self, text: str, chunk_size: int = 2000) -> List[str]:
+        """Split text into chunks of roughly equal size."""
+        current_chunk: List[str] = []
+        current_size = 0
+        chunks = []
+        
+        for line in text.split('\n'):
+            if current_size + len(line) > chunk_size and current_chunk:
+                chunks.append('\n'.join(current_chunk))
+                current_chunk = []
+                current_size = 0
+            current_chunk.append(line)
+            current_size += len(line)
+            
+        if current_chunk:
+            chunks.append('\n'.join(current_chunk))
+            
+        return chunks
+
+    def _chunk_sentences(self, text: str, chunk_size: int = 10) -> List[List[str]]:
+        """Split text into chunks of sentences."""
+        sentence_chunk: List[str] = []
+        chunks: List[List[str]] = []
+        
+        sentences = re.split(r'(?<=[.!?])\s+', text)
+        
+        for sentence in sentences:
+            sentence_chunk.append(sentence)
+            if len(sentence_chunk) >= chunk_size:
+                chunks.append(sentence_chunk)
+                sentence_chunk = []
+                
+        if sentence_chunk:
+            chunks.append(sentence_chunk)
+            
+        return chunks
+
+    async def process_chunk(self, context: PraxisContext, chunk: str) -> Dict[str, Any]:
+        """Process a single chunk of text."""
+        try:
+            response = await self.chat(
+                context,
+                messages=[
+                    {"role": "system", "content": "Extract key information from this content chunk. Be concise."},
+                    {"role": "user", "content": f"Please provide a brief summary and key points from this text:\n\n{chunk}"}
+                ],
+                temperature=0.2,
+                model="gpt-4o-mini"
+            )
+            
+            if not response or "content" not in response:
+                return {"summary": "", "points": []}
+                
+            # Parse the free-form response into summary and points
+            content = response["content"].split('\n')
+            summary = content[0] if content else ""
+            points = [p.strip('- ') for p in content[1:] if p.strip()]
+            
+            return {
+                "summary": summary,
+                "points": points
+            }
+        except Exception as e:
+            logging.error(f"Failed to process chunk: {e}")
+            return {"summary": "", "points": []}
+
+    async def combine_results(self, context: PraxisContext, chunk_results: List[Dict[str, Any]]) -> OverviewResult:
+        """Combine results from multiple chunks."""
+        # Combine all summaries and points
+        all_summaries = "\n\n".join(r["summary"] for r in chunk_results if r["summary"])
+        all_points = [p for r in chunk_results for p in r["points"]]
+        
+        try:
+            response = await self.chat(
+                context,
+                messages=[
+                    {"role": "system", "content": "You are a concise content analyzer. Return your response as a JSON object with three fields: 'summary' (a concise overview), 'key_points' (3-5 main points), and 'questions' (2-3 key questions the content answers)."},
+                    {"role": "user", "content": f"Please analyze and combine this information into a final overview:\n\nSummaries:\n{all_summaries}\n\nKey Points:\n{', '.join(all_points)}"}
+                ],
+                temperature=0.2,
+                model="gpt-4o-mini",  # More capable model for reduce step
+                response_format={"type": "json_object"}
+            )
+            
+            if not response or "content" not in response:
+                return OverviewResult(overview="", key_points=[], key_questions=[])
+                
+            try:
+                result_dict = json.loads(response["content"])
+                if not isinstance(result_dict, dict):
+                    logger.error("Response is not a dictionary")
+                    return OverviewResult(overview="", key_points=[], key_questions=[])
+                    
+                overview = result_dict.get("summary", "")
+                key_points = result_dict.get("key_points", [])
+                key_questions = result_dict.get("questions", [])
+                metadata = result_dict.get("metadata", {})
+                
+                if not isinstance(key_points, list):
+                    key_points = []
+                if not isinstance(key_questions, list):
+                    key_questions = []
+                if not isinstance(metadata, dict):
+                    metadata = {}
+                    
+                return OverviewResult(
+                    overview=overview,
+                    key_points=key_points,
+                    key_questions=key_questions,
+                    metadata=metadata
+                )
+            except json.JSONDecodeError:
+                logger.error("Failed to parse response JSON")
+                return OverviewResult(overview="", key_points=[], key_questions=[])
+        except Exception as e:
+            logging.error(f"Failed to combine results: {e}")
+            return OverviewResult(overview="", key_points=[], key_questions=[])
 
 # Pure functions for overview generation
-async def generate_summary(self, transcript: str) -> str:
-    """Generate a concise overview summary of the transcript."""
+async def generate_summary(plugin: PluginBase, context: PraxisContext, text: str) -> str:
+    """Generate a concise overview summary of the text."""
     try:
-        response = await self.chat(
+        response = await plugin.chat(
+            context,
             messages=[
                 {"role": "system", "content": "You are a concise and accurate summarizer. Return your response as a JSON object with a 'summary' field containing the overview."},
-                {"role": "user", "content": f"Please provide a concise overview summary of this transcript:\n\n{transcript}"}
+                {"role": "user", "content": f"Please provide a concise overview summary of this text:\n\n{text}"}
             ],
             temperature=0.3,
             response_format={"type": "json_object"}
@@ -159,13 +279,14 @@ async def generate_summary(self, transcript: str) -> str:
         logging.error(f"Failed to generate summary: {e}")
         return ""
 
-async def extract_key_points(self, transcript: str) -> List[str]:
-    """Extract key points from the transcript."""
+async def extract_key_points(plugin: PluginBase, context: PraxisContext, text: str) -> List[str]:
+    """Extract key points from the text."""
     try:
-        response = await self.chat(
+        response = await plugin.chat(
+            context,
             messages=[
                 {"role": "system", "content": "You are a precise content analyzer. Return your response as a JSON object with a 'key_points' array containing the important points."},
-                {"role": "user", "content": f"Please extract 3-5 key points from this transcript:\n\n{transcript}"}
+                {"role": "user", "content": f"Please extract 3-5 key points from this text:\n\n{text}"}
             ],
             temperature=0.3,
             response_format={"type": "json_object"}
@@ -179,13 +300,14 @@ async def extract_key_points(self, transcript: str) -> List[str]:
         logging.error(f"Failed to extract key points: {e}")
         return []
 
-async def generate_key_questions(self, transcript: str) -> List[str]:
+async def generate_key_questions(plugin: PluginBase, context: PraxisContext, text: str) -> List[str]:
     """Generate key questions that the content answers."""
     try:
-        response = await self.chat(
+        response = await plugin.chat(
+            context,
             messages=[
                 {"role": "system", "content": "You are a skilled content analyzer. Return your response as a JSON object with a 'questions' array containing the key questions."},
-                {"role": "user", "content": f"Please generate 2-3 key questions that this content answers:\n\n{transcript}"}
+                {"role": "user", "content": f"Please generate 2-3 key questions that this content answers:\n\n{text}"}
             ],
             temperature=0.3,
             response_format={"type": "json_object"}
@@ -201,27 +323,23 @@ async def generate_key_questions(self, transcript: str) -> List[str]:
 
 async def create_mock_overview(config: OverviewConfig) -> OverviewResult:
     """Create a mock overview for testing."""
-    overview = {
-        "title": "Mock Content Overview",
-        "summary": "This is a mock overview summary for testing purposes.",
-        "key_points": [
-            "Mock key point 1",
-            "Mock key point 2",
-            "Mock key point 3"
+    return OverviewResult(
+        overview="This is a mock overview for testing purposes.",
+        key_points=[
+            "First key point",
+            "Second key point",
+            "Third key point"
         ],
-        "topics": [
-            {"name": "Topic 1", "relevance": 0.9},
-            {"name": "Topic 2", "relevance": 0.8},
-            {"name": "Topic 3", "relevance": 0.7}
+        key_questions=[
+            "What is the main topic?",
+            "What are the key findings?"
         ],
-        "metadata": {
+        metadata={
             "source": "mock",
             "timestamp": time.time(),
             "word_count": 500
         }
-    }
-    
-    return OverviewResult(overview)
+    )
 
 def count_tokens(text: str, model: str = "gpt-3.5-turbo-0125") -> int:
     """Count the number of tokens in a text string."""
@@ -237,7 +355,7 @@ def detect_content_type(text: str) -> str:
     """Detect the type of content based on its structure."""
     # Check for timestamps [00:00:00] or [00:00]
     if re.search(r'\[\d{2}:\d{2}(?::\d{2})?\]', text):
-        return "transcript"
+        return "text"
     # Check for markdown headings
     elif re.search(r'^#{1,6}\s', text, re.MULTILINE):
         return "markdown"
@@ -245,9 +363,9 @@ def detect_content_type(text: str) -> str:
         return "plain"
 
 def split_by_timestamps(text: str, chunk_duration: int = 600) -> List[str]:
-    """Split transcript by timestamp ranges (default 10 minutes)."""
-    chunks = []
-    current_chunk = []
+    """Split text by timestamp markers."""
+    current_chunk: List[str] = []
+    chunks: List[str] = []
     last_timestamp = 0
     
     for line in text.split('\n'):
@@ -272,9 +390,9 @@ def split_by_timestamps(text: str, chunk_duration: int = 600) -> List[str]:
     return chunks
 
 def split_markdown(text: str, max_tokens: int, model: str) -> List[str]:
-    """Split markdown content by headings, then paragraphs."""
-    chunks = []
-    current_chunk = []
+    """Split markdown text into chunks while preserving structure."""
+    current_chunk: List[str] = []
+    chunks: List[str] = []
     current_size = 0
     
     # Split on markdown headings
@@ -300,7 +418,7 @@ def split_markdown(text: str, max_tokens: int, model: str) -> List[str]:
                 if para_size > max_tokens:
                     # Paragraph too big, split into sentences
                     sentences = re.split(r'(?<=[.!?])\s+', para)
-                    sentence_chunk = []
+                    sentence_chunk: List[str] = []
                     sentence_size = 0
                     
                     for sentence in sentences:
@@ -336,16 +454,16 @@ def split_markdown(text: str, max_tokens: int, model: str) -> List[str]:
     
     return chunks
 
-def split_transcript(transcript: str, chunk_size: int = 8000, model: str = "gpt-3.5-turbo-0125") -> List[str]:
+def split_text(text: str, chunk_size: int = 8000, model: str = "gpt-4o-mini") -> List[str]:
     """Split content based on its type and structure."""
     # Reserve tokens for system message and response
     available_tokens = chunk_size - 1000
     
-    content_type = detect_content_type(transcript)
+    content_type = detect_content_type(text)
     
-    if content_type == "transcript":
+    if content_type == "text":
         # Split by timestamp ranges first
-        chunks = split_by_timestamps(transcript)
+        chunks = split_by_timestamps(text)
         # Further split any chunks that are too large
         final_chunks = []
         for chunk in chunks:
@@ -356,85 +474,23 @@ def split_transcript(transcript: str, chunk_size: int = 8000, model: str = "gpt-
         return final_chunks
     else:
         # For markdown or plain text, use markdown splitter
-        return split_markdown(transcript, available_tokens, model)
+        return split_markdown(text, available_tokens, model)
 
-async def process_chunk(self, context: PraxisContext, chunk: str) -> Dict[str, Any]:
-    """Process a single chunk using a faster model."""
-    try:
-        response = await self.chat(
-            context,
-            messages=[
-                {"role": "system", "content": "Extract key information from this content chunk. Be concise."},
-                {"role": "user", "content": f"Please provide a brief summary and key points from this text:\n\n{chunk}"}
-            ],
-            temperature=0.2,
-            model="gpt-3.5-turbo-0125"  # Faster model for map step
-        )
-        
-        if not response or "content" not in response:
-            return {"summary": "", "points": []}
-            
-        # Parse the free-form response into summary and points
-        content = response["content"].split('\n')
-        summary = content[0] if content else ""
-        points = [p.strip('- ') for p in content[1:] if p.strip()]
-        
-        return {
-            "summary": summary,
-            "points": points
-        }
-    except Exception as e:
-        logging.error(f"Failed to process chunk: {e}")
-        return {"summary": "", "points": []}
-
-async def combine_results(self, context: PraxisContext, chunk_results: List[Dict[str, Any]]) -> OverviewResult:
-    """Combine chunk results into final overview using a more capable model."""
-    # Combine all summaries and points
-    all_summaries = "\n\n".join(r["summary"] for r in chunk_results if r["summary"])
-    all_points = [p for r in chunk_results for p in r["points"]]
-    
-    try:
-        response = await self.chat(
-            context,
-            messages=[
-                {"role": "system", "content": "You are a concise content analyzer. Return your response as a JSON object with three fields: 'summary' (a concise overview), 'key_points' (3-5 main points), and 'questions' (2-3 key questions the content answers)."},
-                {"role": "user", "content": f"Please analyze and combine this information into a final overview:\n\nSummaries:\n{all_summaries}\n\nKey Points:\n{', '.join(all_points)}"}
-            ],
-            temperature=0.2,
-            model="gpt-4o-mini",  # More capable model for reduce step
-            response_format={"type": "json_object"}
-        )
-        
-        if not response or "content" not in response:
-            return OverviewResult(overview="", key_points=[], key_questions=[])
-            
-        result = json.loads(response["content"])
-        return OverviewResult(
-            overview=result["summary"],
-            key_points=result["key_points"],
-            key_questions=result["questions"]
-        )
-    except Exception as e:
-        logging.error(f"Failed to combine results: {e}")
-        return OverviewResult(overview="", key_points=[], key_questions=[])
-
-async def generate_overview(self, context: PraxisContext, config: OverviewConfig) -> OverviewResult:
+async def generate_overview(plugin: ContentOverviewPlugin, context: PraxisContext, config: OverviewConfig) -> OverviewResult:
     """Generate complete content overview using map-reduce with partial success handling."""
     try:
-        # Split transcript into chunks
-        chunks = split_transcript(config.transcript, config.chunk_size)
-        logger.info(f"Split transcript into {len(chunks)} chunks")
+        # Split text into chunks
+        chunks = split_text(config.text, config.chunk_size)
+        logger.info(f"Split text into {len(chunks)} chunks")
         
         # Process chunks with individual error handling
         chunk_results = []
         for i, chunk in enumerate(chunks):
             try:
-                result = await asyncio.wait_for(
-                    process_chunk(self, context, chunk),
-                    timeout=60  # Increased timeout per chunk
-                )
-                chunk_results.append(result)
-                logger.info(f"Processed chunk {i+1}/{len(chunks)}")
+                result = await plugin.process_chunk(context, chunk)
+                if isinstance(result, dict):
+                    chunk_results.append(result)
+                    logger.info(f"Processed chunk {i+1}/{len(chunks)}")
             except asyncio.TimeoutError:
                 logger.warning(f"Chunk {i+1} processing timed out")
             except Exception as e:
@@ -451,11 +507,8 @@ async def generate_overview(self, context: PraxisContext, config: OverviewConfig
         
         # Combine available results
         try:
-            result = await asyncio.wait_for(
-                combine_results(self, context, chunk_results),
-                timeout=60  # Increased timeout for combine step
-            )
-            return result
+            combined_result = await plugin.combine_results(context, chunk_results)
+            return combined_result
         except asyncio.TimeoutError:
             logger.warning("Results combination timed out, returning partial results")
             # Create a basic overview from available chunks

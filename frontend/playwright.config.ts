@@ -45,7 +45,7 @@ export default defineConfig({
     env: {
       NODE_ENV: 'test',
       VITE_NODE_ENV: 'development',
-      VITE_API_URL: 'http://localhost:8888',
+      VITE_API_URL: 'http://localhost:8080',
       PORT: '5174'
     },
   },

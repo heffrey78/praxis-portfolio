@@ -45,7 +45,7 @@ class DependencyContainer(ContainerBase):
         # Initialize core components
         artifacts_dir = Path(self._config["artifacts_dir"])
         self._instances[ArtifactManager] = ArtifactManager(artifacts_dir)
-        self._instances[TaskManager] = TaskManager(artifacts_dir)
+        self._instances[TaskManager] = TaskManager(artifacts_dir, self)
         self._instances[StepRegistry] = StepRegistry(self)
         self._instances[PipelineRegistry] = PipelineRegistry()
         self._instances[ServiceRegistry] = ServiceRegistry()
@@ -56,7 +56,8 @@ class DependencyContainer(ContainerBase):
         
     def _load_pipeline_definitions(self) -> None:
         """Load pipeline definitions from YAML files in the pipelines directory."""
-        pipelines_dir = Path(__file__).parent.parent / "pipelines"
+        # Get the absolute path to the pipelines directory
+        pipelines_dir = Path(os.getcwd()) / "src" / "pipelines"
         if not pipelines_dir.exists():
             return
             

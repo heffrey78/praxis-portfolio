@@ -1,4 +1,4 @@
-from typing import Dict, Any, Optional, Protocol
+from typing import Dict, Any, List, Optional, Union
 from dataclasses import dataclass, field
 import os
 import json
@@ -9,26 +9,21 @@ from src.core.context import PraxisContext
 from pathlib import Path
 import asyncio
 import time
+from src.core.artifact_manager import ArtifactManager
 
 logger = logging.getLogger(__name__)
 
 # Domain types
-@dataclass(frozen=True)
+@dataclass
 class ExtractConfig:
-    video_path: str
-    output_dir: str
-    format: str = 'mp3'
+    video_path: Union[str, Path]
+    output_dir: Union[str, Path]
+    format: str = "mp3"
 
 @dataclass
 class ExtractResult:
     audio_path: str
     metadata: Dict[str, Any] = field(default_factory=dict)
-
-# Protocol for extractors
-class AudioExtractor(Protocol):
-    def extract(self, config: ExtractConfig) -> ExtractResult: 
-        """Extract audio from video."""
-        ...
 
 # Pure functions for extraction
 async def create_mock_audio(config: ExtractConfig) -> ExtractResult:
@@ -51,7 +46,7 @@ async def create_mock_audio(config: ExtractConfig) -> ExtractResult:
     }
     
     return ExtractResult(
-        audio_path=audio_path,
+        audio_path=str(audio_path),
         metadata=metadata
     )
 
@@ -99,67 +94,79 @@ def update_context(result: ExtractResult) -> Dict[str, Any]:
 
 @dataclass
 class AudioExtractPluginConfig:
-    audio_format: str = "mp3"
+    format: str = "mp3"
     mock_mode: bool = False
+
+    @classmethod
+    def from_dict(cls, config: Optional[Dict[str, Any]] = None) -> 'AudioExtractPluginConfig':
+        if config is None:
+            config = {}
+        return cls(
+            format=config.get("format", "mp3"),
+            mock_mode=config.get("mock_mode", False)
+        )
 
 class AudioExtractPlugin(PluginBase):
     """Plugin for extracting audio from video files.
     
     Requirements:
-        - video_path: Path to the video file to extract audio from
+        - video_path: Path to the video file
         
     Outputs:
         - audio_path: Path to the extracted audio file
-        - audio_metadata: Dictionary containing audio metadata (format, duration, etc)
+        - metadata: Additional metadata about the extraction
         
     Config Options:
-        - audio_format: Format of the extracted audio (default: "mp3")
-        - mock_mode: If True, creates a mock audio file instead of extracting (default: False)
+        - format: Audio format to extract (default: "mp3")
+        - mock_mode: If True, returns mock audio file (default: False)
     """
     
     requirements = ["video_path"]
-    outputs = ["audio_path", "audio_metadata"]
+    outputs = ["audio_path", "metadata"]
     
     # Data types for dynamic pipeline generation
-    INPUT_TYPES = {"video_file"}  # Video file to extract audio from
-    OUTPUT_TYPES = {"audio_file", "audio_metadata"}  # Produces audio file and metadata
+    INPUT_TYPES = {"video_path"}  # Video file to extract from
+    OUTPUT_TYPES = {"audio_path", "metadata"}  # Produces audio file and metadata
     
     # Type descriptions
     TYPE_DESCRIPTIONS = {
-        "video_file": "Single video file to process",
-        "audio_file": "Single audio file extracted from video",
-        "audio_metadata": "Metadata about the extracted audio"
+        "video_path": "Path to video file",
+        "audio_path": "Path to extracted audio file",
+        "metadata": "Additional metadata about the extraction"
     }
 
     def __init__(
         self,
-        artifact_manager=None,
-        config: Dict[str, Any] = None,
-        provider_manager=None
-    ):
-        super().__init__(artifact_manager=artifact_manager, config=config, provider_manager=provider_manager)
-        config = config or {}
-        self.cfg = AudioExtractPluginConfig(
-            audio_format=config.get("audio_format", "mp3"),
-            mock_mode=config.get("mock_mode", False)
-        )
-        
+        artifact_manager: Optional[ArtifactManager] = None,
+        config: Optional[Dict[str, Any]] = None,
+        provider_manager: Optional[Any] = None
+    ) -> None:
+        super().__init__(artifact_manager, config, provider_manager)
+        self.cfg = AudioExtractPluginConfig.from_dict(config)
+
     async def run(self, context: PraxisContext) -> None:
-        """Run the audio extraction plugin."""
+        """Run the audio extract plugin."""
         self.validate_requirements(context)
 
         config = ExtractConfig(
             video_path=context["video_path"],
             output_dir=context.artifacts_dir,
-            format=self.cfg.audio_format
+            format=self.cfg.format
         )
 
         try:
-            logger.info(f"Starting audio extraction from {config.video_path}")
-            result = await self.extract(config)
+            logger.info(f"Extracting audio from: {config.video_path}")
+            
+            if self.cfg.mock_mode:
+                result = await self.create_mock_audio(config)
+            else:
+                result = await self.extract_audio(context, config)
             
             # Update context with results
-            context.update(update_context(result))
+            context.update({
+                "audio_path": str(result.audio_path),
+                "metadata": result.metadata
+            })
             
             # Save metadata artifact
             await context.save_artifact(
@@ -167,66 +174,69 @@ class AudioExtractPlugin(PluginBase):
                 json.dumps(result.metadata, indent=2)
             )
             
-            logger.info(f"Audio extraction completed successfully: {result.audio_path}")
+            logger.info(f"Audio extracted successfully: {result.audio_path}")
             
         except Exception as e:
-            logger.error(f"Failed to extract audio: {str(e)}")
+            logger.error(f"Audio extraction failed: {str(e)}")
             raise
 
-    async def extract(self, config: ExtractConfig) -> ExtractResult:
-        """Extract audio from a video file.
-        
-        Args:
-            config: Extract configuration
-            
-        Returns:
-            ExtractResult with audio path and metadata
-        """
-        if self.get_config("mock_mode", False):
-            return await self.create_mock_audio(config)
-            
-        return await self.extract_audio_from_video(config)
-
     async def create_mock_audio(self, config: ExtractConfig) -> ExtractResult:
-        """Create mock audio result for testing."""
-        mock_path = Path(config.output_dir) / "mock_audio.mp3"
-        mock_path.write_text("Mock audio content")
+        """Create a mock audio file for testing."""
+        audio_path = Path(config.output_dir) / f"mock_audio.{config.format}"
+        audio_path.touch()  # Create empty file
+        
+        metadata = {
+            "source": "mock",
+            "format": config.format,
+            "duration": 120.0,
+            "video_path": config.video_path
+        }
         
         return ExtractResult(
-            audio_path=str(mock_path),
-            metadata={
-                "duration": 120,
-                "format": "mp3",
-                "source_video": config.video_path
-            }
+            audio_path=str(audio_path),
+            metadata=metadata
         )
 
-    async def extract_audio_from_video(self, config: ExtractConfig) -> ExtractResult:
-        """Extract audio from a video file using ffmpeg.
-        
-        Args:
-            config: Extract configuration
-            
-        Returns:
-            ExtractResult with audio path and metadata
-        """
+    async def extract_audio(self, context: PraxisContext, config: ExtractConfig) -> ExtractResult:
+        """Extract audio from video file."""
         try:
-            video_path = Path(config.video_path)
-            output_path = Path(config.output_dir) / f"{video_path.stem}.mp3"
+            # Generate output path
+            video_name = Path(config.video_path).stem
+            audio_path = Path(config.output_dir) / f"{video_name}.{config.format}"
             
-            # Build ffmpeg command
-            cmd = [
-                'ffmpeg', '-i', str(video_path),
-                '-vn',  # Disable video output
-                '-acodec', 'libmp3lame',  # Use MP3 codec
-                '-q:a', '0',  # Highest quality
-                str(output_path)
-            ]
+            # Use ffmpeg to extract audio
+            await self.run_ffmpeg(str(config.video_path), str(audio_path))
             
-            # Run ffmpeg
-            self.logger.info(f"Extracting audio from {video_path}")
+            # Get audio metadata
+            metadata = await self.get_audio_metadata(str(audio_path))
+            metadata.update({
+                "source": str(config.video_path),
+                "format": config.format,
+                "video_path": str(config.video_path)
+            })
+            
+            return ExtractResult(
+                audio_path=str(audio_path),
+                metadata=metadata
+            )
+            
+        except Exception as e:
+            logger.error(f"Failed to extract audio: {e}")
+            raise
+
+    async def run_ffmpeg(self, input_path: str, output_path: str) -> None:
+        """Run ffmpeg command to extract audio."""
+        try:
             process = await asyncio.create_subprocess_exec(
-                *cmd,
+                'ffmpeg',
+                '-i', input_path,
+                '-vn',  # No video
+                '-acodec', 'libmp3lame',  # Use MP3 codec
+                '-ar', '44100',  # 44.1kHz sample rate
+                '-ac', '2',  # Stereo
+                '-b:a', '128k',  # 128kbps bitrate
+                '-y',  # Overwrite output
+                output_path,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE
             )
@@ -234,17 +244,43 @@ class AudioExtractPlugin(PluginBase):
             stdout, stderr = await process.communicate()
             
             if process.returncode != 0:
-                raise RuntimeError(f"ffmpeg failed: {stderr.decode()}")
-            
-            return ExtractResult(
-                audio_path=str(output_path),
-                metadata={
-                    "duration": None,  # Could get this from ffprobe
-                    "format": "mp3",
-                    "source_video": str(video_path)
-                }
+                raise RuntimeError(f"Failed to extract audio: {stderr.decode()}")
+                
+        except Exception as e:
+            logger.error(f"Failed to run ffmpeg: {str(e)}")
+            raise RuntimeError(f"Failed to extract audio: {str(e)}")
+
+    async def get_audio_metadata(self, audio_path: str) -> Dict[str, Any]:
+        """Get metadata from audio file."""
+        try:
+            # Use ffprobe to get audio metadata
+            process = await asyncio.create_subprocess_exec(
+                'ffprobe',
+                '-v', 'error',
+                '-select_streams', 'a:0',
+                '-show_entries', 'stream=codec_name,channels,sample_rate,duration,bit_rate',
+                '-of', 'json',
+                audio_path,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE
             )
             
+            stdout, stderr = await process.communicate()
+            
+            if process.returncode != 0:
+                raise RuntimeError(f"Failed to get audio metadata: {stderr.decode()}")
+                
+            metadata = json.loads(stdout)
+            stream_info = metadata.get('streams', [{}])[0]
+            
+            return {
+                "codec": stream_info.get('codec_name'),
+                "channels": stream_info.get('channels'),
+                "sample_rate": stream_info.get('sample_rate'),
+                "duration": float(stream_info.get('duration', 0)),
+                "bit_rate": stream_info.get('bit_rate')
+            }
+            
         except Exception as e:
-            self.logger.error(f"Failed to extract audio: {str(e)}")
-            raise
+            logger.error(f"Failed to get audio metadata: {e}")
+            return {}

@@ -63,6 +63,6 @@ describe('API Utilities', () => {
     
     // Verify the polling call
     expect(axios.get).toHaveBeenCalledTimes(1);
-    expect(axios.get).toHaveBeenCalledWith('http://localhost:8888/api/tasks/test-123');
+    expect(axios.get).toHaveBeenCalledWith('http://localhost:8080/api/tasks/test-123');
   });
 }); 

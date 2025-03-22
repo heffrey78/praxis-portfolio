@@ -2,6 +2,7 @@ import json
 import logging
 from ..plugin_base import PluginBase
 from src.core.context import PraxisContext
+from typing import List
 
 logger = logging.getLogger(__name__)
 
@@ -53,13 +54,13 @@ class CommitMessageGenerationPlugin(PluginBase):
             json.dumps({"commit_message": final_commit_message}, indent=2)
         )
 
-    def chunk_git_diff(self, git_diff: str) -> list:
+    def chunk_git_diff(self, git_diff: str) -> List[str]:
         # Implement a simple chunking strategy
         # This is a placeholder implementation; adjust as needed
         max_chunk_size = 8000  # Adjust based on token limit
         lines = git_diff.splitlines()
-        chunks = []
-        current_chunk = []
+        chunks: List[str] = []
+        current_chunk: List[str] = []
 
         for line in lines:
             if len("\n".join(current_chunk + [line])) > max_chunk_size:

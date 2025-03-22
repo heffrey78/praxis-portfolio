@@ -1,16 +1,19 @@
 # Standard library imports
-from typing import Dict, Any, List, Protocol
+from typing import Dict, Any, List, Protocol, Optional, Awaitable
 from dataclasses import dataclass, field
 import os
 import json
 import logging
 from pathlib import Path
+import asyncio
+from datetime import datetime
 
 # Local imports
 from src.plugins.plugin_base import PluginBase
 from src.core.context import PraxisContext
+from src.core.artifact_manager import ArtifactManager
 from src.plugins.transform.audio_extract import (
-    ExtractConfig,
+    ExtractConfig as AudioExtractConfig,
     ExtractResult,
     create_mock_audio,
     extract_audio_from_video
@@ -21,19 +24,16 @@ logger = logging.getLogger(__name__)
 # Domain types
 @dataclass(frozen=True)
 class MultiExtractConfig:
-    video_paths: list[str]
+    video_paths: List[str]
     output_dir: str
     format: str = 'mp3'
+    supported_formats: tuple = ('mp4', 'mov', 'avi', 'mkv', 'webm')
+    mock_mode: bool = False
 
 @dataclass
 class MultiExtractResult:
-    audio_paths: list[str]
-    metadata: Dict[str, Any] = field(default_factory=lambda: {
-        "processed_videos": 0,
-        "audio_files": [],  # Will contain dicts with path, video_index, and video_path
-        "format": "mp3",
-        "individual_metadata": []
-    })
+    audio_paths: List[str]
+    metadata: Dict[str, Any] = field(default_factory=dict)
 
 # Protocol definitions
 class MultiAudioExtractor(Protocol):
@@ -43,44 +43,48 @@ class MultiAudioExtractor(Protocol):
         ...
 
 # Pure functions
-async def process_multiple_videos(config: MultiExtractConfig, mock_mode: bool = False) -> MultiExtractResult:
-    """Process multiple videos for audio extraction."""
-    results = []
-    output_dir = Path(config.output_dir)
+async def extract_multiple_audio(config: MultiExtractConfig) -> MultiExtractResult:
+    """Extract audio from multiple video files."""
+    audio_paths = []
+    failed_extractions = []
+    start_time = datetime.now()
     
-    for i, video_path in enumerate(config.video_paths):
-        logger.info(f"Processing video {i+1}/{len(config.video_paths)}: {video_path}")
-        extract_config = ExtractConfig(
-            video_path=video_path,
-            output_dir=str(output_dir),
-            format=config.format
-        )
-        
-        if mock_mode:
-            result = await create_mock_audio(extract_config)
-        else:
-            result = await extract_audio_from_video(extract_config)
-            
-        results.append(result)
+    for video_path in config.video_paths:
+        try:
+            if config.mock_mode:
+                result = await create_mock_audio(AudioExtractConfig(
+                    video_path=video_path,
+                    output_dir=config.output_dir,
+                    format=config.format
+                ))
+                if result.audio_path:
+                    audio_paths.append(result.audio_path)
+            else:
+                # Use asyncio.to_thread for the CPU/IO-bound ffmpeg operation
+                extract_config = AudioExtractConfig(
+                    video_path=video_path,
+                    output_dir=config.output_dir,
+                    format=config.format
+                )
+                result = await asyncio.to_thread(extract_audio_from_video, extract_config)
+                if result.audio_path:
+                    audio_paths.append(result.audio_path)
+        except Exception as e:
+            logger.error(f"Failed to extract audio from {video_path}: {str(e)}")
+            failed_extractions.append({"path": video_path, "error": str(e)})
     
-    # Create aggregated metadata
+    end_time = datetime.now()
+    processing_time = (end_time - start_time).total_seconds()
+    
     metadata = {
-        "processed_videos": len(results),
-        "audio_files": [
-            {
-                "path": str(r.audio_path),
-                "video_index": i,
-                "video_path": video_path
-            } for i, (r, video_path) in enumerate(zip(results, config.video_paths))
-        ],
-        "format": config.format,
-        "individual_metadata": [r.metadata for r in results]
+        "total_videos": len(config.video_paths),
+        "successful_extractions": len(audio_paths),
+        "failed_extractions": failed_extractions,
+        "processing_time": processing_time,
+        "timestamp": end_time.isoformat()
     }
     
-    return MultiExtractResult(
-        audio_paths=[str(r.audio_path) for r in results],
-        metadata=metadata
-    )
+    return MultiExtractResult(audio_paths=audio_paths, metadata=metadata)
 
 def update_context(result: MultiExtractResult) -> Dict[str, Any]:
     """Create context updates from process result."""
@@ -125,15 +129,15 @@ class MultiAudioExtractPlugin(PluginBase):
 
     def __init__(
         self,
-        artifact_manager=None,
-        config: Dict[str, Any] = None,
-        provider_manager = None
-    ):
-        super().__init__(artifact_manager, config, provider_manager=provider_manager)
-        config = config or {}
+        artifact_manager: Optional[ArtifactManager] = None,
+        config: Optional[Dict[str, Any]] = None,
+        provider_manager: Optional[Any] = None
+    ) -> None:
+        super().__init__(artifact_manager, config, provider_manager)
+        config_dict = config or {}
         self.cfg = MultiAudioExtractPluginConfig(
-            format=config.get("format", "mp3"),
-            mock_mode=config.get("mock_mode", False)
+            format=config_dict.get("format", "mp3"),
+            mock_mode=config_dict.get("mock_mode", False)
         )
     
     async def run(self, context: PraxisContext) -> None:
@@ -154,7 +158,7 @@ class MultiAudioExtractPlugin(PluginBase):
                 output_dir=str(context.artifacts_dir),
                 format=self.cfg.format
             )
-            result = await process_multiple_videos(config, self.cfg.mock_mode)
+            result = await extract_multiple_audio(config)
             
             # Update context with results
             context.update(update_context(result))

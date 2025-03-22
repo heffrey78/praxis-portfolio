@@ -55,12 +55,12 @@ async def validate_video_file(file_path: str) -> Dict[str, Any]:
         streams = metadata.get('streams', [])
         
         # Initialize metadata for both video and audio
-        video_info = {}
-        audio_info = {}
+        video_info: Dict[str, Any] = {}
+        audio_info: Dict[str, Any] = {}
         
         # Process each stream
         for stream in streams:
-            if stream.get('codec_type') == 'video':
+            if isinstance(stream, dict) and stream.get('codec_type') == 'video':
                 # Parse frame rate fraction (e.g., "30000/1001" -> ~29.97)
                 frame_rate = stream.get('r_frame_rate', '')
                 if '/' in frame_rate:
@@ -75,7 +75,7 @@ async def validate_video_file(file_path: str) -> Dict[str, Any]:
                     'duration': float(stream.get('duration', 0)),
                     'bit_rate': stream.get('bit_rate'),
                 }
-            elif stream.get('codec_type') == 'audio':
+            elif isinstance(stream, dict) and stream.get('codec_type') == 'audio':
                 audio_info = {
                     'codec': stream.get('codec_name'),
                     'channels': stream.get('channels'),
@@ -154,16 +154,20 @@ async def open_video_file(config: VideoOpenConfig) -> VideoOpenResult:
     # Validate if requested
     if config.validate:
         validation_result = await validate_video_file(str(output_path))
+        if not isinstance(validation_result, dict):
+            raise RuntimeError("Invalid validation result format")
         metadata.update(validation_result)
-        
         if not validation_result.get('valid', False):
-            raise RuntimeError(f"Invalid video file: {validation_result.get('error', 'Unknown error')}")
+            error_msg = str(validation_result.get('error', 'Unknown error'))
+            raise RuntimeError(f"Invalid video file: {error_msg}")
     
     # Extract audio if requested
     audio_path = None
-    if config.extract_audio and metadata.get('audio', {}).get('codec'):
-        audio_output = output_path.with_suffix('.wav')
-        audio_path = await extract_audio(str(output_path), str(audio_output))
+    if config.extract_audio:
+        audio_info = metadata.get('audio', {})
+        if isinstance(audio_info, dict) and audio_info.get('codec'):
+            audio_output = output_path.with_suffix('.wav')
+            audio_path = await extract_audio(str(output_path), str(audio_output))
     
     return VideoOpenResult(
         video_path=str(output_path),
@@ -223,10 +227,10 @@ class VideoOpenPlugin(PluginBase):
 
     def __init__(
         self,
-        openai_client=None,
-        artifact_manager=None,
-        config: Dict[str, Any] = None
-    ):
+        openai_client: Optional[Any] = None,
+        artifact_manager: Optional[Any] = None,
+        config: Optional[Dict[str, Any]] = None
+    ) -> None:
         super().__init__(openai_client, artifact_manager, config)
         config = config or {}
         self.cfg = VideoOpenPluginConfig(

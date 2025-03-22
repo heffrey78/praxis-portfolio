@@ -1,4 +1,4 @@
-from typing import Dict, Any, List, Protocol
+from typing import Dict, Any, List, Protocol, Optional
 from pathlib import Path
 import logging
 from dataclasses import dataclass
@@ -11,10 +11,17 @@ from xml.etree import ElementTree
 
 from src.plugins.plugin_base import PluginBase
 from src.core.context import PraxisContext
+from src.core.artifact_manager import ArtifactManager
 
 logger = logging.getLogger(__name__)
 
 # Domain types
+@dataclass(frozen=True)
+class MultiFeedConfig:
+    feed_urls: List[str]
+    output_dir: str
+    max_items: int = 10
+
 @dataclass(frozen=True)
 class RSSFeedConfig:
     urls: list[str]
@@ -91,7 +98,7 @@ async def create_mock_feed_items(url: str, max_items: int) -> List[FeedItem]:
 
 async def process_multiple_feeds(config: RSSFeedConfig) -> RSSFeedResult:
     """Process multiple RSS feeds in parallel."""
-    all_items = []
+    all_items: List[FeedItem] = []
     failed_feeds = []
     start_time = datetime.now()
     
@@ -109,11 +116,12 @@ async def process_multiple_feeds(config: RSSFeedConfig) -> RSSFeedResult:
             results = await asyncio.gather(*tasks, return_exceptions=True)
             
             for url, result in zip(config.urls, results):
-                if isinstance(result, Exception):
-                    logger.error(f"Failed to process feed {url}: {str(result)}")
-                    failed_feeds.append({"url": url, "error": str(result)})
-                else:
+                if isinstance(result, list):  # Check if result is a list of FeedItems
                     all_items.extend(result)
+                else:
+                    error_msg = str(result) if isinstance(result, Exception) else "Unknown error"
+                    logger.error(f"Failed to process feed {url}: {error_msg}")
+                    failed_feeds.append({"url": url, "error": error_msg})
     
     end_time = datetime.now()
     processing_time = (end_time - start_time).total_seconds()
@@ -129,29 +137,38 @@ async def process_multiple_feeds(config: RSSFeedConfig) -> RSSFeedResult:
     
     return RSSFeedResult(feed_items=all_items, metadata=metadata)
 
-def create_transcript_from_items(items: List[FeedItem]) -> str:
-    """Create a transcript from feed items."""
-    transcript_parts = []
+def create_text_from_items(items: List[FeedItem]) -> str:
+    """Create a text from feed items."""
+    text_parts = []
     for item in items:
-        transcript_parts.extend([
+        text_parts.extend([
             f"Title: {item.title}",
             f"Description: {item.description}",
             "---"  # Separator between items
         ])
-    return "\n".join(transcript_parts)
+    return "\n".join(text_parts)
 
 def update_context(result: RSSFeedResult) -> Dict[str, Any]:
     """Update context with feed processing results."""
     return {
         "feed_items": result.feed_items,
         "feed_metadata": result.metadata,
-        "transcript": create_transcript_from_items(result.feed_items)
+        "text": create_text_from_items(result.feed_items)
     }
 
 @dataclass
 class MultiFeedReaderPluginConfig:
     mock_mode: bool = False
     max_items_per_feed: int = 10
+
+    @classmethod
+    def from_dict(cls, config: Optional[Dict[str, Any]] = None) -> 'MultiFeedReaderPluginConfig':
+        if config is None:
+            config = {}
+        return cls(
+            mock_mode=config.get("mock_mode", False),
+            max_items_per_feed=config.get("max_items_per_feed", 10)
+        )
 
 class MultiFeedReaderPlugin(PluginBase):
     """Plugin for processing multiple RSS feeds in parallel.
@@ -162,7 +179,7 @@ class MultiFeedReaderPlugin(PluginBase):
     Outputs:
         - feed_items: List of processed feed items
         - feed_metadata: Dictionary containing processing metadata
-        - transcript: Combined feed content in transcript format for analysis
+        - text: Combined feed content in text format for analysis
         
     Config Options:
         - max_items_per_feed: Maximum number of items to process per feed (default: 10)
@@ -170,33 +187,50 @@ class MultiFeedReaderPlugin(PluginBase):
     """
     
     requirements = ["feed_urls"]
-    outputs = ["feed_items", "feed_metadata", "transcript"]
+    outputs = ["feed_items", "feed_metadata", "text"]
     
     # Data types for dynamic pipeline generation
     INPUT_TYPES = {"feed_urls"}
-    OUTPUT_TYPES = {"feed_items", "feed_metadata", "transcript"}
+    OUTPUT_TYPES = {"feed_items", "feed_metadata", "text"}
     
     # Type descriptions
     TYPE_DESCRIPTIONS = {
         "feed_urls": "List of RSS feed URLs to process",
         "feed_items": "List of processed feed items",
         "feed_metadata": "Metadata about the feed processing",
-        "transcript": "Combined feed content in transcript format"
+        "text": "Combined feed content in text format"
     }
 
     def __init__(
         self,
-        artifact_manager=None,
-        config: Dict[str, Any] = None,
-        provider_manager=None
-    ):
-        super().__init__(artifact_manager=artifact_manager, config=config, provider_manager=provider_manager)
-        config = config or {}
-        self.cfg = MultiFeedReaderPluginConfig(
-            mock_mode=config.get("mock_mode", False),
-            max_items_per_feed=config.get("max_items_per_feed", 10)
-        )
-    
+        artifact_manager: Optional[ArtifactManager] = None,
+        config: Optional[Dict[str, Any]] = None,
+        provider_manager: Optional[Any] = None
+    ) -> None:
+        super().__init__(artifact_manager, config, provider_manager)
+        self.cfg = MultiFeedReaderPluginConfig.from_dict(config)
+
+    async def process_feeds(self, context: PraxisContext, config: MultiFeedConfig) -> List[FeedItem]:
+        """Process multiple RSS/Atom feeds."""
+        items_by_feed: Dict[str, List[FeedItem]] = {}
+        errors = []
+        
+        for feed_url in config.feed_urls:
+            try:
+                feed_items = await self.process_feed(context, feed_url)
+                if feed_items:
+                    items_by_feed[feed_url] = feed_items
+            except Exception as e:
+                logger.error(f"Failed to process feed {feed_url}: {e}")
+                errors.append(f"Error processing {feed_url}: {str(e)}")
+        
+        # Combine all items
+        all_items = []
+        for items in items_by_feed.values():
+            all_items.extend(items)
+            
+        return all_items
+
     async def run(self, context: PraxisContext) -> None:
         """Run the plugin to process multiple RSS feeds."""
         self.validate_requirements(context)
@@ -233,7 +267,7 @@ class MultiFeedReaderPlugin(PluginBase):
             )
             
             # Save individual feed items as JSON for reference
-            items_by_feed = {}
+            items_by_feed: Dict[str, List[Dict[str, Any]]] = {}
             for item in result.feed_items:
                 if item.feed_url not in items_by_feed:
                     items_by_feed[item.feed_url] = []
@@ -249,3 +283,19 @@ class MultiFeedReaderPlugin(PluginBase):
         except Exception as e:
             logger.error(f"Failed to process feeds: {str(e)}", exc_info=True)
             raise RuntimeError(f"Failed to process feeds: {str(e)}")
+
+    async def process_feed(self, context: PraxisContext, feed_url: str) -> List[FeedItem]:
+        """Process a single RSS/Atom feed."""
+        try:
+            async with aiohttp.ClientSession() as session:
+                content = await fetch_feed(session, feed_url)
+                feed = feedparser.parse(content)
+                
+                items = []
+                for entry in feed.entries[:self.cfg.max_items_per_feed]:
+                    items.append(parse_feed_item(entry, feed_url))
+                
+                return items
+        except Exception as e:
+            logger.error(f"Error processing feed {feed_url}: {str(e)}")
+            return []

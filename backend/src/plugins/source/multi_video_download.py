@@ -1,11 +1,15 @@
-from typing import Dict, Any, List, Protocol
+from typing import Dict, Any, List, Protocol, Optional
 from pathlib import Path
 import logging
 from dataclasses import dataclass
 import json
+import os
+from datetime import datetime
+import asyncio
 
 from src.plugins.plugin_base import PluginBase
 from src.core.context import PraxisContext
+from src.core.artifact_manager import ArtifactManager
 from src.plugins.source.video_download import (
     DownloadConfig,
     DownloadResult,
@@ -18,15 +22,15 @@ logger = logging.getLogger(__name__)
 # Domain types
 @dataclass(frozen=True)
 class MultiDownloadConfig:
-    urls: list[str]
+    urls: List[str]
     output_dir: str
-    format: str = "best"
-    mock_mode: bool = False
+    video_format: str = "best"
+    supported_formats: tuple = ('mp4', 'mov', 'avi', 'mkv', 'webm')
 
 @dataclass
 class MultiDownloadResult:
-    video_paths: list[str]
-    metadata: list[Dict[str, Any]]
+    video_paths: List[str]
+    metadata: Dict[str, Any]
 
 # Protocol for downloaders
 class MultiVideoDownloader(Protocol):
@@ -47,26 +51,37 @@ async def process_single_video(url: str, output_dir: Path, video_format: str, mo
     if mock_mode:
         return await create_mock_video(config)
     else:
-        return await download_youtube_video(config)
+        return await asyncio.to_thread(download_youtube_video, config)
 
 async def process_multiple_videos(config: MultiDownloadConfig) -> MultiDownloadResult:
-    """Process multiple video URLs."""
+    """Process multiple videos for downloading."""
     results = []
     output_dir = Path(config.output_dir)
     
-    for i, url in enumerate(config.urls):
-        logger.info(f"Processing video {i+1}/{len(config.urls)} from {url}")
-        result = await process_single_video(
+    for url in config.urls:
+        logger.info(f"Processing video URL: {url}")
+        download_config = DownloadConfig(
             url=url,
-            output_dir=output_dir,
-            video_format=config.format,
-            mock_mode=config.mock_mode
+            output_dir=str(output_dir),
+            format=config.video_format
         )
-        results.append(result)
+        
+        try:
+            result = await asyncio.to_thread(download_youtube_video, download_config)
+            results.append(result)
+        except Exception as e:
+            logger.error(f"Failed to download video from {url}: {str(e)}")
+            continue
     
     return MultiDownloadResult(
         video_paths=[str(r.video_path) for r in results],
-        metadata=[r.metadata for r in results]
+        metadata={
+            "source": "youtube",
+            "urls": config.urls,
+            "timestamp": datetime.now().isoformat(),
+            "successful_downloads": len(results),
+            "total_urls": len(config.urls)
+        }
     )
 
 def update_context(result: MultiDownloadResult) -> Dict[str, Any]:
@@ -80,62 +95,65 @@ def update_context(result: MultiDownloadResult) -> Dict[str, Any]:
 class MultiVideoDownloadPluginConfig:
     mock_mode: bool = False
     video_format: str = "best"
+    supported_formats: tuple = ('mp4', 'mov', 'avi', 'mkv', 'webm')
 
 class MultiVideoDownloadPlugin(PluginBase):
-    """Plugin for downloading multiple videos from YouTube or other supported platforms.
+    """Plugin for downloading multiple videos from URLs.
     
     Requirements:
-        - video_urls: List of video URLs to download
+        - urls: List of video URLs to download
         
     Outputs:
-        - video_paths: List of paths to the downloaded video files
-        - video_metadata: List of dictionaries containing video metadata
+        - video_paths: List of paths to downloaded videos
+        - video_metadata: Dictionary containing download metadata
         
     Config Options:
+        - mock_mode: If True, creates mock video files instead of downloading (default: False)
         - video_format: Format to download (default: "best")
-        - mock_mode: If True, creates mock videos instead of downloading (default: False)
+        - supported_formats: Tuple of supported video formats
     """
     
-    requirements = ["video_urls"]
+    requirements = ["urls"]
     outputs = ["video_paths", "video_metadata"]
     
     # Data types for dynamic pipeline generation
-    INPUT_TYPES = {"video_urls"}  # List of video URLs to process
-    OUTPUT_TYPES = {"video_files", "video_metadata"}  # Produces list of video files and metadata
+    INPUT_TYPES = {"urls"}  # URLs to download
+    OUTPUT_TYPES = {"video_files", "video_metadata"}  # Produces video files and metadata
     
     # Type descriptions
     TYPE_DESCRIPTIONS = {
-        "video_urls": "List of video URLs to process",
-        "video_files": "List of video files to process",
+        "urls": "List of video URLs to download",
+        "video_files": "List of downloaded video files",
         "video_metadata": "Metadata about the downloaded videos"
     }
 
     def __init__(
         self,
-        artifact_manager=None,
-        config: Dict[str, Any] = None,
-        provider_manager=None
-    ):
-        super().__init__(artifact_manager=artifact_manager, config=config, provider_manager=provider_manager)
-        config = config or {}
+        artifact_manager: Optional[ArtifactManager] = None,
+        config: Optional[Dict[str, Any]] = None,
+        provider_manager: Optional[Any] = None
+    ) -> None:
+        super().__init__(artifact_manager, config, provider_manager)
+        config_dict = config or {}
         self.cfg = MultiVideoDownloadPluginConfig(
-            mock_mode=config.get("mock_mode", False),
-            video_format=config.get("video_format", "best")
+            mock_mode=config_dict.get("mock_mode", False),
+            video_format=config_dict.get("video_format", "best"),
+            supported_formats=config_dict.get("supported_formats", ('mp4', 'mov', 'avi', 'mkv', 'webm'))
         )
-    
+
     async def run(self, context: PraxisContext) -> None:
         """Run the plugin to download multiple videos."""
         self.validate_requirements(context)
         
         # Get URLs from context, handling both list and comma-separated string
-        urls = context["video_urls"]
+        urls = context["urls"]
         if isinstance(urls, str):
             urls = [url.strip() for url in urls.split(",")]
         elif not isinstance(urls, list):
-            raise ValueError("video_urls must be a list or comma-separated string")
+            raise ValueError("urls must be a list or comma-separated string")
             
         if not urls:
-            raise ValueError("video_urls cannot be empty")
+            raise ValueError("urls cannot be empty")
             
         try:
             logger.info(f"Starting download of {len(urls)} videos")
@@ -144,8 +162,8 @@ class MultiVideoDownloadPlugin(PluginBase):
             config = MultiDownloadConfig(
                 urls=urls,
                 output_dir=str(context.artifacts_dir),
-                format=self.cfg.video_format,
-                mock_mode=self.cfg.mock_mode
+                video_format=self.cfg.video_format,
+                supported_formats=self.cfg.supported_formats
             )
             result = await process_multiple_videos(config)
                 
@@ -167,6 +185,29 @@ class MultiVideoDownloadPlugin(PluginBase):
     async def download(self, config: MultiDownloadConfig) -> MultiDownloadResult:
         """Download multiple videos."""
         if self.get_config("mock_mode", False):
-            return create_mock_videos(config)
+            return await self.create_mock_videos(config)
             
         return await process_multiple_videos(config)
+
+    async def create_mock_videos(self, config: MultiDownloadConfig) -> MultiDownloadResult:
+        """Create mock video files for testing."""
+        video_paths = []
+        for url in config.urls:
+            # Create a mock video file
+            filename = f"mock_video_{hash(url)}.mp4"
+            video_path = os.path.join(config.output_dir, filename)
+            
+            # Create an empty file
+            with open(video_path, 'w') as f:
+                f.write("Mock video content")
+                
+            video_paths.append(video_path)
+            
+        return MultiDownloadResult(
+            video_paths=video_paths,
+            metadata={
+                "source": "mock",
+                "urls": config.urls,
+                "timestamp": datetime.now().isoformat()
+            }
+        )

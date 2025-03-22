@@ -2,7 +2,7 @@
 
 ![Backend Tests](https://github.com/avcompressiontoolkit/src/actions/workflows/backend-tests.yml/badge.svg)
 
-Praxis is a flexible, pipeline-based system for processing audio and video content. It supports parallel execution, multiple content types, and plugin-based extensibility.
+Praxis is a flexible, pipeline-based system for processing Directed Acyclic Graphs (DAG) content. It supports parallel execution, multiple content types, and plugin-based extensibility.
 
 ## Features
 
@@ -14,7 +14,7 @@ Praxis is a flexible, pipeline-based system for processing audio and video conte
 
 ## Installation
 
-This project uses Poetry for dependency management:
+This project uses PDM or Poetry for dependency management:
 
 1. Install Poetry:
    ```bash
@@ -37,38 +37,34 @@ This project uses Poetry for dependency management:
 
 ## CLI Usage
 
-There are two ways to run Praxis commands:
-
-### Option 1: Using Poetry Run (Recommended for Quick Commands)
+### Using Poetry
 
 Run commands directly using `poetry run`:
 ```bash
-poetry run python -m praxis --help
-poetry run python -m praxis pipeline list
-poetry run python -m praxis pipeline run <pipeline-id> [parameters]
+poetry run praxis --help
+poetry run praxis pipeline list
+poetry run praxis pipeline run <pipeline-id> [parameters]
 ```
 
-### Option 2: Using Poetry Shell (Recommended for Development)
+### Using PDM (Project Dependency Manager)
 
-1. Activate the poetry shell:
-   ```bash
-   source $(poetry env info --path)/bin/activate
-   ```
-   Your prompt should now show the virtual environment name, e.g. `(praxis-py3.11)`
+The project also supports PDM for dependency management:
 
-2. Run commands directly:
+1. Install PDM if not already installed:
    ```bash
-   praxis --help
-   praxis pipeline list
-   praxis pipeline run <pipeline-id> [parameters]
+   pdm --version
    ```
 
-3. When finished, exit the shell:
+2. Run praxis commands using PDM:
    ```bash
-   deactivate
+   pdm run praxis --help
+   pdm run praxis pipeline list
+   pdm run praxis pipeline run <pipeline-id> --param "<param-name>=<value>"
    ```
 
 ### Available Commands
+
+#### Pipelines
 
 - Show help and available commands:
   ```bash
@@ -91,26 +87,77 @@ poetry run python -m praxis pipeline run <pipeline-id> [parameters]
   ```
   Example:
   ```bash
-  praxis pipeline run youtube_basic --video_url="https://www.youtube.com/watch?v=..."
+  praxis pipeline run youtube_transcribe --param "video_url=https://www.youtube.com/watch?v=dQw4w9WgXcQ"
   ```
 
-- View task history:
+#### Task History
+
+- List task history:
   ```bash
-  praxis pipeline history
+  # Show all tasks (with truncated IDs)
+  praxis task_history list
+
+  # Show all tasks with full IDs
+  praxis task_history list --full-ids
   ```
 
-- Export task artifacts:
+- Show detailed task information:
   ```bash
-  # Interactive mode (will prompt for task, destination, and format)
-  praxis pipeline export
+  # Using truncated ID (first 8 characters)
+  praxis task_history show 80b73517
 
-  # Export specific task as directory
-  praxis pipeline export <task-id> --dest /path/to/destination
+  # Using full task ID
+  praxis task_history show 80b73517-8c91-416e-86c1-dcc8999f7931
+  ```
 
-  # Export specific task as zip archive
-  praxis pipeline export <task-id> --dest /path/to/destination --zip
+- Clear task history:
+  ```bash
+  # Interactive mode (will ask for confirmation)
+  praxis task_history clear
 
-  # Note: task-id can be the full UUID or just the first 8 characters
+  # Force clear without confirmation
+  praxis task_history clear --force
+  ```
+
+#### Plugins
+
+- List available plugins:
+  ```bash
+  praxis plugin list
+  ```
+
+- Show plugin details:
+  ```bash
+  praxis plugin info <plugin-name>
+  ```
+
+- Run a plugin directly:
+  ```bash
+  # Basic plugin execution
+  praxis plugin run <plugin-name> --param key=value
+
+  # Run with file input
+  praxis plugin run content_summarize --param text=@input.txt
+
+  # Run with custom config
+  praxis plugin run audio_transcribe --param audio_path=input.mp3 --config config.json
+  ```
+
+#### Dynamic Pipeline Generation
+
+- Generate a pipeline:
+  ```bash
+  praxis dynamic generate --input video_url --output transcript
+  ```
+
+- List available transformations:
+  ```bash
+  praxis dynamic list-transforms
+  ```
+
+- Show transformation details:
+  ```bash
+  praxis dynamic show-transform <transform-id>
   ```
 
 ### Pipeline Definitions
@@ -133,6 +180,47 @@ steps:
     plugin: audio_transcribe
     depends_on: [download]
 ```
+
+## API Server
+
+Praxis includes a FastAPI-based REST API server for programmatic access to all functionality.
+
+### Starting the API Server
+
+Use the following command to start the development server:
+
+```bash
+pdm run dev
+```
+
+This will start the server at `http://localhost:8080` with hot reloading enabled.
+
+### API Documentation
+
+Praxis provides comprehensive API documentation through multiple endpoints:
+
+- **OpenAPI UI (Swagger)**: `http://localhost:8080/docs`
+  - Interactive documentation for testing the API endpoints
+
+- **ReDoc**: `http://localhost:8080/redoc`
+  - Alternative documentation with a more readable format
+
+- **OpenAPI Schema**: `http://localhost:8080/openapi.json`
+  - Raw OpenAPI specification in JSON format
+
+- **GraphQL Playground**: `http://localhost:8080/graphql`
+  - Interactive GraphQL interface for testing GraphQL queries
+
+### Key API Endpoints
+
+- **List Pipelines**: `GET /api/v1/pipelines`
+- **Get Pipeline Definition**: `GET /api/v1/pipelines/{pipeline_id}`
+- **Run Pipeline**: `POST /api/v1/pipelines/run`
+- **Get Pipeline Status**: `GET /api/v1/pipelines/status/{task_id}`
+- **Get Pipeline Results**: `GET /api/v1/pipelines/results/{task_id}`
+- **Get Pipeline Artifact**: `GET /api/v1/pipelines/artifacts/{task_id}/{artifact_path}`
+- **Chat Completions**: `POST /api/v1/chat/completions`
+- **Health Check**: `GET /health`
 
 ## Development
 

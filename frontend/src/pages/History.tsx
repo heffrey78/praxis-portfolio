@@ -45,7 +45,7 @@ export default function History() {
   const fetchProcessedFolders = async () => {
     try {
       console.log('Fetching processed folders...');
-      const response = await fetch('http://localhost:8888/api/processed');
+      const response = await fetch('http://localhost:8080/api/processed');
       if (!response.ok) {
         console.error('Failed to fetch processed folders:', response.status, response.statusText);
         throw new Error('Failed to fetch processed folders');
@@ -75,7 +75,7 @@ export default function History() {
 
   const handleConfirmDelete = async () => {
     try {
-      const response = await fetch(`http://localhost:8888/api/processed-folders/${confirmDialog.folderPath}`, {
+      const response = await fetch(`http://localhost:8080/api/processed-folders/${confirmDialog.folderPath}`, {
         method: 'DELETE'
       });
       if (!response.ok) throw new Error('Failed to delete folder');

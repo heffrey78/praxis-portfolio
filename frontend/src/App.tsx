@@ -13,18 +13,17 @@ const App = ({ children }: AppProps) => {
       <header className="bg-blue-600 text-white shadow">
         <div className="container mx-auto px-4">
           <div className="flex items-center justify-between h-16">
-            <h1 className="text-xl font-semibold">
-              Praxis
-            </h1>
-            <nav className="flex space-x-4" aria-label="Main navigation">
               <Link
                 to="/"
                 className="px-3 py-2 rounded-md hover:bg-blue-700 transition-colors"
                 data-discover="true"
                 aria-label="Go to home page"
               >
-                Summarize
+            <h1 className="text-xl font-semibold">
+              Praxis
+            </h1>
               </Link>
+            <nav className="flex space-x-4" aria-label="Main navigation">
               <Link
                 to="/history"
                 className="px-3 py-2 rounded-md hover:bg-blue-700 transition-colors"

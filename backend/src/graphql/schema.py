@@ -3,8 +3,8 @@ from strawberry.types import Info
 from typing import List, Optional
 from datetime import datetime
 from src.graphql.context import GraphQLContext
-from src.graphql.pipeline_mutations import Mutation as PipelineMutation
-from src.graphql.pipeline_mutations import Query as PipelineQuery
+from src.graphql.pipeline import Mutation as PipelineMutation
+from src.graphql.pipeline import Query as PipelineQuery
 
 
 @strawberry.type

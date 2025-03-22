@@ -1,4 +1,4 @@
-from typing import Dict, Any, Protocol
+from typing import Dict, Any, Protocol, Optional
 from dataclasses import dataclass, field
 import os
 import json
@@ -8,6 +8,7 @@ import asyncio
 import shutil
 from src.plugins.plugin_base import PluginBase
 from src.core.context import PraxisContext
+from src.core.artifact_manager import ArtifactManager
 
 logger = logging.getLogger(__name__)
 
@@ -152,15 +153,15 @@ class AudioOpenPlugin(PluginBase):
 
     def __init__(
         self,
-        openai_client=None,
-        artifact_manager=None,
-        config: Dict[str, Any] = None
-    ):
-        super().__init__(openai_client, artifact_manager, config)
-        config = config or {}
+        artifact_manager: Optional[ArtifactManager] = None,
+        config: Optional[Dict[str, Any]] = None,
+        provider_manager: Optional[Any] = None
+    ) -> None:
+        super().__init__(artifact_manager, config, provider_manager)
+        config_dict = config or {}
         self.cfg = AudioOpenPluginConfig(
-            validate=config.get("validate", True),
-            supported_formats=config.get("supported_formats", ('mp3', 'wav', 'aac', 'm4a', 'flac', 'ogg'))
+            validate=config_dict.get("validate", True),
+            supported_formats=config_dict.get("supported_formats", ('mp3', 'wav', 'ogg', 'm4a', 'flac'))
         )
         
     async def run(self, context: PraxisContext) -> None:

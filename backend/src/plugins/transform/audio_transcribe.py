@@ -1,4 +1,4 @@
-from typing import Dict, Any, List, Protocol
+from typing import Dict, Any, List, Optional, Union
 from dataclasses import dataclass, field
 import os
 import json
@@ -7,15 +7,19 @@ from src.plugins.plugin_base import PluginBase
 from src.core.context import PraxisContext
 import logging
 import time
+from pathlib import Path
+from src.core.artifact_manager import ArtifactManager
+import asyncio
 
 logger = logging.getLogger(__name__)
 
 # Domain types
-@dataclass(frozen=True)
+@dataclass
 class TranscribeConfig:
-    audio_path: str
-    output_dir: str
-    model_name: str = 'base'
+    audio_path: Union[str, Path]
+    output_dir: Union[str, Path]
+    model: str = "tiny"
+    language: Optional[str] = None
 
 @dataclass
 class Segment:
@@ -25,15 +29,12 @@ class Segment:
 
 @dataclass
 class TranscribeResult:
-    transcript: str
-    segments: List[Segment]
+    text: str  # Plain text without timestamps
+    timestamped_text: str  # Text with timestamps
+    segments: List[Dict[str, Any]]
     transcript_path: str
     segments_path: str
     metadata: Dict[str, Any] = field(default_factory=dict)
-
-# Protocol for transcribers
-class AudioTranscriber(Protocol):
-    def transcribe(self, config: TranscribeConfig) -> TranscribeResult: ...
 
 def format_timestamp(seconds: float) -> str:
     """Format timestamp in HH:MM:SS format."""
@@ -45,183 +46,245 @@ def format_timestamp(seconds: float) -> str:
 # Pure functions for transcription
 async def create_mock_transcript(config: TranscribeConfig) -> TranscribeResult:
     """Create a mock transcript for testing."""
-    transcript = {
-        "text": "This is a mock transcript for testing purposes. It contains multiple sentences to simulate real transcription output.",
-        "segments": [
-            {
-                "id": 0,
-                "start": 0.0,
-                "end": 5.0,
-                "text": "This is a mock transcript",
-                "words": [{"word": "mock", "start": 2.0, "end": 2.5, "confidence": 0.98}]
-            },
-            {
-                "id": 1,
-                "start": 5.0,
-                "end": 10.0,
-                "text": "for testing purposes.",
-                "words": [{"word": "testing", "start": 6.0, "end": 6.5, "confidence": 0.95}]
-            }
-        ],
-        "language": "en",
-        "metadata": {
-            "source": "mock",
-            "timestamp": time.time(),
-            "model": config.model,
-            "audio_path": config.audio_path
-        }
+    text = f"This is a mock transcript for {Path(config.audio_path).name}"
+    segments = [
+        {"start": 0, "end": 10, "text": "This is a mock segment"},
+        {"start": 10, "end": 20, "text": "This is another mock segment"}
+    ]
+    
+    transcript_path = str(Path(config.output_dir) / "transcript.txt")
+    segments_path = str(Path(config.output_dir) / "segments.json")
+    
+    metadata = {
+        "source": "mock",
+        "model": config.model,
+        "language": config.language,
+        "duration": 20.0
     }
     
-    return TranscribeResult(transcript)
+    return TranscribeResult(
+        text=text,
+        timestamped_text=text,
+        segments=segments,
+        transcript_path=transcript_path,
+        segments_path=segments_path,
+        metadata=metadata
+    )
 
-def transcribe_audio_data(config: TranscribeConfig, model) -> TranscribeResult:
+def transcribe_audio_data(config: TranscribeConfig, model: Any) -> TranscribeResult:
     """Transcribe audio using Whisper model."""
-    os.makedirs(config.output_dir, exist_ok=True)
-    transcript_path = os.path.join(config.output_dir, "transcript.txt")
-    segments_path = os.path.join(config.output_dir, "segments.json")
+    output_dir = Path(config.output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    
+    transcript_path = output_dir / "transcript.txt"
+    segments_path = output_dir / "segments.json"
 
     # Run transcription
-    result = model.transcribe(config.audio_path)
+    result = model.transcribe(str(config.audio_path))
     
     # Convert Whisper segments to our format
     segments = [
-        Segment(
-            start=segment["start"],
-            end=segment["end"],
-            text=segment["text"]
-        )
+        {
+            "start": segment["start"],
+            "end": segment["end"],
+            "text": segment["text"]
+        }
         for segment in result["segments"]
     ]
     
     # Format transcript with timestamps
     transcript_lines = []
+    plain_lines = []
     for segment in segments:
-        # Format timestamp as [HH:MM:SS.XXXXXX]
-        hours = int(segment.start // 3600)
-        minutes = int((segment.start % 3600) // 60)
-        seconds = int(segment.start % 60)
-        microseconds = int((segment.start % 1) * 1000000)
-        timestamp = f"[{hours:02d}:{minutes:02d}:{seconds:02d}.{microseconds:06d}]"
-        
-        # Add timestamped line to transcript
-        transcript_lines.append(f"{timestamp} {segment.text}")
+        timestamp = format_timestamp(segment["start"])
+        transcript_lines.append(f"[{timestamp}] {segment['text']}")
+        plain_lines.append(segment["text"])
     
-    # Join lines into full transcript
-    transcript = "\n".join(transcript_lines)
+    timestamped_text = "\n".join(transcript_lines)
+    plain_text = "\n".join(plain_lines)
+    
+    # Save transcript and segments
+    transcript_path.write_text(timestamped_text)
+    segments_path.write_text(json.dumps(segments, indent=2))
     
     return TranscribeResult(
-        transcript=transcript,
+        text=plain_text,
+        timestamped_text=timestamped_text,
         segments=segments,
-        transcript_path=transcript_path,
-        segments_path=segments_path
+        transcript_path=str(transcript_path),
+        segments_path=str(segments_path),
+        metadata={
+            "source": "whisper",
+            "model": config.model,
+            "language": config.language,
+            "duration": result.get("duration", 0.0)
+        }
     )
 
-def update_context(result: TranscribeResult) -> Dict[str, str]:
+def update_context(result: TranscribeResult) -> Dict[str, Any]:
     """Update context with transcription results."""
     return {
-        "transcript": result.transcript,
+        "transcript": result.text,
+        "timestamped_text": result.timestamped_text,
+        "segments": result.segments,
         "transcript_path": result.transcript_path,
-        "segments_path": result.segments_path
+        "segments_path": result.segments_path,
+        "metadata": result.metadata
     }
 
 @dataclass
 class AudioTranscribePluginConfig:
-    whisper_model_name: str = "tiny"
+    model: str = "tiny"  # Use base model by default
+    language: Optional[str] = None
     mock_mode: bool = False
+
+    @classmethod
+    def from_dict(cls, config: Optional[Dict[str, Any]] = None) -> 'AudioTranscribePluginConfig':
+        if config is None:
+            config = {}
+        return cls(
+            model=config.get("model", "base"),  # Use base model by default
+            language=config.get("language"),
+            mock_mode=config.get("mock_mode", False)
+        )
 
 class AudioTranscribePlugin(PluginBase):
     """Plugin for transcribing audio files using Whisper.
     
     Requirements:
-        - audio_path: Path to the audio file to transcribe
+        - audio_path: Path to the audio file
         
     Outputs:
-        - transcript_path: Path to the saved transcript text file
-        - segments_path: Path to the saved segments JSON file containing timestamps
+        - transcript: Plain transcribed text without timestamps
+        - timestamped_text: Transcribed text with timestamps
+        - segments: List of timed segments
+        - transcript_path: Path to the transcript file
+        - segments_path: Path to the segments file
+        - metadata: Additional metadata about the transcription
         
     Config Options:
-        - whisper_model_name: Name of the Whisper model to use (default: "tiny")
-        - mock_mode: If True, returns mock transcription instead of processing (default: False)
+        - model: Whisper model to use (default: "whisper-1")
+        - language: Optional language code
+        - mock_mode: If True, returns mock transcript (default: False)
     """
     
     requirements = ["audio_path"]
-    outputs = ["transcript_path", "segments_path"]
+    outputs = ["transcript", "timestamped_text", "segments", "transcript_path", "segments_path", "metadata"]
     
     # Data types for dynamic pipeline generation
-    INPUT_TYPES = {"audio_file"}  # Audio file to transcribe
-    OUTPUT_TYPES = {"transcript", "segments"}  # Produces transcript and timestamped segments
+    INPUT_TYPES = {"audio_path"}  # Audio file to transcribe
+    OUTPUT_TYPES = {"transcript", "timestamped_text", "segments", "metadata"}  # Produces transcript and metadata
     
     # Type descriptions
     TYPE_DESCRIPTIONS = {
-        "audio_file": "Single audio file to transcribe",
-        "transcript": "Full text transcript of the audio",
-        "segments": "Timestamped segments of the transcript"
+        "audio_path": "Path to audio file",
+        "transcript": "Plain transcribed text without timestamps",
+        "timestamped_text": "Transcribed text with timestamps",
+        "segments": "List of timed segments",
+        "metadata": "Additional metadata about the transcription"
     }
 
     def __init__(
         self,
-        artifact_manager=None,
-        config: Dict[str, Any] = None,
-        provider_manager = None
-    ):
-        super().__init__(artifact_manager, config, provider_manager=provider_manager)
-        config = config or {}
-        self.cfg = AudioTranscribePluginConfig(
-            whisper_model_name=config.get("whisper_model_name", "tiny"),
-            mock_mode=config.get("mock_mode", False)
-        )
+        artifact_manager: Optional[ArtifactManager] = None,
+        config: Optional[Dict[str, Any]] = None,
+        provider_manager: Optional[Any] = None
+    ) -> None:
+        super().__init__(artifact_manager, config, provider_manager)
+        self.cfg = AudioTranscribePluginConfig.from_dict(config)
         self._whisper_model = None
 
     @property
-    def model(self):
+    def model(self) -> Any:
         """Lazy load Whisper model."""
         if self._whisper_model is None:
             try:
-                logger.info(f"Loading Whisper model: {self.cfg.whisper_model_name}")
-                self._whisper_model = whisper.load_model(self.cfg.whisper_model_name)
+                logger.info(f"Loading Whisper model: {self.cfg.model}")
+                self._whisper_model = whisper.load_model(self.cfg.model)
             except Exception as e:
-                logger.exception(f"Failed to load Whisper model '{self.cfg.whisper_model_name}': {str(e)}")
+                logger.exception(f"Failed to load Whisper model '{self.cfg.model}': {str(e)}")
                 raise RuntimeError(f"Failed to initialize Whisper model: {str(e)}")
         return self._whisper_model
 
     async def run(self, context: PraxisContext) -> None:
+        """Run the audio transcribe plugin."""
         self.validate_requirements(context)
 
         config = TranscribeConfig(
             audio_path=context["audio_path"],
             output_dir=context.artifacts_dir,
-            model_name=self.cfg.whisper_model_name
+            model=self.cfg.model,
+            language=self.cfg.language
         )
 
         try:
-            logger.info("Starting transcription...")
-            result = (
-                await create_mock_transcript(config) if self.cfg.mock_mode
-                else transcribe_audio_data(config, self.model)
-            )
-
+            logger.info(f"Transcribing audio file: {config.audio_path}")
+            
+            if self.cfg.mock_mode:
+                result = await self.create_mock_transcript(config)
+            else:
+                result = await self.process_audio(context, config)
+            
             # Update context with results
-            context.update(update_context(result))
-
-            # Save transcript text
-            await context.save_artifact("transcript.txt", result.transcript, "text")
+            context.update({
+                "transcript": result.text,
+                "timestamped_text": result.timestamped_text,
+                "segments": result.segments,
+                "transcript_path": str(result.transcript_path),
+                "segments_path": str(result.segments_path),
+                "metadata": result.metadata
+            })
             
-            # Save segments as JSON
+            # Save metadata artifact
             await context.save_artifact(
-                "segments.json",
-                json.dumps([{
-                    "start": s.start,
-                    "end": s.end,
-                    "text": s.text
-                } for s in result.segments], indent=2),
-                "json"
+                "transcription_metadata.json",
+                json.dumps(result.metadata, indent=2)
             )
-
-            # Load transcript into context for downstream stages
-            context["transcript"] = result.transcript
             
-            logger.info("Transcription completed successfully")
-
+            logger.info(f"Audio transcription completed successfully: {result.transcript_path}")
+            
         except Exception as e:
-            logger.error(f"Transcription failed: {str(e)}")
+            logger.error(f"Failed to transcribe audio: {str(e)}")
+            raise
+
+    async def create_mock_transcript(self, config: TranscribeConfig) -> TranscribeResult:
+        """Create a mock transcript for testing."""
+        text = f"This is a mock transcript for {Path(config.audio_path).name}"
+        segments = [
+            {"start": 0, "end": 10, "text": "This is a mock segment"},
+            {"start": 10, "end": 20, "text": "This is another mock segment"}
+        ]
+        
+        transcript_path = str(Path(config.output_dir) / "transcript.txt")
+        segments_path = str(Path(config.output_dir) / "segments.json")
+        
+        metadata = {
+            "source": "mock",
+            "model": config.model,
+            "language": config.language,
+            "duration": 20.0
+        }
+        
+        return TranscribeResult(
+            text=text,
+            timestamped_text=text,
+            segments=segments,
+            transcript_path=transcript_path,
+            segments_path=segments_path,
+            metadata=metadata
+        )
+
+    async def process_audio(self, context: PraxisContext, config: TranscribeConfig) -> TranscribeResult:
+        """Process audio file using Whisper."""
+        try:
+            # Load model
+            model = self.model
+            
+            # Run transcription
+            result = transcribe_audio_data(config, model)
+            
+            return result
+            
+        except Exception as e:
+            logger.error(f"Failed to process audio: {str(e)}")
             raise

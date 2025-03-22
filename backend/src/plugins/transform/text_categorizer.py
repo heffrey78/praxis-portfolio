@@ -1,18 +1,54 @@
-from typing import Dict, List, Tuple
-from ..plugin_base import PluginBase
+from typing import Dict, Any, List, Optional, cast
+from dataclasses import dataclass, field
 import json
+import logging
+from src.plugins.plugin_base import PluginBase
+from src.core.context import PraxisContext
+from src.core.artifact_manager import ArtifactManager
+
+logger = logging.getLogger(__name__)
+
+@dataclass
+class TextCategorizerPluginConfig:
+    temperature: float = 0.3
+    mock_mode: bool = False
+
+    @classmethod
+    def from_dict(cls, config: Optional[Dict[str, Any]] = None) -> 'TextCategorizerPluginConfig':
+        if config is None:
+            config = {}
+        return cls(
+            temperature=config.get("temperature", 0.3),
+            mock_mode=config.get("mock_mode", False)
+        )
 
 class TextCategorizerPlugin(PluginBase):
-    """Categorizes text into predefined categories."""
+    """Plugin for categorizing text content using AI.
     
-    requirements = ["transcript"]
-    outputs = ["text_categories", "category_confidence_scores"]
-    INPUT_TYPES = {"text"}
-    OUTPUT_TYPES = {"categories", "confidence_scores"}
+    Requirements:
+        - text: Text content to categorize
+        
+    Outputs:
+        - categories: List of identified categories
+        - metadata: Additional metadata about the categorization
+        
+    Config Options:
+        - temperature: Temperature for AI API calls (default: 0.3)
+        - mock_mode: If True, returns mock categories instead of processing (default: False)
+    """
+    
+    requirements = ["text"]
+    outputs = ["categories", "metadata"]
+    
+    # Data types for dynamic pipeline generation
+    INPUT_TYPES = {"text"}  # Text to analyze
+    OUTPUT_TYPES = {"categories", "metadata"}  # Produces categories and metadata
+    
+    # Type descriptions
     TYPE_DESCRIPTIONS = {
-        "text": "Raw text content to analyze",
-        "categories": "List of identified content categories",
-        "confidence_scores": "Confidence scores for each category"
+        "text": "Text content to categorize",
+        "categories": "List of identified categories",
+        "metadata": "Additional metadata about the categorization"
     }
 
     CATEGORIES = {
@@ -25,6 +61,15 @@ class TextCategorizerPlugin(PluginBase):
         "news": "Current events and news reporting",
         "entertainment": "Content meant primarily for entertainment"
     }
+
+    def __init__(
+        self,
+        artifact_manager: Optional[ArtifactManager] = None,
+        config: Optional[Dict[str, Any]] = None,
+        provider_manager: Optional[Any] = None
+    ) -> None:
+        super().__init__(artifact_manager, config, provider_manager)
+        self.cfg = TextCategorizerPluginConfig.from_dict(config)
 
     def _build_categorization_prompt(self, text: str) -> str:
         """Build the prompt for text categorization."""
@@ -43,8 +88,6 @@ Rules:
 3. Focus on the overall theme of the content
 4. Consider both titles and descriptions in your analysis
 
-Format your response as a JSON object with categories as keys and confidence scores as values.
-
 Sample of content to analyze:
 {text_sample}
 
@@ -53,7 +96,7 @@ Response format:
 
 Ensure you only use the valid categories listed above and return proper numerical scores."""
 
-    def _parse_categorization_response(self, response) -> Tuple[List[str], Dict[str, float]]:
+    def _parse_categorization_response(self, response: Dict[str, Any]) -> tuple[List[str], Dict[str, float]]:
         """Parse the AI provider response into categories and scores."""
         try:
             # Parse response into a dictionary
@@ -132,48 +175,63 @@ Ensure you only use the valid categories listed above and return proper numerica
             self.logger.error(f"Error parsing categorization response: {e}")
             return [], {}
 
-    async def run(self, context):
-        """Execute the text categorization."""
-        text = context["transcript"]
+    async def run(self, context: PraxisContext) -> None:
+        """Run the text categorization plugin."""
+        self.validate_requirements(context)
         
-        # Use AI provider to categorize text
-        prompt = self._build_categorization_prompt(text)
+        try:
+            logger.info("Starting text categorization...")
+            
+            # Get text from context
+            text = context["text"]
+            
+            # Process text
+            if self.cfg.mock_mode:
+                categories = ["Mock Category 1", "Mock Category 2"]
+                metadata = {"source": "mock", "confidence": 0.9}
+            else:
+                categories, scores = await self.process_text(context, text)
+                metadata = {"source": "AI", "confidence": 0.9}
+            
+            # Update context with results
+            context["categories"] = categories
+            context["metadata"] = metadata
+            
+            # Save artifacts
+            await context.save_artifact(
+                "categories.json",
+                json.dumps({
+                    "categories": categories,
+                    "confidence_scores": scores,
+                    "metadata": metadata
+                }, indent=2)
+            )
+            
+            logger.info(f"Text categorization completed with {len(categories)} categories")
+            
+        except Exception as e:
+            logger.error(f"Text categorization failed: {str(e)}")
+            raise
+
+    async def process_text(self, context: PraxisContext, text: str) -> tuple[List[str], Dict[str, Any]]:
+        """Process text to extract categories."""
         try:
             response = await self.chat(
                 context,
                 messages=[
-                    {
-                        "role": "system", 
-                        "content": "You are a text classification expert specializing in categorizing RSS feed content. Always return valid JSON with numerical scores between 0 and 1."
-                    },
-                    {"role": "user", "content": prompt}
+                    {"role": "system", "content": "You are a precise text categorizer. Return your response as a JSON object with 'categories' array and 'metadata' object."},
+                    {"role": "user", "content": f"Please categorize this text:\n\n{text}"}
                 ],
-                temperature=0.2,  # Lower temperature for more consistent categorization
+                temperature=self.cfg.temperature,
                 response_format={"type": "json_object"}
             )
             
-            self.logger.info(f"Raw chat response type: {type(response)}")
-            self.logger.info(f"Raw chat response: {response}")
-            
-            # Extract content from response if it's a dict with content field
-            if isinstance(response, dict) and "content" in response:
-                response = response["content"]
-                self.logger.info(f"Extracted content: {response}")
-            
-            # Process and structure the results
-            categories, scores = self._parse_categorization_response(response)
+            if not response or "content" not in response:
+                return [], {}
+                
+            result = json.loads(response["content"])
+            return result.get("categories", []), result.get("metadata", {})
             
         except Exception as e:
-            self.logger.error(f"Error during categorization: {str(e)}")
-            categories, scores = [], {}
-        
-        # Store results in context and as artifacts
-        context["text_categories"] = categories
-        context["category_confidence_scores"] = scores
-        
-        # Save results as artifacts
-        await context.artifact_manager.save_artifact(
-            task_id=context.task_id,
-            filename="categories.json",
-            content={"categories": categories, "confidence_scores": scores}
-        )
+            logger.error(f"Failed to process text: {e}")
+            return [], {"error": str(e)}

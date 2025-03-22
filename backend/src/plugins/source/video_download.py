@@ -1,4 +1,4 @@
-from typing import Dict, Any, Protocol
+from typing import Dict, Any, Protocol, Optional, cast
 from dataclasses import dataclass, field
 import os
 import json
@@ -6,6 +6,7 @@ import yt_dlp
 import logging
 from src.plugins.plugin_base import PluginBase
 from src.core.context import PraxisContext
+from src.core.artifact_manager import ArtifactManager
 from pathlib import Path
 import asyncio
 import time
@@ -18,7 +19,7 @@ class DownloadConfig:
     output_dir: str
     url: str
     format: str = 'best'
-    filename: str | None = None  # If None, will use video ID
+    filename: Optional[str] = None  # If None, will use video ID
     
 @dataclass
 class DownloadResult:
@@ -38,8 +39,8 @@ async def create_mock_video(config: DownloadConfig) -> DownloadResult:
     output_dir = Path(config.output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     
-    video_path = output_dir / f"mock_video_{int(time.time())}.mp4"
-    video_path.touch()  # Create empty file
+    video_path = str(output_dir / f"mock_video_{int(time.time())}.mp4")
+    Path(video_path).touch()  # Create empty file
     
     # Create mock metadata
     metadata = {
@@ -97,15 +98,21 @@ def download_youtube_video(config: DownloadConfig) -> DownloadResult:
             
             logger.info(f"Video downloaded successfully to {output_path}")
             
+            if info is None:
+                raise RuntimeError("Failed to extract video information")
+            
+            # Cast info to Dict to help type checking
+            info_dict: Dict[str, Any] = dict(info)
+                
             return DownloadResult(
-                video_path=output_path,
+                video_path=str(output_path),  # Ensure string path
                 metadata={
                     "format": config.format,
                     "source": config.url,
-                    "title": info.get("title", ""),
-                    "duration": info.get("duration", 0),
-                    "view_count": info.get("view_count", 0),
-                    "uploader": info.get("uploader", ""),
+                    "title": info_dict.get("title", ""),
+                    "duration": info_dict.get("duration", 0),
+                    "view_count": info_dict.get("view_count", 0),
+                    "uploader": info_dict.get("uploader", ""),
                     "video_id": _get_video_id(config.url)
                 }
             )
@@ -113,17 +120,19 @@ def download_youtube_video(config: DownloadConfig) -> DownloadResult:
         logger.error(f"Failed to download video: {str(e)}")
         raise RuntimeError(f"Failed to download video: {str(e)}")
 
-def update_context(result: DownloadResult) -> Dict[str, Any]:
-    """Update context with download results."""
-    return {
-        "video_path": result.video_path,
-        "video_metadata": result.metadata
-    }
-
 @dataclass
 class VideoDownloadPluginConfig:
     mock_mode: bool = False
     video_format: str = "best"
+
+    @classmethod
+    def from_dict(cls, config: Optional[Dict[str, Any]] = None) -> 'VideoDownloadPluginConfig':
+        if config is None:
+            config = {}
+        return cls(
+            mock_mode=config.get("mock_mode", False),
+            video_format=config.get("video_format", "best")
+        )
 
 class VideoDownloadPlugin(PluginBase):
     """Plugin for downloading videos from YouTube or other supported platforms.
@@ -156,23 +165,14 @@ class VideoDownloadPlugin(PluginBase):
 
     def __init__(
         self,
-        artifact_manager=None,
-        config: Dict[str, Any] = None,
-        provider_manager=None
+        artifact_manager: Optional[ArtifactManager] = None,
+        config: Optional[Dict[str, Any]] = None,
+        provider_manager: Optional[Any] = None
     ):
         super().__init__(artifact_manager=artifact_manager, config=config, provider_manager=provider_manager)
-        config = config or {}
-        self.cfg = VideoDownloadPluginConfig(
-            mock_mode=config.get("mock_mode", False),
-            video_format=config.get("video_format", "best")
-        )
-
-    @property
-    def downloader(self):
-        """Get or create a yt-dlp downloader instance."""
-        if not hasattr(self, '_downloader'):
-            self._downloader = yt_dlp.YoutubeDL({'format': 'best'})
-        return self._downloader
+        self.cfg = VideoDownloadPluginConfig.from_dict(config)
+        # Initialize downloader with default options
+        self._downloader = yt_dlp.YoutubeDL({'format': 'best'})
 
     async def download(self, config: DownloadConfig) -> DownloadResult:
         """Download a video from the given URL.
@@ -184,17 +184,17 @@ class VideoDownloadPlugin(PluginBase):
             DownloadResult with video path and metadata
         """
         if self.get_config("mock_mode", False):
-            return await self.create_mock_video(config)
+            return await create_mock_video(config)
             
         return await self.download_youtube_video(config)
 
     async def create_mock_video(self, config: DownloadConfig) -> DownloadResult:
         """Create a mock video result for testing."""
-        mock_path = Path(config.output_dir) / "mock_video.mp4"
-        mock_path.write_text("Mock video content")
+        mock_path = str(Path(config.output_dir) / "mock_video.mp4")
+        Path(mock_path).touch()  # Create empty file
         
         return DownloadResult(
-            video_path=str(mock_path),
+            video_path=mock_path,
             metadata={
                 "title": "Mock Video",
                 "duration": 120,
@@ -213,16 +213,21 @@ class VideoDownloadPlugin(PluginBase):
         """
         try:
             # Extract info first
-            info = await asyncio.to_thread(self.downloader.extract_info, config.url, download=False)
+            info = await asyncio.to_thread(self._downloader.extract_info, config.url, download=False)
+            if not info:
+                raise ValueError(f"Failed to extract video info from {config.url}")
             
             # Prepare output path using video ID
-            video_id = info['id']
-            output_path = Path(config.output_dir) / f"{video_id}.mp4"
+            video_id = info.get('id')
+            if not video_id:
+                raise ValueError(f"Failed to get video ID from {config.url}")
+                
+            output_path = str(Path(config.output_dir) / f"{video_id}.mp4")
             
             # Configure downloader with specific output template
             ydl_opts = {
                 'format': 'best',
-                'outtmpl': str(output_path),
+                'outtmpl': output_path,
                 'quiet': False
             }
             
@@ -236,15 +241,18 @@ class VideoDownloadPlugin(PluginBase):
                 [config.url]
             )
             
+            # Create metadata with safe dictionary access
+            metadata: Dict[str, Any] = {
+                "title": info.get("title", "Unknown"),
+                "duration": info.get("duration", 0),
+                "format": info.get("format", "unknown"),
+                "url": config.url,
+                "video_id": video_id
+            }
+            
             return DownloadResult(
-                video_path=str(output_path),
-                metadata={
-                    "title": info.get("title", "Unknown"),
-                    "duration": info.get("duration"),
-                    "format": info.get("format"),
-                    "url": config.url,
-                    "video_id": video_id
-                }
+                video_path=output_path,
+                metadata=metadata
             )
             
         except Exception as e:
@@ -266,13 +274,12 @@ class VideoDownloadPlugin(PluginBase):
             result = await self.download(download_config)
             
             # Update context with results
-            context.update(update_context(result))
+            context["video_path"] = result.video_path
+            context["video_metadata"] = result.metadata
             
             # Save metadata artifact
-            await context.save_artifact(
-                "video_metadata.json",
-                json.dumps(result.metadata, indent=2)
-            )
+            metadata_path = Path(context.artifacts_dir) / "video_metadata.json"
+            metadata_path.write_text(json.dumps(result.metadata, indent=2))
             
             logger.info(f"Video download completed successfully: {result.video_path}")
             

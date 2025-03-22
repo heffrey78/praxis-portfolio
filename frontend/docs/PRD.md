@@ -89,7 +89,6 @@ Directory structure:
     │   │   ├── useQuizNavigation.ts
     │   │   ├── useResultContent.ts
     │   │   ├── useTabPersistence.ts
-    │   │   ├── useTranscriptNavigation.ts
     │   │   └── useVideoContent.ts
     │   ├── mocks/
     │   │   ├── browser.ts

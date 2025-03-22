@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 # from slowapi.util import get_remote_address
 # from slowapi.errors import RateLimitExceeded
 # from slowapi.middleware import SlowAPIMiddleware
-from src.api import chat, models, pipeline_run
+from src.api import chat, models, pipeline
 from src.config import settings
 from src.logger import get_logger
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
@@ -23,7 +23,7 @@ from src.graphql.context import GraphQLContext, get_context
 app = FastAPI(
     title=settings.APP_NAME,
     version=settings.VERSION,
-    description="A production-grade FastAPI API designed for building chatbots.",
+    description="A production-grade FastAPI API.",
     docs_url="/docs",
     redoc_url="/redoc",
 )
@@ -56,9 +56,9 @@ graphql_app = GraphQLRouter(
 )
 app.include_router(graphql_app, prefix="/graphql")
 
-app.include_router(models.router, tags=["Models"])
-app.include_router(chat.router, tags=["Chat"])
-app.include_router(pipeline_run.router, tags=["Pipelines"])
+app.include_router(models.router, prefix="/api", tags=["Models"])
+app.include_router(chat.router, prefix="/api", tags=["Chat"])
+app.include_router(pipeline.router, prefix="/api", tags=["Pipelines"])
 
 
 async def init_db():
@@ -68,7 +68,7 @@ async def init_db():
 @app.get("/")
 async def root(request: Request):
     logger.info("Root endpoint accessed")
-    return {"message": "Welcome to the Chatbot API"}
+    return {"message": "Welcome to the Praxis API"}
 
 
 @app.on_event("startup")

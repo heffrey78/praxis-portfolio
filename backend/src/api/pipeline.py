@@ -10,8 +10,12 @@ from pathlib import Path
 
 from src.core.dependency_container import DependencyContainer
 from src.core.context import PraxisContext
+from src.utils.pipeline_logger import log_pipeline_status, log_artifact_creation
+from src.logger import get_logger
 
 router = APIRouter()
+
+logger = get_logger()
 
 class PipelineRunOptions(BaseModel):
     """Configuration options for running a dynamic pipeline."""
@@ -79,6 +83,22 @@ class PipelineRunResponse(BaseModel):
     task_id: str = Field(..., description="Unique identifier for the pipeline run task")
     status: str = Field(..., description="Current status of the pipeline run")
 
+class ArtifactInfo(BaseModel):
+    """Information about a pipeline artifact."""
+    path: str = Field(..., description="Relative path to the artifact file")
+    type: str = Field(..., description="Type of artifact (json, text, etc.)")
+    size: int = Field(..., description="Size of the artifact in bytes")
+
+class StepStatusResponse(BaseModel):
+    """Response model for pipeline step status."""
+    name: str = Field(..., description="Name of the step")
+    plugin: str = Field(..., description="Plugin used for this step")
+    status: str = Field(..., description="Current status of the step (pending, running, completed, failed)")
+    start_time: Optional[float] = Field(None, description="Step start time (Unix timestamp)")
+    end_time: Optional[float] = Field(None, description="Step end time (Unix timestamp)")
+    error: Optional[str] = Field(None, description="Error message if step failed")
+    artifacts: Dict[str, ArtifactInfo] = Field(default_factory=dict, description="Map of artifact names to their file information")
+
 class PipelineStatusResponse(BaseModel):
     """Response model for pipeline status requests."""
     id: str = Field(..., description="Short task ID (first 8 characters)")
@@ -88,12 +108,7 @@ class PipelineStatusResponse(BaseModel):
     params: Dict[str, Any] = Field(..., description="Pipeline parameters")
     status: str = Field(..., description="Current task status")
     error: Optional[str] = Field(None, description="Error message if task failed")
-
-class ArtifactInfo(BaseModel):
-    """Information about a pipeline artifact."""
-    path: str = Field(..., description="Relative path to the artifact file")
-    type: str = Field(..., description="Type of artifact (json, text, etc.)")
-    size: int = Field(..., description="Size of the artifact in bytes")
+    steps: List[StepStatusResponse] = Field(default_factory=list, description="Status of each step in the pipeline")
 
 class PipelineResultResponse(BaseModel):
     """Response model for pipeline results."""
@@ -101,6 +116,39 @@ class PipelineResultResponse(BaseModel):
     pipeline_id: str = Field(..., description="Pipeline ID")
     artifacts: Dict[str, ArtifactInfo] = Field(..., description="Map of artifact names to their file information")
     status: str = Field(..., description="Current task status")
+
+class ProcessedPipelineResponse(BaseModel):
+    """Response model for a processed pipeline."""
+    id: str = Field(..., description="Short task ID (first 8 characters)")
+    full_id: str = Field(..., description="Full task ID (UUID)")
+    pipeline_id: str = Field(..., description="ID of the pipeline")
+    created_at: str = Field(..., description="Task creation timestamp")
+    params: Dict[str, Any] = Field(..., description="Pipeline parameters")
+    status: str = Field(..., description="Current task status")
+    error: Optional[str] = Field(None, description="Error message if task failed")
+
+class ParamDefinitionResponse(BaseModel):
+    """Response model for pipeline parameter definition."""
+    name: str = Field(..., description="Name of the parameter")
+    required: bool = Field(..., description="Whether the parameter is required")
+    description: str = Field(..., description="Description of what the parameter is used for")
+    type: str = Field(..., description="Type of the parameter (e.g., string, integer, boolean)")
+    default: Optional[Any] = Field(None, description="Default value for the parameter")
+
+class StepConfigResponse(BaseModel):
+    """Response model for pipeline step configuration."""
+    name: str = Field(..., description="Name of the step")
+    plugin: str = Field(..., description="Plugin used for this step")
+    depends_on: List[str] = Field(default_factory=list, description="Steps this step depends on")
+    fail_on_error: bool = Field(default=True, description="Whether to fail the pipeline if this step fails")
+
+class PipelineDefinitionResponse(BaseModel):
+    """Response model for pipeline definition."""
+    id: str = Field(..., description="Unique identifier for the pipeline")
+    name: str = Field(..., description="Human-readable name of the pipeline")
+    description: str = Field(..., description="Description of what the pipeline does")
+    params: List[ParamDefinitionResponse] = Field(default_factory=list, description="List of parameter definitions")
+    steps: List[StepConfigResponse] = Field(default_factory=list, description="List of step configurations")
 
 async def _run_pipeline_in_background(task_id: str, options: Dict[str, Any]) -> None:
     """Execute pipeline in background.
@@ -245,13 +293,23 @@ async def get_pipeline_status(task_id: str):
     container = DependencyContainer()
     task_manager = container.get_task_manager()
 
+    logger.info(f"[Pipeline] Getting status for task: {task_id}")
     details = task_manager.get_task_details(task_id)
+    
     if not details:
+        logger.warning(f"[Pipeline] Task not found: {task_id}")
         raise HTTPException(
             status_code=404,
             detail=f"Task '{task_id}' not found"
         )
 
+    # Log step details
+    for step in details.get("steps", []):
+        logger.info(f"[Pipeline] Step '{step.get('name')}' status: {step.get('status')}")
+        if step.get("artifacts"):
+            logger.info(f"[Pipeline] Step '{step.get('name')}' artifacts: {len(step.get('artifacts'))}")
+
+    logger.info(f"[Pipeline] Overall status for {task_id}: {details['status']}")
     return PipelineStatusResponse(**details)
 
 @router.get("/v1/pipelines/results/{task_id}",
@@ -366,9 +424,12 @@ async def get_pipeline_artifact(task_id: str, artifact_path: str):
     container = DependencyContainer()
     task_manager = container.get_task_manager()
 
+    logger.info(f"[Pipeline] Requesting artifact: {task_id}/{artifact_path}")
+
     # Get task directory
     task_dir = task_manager.get_task_dir(task_id)
     if not task_dir.exists():
+        logger.warning(f"[Pipeline] Task directory not found: {task_id}")
         raise HTTPException(
             status_code=404,
             detail=f"Task directory not found: {task_id}"
@@ -377,10 +438,13 @@ async def get_pipeline_artifact(task_id: str, artifact_path: str):
     # Get the file
     file_path = task_dir / artifact_path
     if not file_path.exists() or not file_path.is_file():
+        logger.warning(f"[Pipeline] Artifact not found: {task_id}/{artifact_path}")
         raise HTTPException(
             status_code=404,
             detail=f"Artifact file not found: {artifact_path}"
         )
+
+    logger.info(f"[Pipeline] Serving artifact: {task_id}/{artifact_path} ({file_path.stat().st_size} bytes)")
     
     # Ensure the file is within the task directory (prevent directory traversal)
     try:
@@ -390,6 +454,13 @@ async def get_pipeline_artifact(task_id: str, artifact_path: str):
             status_code=400,
             detail="Invalid artifact path"
         )
+
+    # Log artifact access
+    log_artifact_creation(
+        task_id=task_id,
+        artifact_path=str(file_path.relative_to(task_dir)),
+        size=file_path.stat().st_size
+    )
 
     # Determine media type based on file extension
     media_types = {
@@ -408,4 +479,80 @@ async def get_pipeline_artifact(task_id: str, artifact_path: str):
         path=file_path,
         media_type=media_type,
         filename=file_path.name
+    )
+
+@router.get("/v1/pipelines/processed",
+    response_model=List[ProcessedPipelineResponse],
+    summary="List all processed pipelines",
+    description="""
+    Get a list of all processed pipelines and their details.
+    This endpoint returns information about all pipeline runs, including their status and parameters.
+    """
+)
+async def list_processed_pipelines():
+    """
+    Get a list of all processed pipelines.
+    
+    Returns:
+        List[ProcessedPipelineResponse]: List of pipeline details
+    """
+    container = DependencyContainer()
+    task_manager = container.get_task_manager()
+    
+    # Get task history sorted by creation date (newest first)
+    tasks = task_manager.get_task_history()
+    
+    return tasks
+
+@router.get("/v1/pipelines",
+    response_model=List[PipelineDefinitionResponse],
+    summary="List all available pipelines",
+    description="""
+    Get a list of all available pipeline definitions.
+    This endpoint returns information about all registered pipelines, including their parameters and steps.
+    """
+)
+async def list_pipelines():
+    """List all available pipelines."""
+    container = DependencyContainer()
+    pipeline_registry = container.get_pipeline_registry()
+    pipelines = pipeline_registry.get_all()
+    
+    return [
+        PipelineDefinitionResponse(
+            id=pipeline.id,
+            name=pipeline.name,
+            description=pipeline.description,
+            params=[ParamDefinitionResponse(**param.to_dict()) for param in pipeline.params],
+            steps=[StepConfigResponse(**step.to_dict()) for step in pipeline.steps]
+        )
+        for pipeline in pipelines.values()
+    ]
+
+@router.get("/v1/pipelines/{pipeline_id}",
+    response_model=PipelineDefinitionResponse,
+    summary="Get pipeline definition",
+    description="""
+    Get detailed information about a specific pipeline definition.
+    This endpoint returns the pipeline's parameters, steps, and other metadata.
+    """
+)
+async def get_pipeline_definition(pipeline_id: str):
+    """Get a specific pipeline definition."""
+    container = DependencyContainer()
+    pipeline_registry = container.get_pipeline_registry()
+    pipeline = pipeline_registry.get(pipeline_id)
+    
+    if not pipeline:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Pipeline '{pipeline_id}' not found"
+        )
+    
+    return PipelineDefinitionResponse(
+        id=pipeline.id,
+        name=pipeline.name,
+        description=pipeline.description,
+        params=[ParamDefinitionResponse(**param.to_dict()) for param in pipeline.params],
+        steps=[StepConfigResponse(**step.to_dict()) for step in pipeline.steps]
     ) 

@@ -1,25 +1,40 @@
-from typing import Any, Dict, Optional, TYPE_CHECKING
+from typing import Any, Dict, Optional, TYPE_CHECKING, List
 from pathlib import Path
 from threading import Lock
 from copy import deepcopy
 from src.core.artifact_manager import ArtifactManager
+from src.core.artifacts import ArtifactCommand
 
 if TYPE_CHECKING:
     from src.core.providers import ChatProvider
 
 class PraxisContext:
+    """Context object for sharing data between pipeline steps.
+    
+    The context provides access to:
+    - Task-specific data and parameters
+    - Artifact storage and retrieval
+    - AI provider configuration
+    """
+    
     def __init__(self, task_id: str, artifact_manager: ArtifactManager):
+        """Initialize the context.
+        
+        Args:
+            task_id: ID of the task this context belongs to
+            artifact_manager: Manager for storing artifacts
+        """
         self.task_id = task_id
+        self.artifact_manager = artifact_manager
         self._data: Dict[str, Any] = {}
         self._lock = Lock()
-        self.artifact_manager = artifact_manager
-        self._provider: Optional['ChatProvider'] = None
-        self._model: Optional[str] = None
+        self._provider = None
+        self._model = None
 
     @property
-    def artifacts_dir(self) -> str:
-        """Get the task-specific artifacts directory."""
-        return str(self.artifact_manager.get_task_dir(self.task_id))
+    def artifacts_dir(self) -> Path:
+        """Get the directory where artifacts are stored for this task."""
+        return self.artifact_manager.get_task_dir(self.task_id)
 
     def __getitem__(self, key: str) -> Any:
         with self._lock:
@@ -74,7 +89,7 @@ class PraxisContext:
         """Check if a provider is configured."""
         return self._provider is not None
 
-    async def save_artifact(self, filename: str, content: Any, content_type: Optional[str] = None) -> Path:
+    async def save_artifact(self, filename: str, content: Any, content_type: Optional[str] = None) -> ArtifactCommand:
         """Save an artifact for this task.
         
         Args:
@@ -83,7 +98,7 @@ class PraxisContext:
             content_type: Optional content type. If not provided, will be inferred from extension
             
         Returns:
-            Path to the saved artifact
+            Command object with execution result
         """
         # Infer content type from extension if not provided
         if content_type is None:
@@ -101,11 +116,15 @@ class PraxisContext:
             else:
                 content_type = 'other'
                 
+        # Get content type for storage
+        storage_type = self.artifact_manager._get_content_type(content)
+                
         return await self.artifact_manager.save_artifact(
             self.task_id,
             filename,
             content,
-            subdir=content_type
+            subdir=content_type,
+            metadata={"content_type": content_type, "storage_type": storage_type}
         )
 
     def get_artifact_path(self, filename: str, subdir: Optional[str] = None) -> Path:
