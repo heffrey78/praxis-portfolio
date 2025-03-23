@@ -177,6 +177,12 @@ class TaskManager:
                     "artifacts": {}
                 }
                 
+                # Include progress information if available
+                if "progress" in step_progress.get(step.name, {}):
+                    step_info["progress"] = step_progress[step.name]["progress"]
+                if "message" in step_progress.get(step.name, {}):
+                    step_info["message"] = step_progress[step.name]["message"]
+                
                 # Include artifacts from task history
                 for artifact_name, artifact_info in task.get("artifacts", {}).items():
                     # Only include artifacts that belong to this step
@@ -363,7 +369,9 @@ class TaskManager:
         with open(self.history_file, "w", encoding="utf-8") as f:
             json.dump({"tasks": tasks}, f, indent=2)
 
-    def update_step_progress(self, task_id: str, step_name: str, status: str, error: Optional[str] = None, start_time: Optional[float] = None, end_time: Optional[float] = None) -> None:
+    def update_step_progress(self, task_id: str, step_name: str, status: str, error: Optional[str] = None, 
+                           start_time: Optional[float] = None, end_time: Optional[float] = None,
+                           progress: Optional[float] = None, message: Optional[str] = None) -> None:
         """Update the progress of a specific step.
         
         Args:
@@ -373,6 +381,8 @@ class TaskManager:
             error: Optional error message
             start_time: Optional start time (Unix timestamp)
             end_time: Optional end time (Unix timestamp)
+            progress: Optional progress percentage (0-100)
+            message: Optional status message
         """
         tasks = self._read_task_history()
         if not tasks or task_id not in tasks:
@@ -409,14 +419,36 @@ class TaskManager:
         for ext in ["json", "txt"]:
             collect_artifacts(task_dir, ext)
             
-        # Update step progress with artifacts
-        tasks[task_id]["step_progress"][step_name] = {
+        # Check if step progress already exists
+        step_data = tasks[task_id]["step_progress"].get(step_name, {})
+        
+        # Preserve existing data if we're just updating progress
+        if status == "running" and step_name in tasks[task_id]["step_progress"] and tasks[task_id]["step_progress"][step_name]["status"] == "running":
+            # Keep existing start_time if already set and we're updating progress
+            if start_time is None and "start_time" in step_data:
+                start_time = step_data["start_time"]
+        
+        # Update step progress with artifacts and new data
+        step_data.update({
             "status": status,
             "error": error,
-            "start_time": start_time,
-            "end_time": end_time,
             "artifacts": artifacts
-        }
+        })
+        
+        # Add timestamps if provided
+        if start_time is not None:
+            step_data["start_time"] = start_time
+        if end_time is not None:
+            step_data["end_time"] = end_time
+            
+        # Add progress information if provided
+        if progress is not None:
+            step_data["progress"] = progress
+        if message is not None:
+            step_data["message"] = message
+            
+        # Update the step data
+        tasks[task_id]["step_progress"][step_name] = step_data
         
         # Get pipeline definition to check fail_on_error flags
         pipeline_id = tasks[task_id]["pipeline_id"]

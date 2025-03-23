@@ -181,12 +181,19 @@ class PipelineOrchestrator:
 
     async def run_pipeline(self, pipeline_id: str, context: PipelineContext) -> None:
         """Run a pipeline with the given context."""
+        self.logger.info(f"Starting pipeline execution: {pipeline_id}")
         pipeline = self.pipeline_definitions.get(pipeline_id)
         if not pipeline:
+            self.logger.error(f"Pipeline {pipeline_id} not found")
             raise ValueError(f"Pipeline {pipeline_id} not found")
             
         # Validate parameters
-        self.validate_params(context, pipeline)
+        try:
+            self.logger.info(f"Validating pipeline parameters for {pipeline_id}")
+            self.validate_params(context, pipeline)
+        except ValueError as e:
+            self.logger.error(f"Parameter validation failed: {str(e)}")
+            raise
         
         # Set progress callback if provided
         if self._progress_callback:
@@ -197,9 +204,16 @@ class PipelineOrchestrator:
         # Execute DAG
         try:
             self._current_pipeline_id = pipeline_id
+            self.logger.info(f"Executing DAG for pipeline {pipeline_id} with {len(pipeline.steps)} steps")
+            
+            # Log each step
+            for i, step in enumerate(pipeline.steps):
+                self.logger.info(f"Pipeline step {i+1}: {step.name} (plugin: {step.plugin})")
+                
             await self._dag_executor.executeDAG(context, pipeline.steps)
+            self.logger.info(f"Pipeline {pipeline_id} execution completed successfully")
         except Exception as e:
-            self.logger.error(f"Pipeline execution failed: {str(e)}")
+            self.logger.error(f"Pipeline execution failed: {str(e)}", exc_info=True)
             raise
 
     def _load_pipeline_definitions(self) -> None:

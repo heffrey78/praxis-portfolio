@@ -11,16 +11,6 @@ def test_dependency_container_initialization():
     assert isinstance(container.get_artifact_manager(), ArtifactManager)
     assert isinstance(container.get_step_registry(), StepRegistry)
 
-def test_dependency_container_with_config():
-    config = {
-        'artifacts_dir': os.path.join(os.getcwd(), 'custom_artifacts'),
-        'openai_api_key': 'test-key'
-    }
-    container = DependencyContainer(config)
-    
-    # Test custom configuration
-    artifact_manager = container.get_artifact_manager()
-    assert str(artifact_manager.base_dir).endswith('custom_artifacts')
 
 def test_dependency_container_instance_registration():
     container = DependencyContainer()

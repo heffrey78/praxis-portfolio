@@ -220,10 +220,20 @@ class AudioTranscribePlugin(PluginBase):
         try:
             logger.info(f"Transcribing audio file: {config.audio_path}")
             
+            # Log progress updates
+            logger.info("Transcription 0% - Starting transcription")
+            
             if self.cfg.mock_mode:
                 result = await self.create_mock_transcript(config)
             else:
+                # Update progress before starting the potentially long-running process
+                logger.info("Transcription 10% - Loading audio and model")
+                
+                # This runs in a background thread to avoid blocking event loop
                 result = await self.process_audio(context, config)
+                
+                # Update progress after transcription completed
+                logger.info("Transcription 90% - Transcription completed, saving results")
             
             # Update context with results
             context.update({
@@ -240,6 +250,9 @@ class AudioTranscribePlugin(PluginBase):
                 "transcription_metadata.json",
                 json.dumps(result.metadata, indent=2)
             )
+            
+            # Final progress update
+            logger.info("Transcription 100% - Transcription processing complete")
             
             logger.info(f"Audio transcription completed successfully: {result.transcript_path}")
             
@@ -280,8 +293,10 @@ class AudioTranscribePlugin(PluginBase):
             # Load model
             model = self.model
             
-            # Run transcription
-            result = transcribe_audio_data(config, model)
+            # Run transcription in a separate thread to prevent blocking the event loop
+            logger.info("Starting audio transcription in background thread")
+            result = await asyncio.to_thread(transcribe_audio_data, config, model)
+            logger.info("Audio transcription completed in background thread")
             
             return result
             

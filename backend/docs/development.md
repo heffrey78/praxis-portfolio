@@ -184,7 +184,6 @@ A typical layout follows:
 │       ├── test_transcribe_pipeline.py
 │       ├── test_web_pipeline.py
 │       └── test_web_scrape.py
-├── custom_artifacts
 ├── docs
 │   ├── praxis-uml-flow.mmd
 │   ├── praxis-uml-flow.svg
