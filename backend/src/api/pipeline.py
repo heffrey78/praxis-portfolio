@@ -1,6 +1,6 @@
 from fastapi import APIRouter, HTTPException, Depends, BackgroundTasks
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, Field, ConfigDict, field_validator, model_validator
 from typing import Dict, Any, Optional, List
 from uuid import uuid4
 import asyncio
@@ -22,12 +22,17 @@ class PipelineRunOptions(BaseModel):
     base_pipeline: str = Field(
         ..., 
         description="ID of the base pipeline to run",
-        json_schema_extra={"example": "youtube_basic"}
+        json_schema_extra={"example": "youtube_transcribe"}
     )
-    url: str = Field(
-        ..., 
-        description="URL to process (e.g., YouTube video URL)",
-        json_schema_extra={"example": "https://youtu.be/example"}
+    url: Optional[str] = Field(
+        None, 
+        description="Generic URL to process (will be mapped to the appropriate parameter based on pipeline)",
+        json_schema_extra={"example": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"}
+    )
+    video_url: Optional[str] = Field(
+        None, 
+        description="URL of the YouTube video to process",
+        json_schema_extra={"example": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"}
     )
     structuredOverview: bool = Field(
         False,
@@ -58,15 +63,15 @@ class PipelineRunOptions(BaseModel):
         description="Whisper model to use for transcription"
     )
     languageModel: str = Field(
-        "gpt-4",
+        "gpt-4o-mini",
         description="Language model to use for analysis"
     )
 
     model_config = ConfigDict(
         json_schema_extra = {
             "example": {
-                "base_pipeline": "youtube_basic",
-                "url": "https://youtu.be/example",
+                "base_pipeline": "youtube_transcribe",
+                "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
                 "structuredOverview": True,
                 "sections": True,
                 "qaGeneration": False,
@@ -74,10 +79,42 @@ class PipelineRunOptions(BaseModel):
                 "sectionSummaries": False,
                 "overwriteExisting": False,
                 "whisperModel": "tiny",
-                "languageModel": "gpt-4"
+                "languageModel": "gpt-4o-mini"
             }
         }
     )
+    
+    @model_validator(mode='after')
+    def normalize_url_parameters(self):
+        """
+        Normalize URL parameters based on pipeline type.
+        
+        This validator ensures that pipelines get the proper URL parameter regardless
+        of whether the client used 'url' or a specific parameter like 'video_url'.
+        """
+        pipeline_id = self.base_pipeline
+        
+        # Handle YouTube pipelines
+        if pipeline_id.startswith('youtube_'):
+            # If video_url is not provided but url is, copy url to video_url
+            if self.video_url is None and self.url is not None:
+                self.video_url = self.url
+            # If video_url is provided but url isn't, also set url for backward compatibility
+            elif self.video_url is not None and self.url is None:
+                self.url = self.video_url
+            # If neither is provided, raise validation error
+            elif self.video_url is None and self.url is None:
+                raise ValueError("Either 'url' or 'video_url' must be provided for YouTube pipelines")
+        
+        # Add handlers for other pipeline types as needed
+        # elif pipeline_id.startswith('web_'):
+        #     ...
+        
+        # Generic validation for all other pipelines
+        elif self.url is None:
+            raise ValueError(f"URL parameter is required for pipeline: {pipeline_id}")
+            
+        return self
 
 class PipelineRunResponse(BaseModel):
     """Response model for pipeline run requests."""
@@ -103,7 +140,7 @@ class StepStatusResponse(BaseModel):
 class PipelineStatusResponse(BaseModel):
     """Response model for pipeline status requests."""
     id: str = Field(..., description="Short task ID (first 8 characters)")
-    full_id: str = Field(..., description="Full task ID (UUID)")
+    task_id: str = Field(..., description="Full task ID (UUID)")
     pipeline_id: str = Field(..., description="ID of the pipeline being run")
     created_at: str = Field(..., description="Task creation timestamp")
     params: Dict[str, Any] = Field(..., description="Pipeline parameters")
@@ -121,7 +158,7 @@ class PipelineResultResponse(BaseModel):
 class ProcessedPipelineResponse(BaseModel):
     """Response model for a processed pipeline."""
     id: str = Field(..., description="Short task ID (first 8 characters)")
-    full_id: str = Field(..., description="Full task ID (UUID)")
+    task_id: str = Field(..., description="Full task ID (UUID)")
     pipeline_id: str = Field(..., description="ID of the pipeline")
     created_at: str = Field(..., description="Task creation timestamp")
     params: Dict[str, Any] = Field(..., description="Pipeline parameters")
@@ -173,7 +210,8 @@ async def _run_pipeline_in_background(task_id: str, options: Dict[str, Any]) -> 
 
         # Map parameters to pipeline-specific names
         pipeline_params = {
-            "video_url": options["url"],  # Map url to video_url for youtube_basic pipeline
+            # Use normalized video_url parameter for youtube pipelines
+            "video_url": options.get("video_url") or options.get("url"),
             "structured_overview": options["structuredOverview"],
             "sections": options["sections"],
             "qa_generation": options["qaGeneration"],
@@ -395,7 +433,7 @@ async def get_pipeline_results(task_id: str):
         )
 
     return PipelineResultResponse(
-        task_id=details["full_id"],
+        task_id=details["task_id"],
         pipeline_id=details["pipeline_id"],
         artifacts=artifacts,
         status=details["status"]

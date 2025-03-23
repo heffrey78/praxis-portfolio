@@ -187,7 +187,7 @@ class TaskManager:
         
         return {
             "id": task_id[:8],
-            "full_id": task_id,
+            "task_id": task_id,
             "pipeline_id": task["pipeline_id"],
             "created_at": created_at.strftime("%b %d, %Y %H:%M"),
             "params": task.get("params", {}),

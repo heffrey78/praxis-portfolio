@@ -244,7 +244,7 @@ async def get_pipeline_status(task_id: str):
         raise HTTPException(status_code=404, detail="Task not found")
 
     return {
-        "task_id": details["full_id"],
+        "task_id": details["task_id"],
         "pipeline_id": details["pipeline_id"],
         "status": details["status"],
         "error": details.get("error"),

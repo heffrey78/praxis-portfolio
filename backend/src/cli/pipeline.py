@@ -793,7 +793,7 @@ def select_task(task_manager) -> Optional[str]:
             
         choices.append({
             "name": display,
-            "value": task["full_id"]  # Store full task ID as value
+            "value": task["task_id"]  # Store full task ID as value
         })
     
     result = questionary.select(
@@ -854,7 +854,7 @@ def export_task(
             raise typer.Exit(1)
             
         # Use the full task ID for export
-        task_id = task["full_id"]
+        task_id = task["task_id"]
         
         # If no destination provided, prompt for it
         if not destination:

@@ -46,7 +46,7 @@ def clear_history(
         # Calculate total size of artifacts
         total_size = 0
         for task in tasks:
-            task_dir = task_manager.get_task_dir(task["full_id"])
+            task_dir = task_manager.get_task_dir(task["task_id"])
             if task_dir.exists():
                 for root, dirs, files in os.walk(task_dir):
                     total_size += sum(os.path.getsize(os.path.join(root, name)) for name in files)
@@ -75,7 +75,7 @@ def clear_history(
 
 @app.command("list")
 def list_history(
-    full_ids: bool = typer.Option(
+    task_ids: bool = typer.Option(
         False, "--full-ids", "-f",
         help="Show full task IDs"
     )
@@ -111,8 +111,8 @@ def list_history(
                 "created": "white"
             }.get(task["status"], "white")
             
-            # Use full_id if requested, otherwise use short id
-            task_id = task["full_id"] if full_ids else task["id"]
+            # Use task_id if requested, otherwise use short id
+            task_id = task["task_id"] if task_ids else task["id"]
             
             table.add_row(
                 task_id,
@@ -122,11 +122,11 @@ def list_history(
             )
         
         console.print(table)
-        if not full_ids:
+        if not task_ids:
             console.print("\n[dim]Note: Showing truncated task IDs. Use --full-ids to see complete IDs.[/dim]")
             if tasks:
                 example_task = tasks[0]
-                console.print(f"[dim]Example: A task ID like '{example_task['id']}' is actually '{example_task['full_id']}'[/dim]")
+                console.print(f"[dim]Example: A task ID like '{example_task['id']}' is actually '{example_task['task_id']}'[/dim]")
         
     except Exception as e:
         console.print(f"[red]Error:[/red] {str(e)}")
@@ -189,7 +189,7 @@ def show_task(task_id: str):
             artifact_table.add_column("Path", style="dim")
             
             # Get the full artifacts directory path
-            artifacts_dir = task_manager.get_task_dir(task_details["full_id"])
+            artifacts_dir = task_manager.get_task_dir(task_details["task_id"])
             
             for name, info in task_details["artifacts"].items():
                 size = info.get("size", 0)
@@ -275,7 +275,7 @@ def show_task(task_id: str):
         
         # Display artifacts directory with full task ID
         console.print("\n[bold]Artifacts Directory:[/bold]")
-        console.print(str(task_manager.get_task_dir(task_details["full_id"])))
+        console.print(str(task_manager.get_task_dir(task_details["task_id"])))
         
     except Exception as e:
         console.print(f"[red]Error:[/red] {str(e)}")

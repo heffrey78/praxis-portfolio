@@ -62,7 +62,7 @@ class StepStatusPayload:
 class PipelineStatusPayload:
     """Response type for pipeline status query."""
     id: str
-    full_id: str
+    task_id: str
     pipeline_id: str
     created_at: str
     status: str
@@ -292,7 +292,7 @@ class Query:
 
         return PipelineStatusPayload(
             id=details["id"],
-            full_id=details["full_id"],
+            task_id=details["task_id"],
             pipeline_id=details["pipeline_id"],
             created_at=details["created_at"],
             status=details["status"],
@@ -346,7 +346,7 @@ class Query:
             
             result.append(PipelineStatusPayload(
                 id=task["id"],
-                full_id=task["full_id"],
+                task_id=task["task_id"],
                 pipeline_id=task["pipeline_id"],
                 created_at=task["created_at"],
                 status=task["status"],
@@ -434,7 +434,7 @@ class Query:
             raise Exception(f"No artifacts found for task: {task_id}")
 
         return PipelineResultPayload(
-            task_id=details["full_id"],
+            task_id=details["task_id"],
             pipeline_id=details["pipeline_id"],
             artifacts=artifacts,
             status=details["status"]

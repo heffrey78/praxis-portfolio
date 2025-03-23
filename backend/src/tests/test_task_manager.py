@@ -252,7 +252,7 @@ def test_get_task_details(temp_artifacts_dir):
     # Verify details
     assert details is not None
     assert details["id"] == task_id[:8]
-    assert details["full_id"] == task_id
+    assert details["task_id"] == task_id
     assert details["pipeline_id"] == "test_pipeline"
     assert details["params"] == params
     assert details["status"] == "created"
@@ -278,7 +278,7 @@ def test_get_task_details_corrupted_file(temp_artifacts_dir):
     with pytest.raises(ValueError, match="Task history file is corrupted"):
         manager.get_task_details("any-id")
 
-def test_get_task_history_includes_full_id(temp_artifacts_dir):
+def test_get_task_history_includes_task_id(temp_artifacts_dir):
     """Test that task history includes both short and full IDs."""
     manager = TaskManager(str(temp_artifacts_dir))
     
@@ -292,8 +292,8 @@ def test_get_task_history_includes_full_id(temp_artifacts_dir):
     assert len(tasks) == 1
     task = tasks[0]
     assert task["id"] == task_id[:8]  # Short ID
-    assert task["full_id"] == task_id  # Full ID
-    assert len(task["full_id"]) > len(task["id"])  # Full ID should be longer than short ID 
+    assert task["task_id"] == task_id  # Full ID
+    assert len(task["task_id"]) > len(task["id"])  # Full ID should be longer than short ID 
 
 def test_update_task_status(temp_artifacts_dir):
     """Test updating task status."""
