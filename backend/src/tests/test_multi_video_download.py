@@ -2,7 +2,7 @@ import pytest
 from pathlib import Path
 import json
 
-from src.core.context import PraxisContext
+from src.core.context import PipelineContext
 from src.core.artifact_manager import ArtifactManager
 from src.plugins.source.multi_video_download import MultiVideoDownloadPlugin
 
@@ -14,7 +14,7 @@ def artifact_manager(tmp_path):
 @pytest.fixture
 def context(artifact_manager):
     """Create a test context with output directory."""
-    context = PraxisContext("test_task", artifact_manager=artifact_manager)
+    context = PipelineContext("test_task", artifact_manager=artifact_manager)
     context["output_dir"] = str(artifact_manager.base_dir)
     return context
 

@@ -1,7 +1,7 @@
 import pytest
 from typing import Dict, Any
 from src.core.orchestrator import PipelineOrchestrator
-from src.core.context import PraxisContext
+from src.core.context import PipelineContext
 from src.plugins.source.video_download import VideoDownloadPlugin
 from src.core.pipeline_definition import PipelineDefinition
 from src.core.step_config import StepConfig
@@ -32,7 +32,7 @@ async def test_orchestrator_single_step(dependency_container):
     registry.register_plugin("test", TestPlugin)
     
     orchestrator = PipelineOrchestrator(dependency_container)
-    context = PraxisContext(
+    context = PipelineContext(
         task_id="test_task",
         artifact_manager=dependency_container.get_artifact_manager()
     )
@@ -66,7 +66,7 @@ async def test_orchestrator_invalid_pipeline(dependency_container):
             pass
     registry.register_plugin("test", TestPlugin)
     
-    context = PraxisContext(
+    context = PipelineContext(
         task_id="test_task",
         artifact_manager=dependency_container.get_artifact_manager()
     )
@@ -93,7 +93,7 @@ async def test_orchestrator_invalid_pipeline(dependency_container):
 @pytest.mark.asyncio
 async def test_orchestrator_missing_plugin(dependency_container):
     orchestrator = PipelineOrchestrator(dependency_container)
-    context = PraxisContext(
+    context = PipelineContext(
         task_id="test_task",
         artifact_manager=dependency_container.get_artifact_manager()
     )
@@ -145,7 +145,7 @@ async def test_orchestrator_max_workers(dependency_container):
     )
     
     # Run pipeline and verify it completes
-    context = PraxisContext(
+    context = PipelineContext(
         task_id="test_task",
         artifact_manager=dependency_container.get_artifact_manager()
     )

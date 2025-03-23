@@ -1,7 +1,7 @@
 import pytest
 from pathlib import Path
 import json
-from src.core.context import PraxisContext
+from src.core.context import PipelineContext
 from src.core.artifact_manager import ArtifactManager
 from src.plugins.transform.transcripts_merge import TranscriptsMergePlugin
 
@@ -13,7 +13,7 @@ def artifact_manager(tmp_path):
 @pytest.fixture
 def context(artifact_manager):
     """Create a test context with partial transcripts."""
-    context = PraxisContext("test_task", artifact_manager=artifact_manager)
+    context = PipelineContext("test_task", artifact_manager=artifact_manager)
     context["partial_transcripts"] = [
         {
             "text": "This is part one.",
@@ -81,7 +81,7 @@ async def test_transcripts_merge_custom_separator(artifact_manager, context):
 @pytest.mark.asyncio
 async def test_transcripts_merge_missing_transcripts(artifact_manager):
     """Test handling missing partial_transcripts in context."""
-    context = PraxisContext("test_task", artifact_manager=artifact_manager)
+    context = PipelineContext("test_task", artifact_manager=artifact_manager)
     plugin = TranscriptsMergePlugin(artifact_manager=artifact_manager)
     
     with pytest.raises(ValueError, match="Missing required inputs: \\['partial_transcripts'\\]"):
@@ -137,7 +137,7 @@ async def test_transcripts_merge_out_of_order(artifact_manager, context):
 @pytest.mark.asyncio
 async def test_transcripts_merge_missing_optional_fields(artifact_manager):
     """Test merging transcripts with missing optional fields."""
-    context = PraxisContext("test_task", artifact_manager=artifact_manager)
+    context = PipelineContext("test_task", artifact_manager=artifact_manager)
     context["partial_transcripts"] = [
         {"text": "First part."},
         {"text": "Second part."}

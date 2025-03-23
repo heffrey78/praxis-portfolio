@@ -69,7 +69,7 @@ This architecture enables **flexible** and **extensible** pipelines while ensuri
 - **Purpose**: Orchestrates pipeline execution:
   1. Retrieves the definition from **PipelineRegistry**
   2. Creates a new task via **TaskManager**
-  3. Builds an **PraxisContext**
+  3. Builds an **PipelineContext**
   4. Calls the orchestrator to run
 - **Why**: Consolidates the steps needed to bridge CLI inputs and the pipeline’s DAG-based execution.
 
@@ -163,7 +163,7 @@ This architecture enables **flexible** and **extensible** pipelines while ensuri
 
 ## Context Management
 
-### PraxisContext
+### PipelineContext
 - **File**: [`backend/src/context.py`](../src/context.py)
 - **Purpose**: Stores task data (e.g., `task_id`, user parameters, partial results).
 - **Why**: Shared between steps so each plugin can read prior results and produce new ones.

@@ -16,7 +16,7 @@ flowchart TD
 
     %% Task Creation
     Orchestrator --> |Create Task| TaskMgr[TaskManager]
-    TaskMgr --> |Create Context| Context[PraxisContext]
+    TaskMgr --> |Create Context| Context[PipelineContext]
 
     %% Core Components
     subgraph Core[Core Services]

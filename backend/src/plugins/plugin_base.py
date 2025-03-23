@@ -1,6 +1,6 @@
 from abc import ABC, abstractmethod
 from typing import List, Dict, Any, Optional, Set, TYPE_CHECKING
-from src.core.context import PraxisContext
+from src.core.context import PipelineContext
 from src.core.artifact_manager import ArtifactManager
 import logging
 import asyncio
@@ -123,7 +123,7 @@ class PluginBase(ABC):
             
             cls._providers.clear()
 
-    async def get_provider(self, context: PraxisContext) -> 'ChatProvider':
+    async def get_provider(self, context: PipelineContext) -> 'ChatProvider':
         """Get the AI provider from context or provider manager.
         
         Args:
@@ -157,7 +157,7 @@ class PluginBase(ABC):
                 
         raise ValueError("No AI provider configured in context or available from provider manager")
 
-    async def chat(self, context: PraxisContext, messages: List[Dict], **params) -> Dict:
+    async def chat(self, context: PipelineContext, messages: List[Dict], **params) -> Dict:
         """Execute a chat completion using the context's provider.
         
         Args:
@@ -198,7 +198,7 @@ class PluginBase(ABC):
         return self._config.get(key, default)
 
     @abstractmethod
-    async def run(self, context: PraxisContext) -> None:
+    async def run(self, context: PipelineContext) -> None:
         """Execute the plugin's main functionality.
         
         Args:
@@ -206,7 +206,7 @@ class PluginBase(ABC):
         """
         pass
 
-    def validate_requirements(self, context: PraxisContext) -> None:
+    def validate_requirements(self, context: PipelineContext) -> None:
         """Validate that all required inputs are present in the context."""
         missing = [req for req in self.requirements if req not in context]
         if missing:

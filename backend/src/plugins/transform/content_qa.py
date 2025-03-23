@@ -4,7 +4,7 @@ import json
 import logging
 import asyncio
 from src.plugins.plugin_base import PluginBase
-from src.core.context import PraxisContext
+from src.core.context import PipelineContext
 import time
 
 logger = logging.getLogger(__name__)
@@ -135,7 +135,7 @@ class ContentQAPlugin(PluginBase):
             mock_mode=config.get("mock_mode", False)
         )
 
-    async def run(self, context: PraxisContext) -> None:
+    async def run(self, context: PipelineContext) -> None:
         """Run the plugin to generate Q&A pairs from content."""
         self.validate_requirements(context)
         
@@ -171,7 +171,7 @@ class ContentQAPlugin(PluginBase):
             logger.error(f"Q&A generation failed: {str(e)}")
             raise
             
-    async def save_artifacts(self, context: PraxisContext, result: QAResult) -> None:
+    async def save_artifacts(self, context: PipelineContext, result: QAResult) -> None:
         """Save Q&A generation artifacts."""
         # Save Q&A pairs as JSON
         qa_data = {
@@ -204,7 +204,7 @@ class ContentQAPlugin(PluginBase):
         )
 
     # Pure functions for QA generation
-    async def generate_qa_for_text(self, context: PraxisContext, text: str, title: Optional[str] = None) -> List[Question]:
+    async def generate_qa_for_text(self, context: PipelineContext, text: str, title: Optional[str] = None) -> List[Question]:
         """Generate Q&A pairs for a text segment."""
         if not text:
             return []
@@ -327,7 +327,7 @@ class ContentQAPlugin(PluginBase):
         
         return QAResult(qa_pairs=questions, metadata=metadata)
 
-    async def process_content(self, context: PraxisContext, config: QAConfig, existing_qa: List[Question]) -> QAResult:
+    async def process_content(self, context: PipelineContext, config: QAConfig, existing_qa: List[Question]) -> QAResult:
         """Process content to generate Q&A pairs with parallel processing and partial success handling."""
         all_questions = []
         metadata = {

@@ -4,7 +4,7 @@ import tempfile
 import os
 from typing import Optional
 from ..plugin_base import PluginBase
-from src.core.context import PraxisContext
+from src.core.context import PipelineContext
 
 logger = logging.getLogger(__name__)
 
@@ -21,7 +21,7 @@ class CommitConfirmationPlugin(PluginBase):
         "result": "Result message from the git commit operation"
     }
 
-    async def run(self, context: PraxisContext) -> None:
+    async def run(self, context: PipelineContext) -> None:
         """Run the commit confirmation process."""
         self.validate_requirements(context)
         commit_message = context["commit_message"]

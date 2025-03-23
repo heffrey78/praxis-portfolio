@@ -3,7 +3,7 @@ import os
 import tempfile
 from pathlib import Path
 from src.core.orchestrator import PipelineOrchestrator
-from src.core.context import PraxisContext
+from src.core.context import PipelineContext
 from src.core.dependency_container import DependencyContainer
 from src.plugins.plugin_base import PluginBase
 from src.core.pipeline_definition import PipelineDefinition, StepConfig, ParamDefinition
@@ -163,7 +163,7 @@ async def test_full_analysis_pipeline(dependency_container):
     orchestrator = PipelineOrchestrator(dependency_container)
     
     # Create context with required input
-    context = PraxisContext(
+    context = PipelineContext(
         task_id="test_task",
         artifact_manager=dependency_container.get_artifact_manager()
     )

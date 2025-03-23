@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import asyncio
 
-from .context import PraxisContext
+from .context import PipelineContext
 from .artifact_manager import ArtifactManager
 from .plugin_discovery import PluginDiscovery
 from .providers.base import ServiceRegistry
@@ -17,7 +17,7 @@ class PluginExecutor:
     
     This class leverages existing components:
     - PluginDiscovery for plugin management
-    - PraxisContext for data and artifact handling
+    - PipelineContext for data and artifact handling
     - ArtifactManager for artifact storage
     - ServiceRegistry for AI providers
     
@@ -53,15 +53,15 @@ class PluginExecutor:
             "type_descriptions": plugin_class.TYPE_DESCRIPTIONS
         }
     
-    def _create_context(self, params: Dict[str, Any], artifacts_dir: str) -> PraxisContext:
-        """Create a PraxisContext with the provided parameters."""
+    def _create_context(self, params: Dict[str, Any], artifacts_dir: str) -> PipelineContext:
+        """Create a PipelineContext with the provided parameters."""
         # Create artifacts directory and convert to Path
         artifacts_dir_path = Path(artifacts_dir)
         artifacts_dir_path.mkdir(parents=True, exist_ok=True)
         
         # Initialize context with artifact manager
         artifact_manager = ArtifactManager(artifacts_dir_path)
-        context = PraxisContext(
+        context = PipelineContext(
             task_id="plugin_run",  # Use a fixed task_id for plugin runs
             artifact_manager=artifact_manager
         )

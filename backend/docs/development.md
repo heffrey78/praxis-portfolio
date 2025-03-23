@@ -56,7 +56,7 @@ This section answers five common questions new developers ask when learning a ne
 - **Pipeline Execution**: Once arguments are parsed, the system:
   1. **Loads** the requested pipeline definition from the `PipelineRegistry`.  
   2. **Creates** a new task (`TaskManager`), generating a unique `task_id`.  
-  3. **Initializes** the `PraxisContext` (which includes references to artifacts, parameters, etc.).  
+  3. **Initializes** the `PipelineContext` (which includes references to artifacts, parameters, etc.).  
   4. **Calls** `PipelineOrchestrator.runPipeline()`, which in turn uses the `DAGExecutor` to **execute** each plugin step in dependency order.
 
 This approach ensures a **clear, consistent flow** from CLI input → pipeline definition → task creation → DAG execution → final results.
@@ -73,7 +73,7 @@ This approach ensures a **clear, consistent flow** from CLI input → pipeline d
    - A single pipeline step (with `name`, `plugin`, `depends_on`, etc.).  
    - Declares which plugin it uses and what dependencies must finish first.
 
-3. **PraxisContext**  
+3. **PipelineContext**  
    - A shared dictionary-like object storing pipeline execution data (e.g., `video_path`, `transcript`, etc.).  
    - Also holds references to `task_id` and the `artifact_manager`.
 
@@ -231,7 +231,7 @@ A typical layout follows:
 - **Role**: Common interface (`run(context)`) all plugins implement.  
 - **Why**: Uniform structure for each step, making them swappable.
 
-### PraxisContext
+### PipelineContext
 - **Role**: Shared data container (dict-like).  
 - **Why**: Minimizes global state. Each pipeline run is isolated by a unique context.
 
@@ -314,14 +314,14 @@ steps:
 
 ### Unit Tests
 - **Each Plugin**:  
-  1. Supply a mocked `PraxisContext`  
+  1. Supply a mocked `PipelineContext`  
   2. Call `plugin.run(context)`  
   3. Verify outputs in `context`
 
 ### Integration Tests
 - **Sample Pipeline**:  
   1. YAML/JSON defining steps  
-  2. `PipelineOrchestrator` + new `PraxisContext`  
+  2. `PipelineOrchestrator` + new `PipelineContext`  
   3. `runPipeline` → confirm final artifacts
 
 ### Performance / Concurrency Tests
@@ -437,7 +437,7 @@ def update_context(result: PluginResult) -> Dict[str, Any]:
     }
 
 class ExamplePlugin(PluginBase):
-    async def run(self, context: PraxisContext) -> None:
+    async def run(self, context: PipelineContext) -> None:
         if "input_path" not in context:
             raise ValueError("No input path provided.")
 
@@ -477,7 +477,7 @@ import yt_dlp
 
 # Local imports
 from src.plugins.plugin_base import PluginBase
-from src.core.context import PraxisContext
+from src.core.context import PipelineContext
 
 # Domain types
 @dataclass(frozen=True)
@@ -599,7 +599,7 @@ class MyPlugin(PluginBase):
 
 ### 6. Context Handling
 ```python
-async def run(self, context: PraxisContext) -> None:
+async def run(self, context: PipelineContext) -> None:
     """Run the plugin."""
     self.validate_requirements(context)
     
@@ -625,7 +625,7 @@ async def run(self, context: PraxisContext) -> None:
         raise RuntimeError(f"Failed to process content: {str(e)}")
 ```
 
-- Use `PraxisContext` type hint
+- Use `PipelineContext` type hint
 - Use `context.artifacts_dir` for paths
 - Use `context.update()` and `context.save_artifact()`
 - Validate requirements
@@ -689,7 +689,7 @@ def process_items(
 async def test_my_plugin(artifact_manager):
     # Arrange
     plugin = MyPlugin(config={"mock_mode": True})
-    context = PraxisContext({"input_path": "/test/path"})
+    context = PipelineContext({"input_path": "/test/path"})
     
     # Act
     await plugin.run(context)
@@ -740,7 +740,7 @@ def process_content(config: ProcessConfig) -> ProcessResult:
 ### 12. Async/Await
 ```python
 class MyPlugin(PluginBase):
-    async def run(self, context: PraxisContext) -> None:
+    async def run(self, context: PipelineContext) -> None:
         async with aiohttp.ClientSession() as session:
             result = await process_content(session, config)
             

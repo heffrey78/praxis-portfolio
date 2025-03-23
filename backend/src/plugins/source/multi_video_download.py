@@ -8,7 +8,7 @@ from datetime import datetime
 import asyncio
 
 from src.plugins.plugin_base import PluginBase
-from src.core.context import PraxisContext
+from src.core.context import PipelineContext
 from src.core.artifact_manager import ArtifactManager
 from src.plugins.source.video_download import (
     DownloadConfig,
@@ -156,7 +156,7 @@ class MultiVideoDownloadPlugin(PluginBase):
             supported_formats=config_dict.get("supported_formats", ('mp4', 'mov', 'avi', 'mkv', 'webm'))
         )
 
-    async def run(self, context: PraxisContext) -> None:
+    async def run(self, context: PipelineContext) -> None:
         """Run the plugin to download multiple videos."""
         # Check for required inputs - handle both 'urls' and 'video_urls' for backward compatibility
         if "urls" in context:

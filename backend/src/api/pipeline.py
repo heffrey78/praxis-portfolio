@@ -9,7 +9,7 @@ import os
 from pathlib import Path
 
 from src.core.dependency_container import DependencyContainer
-from src.core.context import PraxisContext
+from src.core.context import PipelineContext
 from src.utils.pipeline_logger import log_pipeline_status, log_artifact_creation
 from src.logger import get_logger
 
@@ -223,7 +223,7 @@ async def _run_pipeline_in_background(task_id: str, options: Dict[str, Any]) -> 
         }
 
         # Create context with task ID and mapped parameters
-        context = PraxisContext(
+        context = PipelineContext(
             task_id=task_id,
             artifact_manager=container.get_artifact_manager()
         )

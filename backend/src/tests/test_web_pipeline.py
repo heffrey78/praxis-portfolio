@@ -2,7 +2,7 @@ import pytest
 import tempfile
 from pathlib import Path
 from src.core.orchestrator import PipelineOrchestrator
-from src.core.context import PraxisContext
+from src.core.context import PipelineContext
 from src.core.dependency_container import DependencyContainer
 from src.plugins.plugin_base import PluginBase
 from src.core.pipeline_definition import PipelineDefinition, StepConfig, ParamDefinition
@@ -134,7 +134,7 @@ async def test_web_scrape_pipeline(dependency_container):
     orchestrator = PipelineOrchestrator(dependency_container)
     
     # Create context with required input
-    context = PraxisContext(
+    context = PipelineContext(
         task_id="test_task",
         artifact_manager=dependency_container.get_artifact_manager()
     )
@@ -204,7 +204,7 @@ async def test_web_scrape_plugin(dependency_container):
     plugin = MockWebScrapePlugin()
     
     # Create context with URL
-    context = PraxisContext(
+    context = PipelineContext(
         task_id="test_task",
         artifact_manager=dependency_container.get_artifact_manager()
     )
@@ -225,7 +225,7 @@ async def test_web_scrape_missing_url(dependency_container):
     plugin = MockWebScrapePlugin()
     
     # Create context without URL
-    context = PraxisContext(
+    context = PipelineContext(
         task_id="test_task",
         artifact_manager=dependency_container.get_artifact_manager()
     )

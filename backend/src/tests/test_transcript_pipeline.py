@@ -3,7 +3,7 @@ import os
 import tempfile
 from pathlib import Path
 from src.core.orchestrator import PipelineOrchestrator
-from src.core.context import PraxisContext
+from src.core.context import PipelineContext
 from src.core.dependency_container import DependencyContainer
 from src.plugins.plugin_base import PluginBase
 from src.core.pipeline_definition import PipelineDefinition, StepConfig, ParamDefinition
@@ -142,7 +142,7 @@ async def test_transcript_analysis_pipeline(dependency_container):
     orchestrator = PipelineOrchestrator(dependency_container)
     
     # Create context with required input
-    context = PraxisContext(
+    context = PipelineContext(
         task_id="test_task",
         artifact_manager=dependency_container.get_artifact_manager()
     )
@@ -212,7 +212,7 @@ async def test_transcript_analysis_pipeline(dependency_container):
     artifacts_dir = Path(context.artifacts_dir)
     assert (artifacts_dir / "text" / "transcript.txt").exists()
 
-def verify_context_types(plugin: PluginBase, context: PraxisContext) -> None:
+def verify_context_types(plugin: PluginBase, context: PipelineContext) -> None:
     """Verify that all context values match expected types for the plugin."""
     # Get plugin's type hints from docstring or annotations
     for key in plugin.outputs:
@@ -232,7 +232,7 @@ async def test_load_transcript_context_types():
     with tempfile.TemporaryDirectory() as temp_dir:
         container = DependencyContainer({"artifacts_dir": temp_dir})
         artifact_manager = container.get_artifact_manager()
-        context = PraxisContext(
+        context = PipelineContext(
             task_id="test_task",
             artifact_manager=artifact_manager
         )
@@ -298,7 +298,7 @@ async def test_pipeline_context_types():
         
         # Run pipeline
         orchestrator = PipelineOrchestrator(container)
-        context = PraxisContext(
+        context = PipelineContext(
             task_id="test_task",
             artifact_manager=container.get_artifact_manager()
         )

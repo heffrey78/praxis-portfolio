@@ -4,7 +4,7 @@ import subprocess
 from typing import Optional
 import logging
 from ..plugin_base import PluginBase
-from src.core.context import PraxisContext
+from src.core.context import PipelineContext
 
 logger = logging.getLogger(__name__)
 
@@ -33,7 +33,7 @@ class NanoEditorPlugin(PluginBase):
 {diff_summary}
 """
 
-    async def run(self, context: PraxisContext) -> None:
+    async def run(self, context: PipelineContext) -> None:
         """Run the nano editor plugin."""
         self.validate_requirements(context)
         commit_message = context["commit_message"]

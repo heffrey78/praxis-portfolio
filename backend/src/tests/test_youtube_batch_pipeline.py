@@ -2,7 +2,7 @@ import pytest
 from pathlib import Path
 import json
 from unittest.mock import Mock, patch
-from src.core.context import PraxisContext
+from src.core.context import PipelineContext
 from src.core.dependency_container import DependencyContainer
 from src.core.orchestrator import PipelineOrchestrator
 from src.core.dag_executor import DAGExecutionError
@@ -46,7 +46,7 @@ def mock_openai_response():
 # async def test_youtube_batch_pipeline_single_video(container, mock_whisper_result, mock_openai_response):
 #     """Test the pipeline with a single video URL."""
 #     # Create context with single video URL
-#     context = PraxisContext(
+#     context = PipelineContext(
 #         task_id="test_task",
 #         artifact_manager=container.get_artifact_manager()
 #     )
@@ -118,7 +118,7 @@ def mock_openai_response():
 # async def test_youtube_batch_pipeline_multiple_videos(container, mock_whisper_result, mock_openai_response):
 #     """Test the pipeline with multiple video URLs."""
 #     # Create context with multiple video URLs
-#     context = PraxisContext(
+#     context = PipelineContext(
 #         task_id="test_task",
 #         artifact_manager=container.get_artifact_manager()
 #     )
@@ -204,7 +204,7 @@ def mock_openai_response():
 @pytest.mark.asyncio
 async def test_youtube_batch_pipeline_error_handling(container):
     """Test pipeline error handling with invalid input."""
-    context = PraxisContext(
+    context = PipelineContext(
         task_id="test_task",
         artifact_manager=container.get_artifact_manager()
     )
@@ -220,7 +220,7 @@ async def test_youtube_batch_pipeline_error_handling(container):
 @pytest.mark.asyncio
 async def test_youtube_batch_pipeline_partial_failure(container, mock_whisper_result):
     """Test pipeline continues on non-critical step failures."""
-    context = PraxisContext(
+    context = PipelineContext(
         task_id="test_task",
         artifact_manager=container.get_artifact_manager()
     )

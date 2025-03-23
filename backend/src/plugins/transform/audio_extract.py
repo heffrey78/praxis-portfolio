@@ -5,7 +5,7 @@ import json
 import logging
 import yt_dlp
 from src.plugins.plugin_base import PluginBase
-from src.core.context import PraxisContext
+from src.core.context import PipelineContext
 from pathlib import Path
 import asyncio
 import time
@@ -144,7 +144,7 @@ class AudioExtractPlugin(PluginBase):
         super().__init__(artifact_manager, config, provider_manager)
         self.cfg = AudioExtractPluginConfig.from_dict(config)
 
-    async def run(self, context: PraxisContext) -> None:
+    async def run(self, context: PipelineContext) -> None:
         """Run the audio extract plugin."""
         self.validate_requirements(context)
 
@@ -197,7 +197,7 @@ class AudioExtractPlugin(PluginBase):
             metadata=metadata
         )
 
-    async def extract_audio(self, context: PraxisContext, config: ExtractConfig) -> ExtractResult:
+    async def extract_audio(self, context: PipelineContext, config: ExtractConfig) -> ExtractResult:
         """Extract audio from video file."""
         try:
             # Generate output path

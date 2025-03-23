@@ -6,13 +6,13 @@ classDiagram
     
     %% Core Orchestrator & Execution
     class PipelineOrchestrator {
-        +runPipeline(context: PraxisContext, pipeline_def: PipelineDefinition) : void
+        +runPipeline(context: PipelineContext, pipeline_def: PipelineDefinition) : void
         -_load_pipeline_definitions(): void
         -validate_params(def: PipelineDefinition) : void
     }
 
     class DAGExecutor {
-        +executeDAG(context: PraxisContext, steps: List~StepConfig~) : void
+        +executeDAG(context: PipelineContext, steps: List~StepConfig~) : void
         -_report_progress(step_name: str, status: StepStatus, error: Optional~Exception~) : void
     }
 
@@ -40,7 +40,7 @@ classDiagram
 
     %% Plugins & Registry
     class PluginBase {
-        +async run(context: PraxisContext): void
+        +async run(context: PipelineContext): void
         +requirements: List~str~
         +outputs: List~str~
     }
@@ -78,7 +78,7 @@ classDiagram
     }
 
     %% Context & OpenAI
-    class PraxisContext {
+    class PipelineContext {
         +task_id: str
         +artifact_manager: ArtifactManager
         +__getitem__(key: str): Any
@@ -95,23 +95,23 @@ classDiagram
 
     %% Example Plugins
     class VideoDownloadPlugin {
-        +async run(context: PraxisContext): void
+        +async run(context: PipelineContext): void
     }
 
     class AudioExtractPlugin {
-        +async run(context: PraxisContext): void
+        +async run(context: PipelineContext): void
     }
 
     class AudioTranscribePlugin {
-        +async run(context: PraxisContext): void
+        +async run(context: PipelineContext): void
     }
 
     class ContentSummarizePlugin {
-        +async run(context: PraxisContext): void
+        +async run(context: PipelineContext): void
     }
 
     class ContentQAPlugin {
-        +async run(context: PraxisContext): void
+        +async run(context: PipelineContext): void
     }
 
     %% Relationships
@@ -141,10 +141,10 @@ classDiagram
     PluginBase <|-- ContentSummarizePlugin
     PluginBase <|-- ContentQAPlugin
 
-    %% PraxisContext & Artifacts
-    PraxisContext --> ArtifactManager : "calls to save/read"
+    %% PipelineContext & Artifacts
+    PipelineContext --> ArtifactManager : "calls to save/read"
     TaskManager --> ArtifactManager : "writes to"
-    PluginBase ..> PraxisContext : "reads/writes data"
+    PluginBase ..> PipelineContext : "reads/writes data"
 
     %% LLM Integration
     AudioTranscribePlugin --> OpenAIClient : "uses for transcription"

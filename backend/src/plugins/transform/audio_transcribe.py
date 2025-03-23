@@ -4,7 +4,7 @@ import os
 import json
 import whisper
 from src.plugins.plugin_base import PluginBase
-from src.core.context import PraxisContext
+from src.core.context import PipelineContext
 import logging
 import time
 from pathlib import Path
@@ -206,7 +206,7 @@ class AudioTranscribePlugin(PluginBase):
                 raise RuntimeError(f"Failed to initialize Whisper model: {str(e)}")
         return self._whisper_model
 
-    async def run(self, context: PraxisContext) -> None:
+    async def run(self, context: PipelineContext) -> None:
         """Run the audio transcribe plugin."""
         self.validate_requirements(context)
 
@@ -274,7 +274,7 @@ class AudioTranscribePlugin(PluginBase):
             metadata=metadata
         )
 
-    async def process_audio(self, context: PraxisContext, config: TranscribeConfig) -> TranscribeResult:
+    async def process_audio(self, context: PipelineContext, config: TranscribeConfig) -> TranscribeResult:
         """Process audio file using Whisper."""
         try:
             # Load model

@@ -2,7 +2,7 @@ import strawberry
 from typing import Optional, List, Dict, Any, Union
 from strawberry.types import Info
 from src.core.dependency_container import DependencyContainer
-from src.core.context import PraxisContext
+from src.core.context import PipelineContext
 import asyncio
 import json
 from pathlib import Path
@@ -192,7 +192,7 @@ async def _run_pipeline_in_background(task_id: str, options: dict, container: De
         }
 
         # Create context with task ID and mapped parameters
-        context = PraxisContext(
+        context = PipelineContext(
             task_id=task_id,
             artifact_manager=container.get_artifact_manager()
         )

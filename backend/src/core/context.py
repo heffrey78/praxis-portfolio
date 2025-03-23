@@ -8,7 +8,7 @@ from src.core.artifacts import ArtifactCommand
 if TYPE_CHECKING:
     from src.core.providers import ChatProvider
 
-class PraxisContext:
+class PipelineContext:
     """Context object for sharing data between pipeline steps.
     
     The context provides access to:
@@ -56,10 +56,10 @@ class PraxisContext:
         with self._lock:
             self._data.update(other)
 
-    def copy(self) -> 'PraxisContext':
+    def copy(self) -> 'PipelineContext':
         """Create a deep copy of the context."""
         with self._lock:
-            new_context = PraxisContext(self.task_id, self.artifact_manager)
+            new_context = PipelineContext(self.task_id, self.artifact_manager)
             new_context._data = deepcopy(self._data)
             new_context._provider = self._provider
             new_context._model = self._model

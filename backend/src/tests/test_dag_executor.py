@@ -1,6 +1,6 @@
 from typing import Dict, Any
 import pytest
-from src.core.context import PraxisContext
+from src.core.context import PipelineContext
 from src.core.dag_executor import DAGExecutor
 from src.plugins.source.video_download import VideoDownloadPlugin
 from src.plugins.transform.audio_extract import AudioExtractPlugin
@@ -27,7 +27,7 @@ async def test_dag_executor_single_step():
             
     registry.register_plugin("test", TestPlugin)
     
-    context = PraxisContext(task_id="test_task", artifact_manager=container.get_artifact_manager())
+    context = PipelineContext(task_id="test_task", artifact_manager=container.get_artifact_manager())
     executor = DAGExecutor(container)
     
     steps = [
@@ -54,7 +54,7 @@ async def test_dag_executor_multi_step():
     registry.register_plugin("step1", Step1Plugin)
     registry.register_plugin("step2", Step2Plugin)
     
-    context = PraxisContext(task_id="test_task", artifact_manager=container.get_artifact_manager())
+    context = PipelineContext(task_id="test_task", artifact_manager=container.get_artifact_manager())
     executor = DAGExecutor(container)
     
     steps = [
@@ -77,7 +77,7 @@ async def test_dag_executor_cycle_detection():
             
     registry.register_plugin("test", TestPlugin)
     
-    context = PraxisContext(task_id="test_task", artifact_manager=container.get_artifact_manager())
+    context = PipelineContext(task_id="test_task", artifact_manager=container.get_artifact_manager())
     executor = DAGExecutor(container)
     
     steps = [
@@ -99,7 +99,7 @@ async def test_dag_executor_parallel_steps():
             
     registry.register_plugin("test", TestPlugin)
     
-    context = PraxisContext(task_id="test_task", artifact_manager=container.get_artifact_manager())
+    context = PipelineContext(task_id="test_task", artifact_manager=container.get_artifact_manager())
     executor = DAGExecutor(container)
     
     steps = [

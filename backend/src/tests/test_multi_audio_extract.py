@@ -2,7 +2,7 @@ import pytest
 from pathlib import Path
 import json
 from unittest.mock import patch, AsyncMock
-from src.core.context import PraxisContext
+from src.core.context import PipelineContext
 from src.core.artifact_manager import ArtifactManager
 from src.plugins.transform.multi_audio_extract import MultiAudioExtractPlugin, MultiExtractResult
 
@@ -14,7 +14,7 @@ def artifact_manager(tmp_path):
 @pytest.fixture
 def context(artifact_manager):
     """Create a test context with video paths."""
-    context = PraxisContext("test_task", artifact_manager=artifact_manager)
+    context = PipelineContext("test_task", artifact_manager=artifact_manager)
     
     # Create mock video files
     video_paths = []
@@ -100,7 +100,7 @@ async def test_multi_audio_extract_multiple_videos(artifact_manager, context, mo
 @pytest.mark.asyncio
 async def test_multi_audio_extract_missing_videos(artifact_manager):
     """Test handling missing video_paths in context."""
-    context = PraxisContext("test_task", artifact_manager=artifact_manager)
+    context = PipelineContext("test_task", artifact_manager=artifact_manager)
     plugin = MultiAudioExtractPlugin(
         artifact_manager=artifact_manager,
         config={"mock_mode": True}

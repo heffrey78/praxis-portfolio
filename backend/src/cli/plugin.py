@@ -10,7 +10,7 @@ from rich.text import Text
 import asyncio
 
 from src.core.plugin_executor import PluginExecutor
-from src.core.context import PraxisContext
+from src.core.context import PipelineContext
 from src.core.logging import setup_logging
 
 app = typer.Typer(

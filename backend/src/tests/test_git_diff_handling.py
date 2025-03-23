@@ -1,5 +1,5 @@
 import pytest
-from src.core.context import PraxisContext
+from src.core.context import PipelineContext
 from src.plugins.source.git_diff_handling import GitDiffHandlingPlugin
 from unittest.mock import patch
 
@@ -14,7 +14,7 @@ async def test_git_diff_handling(container):
         plugin = GitDiffHandlingPlugin()
 
         # Create context with container's artifact manager
-        context = PraxisContext(
+        context = PipelineContext(
             task_id="test_task",
             artifact_manager=container.get_artifact_manager()
         )

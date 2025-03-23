@@ -1,5 +1,5 @@
 from typing import Any, Dict, Optional
-from src.core.context import PraxisContext
+from src.core.context import PipelineContext
 from src.plugins.plugin_base import PluginBase
 import logging
 
@@ -16,7 +16,7 @@ class TogglePluginMixin(PluginBase):
     TOGGLE_NAME: str  # The name of the toggle that controls this plugin
     logger = logging.getLogger(__name__)
     
-    def get_toggle_state(self, context: PraxisContext) -> bool:
+    def get_toggle_state(self, context: PipelineContext) -> bool:
         """Get the state of this plugin's toggle from the context.
         
         Args:
@@ -31,7 +31,7 @@ class TogglePluginMixin(PluginBase):
             )
         return context.get(self.TOGGLE_NAME, True)  # Default to enabled
     
-    async def run(self, context: PraxisContext) -> None:
+    async def run(self, context: PipelineContext) -> None:
         """Run the plugin, respecting the toggle state.
         
         If the plugin is toggled off, sets the disabled value in the context.
@@ -51,7 +51,7 @@ class TogglePluginMixin(PluginBase):
             
         await self._run_enabled(context)
     
-    async def _run_enabled(self, context: PraxisContext) -> None:
+    async def _run_enabled(self, context: PipelineContext) -> None:
         """Implement the plugin's actual functionality when enabled.
         
         Args:

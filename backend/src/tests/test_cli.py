@@ -3,7 +3,7 @@ import pytest
 from typer.testing import CliRunner
 from src.cli.pipeline import app as pipeline_app
 from src.cli.dynamic import app as dynamic_app
-from src.core.context import PraxisContext
+from src.core.context import PipelineContext
 from src.core.dependency_container import DependencyContainer
 from src.core.pipeline_definition import PipelineDefinition, ParamDefinition, StepConfig
 from src.core.dag_executor import StepProgress, DAGExecutionError

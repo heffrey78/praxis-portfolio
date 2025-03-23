@@ -6,7 +6,7 @@ load_dotenv()
 
 
 class Settings:
-    APP_NAME: str = os.getenv("APP_NAME", "Praxis API")
+    APP_NAME: str = os.getenv("APP_NAME", "API")
     DEBUG: bool = os.getenv("DEBUG", "False").lower() == "true"
     VERSION: str = os.getenv("VERSION", "0.1.0")
     LOG_LEVEL: str = (

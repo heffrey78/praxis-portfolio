@@ -10,7 +10,7 @@ from datetime import datetime
 from xml.etree import ElementTree
 
 from src.plugins.plugin_base import PluginBase
-from src.core.context import PraxisContext
+from src.core.context import PipelineContext
 from src.core.artifact_manager import ArtifactManager
 
 logger = logging.getLogger(__name__)
@@ -210,7 +210,7 @@ class MultiFeedReaderPlugin(PluginBase):
         super().__init__(artifact_manager, config, provider_manager)
         self.cfg = MultiFeedReaderPluginConfig.from_dict(config)
 
-    async def process_feeds(self, context: PraxisContext, config: MultiFeedConfig) -> List[FeedItem]:
+    async def process_feeds(self, context: PipelineContext, config: MultiFeedConfig) -> List[FeedItem]:
         """Process multiple RSS/Atom feeds."""
         items_by_feed: Dict[str, List[FeedItem]] = {}
         errors = []
@@ -231,7 +231,7 @@ class MultiFeedReaderPlugin(PluginBase):
             
         return all_items
 
-    async def run(self, context: PraxisContext) -> None:
+    async def run(self, context: PipelineContext) -> None:
         """Run the plugin to process multiple RSS feeds."""
         self.validate_requirements(context)
         
@@ -284,7 +284,7 @@ class MultiFeedReaderPlugin(PluginBase):
             logger.error(f"Failed to process feeds: {str(e)}", exc_info=True)
             raise RuntimeError(f"Failed to process feeds: {str(e)}")
 
-    async def process_feed(self, context: PraxisContext, feed_url: str) -> List[FeedItem]:
+    async def process_feed(self, context: PipelineContext, feed_url: str) -> List[FeedItem]:
         """Process a single RSS/Atom feed."""
         try:
             async with aiohttp.ClientSession() as session:

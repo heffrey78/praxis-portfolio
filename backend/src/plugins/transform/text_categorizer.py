@@ -3,7 +3,7 @@ from dataclasses import dataclass, field
 import json
 import logging
 from src.plugins.plugin_base import PluginBase
-from src.core.context import PraxisContext
+from src.core.context import PipelineContext
 from src.core.artifact_manager import ArtifactManager
 
 logger = logging.getLogger(__name__)
@@ -182,7 +182,7 @@ Ensure you only use the valid categories listed above and return proper numerica
             self.logger.error(f"Error parsing categorization response: {e}")
             return [], {}
 
-    async def run(self, context: PraxisContext) -> None:
+    async def run(self, context: PipelineContext) -> None:
         """Run the text categorization plugin."""
         self.validate_requirements(context)
         
@@ -230,7 +230,7 @@ Ensure you only use the valid categories listed above and return proper numerica
             logger.error(f"Failed to process text: {str(e)}")
             raise
 
-    async def process_text(self, context: PraxisContext, text: str) -> tuple[List[str], Dict[str, Any]]:
+    async def process_text(self, context: PipelineContext, text: str) -> tuple[List[str], Dict[str, Any]]:
         """Process text to extract categories."""
         try:
             # Build prompt for categorization

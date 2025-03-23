@@ -20,7 +20,7 @@ import pytz
 from src.core.providers import ServiceRegistry, ChatProvider
 
 from src.core.dependency_container import DependencyContainer
-from src.core.context import PraxisContext
+from src.core.context import PipelineContext
 from src.core.pipeline_definition import PipelineDefinition
 from src.core.dag_executor import StepProgress
 from src.core.logging import setup_logging
@@ -217,7 +217,7 @@ class PipelineExecutor:
         
         # Create context with task ID, artifact manager, and provider
         logger.debug("Creating context")
-        context = PraxisContext(task_id=task_id, artifact_manager=artifact_manager)
+        context = PipelineContext(task_id=task_id, artifact_manager=artifact_manager)
         context.update(params)
         
         # Add provider to context if available
@@ -709,7 +709,7 @@ async def execute_pipeline(pipeline_id: str, params: Dict[str, Any], quiet: bool
 
         # Create task and context
         task_id = task_manager.create_task(pipeline.id, params)
-        context = PraxisContext(task_id, container.get_artifact_manager())
+        context = PipelineContext(task_id, container.get_artifact_manager())
         context.update(params)
 
         if not quiet:

@@ -2,7 +2,7 @@ from typing import Dict, Any, Optional
 from dataclasses import dataclass
 import os
 from src.plugins.plugin_base import PluginBase
-from src.core.context import PraxisContext
+from src.core.context import PipelineContext
 import logging
 
 from src.core.artifact_manager import ArtifactManager
@@ -84,7 +84,7 @@ class LoadTranscriptPlugin(PluginBase):
             mock_mode=self._config.get("mock_mode", False)
         )
 
-    async def run(self, context: PraxisContext) -> None:
+    async def run(self, context: PipelineContext) -> None:
         self.validate_requirements(context)
 
         config = LoadConfig(

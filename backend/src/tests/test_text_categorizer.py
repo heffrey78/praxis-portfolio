@@ -1,7 +1,7 @@
 import pytest
 from unittest.mock import Mock, patch, AsyncMock
 from src.plugins.transform.text_categorizer import TextCategorizerPlugin
-from src.core.context import PraxisContext
+from src.core.context import PipelineContext
 
 @pytest.fixture
 def mock_provider():
@@ -17,7 +17,7 @@ def mock_artifact_manager():
 
 @pytest.fixture
 def context(mock_provider, mock_artifact_manager):
-    context = PraxisContext(task_id="test_task", artifact_manager=mock_artifact_manager)
+    context = PipelineContext(task_id="test_task", artifact_manager=mock_artifact_manager)
     context.set_provider(mock_provider)
     return context
 

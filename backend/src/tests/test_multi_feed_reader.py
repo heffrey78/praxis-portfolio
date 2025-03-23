@@ -3,7 +3,7 @@ from pathlib import Path
 import json
 import aiohttp
 from unittest.mock import Mock, patch, AsyncMock
-from src.core.context import PraxisContext
+from src.core.context import PipelineContext
 from src.core.artifact_manager import ArtifactManager
 from src.plugins.source.multi_feed_reader import MultiFeedReaderPlugin, FeedItem, RSSFeedResult
 
@@ -15,7 +15,7 @@ def artifact_manager(tmp_path):
 @pytest.fixture
 def context(artifact_manager):
     """Create a test context with feed URLs."""
-    context = PraxisContext("test_task", artifact_manager=artifact_manager)
+    context = PipelineContext("test_task", artifact_manager=artifact_manager)
     context["feed_urls"] = [
         "https://example.com/feed1.xml",
         "https://example.com/feed2.xml"
@@ -89,7 +89,7 @@ async def test_multi_feed_reader_multiple_feeds(artifact_manager, context):
 @pytest.mark.asyncio
 async def test_multi_feed_reader_missing_urls(artifact_manager):
     """Test handling missing feed_urls in context."""
-    context = PraxisContext("test_task", artifact_manager=artifact_manager)
+    context = PipelineContext("test_task", artifact_manager=artifact_manager)
     plugin = MultiFeedReaderPlugin(
         artifact_manager=artifact_manager,
         config={"mock_mode": True}

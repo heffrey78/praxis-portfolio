@@ -2,7 +2,7 @@ import pytest
 import tempfile
 from unittest.mock import AsyncMock, patch
 from src.core.dependency_container import DependencyContainer
-from src.core.context import PraxisContext
+from src.core.context import PipelineContext
 from src.core.pipeline_definition import PipelineDefinition, StepConfig, ParamDefinition
 from src.core.orchestrator import PipelineOrchestrator
 from src.plugins.plugin_base import PluginBase
@@ -28,7 +28,7 @@ class MockContentQAPlugin(TogglePluginMixin):
         "qa_pairs": "Generated question-answer pairs"
     }
 
-    async def _run_enabled(self, context: PraxisContext) -> None:
+    async def _run_enabled(self, context: PipelineContext) -> None:
         """Run the plugin when enabled."""
         context["qa_pairs"] = [
             {"question": "Test Q1?", "answer": "Test A1"},
@@ -51,7 +51,7 @@ class MockSummaryPlugin(TogglePluginMixin):
         "summary": "Generated summary"
     }
 
-    async def _run_enabled(self, context: PraxisContext) -> None:
+    async def _run_enabled(self, context: PipelineContext) -> None:
         """Run the plugin when enabled."""
         context["summary"] = "This is a test summary"
     
@@ -109,7 +109,7 @@ async def test_plugin_toggles(dependency_container):
     orchestrator = PipelineOrchestrator(dependency_container)
     
     # Test Case 1: All features enabled (default)
-    context1 = PraxisContext(
+    context1 = PipelineContext(
         task_id="test_task_1",
         artifact_manager=dependency_container.get_artifact_manager()
     )
@@ -128,7 +128,7 @@ async def test_plugin_toggles(dependency_container):
     assert len(context1["qa_pairs"]) == 2
     
     # Test Case 2: QA disabled
-    context2 = PraxisContext(
+    context2 = PipelineContext(
         task_id="test_task_2",
         artifact_manager=dependency_container.get_artifact_manager()
     )
@@ -144,7 +144,7 @@ async def test_plugin_toggles(dependency_container):
     assert len(context2["qa_pairs"]) == 0  # Empty list when disabled
     
     # Test Case 3: Summary disabled
-    context3 = PraxisContext(
+    context3 = PipelineContext(
         task_id="test_task_3",
         artifact_manager=dependency_container.get_artifact_manager()
     )
@@ -160,7 +160,7 @@ async def test_plugin_toggles(dependency_container):
     assert len(context3["qa_pairs"]) == 2
     
     # Test Case 4: Both disabled
-    context4 = PraxisContext(
+    context4 = PipelineContext(
         task_id="test_task_4",
         artifact_manager=dependency_container.get_artifact_manager()
     )
@@ -215,7 +215,7 @@ async def test_plugin_toggle_validation(dependency_container):
     orchestrator = PipelineOrchestrator(dependency_container)
     
     # Test invalid toggle value
-    context = PraxisContext(
+    context = PipelineContext(
         task_id="validation_test",
         artifact_manager=dependency_container.get_artifact_manager()
     )
@@ -248,7 +248,7 @@ async def test_missing_toggle_name():
             return None
     
     plugin = InvalidPlugin()
-    context = PraxisContext(task_id="test", artifact_manager=None)
+    context = PipelineContext(task_id="test", artifact_manager=None)
     
     with pytest.raises(NotImplementedError, match="must define TOGGLE_NAME"):
         plugin.get_toggle_state(context) 

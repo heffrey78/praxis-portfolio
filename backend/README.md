@@ -243,7 +243,7 @@ backend/
    from ..plugin_base import PluginBase
    
    class MyPlugin(PluginBase):
-       async def run(self, context: PraxisContext) -> None:
+       async def run(self, context: PipelineContext) -> None:
            # Implementation
    ```
 

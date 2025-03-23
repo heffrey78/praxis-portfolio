@@ -114,7 +114,7 @@ Plugins are discovered and loaded automatically:
 
 Each plugin:
 - Inherits from `PluginBase`
-- Implements `async run(context: PraxisContext)`
+- Implements `async run(context: PipelineContext)`
 - Can access task artifacts through context
 - Reports progress and handles errors
 
@@ -241,7 +241,7 @@ Planned improvements:
    - Each step is a plugin that has `run(context)` and states its `depends_on`.
    - Once a step's dependencies are done, that step is free to run (in parallel if concurrency is available).
 4. **Update Shared Context**:
-   - Steps read and write from a shared `PraxisContext` or dictionary (files, transcripts, intermediate artifacts).
+   - Steps read and write from a shared `PipelineContext` or dictionary (files, transcripts, intermediate artifacts).
 5. **Final Step** (optional aggregator) merges results or signals completion.
 
 ### 4.2. UML System Architecture Diagram (Mermaid)
@@ -304,12 +304,12 @@ classDiagram
     }
 
     class PluginBase {
-        +async run(context: PraxisContext): void
+        +async run(context: PipelineContext): void
         +requirements: List~str~
         +outputs: List~str~
     }
 
-    class PraxisContext {
+    class PipelineContext {
         +task_id: str
         +artifact_manager: ArtifactManager
         +save_artifact(name: str, content: Any): void
@@ -317,7 +317,7 @@ classDiagram
     }
 
     class DAGExecutor {
-        +executeDAG(context: PraxisContext, steps: List~StepConfig~, progress_callback: Callable): void
+        +executeDAG(context: PipelineContext, steps: List~StepConfig~, progress_callback: Callable): void
         -_report_progress(step: str, status: StepStatus, error: Optional[str]): void
     }
 
@@ -342,8 +342,8 @@ classDiagram
     PipelineDefinition --> StepConfig : contains
     DAGExecutor --> StepRegistry : gets plugins
     DAGExecutor --> PluginBase : executes
-    PluginBase ..> PraxisContext : reads/writes
-    PraxisContext --> ArtifactManager : uses
+    PluginBase ..> PipelineContext : reads/writes
+    PipelineContext --> ArtifactManager : uses
     TaskManager --> ArtifactManager : uses
 ```
 
@@ -356,7 +356,7 @@ classDiagram
 2. **Task & Artifact Management**
    - Added `TaskManager` for task lifecycle management
    - Added `ArtifactManager` for consistent artifact handling
-   - Modified `PraxisContext` to work with task-specific paths
+   - Modified `PipelineContext` to work with task-specific paths
 
 3. **Pipeline Configuration**
    - Added `ParamDefinition` for parameter validation

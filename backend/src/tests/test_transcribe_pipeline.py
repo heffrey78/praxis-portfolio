@@ -5,7 +5,7 @@ from src.core.dependency_container import DependencyContainer
 from src.plugins.plugin_base import PluginBase
 from src.core.pipeline_definition import PipelineDefinition, StepConfig, ParamDefinition
 from src.core.orchestrator import PipelineOrchestrator
-from src.core.context import PraxisContext
+from src.core.context import PipelineContext
 
 class MockVideoDownloadPlugin(PluginBase):
     INPUT_TYPES = {"video_url"}
@@ -82,7 +82,7 @@ async def test_transcribe_pipeline(dependency_container):
     orchestrator = PipelineOrchestrator(dependency_container)
     
     # Create context with required input
-    context = PraxisContext(
+    context = PipelineContext(
         task_id="test_task",
         artifact_manager=dependency_container.get_artifact_manager()
     )
@@ -137,7 +137,7 @@ async def test_transcribe_plugin(dependency_container):
     plugin = MockAudioTranscribePlugin()
     
     # Create context with audio path
-    context = PraxisContext(
+    context = PipelineContext(
         task_id="test_task",
         artifact_manager=dependency_container.get_artifact_manager()
     )
@@ -158,7 +158,7 @@ async def test_transcribe_missing_audio(dependency_container):
     plugin = MockAudioTranscribePlugin()
     
     # Create context without audio path
-    context = PraxisContext(
+    context = PipelineContext(
         task_id="test_task",
         artifact_manager=dependency_container.get_artifact_manager()
     )

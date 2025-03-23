@@ -7,7 +7,7 @@ import tiktoken
 import re
 import time
 from src.plugins.plugin_base import PluginBase
-from src.core.context import PraxisContext
+from src.core.context import PipelineContext
 
 logger = logging.getLogger(__name__)
 
@@ -80,7 +80,7 @@ class ContentOverviewPlugin(PluginBase):
             chunk_size=config.get("chunk_size", 8000)
         )
 
-    async def run(self, context: PraxisContext) -> None:
+    async def run(self, context: PipelineContext) -> None:
         self.validate_requirements(context)
 
         config = OverviewConfig(
@@ -185,7 +185,7 @@ class ContentOverviewPlugin(PluginBase):
         
         return chunks
 
-    async def _generate_overview(self, context: PraxisContext, config: OverviewConfig) -> OverviewResult:
+    async def _generate_overview(self, context: PipelineContext, config: OverviewConfig) -> OverviewResult:
         """Generate complete content overview using map-reduce with partial success handling."""
         try:
             # Split transcript into chunks
@@ -267,7 +267,7 @@ class ContentOverviewPlugin(PluginBase):
             logger.error(f"Overview generation failed: {str(e)}")
             raise
 
-    async def _process_chunk(self, context: PraxisContext, chunk: str) -> Dict[str, Any]:
+    async def _process_chunk(self, context: PipelineContext, chunk: str) -> Dict[str, Any]:
         """Process a single chunk using a faster model."""
         try:
             # Use asyncio.shield to prevent cancellation during API call
@@ -302,7 +302,7 @@ class ContentOverviewPlugin(PluginBase):
             logger.error(f"Failed to process chunk: {str(e)}")
             return {"summary": "", "points": []}
 
-    async def _combine_results(self, context: PraxisContext, chunk_results: List[Dict[str, Any]]) -> OverviewResult:
+    async def _combine_results(self, context: PipelineContext, chunk_results: List[Dict[str, Any]]) -> OverviewResult:
         """Combine chunk results into final overview using a more capable model."""
         # Combine all summaries and points
         all_summaries = "\n\n".join(r["summary"] for r in chunk_results if r["summary"])

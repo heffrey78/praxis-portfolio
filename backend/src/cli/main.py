@@ -6,7 +6,7 @@ from src.cli import plugin
 from src.cli import task_history
 
 app = typer.Typer(
-    help="Praxis - Audio/Video Content Tools",
+    help="Praxis - Tools",
     no_args_is_help=True
 )
 console = Console()

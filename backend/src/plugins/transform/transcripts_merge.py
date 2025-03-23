@@ -5,7 +5,7 @@ import json
 import logging
 from pathlib import Path
 from src.plugins.plugin_base import PluginBase
-from src.core.context import PraxisContext
+from src.core.context import PipelineContext
 from src.core.artifact_manager import ArtifactManager
 
 logger = logging.getLogger(__name__)
@@ -145,7 +145,7 @@ class TranscriptsMergePlugin(PluginBase):
             "transcript_path": str(path)
         }
     
-    async def run(self, context: PraxisContext) -> None:
+    async def run(self, context: PipelineContext) -> None:
         """Run the transcript merge plugin."""
         self.validate_requirements(context)
         

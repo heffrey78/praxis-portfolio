@@ -3,7 +3,7 @@ import os
 import git
 from typing import List, Dict, Optional, Any
 from ..plugin_base import PluginBase
-from src.core.context import PraxisContext
+from src.core.context import PipelineContext
 from src.core.artifact_manager import ArtifactManager
 
 logger = logging.getLogger(__name__)
@@ -34,7 +34,7 @@ class DocumentationUpdaterPlugin(PluginBase):
             provider_manager=provider_manager
         )
 
-    async def run(self, context: PraxisContext) -> None:
+    async def run(self, context: PipelineContext) -> None:
         """Run the documentation update process."""
         self.validate_requirements(context)
 
@@ -60,7 +60,7 @@ class DocumentationUpdaterPlugin(PluginBase):
             logger.error(f"Error updating documentation files: {e}")
             context["documentation_updated"] = False
 
-    async def _update_files(self, context: PraxisContext, git_diff: str, files: List[str]) -> List[str]:
+    async def _update_files(self, context: PipelineContext, git_diff: str, files: List[str]) -> List[str]:
         """Update the specified files using git diff and LLM."""
         updated_files = []
         
@@ -100,7 +100,7 @@ class DocumentationUpdaterPlugin(PluginBase):
 
         return updated_files
 
-    async def _get_updated_content(self, context: PraxisContext, file_path: str, current_content: str, git_diff: str) -> str:
+    async def _get_updated_content(self, context: PipelineContext, file_path: str, current_content: str, git_diff: str) -> str:
         """Get updated content using OpenAI's chat completion."""
         prompt = self.get_config("prompt", "Update this documentation file based on the git changes.")
         

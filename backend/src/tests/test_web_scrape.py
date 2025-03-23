@@ -1,13 +1,13 @@
 import pytest
 import os
-from src.core.context import PraxisContext
+from src.core.context import PipelineContext
 from src.core.dependency_container import DependencyContainer
 from src.plugins.source.web_scrape import WebScrapePlugin
 
 @pytest.mark.asyncio
 async def test_web_scrape_plugin(temp_artifacts_dir):
     container = DependencyContainer({"artifacts_dir": str(temp_artifacts_dir)})
-    context = PraxisContext(
+    context = PipelineContext(
         task_id="test_task",
         artifact_manager=container.get_artifact_manager()
     )
@@ -38,7 +38,7 @@ async def test_web_scrape_plugin(temp_artifacts_dir):
 @pytest.mark.asyncio
 async def test_web_scrape_missing_url(temp_artifacts_dir):
     container = DependencyContainer({"artifacts_dir": str(temp_artifacts_dir)})
-    context = PraxisContext(
+    context = PipelineContext(
         task_id="test_task",
         artifact_manager=container.get_artifact_manager()
     )

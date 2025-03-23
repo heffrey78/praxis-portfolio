@@ -7,7 +7,7 @@ from pathlib import Path
 import asyncio
 import shutil
 from src.plugins.plugin_base import PluginBase
-from src.core.context import PraxisContext
+from src.core.context import PipelineContext
 from src.core.artifact_manager import ArtifactManager
 
 logger = logging.getLogger(__name__)
@@ -164,7 +164,7 @@ class AudioOpenPlugin(PluginBase):
             supported_formats=config_dict.get("supported_formats", ('mp3', 'wav', 'ogg', 'm4a', 'flac'))
         )
         
-    async def run(self, context: PraxisContext) -> None:
+    async def run(self, context: PipelineContext) -> None:
         """Run the audio open plugin."""
         self.validate_requirements(context)
 

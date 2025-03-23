@@ -6,7 +6,7 @@ import logging
 import whisper
 from pathlib import Path
 from src.plugins.plugin_base import PluginBase
-from src.core.context import PraxisContext
+from src.core.context import PipelineContext
 from src.core.artifact_manager import ArtifactManager
 
 logger = logging.getLogger(__name__)
@@ -133,7 +133,7 @@ class MultiAudioTranscribePlugin(PluginBase):
         super().__init__(artifact_manager, config, provider_manager)
         self.cfg = MultiAudioTranscribePluginConfig.from_dict(config)
 
-    async def run(self, context: PraxisContext) -> None:
+    async def run(self, context: PipelineContext) -> None:
         """Run the multi-audio transcription plugin."""
         # Check for required inputs - handle both 'audio_files' and 'audio_paths' for backward compatibility
         if "audio_files" in context:
@@ -205,7 +205,7 @@ class MultiAudioTranscribePlugin(PluginBase):
         
         return MultiTranscribeResult(transcripts=transcripts, metadata=metadata)
 
-    async def process_audio_files(self, context: PraxisContext, config: MultiTranscribeConfig) -> MultiTranscribeResult:
+    async def process_audio_files(self, context: PipelineContext, config: MultiTranscribeConfig) -> MultiTranscribeResult:
         """Process multiple audio files for transcription."""
         transcripts = []
         errors = []

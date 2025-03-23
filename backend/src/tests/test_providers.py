@@ -14,7 +14,7 @@ from src.core.providers import (
     WhisperTranscriptionService,
     OllamaChatProvider
 )
-from src.core.context import PraxisContext
+from src.core.context import PipelineContext
 from src.core.artifact_manager import ArtifactManager
 from src.plugins.plugin_base import PluginBase
 
@@ -40,12 +40,12 @@ def service_registry(config_path):
 @pytest.fixture
 def context(artifact_manager):
     """Create test context."""
-    return PraxisContext("test_task", artifact_manager)
+    return PipelineContext("test_task", artifact_manager)
 
 # Test helper class - not a test class itself
 class HelperPlugin(PluginBase):
     """Helper plugin implementation for testing."""
-    async def run(self, context: PraxisContext) -> None:
+    async def run(self, context: PipelineContext) -> None:
         pass
 
 
@@ -238,7 +238,7 @@ async def test_context_provider_integration(context, service_registry):
             raise
         
         # Test error when no provider set
-        empty_context = PraxisContext("test_task", context.artifact_manager)
+        empty_context = PipelineContext("test_task", context.artifact_manager)
         with pytest.raises(ValueError, match="No AI provider configured"):
             await plugin.get_provider(empty_context)
 

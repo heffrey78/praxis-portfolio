@@ -1,7 +1,7 @@
 import json
 import logging
 from ..plugin_base import PluginBase
-from src.core.context import PraxisContext
+from src.core.context import PipelineContext
 
 logger = logging.getLogger(__name__)
 
@@ -15,7 +15,7 @@ class CommitMessageGenerationPlugin(PluginBase):
         "commit_message": "The generated commit message based on the git diff."
     }
 
-    async def run(self, context: PraxisContext) -> None:
+    async def run(self, context: PipelineContext) -> None:
         self.validate_requirements(context)
         git_diff = context["git_diff"]
 
@@ -73,7 +73,7 @@ class CommitMessageGenerationPlugin(PluginBase):
 
         return chunks
 
-    async def combine_commit_messages(self, commit_messages: list, context: PraxisContext) -> str:
+    async def combine_commit_messages(self, commit_messages: list, context: PipelineContext) -> str:
         # Extract content from each commit message dictionary
         commit_texts = [message['content'] if isinstance(message, dict) else message for message in commit_messages]
 

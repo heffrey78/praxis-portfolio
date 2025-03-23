@@ -4,7 +4,7 @@ import json
 import logging
 import asyncio
 from src.plugins.plugin_base import PluginBase
-from src.core.context import PraxisContext
+from src.core.context import PipelineContext
 import time
 
 logger = logging.getLogger(__name__)
@@ -197,7 +197,7 @@ def update_context(result: ChapterResult) -> Dict[str, Any]:
         ]
     }
 
-async def save_artifacts(context: PraxisContext, result: ChapterResult) -> None:
+async def save_artifacts(context: PipelineContext, result: ChapterResult) -> None:
     """Save chapter detection artifacts."""
     # Save chapters as JSON
     chapters_json = [{
@@ -350,7 +350,7 @@ class ChapterDetectPlugin(PluginBase):
             mock_mode=config.get("mock_mode", False)
         )
 
-    async def run(self, context: PraxisContext) -> None:
+    async def run(self, context: PipelineContext) -> None:
         self.validate_requirements(context)
 
         config = ChapterConfig(
@@ -380,7 +380,7 @@ class ChapterDetectPlugin(PluginBase):
             logger.error(f"Chapter detection failed: {str(e)}")
             raise
 
-    async def _detect_chapters(self, context: PraxisContext, config: ChapterConfig) -> ChapterResult:
+    async def _detect_chapters(self, context: PipelineContext, config: ChapterConfig) -> ChapterResult:
         """Detect chapters in the transcript using OpenAI with partial success handling."""
         metadata = {
             "total_chunks": 0,
@@ -526,7 +526,7 @@ class ChapterDetectPlugin(PluginBase):
         
         return processed
 
-    async def _process_chunk(self, context: PraxisContext, chunk: str, chunk_index: int, total_chunks: int, temperature: float) -> Optional[Dict[str, Any]]:
+    async def _process_chunk(self, context: PipelineContext, chunk: str, chunk_index: int, total_chunks: int, temperature: float) -> Optional[Dict[str, Any]]:
         """Process a single chunk and return a chapter if valid."""
         try:
             # Use asyncio.shield to prevent cancellation during API call

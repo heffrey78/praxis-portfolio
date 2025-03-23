@@ -3,7 +3,7 @@ import logging
 from pathlib import Path
 import fitz  # PyMuPDF
 from src.plugins.plugin_base import PluginBase
-from src.core.context import PraxisContext
+from src.core.context import PipelineContext
 from src.core.artifact_manager import ArtifactManager
 
 logger = logging.getLogger(__name__)
@@ -47,7 +47,7 @@ class PdfToMarkdownPlugin(PluginBase):
         super().__init__(artifact_manager, config, provider_manager)
         self.preserve_tables = self.get_config("preserve_tables", True)
         
-    async def run(self, context: PraxisContext) -> None:
+    async def run(self, context: PipelineContext) -> None:
         self.validate_requirements(context)
         file_path = context["file_path"]
         if not Path(file_path).exists():

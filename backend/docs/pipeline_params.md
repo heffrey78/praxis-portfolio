@@ -89,7 +89,7 @@ ValueError: Invalid parameter types in pipeline 'web_scrape': url (expected stri
 When running a pipeline, provide the parameters in the context:
 
 ```python
-context = PraxisContext()
+context = PipelineContext()
 
 # For YouTube analysis
 context["video_url"] = "https://www.youtube.com/watch?v=..."

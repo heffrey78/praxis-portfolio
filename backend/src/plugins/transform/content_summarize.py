@@ -4,7 +4,7 @@ import json
 import logging
 import asyncio
 from src.plugins.plugin_base import PluginBase
-from src.core.context import PraxisContext
+from src.core.context import PipelineContext
 from src.core.artifact_manager import ArtifactManager
 import time
 
@@ -96,7 +96,7 @@ class ContentSummarizePlugin(PluginBase):
         super().__init__(artifact_manager, config, provider_manager)
         self.cfg = ContentSummarizePluginConfig.from_dict(config)
 
-    async def _generate_summary(self, context: PraxisContext) -> str:
+    async def _generate_summary(self, context: PipelineContext) -> str:
         """Generate a concise summary of the text."""
         try:
             response = await self.chat(
@@ -117,7 +117,7 @@ class ContentSummarizePlugin(PluginBase):
             logging.error(f"Failed to generate summary: {e}")
             return ""
 
-    async def _generate_key_points(self, context: PraxisContext) -> List[str]:
+    async def _generate_key_points(self, context: PipelineContext) -> List[str]:
         """Extract key points from the text."""
         try:
             response = await self.chat(
@@ -138,7 +138,7 @@ class ContentSummarizePlugin(PluginBase):
             logging.error(f"Failed to extract key points: {e}")
             return []
 
-    async def _generate_themes(self, context: PraxisContext) -> List[Theme]:
+    async def _generate_themes(self, context: PipelineContext) -> List[Theme]:
         """Identify main themes in the text."""
         try:
             response = await self.chat(
@@ -185,7 +185,7 @@ class ContentSummarizePlugin(PluginBase):
                 except (asyncio.CancelledError, asyncio.TimeoutError, Exception):
                     pass
 
-    async def _summarize_content(self, context: PraxisContext) -> SummarizeResult:
+    async def _summarize_content(self, context: PipelineContext) -> SummarizeResult:
         """Generate complete content summary with partial success handling."""
         summary = ""
         key_points = []
@@ -232,7 +232,7 @@ class ContentSummarizePlugin(PluginBase):
             logger.error(f"Error during content summarization: {str(e)}")
             raise
 
-    async def run(self, context: PraxisContext) -> None:
+    async def run(self, context: PipelineContext) -> None:
         """Run the content summarization plugin."""
         self.validate_requirements(context)
         
@@ -311,7 +311,7 @@ class ContentSummarizePlugin(PluginBase):
             }
         )
 
-    async def process_content(self, context: PraxisContext, config: SummarizeConfig) -> SummarizeResult:
+    async def process_content(self, context: PipelineContext, config: SummarizeConfig) -> SummarizeResult:
         """Process content to generate summary and analysis."""
         try:
             response = await self.chat(

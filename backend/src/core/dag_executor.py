@@ -4,7 +4,7 @@ import logging
 from enum import Enum
 from src.core.step_config import StepConfig
 from src.core.step_registry import StepRegistry
-from src.core.context import PraxisContext
+from src.core.context import PipelineContext
 from src.plugins.plugin_base import PluginBase
 from dataclasses import dataclass
 import os
@@ -62,7 +62,7 @@ class DAGExecutor:
         self._step_numbers: Dict[str, int] = {}
         self._parallel_groups: Dict[str, str] = {}
         self._step_timings: Dict[str, Dict[str, float]] = {}
-        self._current_context: Optional[PraxisContext] = None
+        self._current_context: Optional[PipelineContext] = None
         self._start_time: Optional[float] = None
         self._end_time: Optional[float] = None
         self._steps: List[StepConfig] = []
@@ -130,7 +130,7 @@ class DAGExecutor:
                         end_time=self._step_timings.get(step_name, {}).get("end")
                     )
 
-    async def _run_with_retries(self, plugin: PluginBase, context: PraxisContext, step: StepConfig) -> None:
+    async def _run_with_retries(self, plugin: PluginBase, context: PipelineContext, step: StepConfig) -> None:
         """Run a plugin with retries."""
         try:
             async with self._semaphore:
@@ -233,7 +233,7 @@ class DAGExecutor:
         if self._has_cycle(graph):
             raise ValueError("Pipeline contains circular dependencies")
 
-    async def executeDAG(self, context: PraxisContext, steps: List[StepConfig] | Dict[str, Any]) -> None:
+    async def executeDAG(self, context: PipelineContext, steps: List[StepConfig] | Dict[str, Any]) -> None:
         """Execute steps in dependency order with retries and partial execution support."""
         # Convert dictionary to StepConfig list if needed
         if isinstance(steps, dict):

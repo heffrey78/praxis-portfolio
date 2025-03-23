@@ -1,5 +1,5 @@
 from src.plugins.plugin_base import PluginBase
-from src.core.context import PraxisContext
+from src.core.context import PipelineContext
 import subprocess
 
 class GitDiffHandlingPlugin(PluginBase):
@@ -11,7 +11,7 @@ class GitDiffHandlingPlugin(PluginBase):
         "git_diff": "The diff of the staged changes in the git repository."
     }
 
-    async def run(self, context: PraxisContext) -> None:
+    async def run(self, context: PipelineContext) -> None:
         # Execute git command to get staged diffs
         result = subprocess.run(
             ["git", "diff", "--staged"],

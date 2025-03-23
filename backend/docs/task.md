@@ -162,7 +162,7 @@ import asyncio
 
 from src.core.dependency_container import DependencyContainer
 from src.core.task_manager import TaskManager
-from src.core.context import PraxisContext
+from src.core.context import PipelineContext
 
 router = APIRouter()
 
@@ -211,7 +211,7 @@ async def _run_pipeline_in_background(task_id: str, options: Dict[str, Any]):
         return
 
     # Build context
-    context = PraxisContext(task_id=task_id, artifact_manager=container.get_artifact_manager())
+    context = PipelineContext(task_id=task_id, artifact_manager=container.get_artifact_manager())
     context.update(options)
 
     # Possibly skip steps or build a dynamic pipeline version

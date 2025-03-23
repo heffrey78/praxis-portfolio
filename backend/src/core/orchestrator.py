@@ -3,7 +3,7 @@ import asyncio
 import logging
 from src.core.pipeline_definition import PipelineDefinition, ParamDefinition, StepConfig
 from src.core.dag_executor import DAGExecutor, DAGExecutionError, StepProgress, StepStatus
-from src.core.context import PraxisContext
+from src.core.context import PipelineContext
 import yaml
 
 if TYPE_CHECKING:
@@ -35,7 +35,7 @@ class PipelineOrchestrator:
                 lambda progress: callback(self._current_pipeline_id or "", progress)
             )
     
-    async def runPipeline(self, context: PraxisContext, pipeline_def: PipelineDefinition) -> None:
+    async def runPipeline(self, context: PipelineContext, pipeline_def: PipelineDefinition) -> None:
         """Run a pipeline with the given context."""
         try:
             self._current_pipeline_id = pipeline_def.id
@@ -95,7 +95,7 @@ class PipelineOrchestrator:
             steps=steps
         )
 
-    def validate_params(self, context: PraxisContext, definition: PipelineDefinition) -> None:
+    def validate_params(self, context: PipelineContext, definition: PipelineDefinition) -> None:
         """Validate that all required parameters are present in the context."""
         missing_params = []
         invalid_types = []
@@ -179,7 +179,7 @@ class PipelineOrchestrator:
             if step.name not in visited:
                 dfs(step.name)
 
-    async def run_pipeline(self, pipeline_id: str, context: PraxisContext) -> None:
+    async def run_pipeline(self, pipeline_id: str, context: PipelineContext) -> None:
         """Run a pipeline with the given context."""
         pipeline = self.pipeline_definitions.get(pipeline_id)
         if not pipeline:

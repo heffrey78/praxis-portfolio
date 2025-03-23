@@ -10,7 +10,7 @@ from datetime import datetime
 
 # Local imports
 from src.plugins.plugin_base import PluginBase
-from src.core.context import PraxisContext
+from src.core.context import PipelineContext
 from src.core.artifact_manager import ArtifactManager
 from src.plugins.transform.audio_extract import (
     ExtractConfig as AudioExtractConfig,
@@ -140,7 +140,7 @@ class MultiAudioExtractPlugin(PluginBase):
             mock_mode=config_dict.get("mock_mode", False)
         )
     
-    async def run(self, context: PraxisContext) -> None:
+    async def run(self, context: PipelineContext) -> None:
         """Run the plugin to extract audio from multiple videos."""
         self.validate_requirements(context)
         

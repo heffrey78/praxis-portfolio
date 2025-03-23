@@ -1,5 +1,5 @@
 import pytest
-from src.core.context import PraxisContext
+from src.core.context import PipelineContext
 from src.plugins.transform.commit_message_generation import CommitMessageGenerationPlugin
 from unittest.mock import AsyncMock
 
@@ -20,7 +20,7 @@ async def test_commit_message_generation():
     mock_artifact_manager.save_artifact = AsyncMock()
     
     # Create context with git_diff
-    context = PraxisContext("test_task", mock_artifact_manager)
+    context = PipelineContext("test_task", mock_artifact_manager)
     context["git_diff"] = "Mock git diff"
 
     # Run plugin

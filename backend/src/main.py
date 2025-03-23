@@ -68,7 +68,7 @@ async def init_db():
 @app.get("/")
 async def root(request: Request):
     logger.info("Root endpoint accessed")
-    return {"message": "Welcome to the Praxis API"}
+    return {"message": "Welcome to the API"}
 
 
 @app.on_event("startup")
