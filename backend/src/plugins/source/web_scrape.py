@@ -114,7 +114,8 @@ class WebScrapePlugin(PluginBase):
     TYPE_DESCRIPTIONS = {
         "web_url": "URL of a webpage to process",
         "text": "Single text transcript from webpage content",
-        "metadata": "Metadata about the scraped webpage"
+        "metadata": "Metadata about the scraped webpage",
+        "transcript": "Processed text content extracted from the webpage"
     }
 
     def __init__(
@@ -158,6 +159,8 @@ class WebScrapePlugin(PluginBase):
             # Update context
             context["text"] = result.text
             context["file_path"] = file_path
+            context["transcript"] = result.text
+            context["transcript_path"] = file_path
             context["metadata"] = result.metadata
             context["metadata_path"] = metadata_path
             context["output_dir"] = output_dir

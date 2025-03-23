@@ -1,6 +1,6 @@
 from fastapi import APIRouter, HTTPException, Depends, BackgroundTasks
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ConfigDict
 from typing import Dict, Any, Optional, List
 from uuid import uuid4
 import asyncio
@@ -22,12 +22,12 @@ class PipelineRunOptions(BaseModel):
     base_pipeline: str = Field(
         ..., 
         description="ID of the base pipeline to run",
-        example="youtube_basic"
+        json_schema_extra={"example": "youtube_basic"}
     )
     url: str = Field(
         ..., 
         description="URL to process (e.g., YouTube video URL)",
-        example="https://youtu.be/example"
+        json_schema_extra={"example": "https://youtu.be/example"}
     )
     structuredOverview: bool = Field(
         False,
@@ -62,7 +62,7 @@ class PipelineRunOptions(BaseModel):
         description="Language model to use for analysis"
     )
 
-    class Config:
+    model_config = ConfigDict(
         json_schema_extra = {
             "example": {
                 "base_pipeline": "youtube_basic",
@@ -77,6 +77,7 @@ class PipelineRunOptions(BaseModel):
                 "languageModel": "gpt-4"
             }
         }
+    )
 
 class PipelineRunResponse(BaseModel):
     """Response model for pipeline run requests."""

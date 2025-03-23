@@ -385,7 +385,24 @@ class MyPlugin(PluginBase):
 #### Core Principles
 
 1. **Immutable Data Structures**  
-   - Use `@dataclass(frozen=True)` for configs to avoid accidental mutation.  
+   - Use `@dataclass(frozen=True)` for configs to avoid accidental mutation. 
+
+   When to use dataclasses:
+
+    You need simple data containers with minimal dependencies
+    You want to keep your project lightweight
+    You don't need runtime validation
+    You're focused on standard Python libraries
+    Performance is a critical concern (dataclasses have lower overhead)
+
+  When to move to Pydantic:
+
+    You need data validation at runtime
+    You're working with external data (APIs, user input, etc.)
+    You need automatic type coercion (like converting strings to ints)
+    You're already using a framework that integrates with Pydantic (like FastAPI)
+    You want JSON schema generation
+
 2. **Pure Functions for Core Logic**  
    - Keep *business logic* in standalone functions; they accept input and return output with minimal side effects.  
 3. **Explicit Context Updates**  

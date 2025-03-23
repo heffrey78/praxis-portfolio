@@ -86,9 +86,24 @@ async def process_multiple_videos(config: MultiDownloadConfig) -> MultiDownloadR
 
 def update_context(result: MultiDownloadResult) -> Dict[str, Any]:
     """Update context with download results."""
+    # If metadata is a dictionary, convert it to a list of one item per video for compatibility
+    if isinstance(result.metadata, dict) and "urls" in result.metadata:
+        # Create one metadata entry per video for backward compatibility
+        video_metadata = []
+        for i, url in enumerate(result.metadata["urls"]):
+            # Create a metadata entry for each video
+            video_metadata.append({
+                "url": url,
+                "source": result.metadata.get("source", "unknown"),
+                "timestamp": result.metadata.get("timestamp", ""),
+                "index": i
+            })
+    else:
+        video_metadata = result.metadata
+    
     return {
         "video_paths": result.video_paths,
-        "video_metadata": result.metadata
+        "video_metadata": video_metadata
     }
 
 @dataclass
@@ -143,17 +158,30 @@ class MultiVideoDownloadPlugin(PluginBase):
 
     async def run(self, context: PraxisContext) -> None:
         """Run the plugin to download multiple videos."""
-        self.validate_requirements(context)
+        # Check for required inputs - handle both 'urls' and 'video_urls' for backward compatibility
+        if "urls" in context:
+            urls = context["urls"]
+            param_name = "urls"
+        elif "video_urls" in context:
+            # Support the video_urls parameter for backward compatibility
+            logger.debug("Using 'video_urls' parameter (deprecated). Please use 'urls' in the future.")
+            urls = context["video_urls"]
+            param_name = "video_urls"
+        else:
+            # Neither parameter exists, use standard validation to raise appropriate error
+            self.validate_requirements(context)
+            # This line should never be reached due to the validation error
+            urls = None
+            param_name = "urls"
         
         # Get URLs from context, handling both list and comma-separated string
-        urls = context["urls"]
         if isinstance(urls, str):
             urls = [url.strip() for url in urls.split(",")]
         elif not isinstance(urls, list):
-            raise ValueError("urls must be a list or comma-separated string")
+            raise ValueError(f"{param_name} must be a list or comma-separated string")
             
         if not urls:
-            raise ValueError("urls cannot be empty")
+            raise ValueError(f"{param_name} cannot be empty")
             
         try:
             logger.info(f"Starting download of {len(urls)} videos")
@@ -165,7 +193,12 @@ class MultiVideoDownloadPlugin(PluginBase):
                 video_format=self.cfg.video_format,
                 supported_formats=self.cfg.supported_formats
             )
-            result = await process_multiple_videos(config)
+            
+            # Use mock mode if configured
+            if self.cfg.mock_mode:
+                result = await self.create_mock_videos(config)
+            else:
+                result = await process_multiple_videos(config)
                 
             # Update context with results
             context.update(update_context(result))
@@ -192,7 +225,9 @@ class MultiVideoDownloadPlugin(PluginBase):
     async def create_mock_videos(self, config: MultiDownloadConfig) -> MultiDownloadResult:
         """Create mock video files for testing."""
         video_paths = []
-        for url in config.urls:
+        video_metadata = []
+        
+        for i, url in enumerate(config.urls):
             # Create a mock video file
             filename = f"mock_video_{hash(url)}.mp4"
             video_path = os.path.join(config.output_dir, filename)
@@ -203,11 +238,16 @@ class MultiVideoDownloadPlugin(PluginBase):
                 
             video_paths.append(video_path)
             
+            # Create metadata for this video
+            video_metadata.append({
+                "url": url,
+                "title": f"Mock Video {i+1}",
+                "duration": 120,
+                "view_count": 1000,
+                "uploader": "Test User"
+            })
+        
         return MultiDownloadResult(
             video_paths=video_paths,
-            metadata={
-                "source": "mock",
-                "urls": config.urls,
-                "timestamp": datetime.now().isoformat()
-            }
+            metadata=video_metadata
         )

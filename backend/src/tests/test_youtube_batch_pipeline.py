@@ -236,7 +236,13 @@ async def test_youtube_batch_pipeline_partial_failure(container, mock_whisper_re
     with patch("src.plugins.source.multi_video_download.MultiVideoDownloadPlugin.run") as mock_download_plugin, \
          patch("src.plugins.transform.multi_audio_extract.MultiAudioExtractPlugin.run") as mock_audio_plugin, \
          patch("whisper.load_model") as mock_load_model, \
-         patch("src.plugins.transform.content_qa.ContentQAPlugin.run") as mock_qa_run:
+         patch("src.plugins.transform.content_qa.ContentQAPlugin.run") as mock_qa_run, \
+         patch("src.plugins.transform.multi_audio_transcribe.MultiAudioTranscribePlugin.run") as mock_transcribe_plugin, \
+         patch("src.plugins.transform.transcripts_merge.TranscriptsMergePlugin.run") as mock_merge_plugin, \
+         patch("src.plugins.transform.content_summarize.ContentSummarizePlugin.run") as mock_summarize_plugin, \
+         patch("src.plugins.transform.content_overview.ContentOverviewPlugin.run") as mock_overview_plugin, \
+         patch("src.plugins.transform.chapter_detect.ChapterDetectPlugin.run") as mock_chapter_plugin:
+        
         # Setup mock download plugin
         async def mock_download_run(ctx):
             ctx["video_paths"] = [str(artifacts_dir / "video_0.mp4")]
@@ -258,20 +264,54 @@ async def test_youtube_batch_pipeline_partial_failure(container, mock_whisper_re
             }]
         mock_audio_plugin.side_effect = mock_audio_run
         
+        # Setup mock transcribe plugin
+        async def mock_transcribe_run(ctx):
+            transcript_file = artifacts_dir / "transcript_0.txt"
+            transcript_file.write_text("Test transcript content")
+            ctx["transcripts"] = [
+                {
+                    "text": "Test transcript content",
+                    "audio_file": str(artifacts_dir / "audio_0.mp3"),
+                    "segments": mock_whisper_result["segments"]
+                }
+            ]
+            ctx["partial_transcripts"] = ctx["transcripts"]
+        mock_transcribe_plugin.side_effect = mock_transcribe_run
+        
+        # Setup mock merge plugin
+        async def mock_merge_run(ctx):
+            ctx["transcript"] = "Combined transcript content"
+            ctx["text"] = ctx["transcript"]  # Add text field for summarize and overview plugins
+            ctx["transcript_path"] = str(artifacts_dir / "combined_transcript.txt")
+            ctx["merge_metadata"] = {"source_count": 1, "timestamp": "2023-01-01T00:00:00"}
+        mock_merge_plugin.side_effect = mock_merge_run
+        
+        # Setup summarize plugin
+        async def mock_summarize_run(ctx):
+            ctx["summary"] = "This is a test summary of the content."
+            ctx["key_points"] = ["Point 1", "Point 2"]
+        mock_summarize_plugin.side_effect = mock_summarize_run
+        
+        # Setup overview plugin
+        async def mock_overview_run(ctx):
+            ctx["overview"] = {
+                "title": "Test Title",
+                "sections": [{"title": "Section 1", "content": "Section 1 content"}]
+            }
+        mock_overview_plugin.side_effect = mock_overview_run
+        
+        # Setup chapter detection plugin
+        async def mock_chapter_run(ctx):
+            ctx["chapters"] = [
+                {"title": "Chapter 1", "start": 0, "end": 60},
+                {"title": "Chapter 2", "start": 60, "end": 120}
+            ]
+        mock_chapter_plugin.side_effect = mock_chapter_run
+        
         # Setup Whisper mock
         mock_model = Mock()
         mock_model.transcribe.return_value = mock_whisper_result
         mock_load_model.return_value = mock_model
-        
-        # Setup OpenAI mock for summary and overview
-        async def mock_chat_response(*args, **kwargs):
-            return {
-                "content": json.dumps({
-                    "summary": "Test summary",
-                    "key_points": ["Point 1", "Point 2"]
-                })
-            }
-            mock_chat.side_effect = mock_chat_response
         
         # Setup QA plugin to fail
         mock_qa_run.side_effect = Exception("QA generation failed")

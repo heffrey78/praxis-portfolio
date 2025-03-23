@@ -100,7 +100,7 @@ async def test_transcripts_merge_empty_transcripts(artifact_manager, context):
 async def test_transcripts_merge_metadata_file(artifact_manager, context):
     """Test that metadata is saved as a JSON file."""
     # Mock the save_artifact method
-    async def mock_save_artifact(task_id, filename, content, content_type=None, subdir=None):
+    async def mock_save_artifact(task_id, filename, content, content_type=None, subdir=None, metadata=None):
         metadata_path = Path(context.artifacts_dir) / filename
         metadata_path.write_text(content)
         return metadata_path

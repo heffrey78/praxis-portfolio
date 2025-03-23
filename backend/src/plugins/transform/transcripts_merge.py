@@ -162,6 +162,10 @@ class TranscriptsMergePlugin(PluginBase):
             ]
         else:
             raise ValueError("partial_transcripts must be a file path or list of file paths/transcript dictionaries")
+            
+        # Check if transcript list is empty after processing
+        if not partial_transcripts:
+            raise ValueError("No partial transcripts provided")
 
         # Add additional transcripts from config
         for path in self.cfg.additional_transcripts:

@@ -135,13 +135,24 @@ class MultiAudioTranscribePlugin(PluginBase):
 
     async def run(self, context: PraxisContext) -> None:
         """Run the multi-audio transcription plugin."""
-        self.validate_requirements(context)
+        # Check for required inputs - handle both 'audio_files' and 'audio_paths' for backward compatibility
+        if "audio_files" in context:
+            audio_files = context["audio_files"]
+        elif "audio_paths" in context:
+            # Support the audio_paths parameter for backward compatibility
+            logger.debug("Using 'audio_paths' parameter (deprecated). Please use 'audio_files' in the future.")
+            audio_files = context["audio_paths"]
+        else:
+            # Neither parameter exists, use standard validation to raise appropriate error
+            self.validate_requirements(context)
+            # This line should never be reached due to the validation error
+            audio_files = []
         
         try:
             logger.info("Starting multi-audio transcription...")
             
             config = MultiTranscribeConfig(
-                audio_files=context["audio_files"],
+                audio_files=audio_files,
                 output_dir=context.artifacts_dir,
                 model=self.cfg.model,
                 language=self.cfg.language

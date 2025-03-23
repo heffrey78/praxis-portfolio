@@ -10,6 +10,59 @@ from src.core.pipeline_definition import PipelineDefinition, ParamDefinition, St
 from src.plugins.plugin_base import PluginBase
 from src.main import app
 import os
+import warnings
+
+# Configure pytest to filter common warnings
+def pytest_configure(config):
+    """Configure pytest with custom settings including warning filters."""
+    
+    # Create categories of warnings for better organization
+    
+    # 1. External dependency warnings we can't fix directly
+    # These come from FastAPI, starlette, and other libraries
+    warnings.filterwarnings(
+        "ignore",
+        message=".*general_plain_validator_function.*",
+        category=DeprecationWarning
+    )
+    warnings.filterwarnings(
+        "ignore",
+        message=".*Please use `import python_multipart`.*",
+        category=PendingDeprecationWarning
+    )
+    
+    # 2. SWIG-related warnings from C extensions
+    warnings.filterwarnings(
+        "ignore",
+        message=".*builtin type SwigPyObject has no __module__ attribute.*",
+        category=DeprecationWarning
+    )
+    warnings.filterwarnings(
+        "ignore", 
+        message=".*builtin type SwigPyPacked has no __module__ attribute.*",
+        category=DeprecationWarning
+    )
+    warnings.filterwarnings(
+        "ignore",
+        message=".*builtin type swigvarlink has no __module__ attribute.*",
+        category=DeprecationWarning
+    )
+    
+    # 3. Note: We're NOT filtering our own code's warnings
+    # This is important because these should be fixed properly
+    # Any Pydantic warnings with 'Field' in our own code should be fixed!
+    
+    # Add a comment explaining our approach to warnings
+    """
+    Note on warning handling strategy:
+    
+    1. We only filter warnings from third-party libraries that we can't fix directly
+    2. We DO NOT filter warnings from our own code - these should be fixed properly
+    3. For Pydantic Field warnings and others in our code, the proper fixes are:
+       - Replace 'example=' with 'json_schema_extra={"example": value}'
+       - Replace 'min_items/max_items' with 'min_length/max_length'
+       - Replace 'class Config' with 'model_config = ConfigDict(...)'
+    """
 
 @pytest.fixture(autouse=True)
 def cleanup_artifacts():
@@ -60,7 +113,7 @@ def cleanup_artifacts():
 def temp_artifacts_dir(tmp_path):
     """Create a temporary artifacts directory."""
     artifacts_dir = tmp_path / "artifacts"
-    artifacts_dir.mkdir()
+    artifacts_dir.mkdir(exist_ok=True)
     return artifacts_dir
 
 @pytest.fixture

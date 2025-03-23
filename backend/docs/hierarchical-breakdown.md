@@ -177,21 +177,8 @@ Each level (grade school → high school → college → professor → PhD) buil
 
 Before jumping into the multi-level explanation, here’s a quick orientation for **new developers**:
 
-1. **Clone the Repository**  
-   ```bash
-   git clone <repository-url>
-   cd src/backend
-   ```
-2. **Install Dependencies (Poetry)**  
-   ```bash
-   poetry install
-   poetry shell
-   ```
-3. **Run Tests**  
-   ```bash
-   poetry run pytest
-   ```
-4. **Sample Pipeline Run**  
+
+**Sample Pipeline Run**  
    ```bash
    # Example pipeline from src/pipelines
    praxis pipeline youtube_basic --video_url="https://youtube.com/watch?v=EXAMPLE"

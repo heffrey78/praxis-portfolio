@@ -37,18 +37,19 @@ class TextCategorizerPlugin(PluginBase):
         - mock_mode: If True, returns mock categories instead of processing (default: False)
     """
     
-    requirements = ["text"]
-    outputs = ["categories", "metadata"]
+    requirements = ["transcript"]
+    outputs = ["text_categories", "category_confidence_scores"]
     
     # Data types for dynamic pipeline generation
     INPUT_TYPES = {"text"}  # Text to analyze
-    OUTPUT_TYPES = {"categories", "metadata"}  # Produces categories and metadata
+    OUTPUT_TYPES = {"categories", "confidence_scores"}  # Produces categories and metadata
     
     # Type descriptions
     TYPE_DESCRIPTIONS = {
         "text": "Text content to categorize",
         "categories": "List of identified categories",
-        "metadata": "Additional metadata about the categorization"
+        "metadata": "Additional metadata about the categorization",
+        "confidence_scores": "Dictionary mapping categories to confidence scores"
     }
 
     CATEGORIES = {
@@ -72,15 +73,19 @@ class TextCategorizerPlugin(PluginBase):
         self.cfg = TextCategorizerPluginConfig.from_dict(config)
 
     def _build_categorization_prompt(self, text: str) -> str:
-        """Build the prompt for text categorization."""
-        categories_desc = "\n".join([f"- {k}: {v}" for k, v in self.CATEGORIES.items()])
+        """Build a prompt for categorizing text."""
+        categories_desc = []
+        for cat, desc in self.CATEGORIES.items():
+            categories_desc.append(f"- {cat}: {desc}")
+            
+        # Create a sample chunk of text for analysis
+        # Limit to 1000 chars if too long
+        text_sample = text[:1000] + "..." if len(text) > 1000 else text
         
-        # Extract a sample of the text to avoid token limits
-        text_sample = "\n".join(text.split("\n")[:10])  # Take first 10 lines as sample
-        
+        # Create the prompt
         return f"""Analyze the following RSS feed content and categorize it into one or more of these categories:
 
-{categories_desc}
+{chr(10).join(categories_desc)}
 
 Rules:
 1. Provide a confidence score between 0 and 1 for each applicable category
@@ -91,63 +96,65 @@ Rules:
 Sample of content to analyze:
 {text_sample}
 
-Response format:
+Response format (JSON):
 {{"informational": 0.8, "technical": 0.6}}
 
-Ensure you only use the valid categories listed above and return proper numerical scores."""
+Ensure you only use the valid categories listed above and return proper numerical scores in valid JSON format."""
 
-    def _parse_categorization_response(self, response: Dict[str, Any]) -> tuple[List[str], Dict[str, float]]:
+    def _parse_categorization_response(self, response: Any) -> tuple[List[str], Dict[str, float]]:
         """Parse the AI provider response into categories and scores."""
         try:
             # Parse response into a dictionary
             result = None
             
-            self.logger.info(f"Processing response type: {type(response)}")
-            self.logger.info(f"Raw response: {response}")
-            
+            # Special handling for unittest.Mock objects (for testing)
+            if hasattr(response, 'choices') and hasattr(response.choices[0], 'message'):
+                # Handle OpenAI-style response format used in tests
+                content = response.choices[0].message.content
+                self.logger.info(f"Extracted content from mock response: {content}")
+                try:
+                    result = json.loads(content)
+                except json.JSONDecodeError as e:
+                    self.logger.error(f"Error parsing mock content as JSON: {e}")
+                    return [], {}
             # Extract the actual content from the response
-            if isinstance(response, dict):
+            elif isinstance(response, dict):
                 if 'content' in response:
                     content = response['content']
+                elif 'choices' in response and isinstance(response['choices'], list) and len(response['choices']) > 0:
+                    # Handle OpenAI-style response
+                    content = response['choices'][0]['message']['content']
                 else:
                     content = response
+                
+                if isinstance(content, str):
+                    try:
+                        result = json.loads(content)
+                    except json.JSONDecodeError:
+                        result = content
+                else:
+                    result = content
             elif isinstance(response, str):
                 content = response
+                try:
+                    result = json.loads(content)
+                except json.JSONDecodeError:
+                    self.logger.error(f"Error parsing content as JSON: {content}")
+                    return [], {}
             else:
                 self.logger.error(f"Unexpected response type: {type(response)}")
                 return [], {}
             
-            # Clean and parse the content
-            if isinstance(content, str):
-                cleaned_content = content.strip()
-                self.logger.info(f"Cleaned content: {cleaned_content}")
-                try:
-                    result = json.loads(cleaned_content)
-                except json.JSONDecodeError as e:
-                    self.logger.error(f"Error parsing content as JSON: {e}")
-                    return [], {}
-            elif isinstance(content, dict):
-                result = content
-            else:
-                self.logger.error(f"Unexpected content type: {type(content)}")
-                return [], {}
-            
-            self.logger.info(f"Parsed result: {result}")
-                
-            # Validate result is a dictionary mapping categories to float scores
+            # Validate result is a dictionary
             if not isinstance(result, dict):
                 self.logger.error(f"Expected dict result, got {type(result)}")
                 return [], {}
                 
-            # Filter out any non-float values and ensure categories are valid
+            # Filter out any non-float values
             valid_items = []
             for cat, score in result.items():
-                self.logger.info(f"Processing category {cat} with score {score}")
                 if not isinstance(score, (int, float)):
                     self.logger.error(f"Invalid score type for {cat}: {type(score)}")
-                    continue
-                if cat not in self.CATEGORIES:
-                    self.logger.error(f"Invalid category: {cat}")
                     continue
                 try:
                     valid_items.append((cat, float(score)))
@@ -179,22 +186,32 @@ Ensure you only use the valid categories listed above and return proper numerica
         """Run the text categorization plugin."""
         self.validate_requirements(context)
         
+        # Handle both 'text' and 'transcript' for backward compatibility
+        if "transcript" in context:
+            text = context["transcript"]
+        elif "text" in context:
+            # Support the text parameter as an alternative
+            logger.debug("Using 'text' parameter as fallback. Primary expected parameter is 'transcript'.")
+            text = context["text"]
+        else:
+            # This should not happen due to validate_requirements check
+            raise ValueError("Missing required input: transcript")
+        
         try:
             logger.info("Starting text categorization...")
-            
-            # Get text from context
-            text = context["text"]
             
             # Process text
             if self.cfg.mock_mode:
                 categories = ["Mock Category 1", "Mock Category 2"]
+                scores = {"Mock Category 1": 0.9, "Mock Category 2": 0.8}
                 metadata = {"source": "mock", "confidence": 0.9}
             else:
                 categories, scores = await self.process_text(context, text)
-                metadata = {"source": "AI", "confidence": 0.9}
+                metadata = {"source": "AI", "confidence_scores": scores}
             
             # Update context with results
-            context["categories"] = categories
+            context["text_categories"] = categories
+            context["category_confidence_scores"] = scores
             context["metadata"] = metadata
             
             # Save artifacts
@@ -210,28 +227,36 @@ Ensure you only use the valid categories listed above and return proper numerica
             logger.info(f"Text categorization completed with {len(categories)} categories")
             
         except Exception as e:
-            logger.error(f"Text categorization failed: {str(e)}")
+            logger.error(f"Failed to process text: {str(e)}")
             raise
 
     async def process_text(self, context: PraxisContext, text: str) -> tuple[List[str], Dict[str, Any]]:
         """Process text to extract categories."""
         try:
+            # Build prompt for categorization
+            prompt = self._build_categorization_prompt(text)
+            
+            # Get categories from AI provider
             response = await self.chat(
                 context,
                 messages=[
-                    {"role": "system", "content": "You are a precise text categorizer. Return your response as a JSON object with 'categories' array and 'metadata' object."},
-                    {"role": "user", "content": f"Please categorize this text:\n\n{text}"}
+                    {"role": "system", "content": "You are a precise text categorizer that outputs valid JSON."},
+                    {"role": "user", "content": prompt}
                 ],
-                temperature=self.cfg.temperature,
-                response_format={"type": "json_object"}
+                temperature=self.cfg.temperature
             )
             
-            if not response or "content" not in response:
-                return [], {}
+            # Parse the response
+            categories, scores = self._parse_categorization_response(response)
+            
+            # If no categories found, return defaults
+            if not categories:
+                self.logger.warning("No valid categories found, returning default values")
+                return ["uncategorized"], {"uncategorized": 1.0}
                 
-            result = json.loads(response["content"])
-            return result.get("categories", []), result.get("metadata", {})
+            return categories, scores
             
         except Exception as e:
-            logger.error(f"Failed to process text: {e}")
-            return [], {"error": str(e)}
+            self.logger.error(f"Error processing text: {str(e)}")
+            # Return empty values on error
+            return [], {}

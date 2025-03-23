@@ -18,6 +18,12 @@ class MockLoadTranscriptPlugin(PluginBase):
     
     async def run(self, context):
         self.context = context
+        
+        # Support both file_path and transcript_path parameters
+        file_path = context.get("file_path") or context.get("transcript_path")
+        if not file_path:
+            raise ValueError("Missing required input: either file_path or transcript_path must be provided")
+            
         mock_transcript = """[00:00:00.000000] This is a mock transcript for testing purposes.
 [00:00:05.000000] It contains multiple lines to simulate a real transcript.
 [00:00:10.000000] Each line has a timestamp to match real transcript format."""
@@ -126,7 +132,7 @@ async def test_transcript_analysis_pipeline(dependency_container):
     registry = dependency_container.get_step_registry()
     
     # Register mock plugins
-    registry.register_or_override_plugin("w", MockLoadTranscriptPlugin)
+    registry.register_or_override_plugin("load_transcript", MockLoadTranscriptPlugin)
     registry.register_or_override_plugin("content_summarize", MockSummarizerPlugin)
     registry.register_or_override_plugin("content_overview", MockOverviewPlugin)
     registry.register_or_override_plugin("chapter_detect", MockChapterDetectPlugin)

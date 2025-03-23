@@ -5,27 +5,27 @@ from typing import List, Optional, Any, Dict, Literal
 class Message(BaseModel):
     role: Literal["user", "assistant", "system", "tool"] = Field(
         ..., description="The role of the message sender (e.g., 'user', 'assistant')",
-        example="user"
+        json_schema_extra={"example": "user"}
     )
-    content: str = Field(..., description="The content of the message", example="Hello, how are you?")
+    content: str = Field(..., description="The content of the message", json_schema_extra={"example": "Hello, how are you?"})
     refusal: Optional[Any] = Field(None, description="The refusal of the message")
 
 
 class ChatCompletionRequest(BaseModel):
-    model: str = Field(..., description="The ID of the model to use for completion", example="agent")
+    model: str = Field(..., description="The ID of the model to use for completion", json_schema_extra={"example": "agent"})
     messages: List[Message] = Field(
         ..., description="The messages to generate chat completions for",
-        example=[{"role": "user", "content": "Hello, how are you?"}]
+        json_schema_extra={"example": [{"role": "user", "content": "Hello, how are you?"}]}
     )
     max_tokens: Optional[int] = Field(
-        None, description="The maximum number of tokens to generate", example=100
+        None, description="The maximum number of tokens to generate", json_schema_extra={"example": 100}
     )
     temperature: Optional[float] = Field(
-        0.7, description="The sampling temperature to use", example=0.7
+        0.7, description="The sampling temperature to use", json_schema_extra={"example": 0.7}
     )
-    top_p: Optional[float] = Field(default=1.0, ge=0, le=1, example=1.0)
-    n: Optional[int] = Field(default=1, ge=1, example=1)
-    stream: Optional[bool] = Field(default=False, example=False)  # New field for streaming
+    top_p: Optional[float] = Field(default=1.0, ge=0, le=1, json_schema_extra={"example": 1.0})
+    n: Optional[int] = Field(default=1, ge=1, json_schema_extra={"example": 1})
+    stream: Optional[bool] = Field(default=False, json_schema_extra={"example": False})  # New field for streaming
 
 
 class Usage(BaseModel):
@@ -121,4 +121,4 @@ class ChatCompletionChunk(BaseModel):
 
 
 # Update the forward reference for ChatCompletionChunk
-ChatCompletionChunk.update_forward_refs()
+ChatCompletionChunk.model_rebuild()

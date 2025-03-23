@@ -93,8 +93,8 @@ class MultipleChoiceQuestion(BaseModel):
     options: List[Option] = Field(
         default_factory=list,
         description="List of possible answers",
-        min_items=2,
-        max_items=6
+        min_length=2,
+        max_length=6
     )
 
 class FreeResponseQuestion(BaseModel):

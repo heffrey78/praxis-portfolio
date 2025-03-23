@@ -16,24 +16,6 @@ Praxis is a flexible, pipeline-based system for processing Directed Acyclic Grap
 
 This project uses PDM or Poetry for dependency management:
 
-1. Install Poetry:
-   ```bash
-   curl -sSL https://install.python-poetry.org | python3 -
-   ```
-
-2. Clone and setup:
-   ```bash
-   git clone <repository-url>
-   cd src/backend
-   poetry env use python3.10
-   poetry install
-   poetry env
-   ```
-
-   To enter into a poetry shell:
-   ```bash
-   source $(poetry env info --path)/bin/activate
-   ```
 
 ## CLI Usage
 

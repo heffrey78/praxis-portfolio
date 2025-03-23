@@ -145,7 +145,7 @@ class ArtifactManager:
         logger.debug(f"Reading artifact: {filename} for task: {task_id}")
         with self._get_task_lock(task_id):
             logger.debug(f"Acquired lock for task: {task_id}")
-            path = self._get_artifact_path(task_id, filename, subdir)
+            path = self.get_artifact_path(task_id, filename, subdir)
             if not path.exists():
                 logger.error(f"Artifact not found: {path}")
                 raise FileNotFoundError(f"Artifact not found: {path}")
