@@ -3,11 +3,11 @@ name: Backend Tests
 on:
   push:
     paths:
-      - 'backend2/**'
+      - 'backend/**'
       - '.github/workflows/backend-tests.yml'
   pull_request:
     paths:
-      - 'backend2/**'
+      - 'backend/**'
       - '.github/workflows/backend-tests.yml'
 
 jobs:
@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: backend2
+        working-directory: backend
 
     steps:
     - uses: actions/checkout@v4

@@ -13,9 +13,12 @@
     "test:coverage": "vitest run --coverage",
     "test:e2e": "lsof -t -i:5174 | xargs -r kill -9 || true && cross-env NODE_ENV=test playwright test",
     "test:e2e:ui": "lsof -t -i:5174 | xargs -r kill -9 || true && cross-env NODE_ENV=test playwright test --ui",
-    "test:e2e:ci": "cross-env CI=true playwright test"
+    "test:e2e:ci": "cross-env CI=true playwright test",
+    "codegen": "graphql-codegen --config codegen.yml",
+    "codegen:watch": "graphql-codegen --config codegen.yml --watch"
   },
   "dependencies": {
+    "@apollo/client": "^3.13.1",
     "@emotion/react": "^11.11.0",
     "@emotion/styled": "^11.11.0",
     "@mui/icons-material": "^5.14.0",
@@ -25,6 +28,7 @@
     "cross-env": "^7.0.3",
     "date-fns": "^4.1.0",
     "framer-motion": "^12.0.1",
+    "graphql": "^16.10.0",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
     "react-markdown": "^9.0.3",
@@ -34,6 +38,10 @@
     "zustand": "^5.0.3"
   },
   "devDependencies": {
+    "@graphql-codegen/cli": "^5.0.5",
+    "@graphql-codegen/typescript": "^4.1.4",
+    "@graphql-codegen/typescript-operations": "^4.5.0",
+    "@graphql-codegen/typescript-react-apollo": "^4.3.2",
     "@playwright/test": "^1.40.1",
     "@testing-library/jest-dom": "^6.1.5",
     "@testing-library/react": "^14.1.2",

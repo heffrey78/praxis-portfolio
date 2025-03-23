@@ -1,0 +1,62 @@
+id: "youtube_full_analysis"
+name: "youtube_full_analysis"
+description: "Full analysis pipeline for YouTube videos"
+
+params:
+  - name: video_url
+    required: true
+    description: "URL of the YouTube video to analyze"
+    type: string
+
+steps:
+  # Core flow
+  - name: "video_download"
+    plugin: "video_download"
+    depends_on: []
+    fail_on_error: true
+    inputs:
+      video_url: ${video_url}
+
+  - name: "audio_extract"
+    plugin: "audio_extract"
+    depends_on: ["video_download"]
+    fail_on_error: true
+    inputs:
+      video_path: ${video_download.video_path}
+
+  - name: "transcribe"
+    plugin: "audio_transcribe"
+    depends_on: ["audio_extract"]
+    fail_on_error: true
+    inputs:
+      audio_path: ${audio_extract.audio_path}
+
+  # Parallel analysis tasks
+  - name: "summarize"
+    plugin: "content_summarize"
+    depends_on: ["transcribe"]
+    fail_on_error: false
+    inputs:
+      text: ${transcribe.text}
+
+  - name: "overview"
+    plugin: "content_overview"
+    depends_on: ["transcribe"]
+    fail_on_error: false
+    inputs:
+      transcript: ${transcribe.text}
+
+  - name: "chapter_detect"
+    plugin: "chapter_detect"
+    depends_on: ["transcribe"]
+    fail_on_error: false
+    inputs:
+      transcript: ${transcribe.text}
+
+  - name: "qa"
+    plugin: "content_qa"
+    depends_on: ["transcribe", "chapter_detect"]
+    fail_on_error: false
+    inputs:
+      transcript: ${transcribe.text}
+      chapters: ${chapter_detect.chapters}

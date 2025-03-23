@@ -1,16 +1,47 @@
-import { useNavigate, useParams, Outlet } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import { ResultHeader } from "../components/result/ResultHeader";
-import SubNavigation from "../components/result/SubNavigation";
 import { useVideoContent } from "../hooks/useVideoContent";
-import { CircularProgress } from "@mui/material";
-import type { Result, ProcessedContent } from "../types/result";
+import type { Result } from "../types/result";
 import { AppLayout } from "../components/layout/AppLayout";
+import { usePipelineProgress } from '../hooks/usePipelineProgress';
+import Overview from "./result/Overview";
+import TranscriptSummary from "./result/TranscriptSummary";
+import Chapters from "./result/Chapters";
+import Transcript from "./result/Transcript";
+import QuizQuestion from "./result/QuizQuestion";
+import Downloads from "./result/Downloads";
+import { createContext, useContext } from 'react';
+
+interface ResultContext {
+  result: Result;
+  pipelineProgress: ReturnType<typeof usePipelineProgress>;
+  getDownloadLink: (path: string) => string;
+  processedContent: {
+    overview?: any;
+    summary?: string;
+    transcript?: string;
+    chapters?: any[];
+    qa_pairs?: any[];
+  };
+}
+
+const ResultContext = createContext<ResultContext | null>(null);
+
+export function useResultContext() {
+  const context = useContext(ResultContext);
+  if (!context) {
+    throw new Error('useResultContext must be used within a ResultContextProvider');
+  }
+  return context;
+}
 
 export default function Result() {
+  const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { id } = useParams();
-  const dirName = id ? id : undefined;
+  const dirName = id;
 
+  const pipelineProgress = usePipelineProgress(id!);
+  
   const {
     overview,
     summary,
@@ -19,7 +50,7 @@ export default function Result() {
     qa_pairs,
     metadata,
     isLoading,
-    error,
+    error
   } = useVideoContent(dirName);
 
   const handleBack = () => {
@@ -30,7 +61,7 @@ export default function Result() {
     return (
       <AppLayout>
         <div className="py-6">
-          <p className="text-red-600 mb-4">Failed to load content.</p>
+          <p className="text-red-600 mb-4">Failed to load content: {error}</p>
           <button onClick={handleBack} className="text-blue-600 hover:text-blue-800">
             Go Back
           </button>
@@ -39,41 +70,34 @@ export default function Result() {
     );
   }
 
-  if (isLoading) {
-    return (
-      <AppLayout>
-        <div className="py-6 flex justify-center">
-          <CircularProgress />
-        </div>
-      </AppLayout>
-    );
-  }
-
-  const processedContent: ProcessedContent = {
-    result: {
-      overview,
-      summary,
-      transcript,
-      chapters,
-      qa_pairs,
-    },
-  };
-
   const result: Result = {
     result: {
       name: dirName,
-      overview_path: `/api/download/${dirName}/overview.json`,
-      summary_path: `/api/download/${dirName}/summary.txt`,
-      transcript_path: `/api/download/${dirName}/transcript.txt`,
-      chapters_path: `/api/download/${dirName}/chapters.json`,
-      qa_pairs_path: `/api/download/${dirName}/qa_pairs.json`,
+      overview_path: `/api/v1/pipelines/artifacts/${dirName}/overview.json`,
+      summary_path: `/api/v1/pipelines/artifacts/${dirName}/summary.txt`,
+      transcript_path: `/api/v1/pipelines/artifacts/${dirName}/transcript.txt`,
+      chapters_path: `/api/v1/pipelines/artifacts/${dirName}/chapters.json`,
+      qa_pairs_path: `/api/v1/pipelines/artifacts/${dirName}/qa_pairs.json`,
       video_title: metadata?.title || id,
     },
   };
 
   const getDownloadLink = (path: string) => {
     if (!path) return "";
-    return `http://localhost:8888${path}`;
+    return `${import.meta.env.VITE_API_URL}${path}`;
+  };
+
+  const contextValue: ResultContext = {
+    result,
+    pipelineProgress,
+    getDownloadLink,
+    processedContent: {
+      overview,
+      summary,
+      transcript,
+      chapters,
+      qa_pairs,
+    },
   };
 
   return (
@@ -83,10 +107,15 @@ export default function Result() {
           title={(result.result?.video_title || id) ?? ""}
           onBack={handleBack}
         />
-        <SubNavigation />
-        <div className="mt-6">
-          <Outlet context={{ result, processedContent, getDownloadLink }} />
-        </div>
+        
+        <ResultContext.Provider value={contextValue}>
+          <div className="mt-6 space-y-8">
+            <Overview />
+            <TranscriptSummary />
+            <Chapters />
+            <Transcript />
+          </div>
+        </ResultContext.Provider>
       </div>
     </AppLayout>
   );

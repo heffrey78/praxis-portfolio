@@ -1,11 +1,11 @@
 import { useState } from 'react';
-import { TextField, Button, CircularProgress, Typography, InputAdornment } from '@mui/material';
-import { summarizeVideo } from '../utils/api';
+import { TextField, Button, CircularProgress, InputAdornment } from '@mui/material';
 import ProcessingOptions from '../components/ProcessingOptions';
 import URLTypeIndicator from '../components/URLTypeIndicator';
 import { useNavigate } from 'react-router-dom';
-import type { ProcessingOptions as ProcessingOptionsType, URLType } from '../types';
+import type { URLType } from '../types';
 import { detectURLType } from '../utils/urlUtils';
+import { useRunPipelineMutation } from '../generated/graphql';
 
 interface UIOptions {
   [key: string]: boolean;
@@ -13,7 +13,6 @@ interface UIOptions {
 
 export default function Home() {
   const [url, setUrl] = useState('');
-  const [loading, setLoading] = useState(false);
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [urlType, setUrlType] = useState<URLType>('youtube');
@@ -32,6 +31,17 @@ export default function Home() {
   const [languageModel, setLanguageModel] = useState('gpt-4o');
   
   const navigate = useNavigate();
+  const [runPipeline, { loading }] = useRunPipelineMutation({
+    onCompleted: (data) => {
+      console.log('✅ [RunPipeline] Mutation completed:', {
+        taskId: data.runDynamicPipeline.taskId,
+        status: data.runDynamicPipeline.status
+      });
+    },
+    onError: (error) => {
+      console.error('❌ [RunPipeline] Mutation error:', error);
+    }
+  });
 
   const handleOptionChange = (optionId: string, value: boolean) => {
     setUiOptions(prev => ({
@@ -52,7 +62,7 @@ export default function Home() {
     e.preventDefault();
     if (!url) return;
 
-    setLoading(true);
+    console.log('🔄 [RunPipeline] Starting pipeline for URL:', url);
     setError(null);
     setProgress(0);
 
@@ -62,63 +72,65 @@ export default function Home() {
         throw new Error('Invalid URL provided');
       }
 
-      const options: ProcessingOptionsType = {
-        urlType,
-        transcriptSummary: uiOptions.transcriptSummary,
-        chapters: uiOptions.chapters,
-        chapterSummary: uiOptions.chapterSummary,
-        qaGeneration: uiOptions.qaGeneration,
-        overwrite: uiOptions.overwrite,
-        keyImageTimeStamps: uiOptions.keyImageTimeStamps,
-        mainSpeakerDetection: uiOptions.mainSpeakerDetection,
-        ocrText: uiOptions.ocrText,
-        overview: uiOptions.overview,
-        whisper_model: whisperModel,
-        model: languageModel
-      };
-
-      const result = await summarizeVideo(url, options, (progress) => {
-        setProgress(progress);
+      console.log('📝 [RunPipeline] Preparing mutation variables:', {
+        url,
+        basePipeline: "youtube_full_analysis",
+        options: {
+          structuredOverview: uiOptions.overview,
+          sections: uiOptions.chapters,
+          qaGeneration: uiOptions.qaGeneration,
+          contentSummary: uiOptions.transcriptSummary,
+          sectionSummaries: uiOptions.chapterSummary,
+          overwriteExisting: uiOptions.overwrite,
+          whisperModel,
+          languageModel
+        }
       });
 
-      // Validate result before navigation
-      const dirName = result.result?.name;
-      if (!dirName) {
-        throw new Error('No directory name returned from video processing');
-      }
-
-      // Extract video ID and navigate
-      const videoId = dirName;
-
-      navigate(`/result/${videoId}`, { 
-        state: { 
-          files: result.result,
-          folder: {
-            name: dirName,
-            lastModified: new Date().toISOString()
+      const result = await runPipeline({
+        variables: {
+          input: {
+            basePipeline: "youtube_full_analysis",
+            url,
+            structuredOverview: uiOptions.overview,
+            sections: uiOptions.chapters,
+            qaGeneration: uiOptions.qaGeneration,
+            contentSummary: uiOptions.transcriptSummary,
+            sectionSummaries: uiOptions.chapterSummary,
+            overwriteExisting: uiOptions.overwrite,
+            whisperModel,
+            languageModel
           }
         }
       });
+
+      if (!result.data) {
+        throw new Error('No data returned from pipeline');
+      }
+
+      const { taskId } = result.data.runDynamicPipeline;
+      console.log('✅ [RunPipeline] Pipeline started successfully:', {
+        taskId,
+        url
+      });
+      
+      // Navigate directly to the result page
+      navigate(`/result/${taskId}`);
     } catch (err) {
-      console.error('Error processing video:', err);
+      console.error('❌ [RunPipeline] Error starting pipeline:', err);
       setError(err instanceof Error ? err.message : 'Failed to process video');
-    } finally {
-      setLoading(false);
     }
   };
 
   return (
     <main className="container max-w-3xl mx-auto py-8">
       <div className="bg-white rounded-lg shadow-md p-8">
-        <Typography variant="h4" component="h1" gutterBottom>
-          AudioVideo Compression Toolkit
-        </Typography>
         
         <form onSubmit={handleSubmit} className="space-y-6">
           <TextField
             fullWidth
-            label="Enter YouTube or webpage URL"
-            placeholder="https://youtube.com/watch?v=... or https://example.com/article"
+            label="Enter YouTube URL"
+            placeholder="https://youtube.com/watch?v=..."
             value={url}
             onChange={handleUrlChange}
             error={!!error}

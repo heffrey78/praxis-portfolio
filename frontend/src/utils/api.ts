@@ -1,8 +1,9 @@
 import axios from 'axios';
 import type { ProcessingOptions } from '../types';
-import { getApiUrl } from './env';
 
-const API_URL = getApiUrl();
+// Use environment variable for API URL
+const API_URL = import.meta.env.VITE_API_URL;
+console.log('[API] Using API URL:', API_URL); // Add this to verify the URL
 
 export interface TaskResult {
   name: string;
@@ -104,37 +105,14 @@ export async function getModels(): Promise<string[]> {
 }
 
 export async function fetchContent(path: string): Promise<any> {
-  console.log('Fetching content from:', `${API_URL}${path}`);
+  const url = `${API_URL}${path}`;
+  console.log('[API] Fetching content from:', url); // Add this to debug URLs
   try {
-    const response = await axios.get(`${API_URL}${path}`);
-    console.log('Content response:', response.data);
-    
-    if (!response.data) {
-      console.log('No data in response');
-      return null;
-    }
-    
-    // Handle text files
-    if (path.endsWith('.txt')) {
-      return typeof response.data === 'string' ? response.data : JSON.stringify(response.data);
-    }
-    
-    // Handle JSON files
-    if (path.endsWith('.json')) {
-      return response.data;
-    }
-    
+    const response = await axios.get(url);
     return response.data;
   } catch (error) {
-    console.error('Error fetching content:', error);
-    if (axios.isAxiosError(error)) {
-      if (error.response?.status === 404) {
-        console.log('Resource not found:', path);
-      } else {
-        console.error('Error response:', error.response?.data);
-      }
-    }
-    return null;
+    console.error('[API] Error fetching content:', error);
+    throw error;
   }
 }
 

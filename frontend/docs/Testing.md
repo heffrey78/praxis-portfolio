@@ -123,8 +123,8 @@ import { http, HttpResponse } from 'msw'
 
 // Handle both test and browser environments for API URL
 const API_URL = typeof process !== 'undefined' 
-  ? process.env.VITE_API_URL || 'http://localhost:8888'
-  : import.meta.env.VITE_API_URL || 'http://localhost:8888'
+  ? process.env.VITE_API_URL || 'http://localhost:8080'
+  : import.meta.env.VITE_API_URL || 'http://localhost:8080'
 
 export const handlers = [
   // Define handlers with proper headers and content types

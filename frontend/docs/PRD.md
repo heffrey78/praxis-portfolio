@@ -1,4 +1,4 @@
-# AudioVideo Compression Toolkit Frontend: Vite + TypeScript + Tailwind CSS
+# Praxis Frontend: Vite + TypeScript + Tailwind CSS
 
 Project structure:
 
@@ -89,7 +89,6 @@ Directory structure:
     │   │   ├── useQuizNavigation.ts
     │   │   ├── useResultContent.ts
     │   │   ├── useTabPersistence.ts
-    │   │   ├── useTranscriptNavigation.ts
     │   │   └── useVideoContent.ts
     │   ├── mocks/
     │   │   ├── browser.ts

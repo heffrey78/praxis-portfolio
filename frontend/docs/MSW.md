@@ -19,7 +19,7 @@ VITE_ENABLE_MSW=false # Disable MSW (use real API)
 
 2. Set API URL in `.env.development`:
 ```ini
-VITE_API_URL=http://localhost:8888
+VITE_API_URL=http://localhost:8080
 ```
 
 ### Adding New Mock Handlers

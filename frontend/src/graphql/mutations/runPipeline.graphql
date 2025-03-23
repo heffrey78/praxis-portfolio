@@ -1,0 +1,6 @@
+mutation RunPipeline($input: PipelineRunInput!) {
+  runDynamicPipeline(input: $input) {
+    taskId
+    status
+  }
+} 
