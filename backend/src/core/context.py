@@ -2,12 +2,15 @@ from typing import Any, Dict, Optional, TYPE_CHECKING, List
 from pathlib import Path
 from threading import Lock
 from copy import deepcopy
+import logging
 from src.core.artifact_manager import ArtifactManager
 from src.core.artifacts import ArtifactCommand
 
 if TYPE_CHECKING:
     from src.core.providers import ChatProvider
     from src.core.dependency_container import DependencyContainer
+
+logger = logging.getLogger(__name__)
 
 class PipelineContext:
     """Context object for sharing data between pipeline steps.
@@ -17,6 +20,7 @@ class PipelineContext:
     - Artifact storage and retrieval
     - AI provider configuration
     - Progress reporting
+    - Transparent field type resolution
     """
     
     def __init__(self, task_id: str, artifact_manager: ArtifactManager):
@@ -42,7 +46,18 @@ class PipelineContext:
 
     def __getitem__(self, key: str) -> Any:
         with self._lock:
-            return self._data[key]
+            # First try direct access
+            if key in self._data:
+                return self._data[key]
+                
+            # Try type compatibility resolution
+            compatible_value = self._find_compatible_value(key)
+            if compatible_value is not None:
+                logger.debug(f"Resolved compatible field '{key}' through type compatibility")
+                return compatible_value
+                
+            # Nothing found - raise the standard KeyError
+            raise KeyError(key)
 
     def __setitem__(self, key: str, value: Any) -> None:
         with self._lock:
@@ -50,7 +65,29 @@ class PipelineContext:
 
     def __contains__(self, key: str) -> bool:
         with self._lock:
-            return key in self._data
+            if key in self._data:
+                return True
+                
+            # Try compatibility check
+            return self._find_compatible_value(key) is not None
+
+    def _find_compatible_value(self, key: str) -> Optional[Any]:
+        """Find a compatible value for the requested key based on semantic type."""
+        # Import here to avoid circular imports
+        try:
+            from src.core.type_registry import get_type_registry
+            registry = get_type_registry()
+            
+            # Look for any compatible field name in the context
+            for field, value in self._data.items():
+                if registry.are_compatible(field, key):
+                    # Found compatible field
+                    return value
+        except ImportError:
+            # Type registry not available, fall back to standard behavior
+            pass
+                
+        return None
 
     def get(self, key: str, default: Any = None) -> Any:
         with self._lock:

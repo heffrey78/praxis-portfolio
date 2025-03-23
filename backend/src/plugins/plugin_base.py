@@ -1,9 +1,23 @@
 from abc import ABC, abstractmethod
-from typing import List, Dict, Any, Optional, Set, TYPE_CHECKING
+from typing import List, Dict, Any, Optional, Set, TYPE_CHECKING, ClassVar, Type, get_type_hints
 from src.core.context import PipelineContext
 from src.core.artifact_manager import ArtifactManager
 import logging
 import asyncio
+import inspect
+
+try:
+    from pydantic import BaseModel as PydanticBaseModel
+    PYDANTIC_AVAILABLE = True
+    # Use PydanticBaseModel for type hints
+    BaseModel = PydanticBaseModel
+except ImportError:
+    PYDANTIC_AVAILABLE = False
+    # Create a stub BaseModel class for type hints to work
+    class BaseModel:
+        """Stub BaseModel class when Pydantic is not available."""
+        __fields__ = {}
+        __annotations__ = {}
 
 if TYPE_CHECKING:
     from src.core.providers import ChatProvider
@@ -28,6 +42,11 @@ class PluginBase(ABC):
       when run() completes successfully.
     - INPUT_TYPES: Set of data types this plugin can accept as input
     - OUTPUT_TYPES: Set of data types this plugin produces as output
+    
+    Declarative Models (Pydantic):
+    - InputModel: Pydantic model defining the required input fields
+    - OutputModel: Pydantic model defining the produced output fields
+    - ConfigModel: Pydantic model for plugin configuration
 
     Example:
         class MyPlugin(PluginBase):
@@ -39,13 +58,34 @@ class PluginBase(ABC):
             async def run(self, context):
                 text = context["input_text"]
                 context["processed_text"] = process(text)
+                
+        # Or with declarative models:
+        class MyInput(BaseModel):
+            input_text: str
+            
+        class MyOutput(BaseModel):
+            processed_text: str
+            
+        class MyPlugin(PluginBase):
+            InputModel = MyInput
+            OutputModel = MyOutput
+            
+            async def run(self, context):
+                # Input validation is automatic
+                text = context["input_text"]
+                context["processed_text"] = process(text)
     """
     
-    requirements: List[str] = []
-    outputs: List[str] = []
-    INPUT_TYPES: Set[str] = set()   # Plugin can accept these data types
-    OUTPUT_TYPES: Set[str] = set()  # Plugin produces these data types
-    TYPE_DESCRIPTIONS: Dict[str, str] = {}  # Descriptions for input/output types
+    requirements: ClassVar[List[str]] = []
+    outputs: ClassVar[List[str]] = []
+    INPUT_TYPES: ClassVar[Set[str]] = set()   # Plugin can accept these data types
+    OUTPUT_TYPES: ClassVar[Set[str]] = set()  # Plugin produces these data types
+    TYPE_DESCRIPTIONS: ClassVar[Dict[str, str]] = {}  # Descriptions for input/output types
+    
+    # New declarative model attributes
+    InputModel: ClassVar[Optional[Type[BaseModel]]] = None
+    OutputModel: ClassVar[Optional[Type[BaseModel]]] = None
+    ConfigModel: ClassVar[Optional[Type[BaseModel]]] = None
     
     # Class-level provider registry to track active providers
     _providers: Set['ChatProvider'] = set()
@@ -68,7 +108,17 @@ class PluginBase(ABC):
         self.artifact_manager = artifact_manager
         self._config = config or {}
         self.provider_manager = provider_manager
-        self.logger = logging.getLogger(f"avct.plugins.{self.__class__.__name__}")
+        self.logger = logging.getLogger(f"praxis.plugins.{self.__class__.__name__}")
+        
+        # Parse config with pydantic if ConfigModel is defined
+        if PYDANTIC_AVAILABLE and hasattr(self.__class__, 'ConfigModel') and self.__class__.ConfigModel is not None:
+            try:
+                self.cfg = self.__class__.ConfigModel(**self._config)
+            except Exception as e:
+                self.logger.warning(f"Failed to parse config with {self.__class__.ConfigModel.__name__}: {e}")
+                self.cfg = self._config
+        else:
+            self.cfg = self._config
         
         # Initialize provider tracking
         self._active_provider: Optional['ChatProvider'] = None
@@ -79,6 +129,75 @@ class PluginBase(ABC):
         
         # Validate type descriptions
         self._validate_type_descriptions()
+        
+        # Derive requirements and outputs from models if defined
+        self._derive_from_models()
+
+    def _derive_from_models(self) -> None:
+        """Derive requirements, outputs, and type information from Pydantic models."""
+        if not PYDANTIC_AVAILABLE:
+            return
+            
+        cls = self.__class__
+        
+        # Skip if models aren't defined
+        has_input_model = hasattr(cls, 'InputModel') and cls.InputModel is not None
+        has_output_model = hasattr(cls, 'OutputModel') and cls.OutputModel is not None
+        
+        if not (has_input_model or has_output_model):
+            return
+            
+        try:
+            # Register models with type registry
+            from src.core.type_registry import get_type_registry
+            registry = get_type_registry()
+            
+            # Process InputModel
+            if has_input_model and hasattr(cls.InputModel, '__annotations__'):
+                registry.register_model_class(cls.InputModel)
+                
+                # Update requirements based on InputModel
+                model_fields = set(cls.InputModel.__annotations__.keys())
+                if not cls.requirements:
+                    cls.requirements = list(model_fields)
+                if not cls.INPUT_TYPES:
+                    cls.INPUT_TYPES = model_fields
+                    
+                # Get field descriptions
+                if hasattr(cls.InputModel, '__fields__'):
+                    for field_name, field in cls.InputModel.__fields__.items():
+                        try:
+                            if hasattr(field, 'field_info') and hasattr(field.field_info, 'description'):
+                                description = getattr(field.field_info, 'description', None)
+                                if description:
+                                    cls.TYPE_DESCRIPTIONS[field_name] = description
+                        except (AttributeError, TypeError):
+                            pass
+            
+            # Process OutputModel
+            if has_output_model and hasattr(cls.OutputModel, '__annotations__'):
+                registry.register_model_class(cls.OutputModel)
+                
+                # Update outputs based on OutputModel
+                model_fields = set(cls.OutputModel.__annotations__.keys())
+                if not cls.outputs:
+                    cls.outputs = list(model_fields)
+                if not cls.OUTPUT_TYPES:
+                    cls.OUTPUT_TYPES = model_fields
+                    
+                # Get field descriptions
+                if hasattr(cls.OutputModel, '__fields__'):
+                    for field_name, field in cls.OutputModel.__fields__.items():
+                        try:
+                            if hasattr(field, 'field_info') and hasattr(field.field_info, 'description'):
+                                description = getattr(field.field_info, 'description', None)
+                                if description:
+                                    cls.TYPE_DESCRIPTIONS[field_name] = description
+                        except (AttributeError, TypeError):
+                            pass
+                            
+        except (ImportError, AttributeError) as e:
+            self.logger.debug(f"Could not derive from models: {str(e)}")
 
     def _register_cleanup(self) -> None:
         """Register cleanup handlers for interpreter shutdown."""
@@ -207,10 +326,35 @@ class PluginBase(ABC):
         pass
 
     def validate_requirements(self, context: PipelineContext) -> None:
-        """Validate that all required inputs are present in the context."""
-        missing = [req for req in self.requirements if req not in context]
+        """Validate that all required inputs are present in the context.
+        
+        This checks for both exact matches and type-compatible matches through
+        the enhanced PipelineContext which handles field compatibility automatically.
+        """
+        missing = []
+        for req in self.requirements:
+            if req not in context:  # PipelineContext.__contains__ checks compatibility
+                missing.append(req)
+        
         if missing:
             raise ValueError(f"Missing required inputs: {missing}")
+            
+        # If pydantic is available and we have an InputModel, perform validation
+        if (PYDANTIC_AVAILABLE and 
+            hasattr(self.__class__, 'InputModel') and 
+            self.__class__.InputModel is not None):
+            try:
+                # Gather available inputs from context
+                input_data = {}
+                for field in self.__class__.InputModel.__annotations__:
+                    if field in context:
+                        input_data[field] = context[field]
+                
+                # Try to validate using the model (won't raise if we're missing optional fields)
+                self.__class__.InputModel(**input_data)
+            except Exception as e:
+                self.logger.warning(f"Input validation warning: {str(e)}")
+                # We don't raise here because basic validation already passed
 
     def _validate_type_descriptions(self) -> None:
         """Validate that all input and output types have meaningful descriptions."""
