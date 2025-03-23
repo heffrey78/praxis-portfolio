@@ -7,6 +7,7 @@ from src.core.artifacts import ArtifactCommand
 
 if TYPE_CHECKING:
     from src.core.providers import ChatProvider
+    from src.core.dependency_container import DependencyContainer
 
 class PipelineContext:
     """Context object for sharing data between pipeline steps.
@@ -15,6 +16,7 @@ class PipelineContext:
     - Task-specific data and parameters
     - Artifact storage and retrieval
     - AI provider configuration
+    - Progress reporting
     """
     
     def __init__(self, task_id: str, artifact_manager: ArtifactManager):
@@ -30,6 +32,8 @@ class PipelineContext:
         self._lock = Lock()
         self._provider = None
         self._model = None
+        self._container = None  # DependencyContainer
+        self._current_step = None  # Current step name
 
     @property
     def artifacts_dir(self) -> Path:
@@ -63,7 +67,57 @@ class PipelineContext:
             new_context._data = deepcopy(self._data)
             new_context._provider = self._provider
             new_context._model = self._model
+            new_context._container = self._container
+            new_context._current_step = self._current_step
             return new_context
+    
+    def set_current_step(self, step_name: str) -> None:
+        """Set the current step name for progress reporting.
+        
+        Args:
+            step_name: Name of the currently executing step
+        """
+        self._current_step = step_name
+        
+    def set_container(self, container: 'DependencyContainer') -> None:
+        """Set the dependency container reference.
+        
+        Args:
+            container: DependencyContainer instance
+        """
+        self._container = container
+        
+    def update_progress(self, progress_pct: float, status_message: Optional[str] = None) -> None:
+        """Update progress for the current step.
+        
+        This method allows plugins to report incremental progress during execution.
+        The progress information will be stored in the task history and made available
+        through the API.
+        
+        Args:
+            progress_pct: Progress percentage (0-100)
+            status_message: Optional message describing the current status
+        """
+        if not self.task_id or not self._current_step:
+            return
+            
+        if self._container is None:
+            import logging
+            logging.warning("Cannot update progress: no container reference in context")
+            return
+            
+        try:
+            task_manager = self._container.get_task_manager()
+            task_manager.update_step_progress(
+                task_id=self.task_id,
+                step_name=self._current_step,
+                status="running",
+                progress=progress_pct,
+                message=status_message
+            )
+        except Exception as e:
+            import logging
+            logging.warning(f"Error updating progress: {str(e)}")
             
     def set_provider(self, provider: 'ChatProvider', model: Optional[str] = None) -> None:
         """Set the AI provider and optional model for this context.

@@ -95,6 +95,7 @@ class DAGExecutor:
 
     def _report_progress(self, step_name: str, status: str, error: Optional[Exception] = None) -> None:
         """Report progress through the callback if one is set."""
+        logger.info(f"Reporting progress for step '{step_name}': {status}")
         if self._progress_callback:
             current_time = time.time()
             
@@ -114,6 +115,7 @@ class DAGExecutor:
                 total_steps=self._total_steps,
                 group_name=self._parallel_groups.get(step_name)
             )
+            logger.info(f"Calling progress_callback for step '{step_name}'")
             self._progress_callback(progress)
             
             # Update task manager with step progress
@@ -121,6 +123,7 @@ class DAGExecutor:
                 task_manager = self._container.get_task_manager()
                 context = self._current_context
                 if context and hasattr(context, "task_id"):
+                    logger.info(f"Updating task manager for step '{step_name}', task '{context.task_id}'")
                     task_manager.update_step_progress(
                         task_id=context.task_id,
                         step_name=step_name,
@@ -129,21 +132,31 @@ class DAGExecutor:
                         start_time=self._step_timings.get(step_name, {}).get("start"),
                         end_time=self._step_timings.get(step_name, {}).get("end")
                     )
+                else:
+                    logger.warning(f"Cannot update task manager: context missing task_id")
 
     async def _run_with_retries(self, plugin: PluginBase, context: PipelineContext, step: StepConfig) -> None:
         """Run a plugin with retries."""
         try:
             async with self._semaphore:
-                self._report_progress(step.name, StepStatus.RUNNING)
+                # Still record timing but don't report status (already reported in executeDAG)
                 self._step_timings[step.name] = {"start": time.time()}
+                
+                # Set current step in context for progress tracking
+                if hasattr(context, "set_current_step"):
+                    context.set_current_step(step.name)
+                
+                # Set container reference in context if available
+                if hasattr(context, "set_container") and self._container is not None:
+                    context.set_container(self._container)
                 
                 await plugin.run(context)
                 
                 self._step_timings[step.name]["end"] = time.time()
-                self._report_progress(step.name, StepStatus.COMPLETED)
         except Exception as e:
             self._step_timings[step.name]["end"] = time.time()
-            self._report_progress(step.name, StepStatus.FAILED, e)
+            # Still report the error for logging purposes, but actual status will be updated in executeDAG
+            logger.error(f"Step '{step.name}' failed: {str(e)}")
             
             if step.fail_on_error:
                 raise DAGExecutionError(step.name, e)
@@ -290,6 +303,8 @@ class DAGExecutor:
                 for step in ready_steps:
                     if step.name not in tasks:
                         plugin = self._step_registry.getPlugin(step.plugin)
+                        # Report step is running before starting task
+                        self._report_progress(step.name, StepStatus.RUNNING)
                         task = asyncio.create_task(
                             self._run_with_retries(plugin, context, step),
                             name=step.name
@@ -311,12 +326,16 @@ class DAGExecutor:
                     try:
                         await task
                         self._completed_steps.add(step_name)
+                        # Report step completion status
+                        self._report_progress(step_name, StepStatus.COMPLETED)
                     except DAGExecutionError:
                         # Re-raise DAGExecutionError directly
                         raise
                     except Exception as e:
                         # Non-critical step failed - continue with others
                         self._failed_steps.add(step_name)
+                        # Report step failure status
+                        self._report_progress(step_name, StepStatus.FAILED, e)
                     finally:
                         del tasks[step_name]
         finally:

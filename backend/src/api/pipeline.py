@@ -12,6 +12,7 @@ from src.core.dependency_container import DependencyContainer
 from src.core.context import PipelineContext
 from src.utils.pipeline_logger import log_pipeline_status, log_artifact_creation
 from src.logger import get_logger
+from src.core.dag_executor import StepProgress
 
 router = APIRouter()
 
@@ -105,10 +106,12 @@ class PipelineRunOptions(BaseModel):
             # If neither is provided, raise validation error
             elif self.video_url is None and self.url is None:
                 raise ValueError("Either 'url' or 'video_url' must be provided for YouTube pipelines")
-        
-        # Add handlers for other pipeline types as needed
-        # elif pipeline_id.startswith('web_'):
-        #     ...
+
+        # Special case for test_async pipeline - URL is not actually required
+        elif pipeline_id == 'test_async':
+            # Default URL if not provided
+            if self.url is None:
+                self.url = "https://example.com"
         
         # Generic validation for all other pipelines
         elif self.url is None:
@@ -135,6 +138,8 @@ class StepStatusResponse(BaseModel):
     start_time: Optional[float] = Field(None, description="Step start time (Unix timestamp)")
     end_time: Optional[float] = Field(None, description="Step end time (Unix timestamp)")
     error: Optional[str] = Field(None, description="Error message if step failed")
+    progress: Optional[float] = Field(None, description="Progress percentage (0-100) if status is running")
+    message: Optional[str] = Field(None, description="Current status message")
     artifacts: Dict[str, ArtifactInfo] = Field(default_factory=dict, description="Map of artifact names to their file information")
 
 class PipelineStatusResponse(BaseModel):
@@ -207,6 +212,21 @@ async def _run_pipeline_in_background(task_id: str, options: Dict[str, Any]) -> 
             task_manager.set_task_error(task_id, "Pipeline not found")
             task_manager.update_task_status(task_id, "failed")
             return
+
+        # Set up a progress callback to update step statuses
+        def progress_callback(pipeline_id: str, progress: 'StepProgress') -> None:
+            logger.info(f"Progress update for pipeline {pipeline_id}, task {task_id}: {progress.step_name} - {progress.status}")
+            task_manager.update_step_progress(
+                task_id=task_id,
+                step_name=progress.step_name,
+                status=progress.status,
+                error=str(progress.error) if progress.error else None,
+                start_time=progress.start_time,
+                end_time=progress.end_time
+            )
+        
+        # Register the progress callback
+        orchestrator.set_progress_callback(progress_callback)
 
         # Map parameters to pipeline-specific names
         pipeline_params = {
