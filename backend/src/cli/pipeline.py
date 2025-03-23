@@ -550,19 +550,38 @@ def _collect_missing_params(pipeline: PipelineDefinition, provided_params: Dict[
     for param in pipeline.params:
         if param.name not in params:
             # Only prompt for required params or if user wants to provide optional ones
-            if param.required or typer.confirm(f"Would you like to provide optional parameter '{param.name}'?"):
-                default = param.default if hasattr(param, 'default') else None
+            default = getattr(param, 'default', None)
+            prompt = f"{param.name}"
+            if param.description:
+                prompt += f" ({param.description})"
+            if default:
+                prompt += f" [default: {default}]"
+            prompt += ": "
+            
+            if param.required:
+                # For required parameters, prompt directly
                 if param.type == 'boolean':
-                    params[param.name] = typer.confirm(
-                        f"Enter value for {param.name}",
-                        default=default if default is not None else False
-                    )
+                    value = questionary.confirm(prompt, default=default if default is not None else False).ask()
+                elif param.name == "file_path":
+                    value = questionary.path(prompt, default=default or "").ask()
                 else:
-                    params[param.name] = typer.prompt(
-                        f"Enter value for {param.name}",
-                        type=str if param.type == 'string' else int,
-                        default=default
-                    )
+                    value = questionary.text(prompt, default=default or "").ask()
+                    
+                if value or value is False:  # Allow False for boolean values
+                    params[param.name] = value
+            else:
+                # For optional parameters, ask if they want to provide it first
+                provide_param = questionary.confirm(f"Would you like to provide optional parameter '{param.name}'?").ask()
+                if provide_param:
+                    if param.type == 'boolean':
+                        value = questionary.confirm(prompt, default=default if default is not None else False).ask()
+                    elif param.name == "file_path":
+                        value = questionary.path(prompt, default=default or "").ask()
+                    else:
+                        value = questionary.text(prompt, default=default or "").ask()
+                        
+                    if value or value is False:  # Allow False for boolean values
+                        params[param.name] = value
 
     return params
 
