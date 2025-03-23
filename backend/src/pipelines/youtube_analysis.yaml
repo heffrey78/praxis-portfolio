@@ -12,34 +12,41 @@ steps:
   - name: download
     plugin: video_download
     depends_on: []
+    fail_on_error: true
     critical: true
     
   - name: extract_audio
     plugin: audio_extract
     depends_on: [download]
+    fail_on_error: true
     critical: true
     
   - name: transcribe
     plugin: audio_transcribe
     depends_on: [extract_audio]
+    fail_on_error: true
     critical: true
     
   - name: summarize
     plugin: content_summarize
     depends_on: [transcribe]
+    fail_on_error: false
     critical: false
     
   - name: overview
     plugin: content_overview
     depends_on: [transcribe]
+    fail_on_error: false
     critical: false
     
   - name: chapters
     plugin: chapter_detect
     depends_on: [transcribe]
+    fail_on_error: false
     critical: false
     
   - name: qa
     plugin: content_qa
     depends_on: [chapters]
+    fail_on_error: false
     critical: false 

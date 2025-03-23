@@ -12,11 +12,13 @@ steps:
   - name: open
     plugin: audio_open
     depends_on: []
+    fail_on_error: true
     critical: true
     config:
       validate: ${validate}
     
   - name: transcribe
     plugin: audio_transcribe
+    fail_on_error: true
     depends_on: [open]
     critical: true

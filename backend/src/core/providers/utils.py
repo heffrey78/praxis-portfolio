@@ -64,7 +64,12 @@ def with_retries(
             
             for attempt in range(max_retries + 1):
                 try:
-                    return await func(*args, **kwargs)
+                    # Shield the function call to prevent cancellation during critical operations
+                    return await asyncio.shield(func(*args, **kwargs))
+                    
+                except asyncio.CancelledError:
+                    logger.warning(f"Operation cancelled in {func.__name__}")
+                    raise
                     
                 except retryable_errors as e:
                     last_exception = e
@@ -95,9 +100,16 @@ def with_retries(
                         f"{func.__name__}. Retrying in {delay:.2f}s. Error: {str(e)}"
                     )
                     
-                    await asyncio.sleep(delay)
+                    try:
+                        # Allow cancellation during sleep
+                        await asyncio.sleep(delay)
+                    except asyncio.CancelledError:
+                        logger.warning(f"Retry cancelled in {func.__name__}")
+                        raise
                     
                 except Exception as e:
+                    if isinstance(e, asyncio.CancelledError):
+                        raise
                     logger.error(f"Unhandled error in {func.__name__}: {str(e)}")
                     raise
                     
@@ -140,36 +152,45 @@ class RateLimiter:
         
         Args:
             tokens: Number of tokens to acquire
+            max_wait_time: Maximum time to wait for tokens
             
         Returns:
             Time to wait in seconds before tokens are available
             
         Raises:
             ValueError: If requested tokens exceed capacity
+            RateLimitError: If wait time exceeds maximum
+            asyncio.CancelledError: If operation is cancelled
         """
-        if max_wait_time is not None and wait_time > max_wait_time:
-            raise RateLimitError(f"Wait time {wait_time} exceeds maximum {max_wait_time}")
-    
-        if tokens > self.capacity:
-            raise ValueError(
-                f"Requested tokens ({tokens}) exceed capacity ({self.capacity})"
-            )
-            
-        async with self._lock:
-            now = time.monotonic()
-            time_passed = now - self.last_update
-            self.tokens = min(
-                self.capacity,
-                self.tokens + time_passed * self.rate
-            )
-            self.last_update = now
-            
-            if self.tokens >= tokens:
-                self.tokens -= tokens
-                return 0.0
+        try:
+            if tokens > self.capacity:
+                raise ValueError(
+                    f"Requested tokens ({tokens}) exceed capacity ({self.capacity})"
+                )
                 
-            wait_time = (tokens - self.tokens) / self.rate
-            return wait_time
+            async with self._lock:
+                now = time.monotonic()
+                time_passed = now - self.last_update
+                self.tokens = min(
+                    self.capacity,
+                    self.tokens + time_passed * self.rate
+                )
+                self.last_update = now
+                
+                if self.tokens >= tokens:
+                    self.tokens -= tokens
+                    return 0.0
+                    
+                wait_time = (tokens - self.tokens) / self.rate
+                
+                if max_wait_time is not None and wait_time > max_wait_time:
+                    raise RateLimitError(f"Wait time {wait_time} exceeds maximum {max_wait_time}")
+                    
+                return wait_time
+                
+        except asyncio.CancelledError:
+            logger.warning("Rate limiter acquire operation cancelled")
+            raise
             
     async def __aenter__(self):
         """Async context manager entry."""

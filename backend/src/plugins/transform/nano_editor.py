@@ -10,9 +10,8 @@ logger = logging.getLogger(__name__)
 
 class NanoEditorPlugin(PluginBase):
     """Plugin for editing text content using the nano editor."""
-    
+
     requirements = ["commit_message"]
-    outputs = ["edited_text"]
     INPUT_TYPES = {"text"}
     OUTPUT_TYPES = {"text"}
     TYPE_DESCRIPTIONS = {
@@ -50,11 +49,11 @@ class NanoEditorPlugin(PluginBase):
         # Create temporary file
         edited_text = await self._edit_in_nano(full_text)
         if edited_text is not None:
-            context["edited_text"] = edited_text
+            context["commit_message"] = edited_text
         else:
             # If editing failed, return original text
             logger.warning("Nano editing failed, using original text")
-            context["edited_text"] = commit_message
+            context["commit_message"] = commit_message
 
     async def _get_git_diff_summary(self) -> str:
         """Get a summary of files being committed."""

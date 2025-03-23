@@ -1,5 +1,5 @@
 """Pipeline management commands."""
-from typing import Optional, Dict, Any, List, Tuple
+from typing import Optional, Dict, Any, List, Set, Tuple
 import typer
 from pathlib import Path
 from rich.console import Console
@@ -12,6 +12,8 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 import questionary
 import os
+import signal
+import atexit
 from datetime import datetime
 import pytz
 
@@ -83,35 +85,99 @@ def get_event_loop() -> asyncio.AbstractEventLoop:
 
 class PipelineExecutor:
     """Synchronous wrapper for pipeline execution."""
+
+    _instances = set()  # Track all instances for cleanup
+    _cleanup_lock = threading.Lock()
+    _is_shutting_down = False
     
     def __init__(self, container: DependencyContainer):
         self.container = container
         self._executor = ThreadPoolExecutor(max_workers=1)
         self.service_registry = container.get_service_registry()
+        self._tasks: Set[asyncio.Task] = set()
+        self._loop = None
+
+        # Register this instance
+        with PipelineExecutor._cleanup_lock:
+            PipelineExecutor._instances.add(self)
+            if not hasattr(PipelineExecutor, '_cleanup_registered'):
+                self._register_cleanup_handlers()
+                PipelineExecutor._cleanup_registered = True
     
+    def _register_cleanup_handlers(self):
+        """Register cleanup handlers for graceful shutdown."""
+        def cleanup_handler(signum=None, frame=None):
+            """Handle cleanup on signals."""
+            if PipelineExecutor._is_shutting_down:
+                return
+
+            PipelineExecutor._is_shutting_down = True
+            logger.info("Initiating graceful shutdown...")
+
+            # Clean up all instances
+            with PipelineExecutor._cleanup_lock:
+                instances = list(PipelineExecutor._instances)
+                for instance in instances:
+                    try:
+                        instance.close()
+                    except Exception as e:
+                        logger.error(f"Error during cleanup: {e}")
+                PipelineExecutor._instances.clear()
+
+            # Re-raise the signal if it was a signal handler
+            if signum is not None:
+                signal.default_int_handler(signum, frame)
+
+        # Register signal handlers
+        signal.signal(signal.SIGINT, cleanup_handler)
+        signal.signal(signal.SIGTERM, cleanup_handler)
+
+        # Register atexit handler
+        atexit.register(cleanup_handler)
+
     def close(self):
         """Close the executor and clean up resources."""
+        if PipelineExecutor._is_shutting_down:
+            return
+
+        # Cancel all pending tasks
+        for task in self._tasks:
+            if not task.done():
+                task.cancel()
+
+        # Wait for tasks to complete
+        if self._tasks and self._loop and self._loop.is_running():
+            self._loop.run_until_complete(asyncio.gather(*self._tasks, return_exceptions=True))
+
+        # Shutdown executor
         if hasattr(self, '_executor'):
-            self._executor.shutdown(wait=False)
+            self._executor.shutdown(wait=True)
+
+        # Remove this instance from tracking
+        with PipelineExecutor._cleanup_lock:
+            PipelineExecutor._instances.discard(self)
     
     def execute(self, pipeline: PipelineDefinition, params: Dict[str, str], quiet: bool = False, verbose: bool = False) -> Tuple[bool, str]:
         """Execute a pipeline synchronously."""
         def run_async():
-            loop = get_event_loop()
+            self._loop = get_event_loop()
             try:
                 logger.debug("Starting pipeline execution in run_async")
-                loop.run_until_complete(self._execute_async(pipeline, params, quiet, verbose))
+                self._loop.run_until_complete(self._execute_async(pipeline, params, quiet, verbose))
                 logger.debug("Pipeline execution completed successfully")
                 return True, ""
             except Exception as e:
                 logger.debug(f"Pipeline execution failed in run_async: {type(e).__name__}: {str(e)}")
                 return False, f"{type(e).__name__}: {str(e)}"
             finally:
-                loop.close()
+                self._loop.close()
         
         try:
             logger.debug("Starting pipeline execution in execute")
-            success, error = self._executor.submit(run_async).result(timeout=120)  # Increase timeout to 120 seconds
+            if PipelineExecutor._is_shutting_down:
+                return False, "Pipeline executor is shutting down"
+
+            success, error = self._executor.submit(run_async).result(timeout=None)  # No timeout
             if not success:
                 logger.debug(f"Pipeline execution failed in execute: {error}")
                 return False, error
@@ -120,11 +186,15 @@ class PipelineExecutor:
             logger.debug(f"Pipeline execution failed in execute: {type(e).__name__}: {str(e)}")
             return False, f"{type(e).__name__}: {str(e)}"
         finally:
-            self.close()
+            # Don't close the loop here, let cleanup handle it
+            pass
     
     async def _execute_async(self, pipeline: PipelineDefinition, params: Dict[str, str], quiet: bool, verbose: bool) -> None:
         """Async implementation of pipeline execution."""
         logger.debug("Getting services from container")
+        if PipelineExecutor._is_shutting_down:
+            raise RuntimeError("Pipeline executor is shutting down")
+        
         orchestrator = self.container.get_orchestrator()
         task_manager = self.container.get_task_manager()
         artifact_manager = self.container.get_artifact_manager()
@@ -165,10 +235,19 @@ class PipelineExecutor:
         # Let exceptions propagate up
         logger.debug("Running pipeline")
         try:
-            await orchestrator.run_pipeline(pipeline.id, context)
+            # Create and track the pipeline task
+            task = asyncio.create_task(orchestrator.run_pipeline(pipeline.id, context))
+            self._tasks.add(task)
+
+            try:
+                await task
+            except asyncio.CancelledError:
+                logger.warning("Pipeline execution cancelled")
+                raise
+            finally:
+                self._tasks.discard(task)
             logger.debug("Pipeline run completed")
         except Exception as e:
-            logger.debug(f"Pipeline execution failed: {type(e).__name__}: {str(e)}")
             raise
 
 def print_step_progress(pipeline_id: str, progress: StepProgress) -> None:
@@ -464,6 +543,29 @@ def select_pipeline() -> Optional[str]:
     
     return result
 
+def _collect_missing_params(pipeline: PipelineDefinition, provided_params: Dict[str, str]) -> Dict[str, str]:
+    """Collect missing parameters interactively while preserving existing ones."""
+    params = provided_params.copy()
+
+    for param in pipeline.params:
+        if param.name not in params:
+            # Only prompt for required params or if user wants to provide optional ones
+            if param.required or typer.confirm(f"Would you like to provide optional parameter '{param.name}'?"):
+                default = param.default if hasattr(param, 'default') else None
+                if param.type == 'boolean':
+                    params[param.name] = typer.confirm(
+                        f"Enter value for {param.name}",
+                        default=default if default is not None else False
+                    )
+                else:
+                    params[param.name] = typer.prompt(
+                        f"Enter value for {param.name}",
+                        type=str if param.type == 'string' else int,
+                        default=default
+                    )
+
+    return params
+
 @app.command(name="run")
 def run_pipeline(
     pipeline_name: Optional[str] = typer.Argument(
@@ -537,10 +639,16 @@ def run_pipeline(
     error = validate_parameters(pipeline, params)
     if error:
         if interactive:
-            console.print(f"\nEnter parameters for {pipeline.name}")
-            if pipeline.description:
-                console.print(f"Description: {pipeline.description}\n")
-            params = collect_interactive_params(pipeline)
+            # Add null check for pipeline
+            if pipeline:
+                console.print(f"\nEnter parameters for {pipeline.name}")
+                if pipeline.description:
+                    console.print(f"Description: {pipeline.description}\n")
+                # Use new _collect_missing_params function while preserving existing params
+                params = _collect_missing_params(pipeline, params)
+            else:
+                console.print("[red]Error:[/red] Pipeline object is None")
+                raise typer.Exit(1)
         else:
             console.print(f"[red]Error:[/red] {error}")
             raise typer.Exit(1)

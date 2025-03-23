@@ -2,7 +2,8 @@
 
 import asyncio
 import os
-from typing import Dict, List, Optional
+import logging
+from typing import Dict, List, Optional, Set, Any
 from openai import AsyncOpenAI, OpenAIError, APIError, RateLimitError as OpenAIRateLimitError
 
 from .base import ChatProvider, EmbeddingService
@@ -16,6 +17,7 @@ from .errors import (
 )
 from .utils import with_retries, RateLimiter
 
+logger = logging.getLogger(__name__)
 
 class OpenAIChatProvider(ChatProvider):
     """OpenAI's chat completion provider."""
@@ -35,6 +37,59 @@ class OpenAIChatProvider(ChatProvider):
             rate=rpm / 60,  # Convert RPM to RPS
             capacity=rpm,   # Burst capacity = 1 minute worth
         )
+        
+        # Create event for shutdown coordination
+        self._shutdown = asyncio.Event()
+        self._tasks: Set[asyncio.Task] = set()
+
+    def _get_loop(self) -> asyncio.AbstractEventLoop:
+        """Get the current event loop or create a new one."""
+        try:
+            loop = asyncio.get_event_loop()
+        except RuntimeError:
+            loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(loop)
+        return loop
+
+    async def _cleanup(self) -> None:
+        """Clean up resources before shutdown."""
+        if self._shutdown.is_set():
+            return
+            
+        self._shutdown.set()
+        
+        # Cancel all pending tasks
+        for task in self._tasks:
+            if not task.done():
+                task.cancel()
+        
+        # Wait for tasks to complete
+        if self._tasks:
+            await asyncio.gather(*self._tasks, return_exceptions=True)
+        
+        # Close the client
+        await self.client.close()
+        
+        # Clear tasks set
+        self._tasks.clear()
+
+    def __del__(self):
+        """Ensure cleanup runs on deletion."""
+        if not self._shutdown.is_set():
+            try:
+                loop = self._get_loop()
+                if loop.is_running():
+                    loop.create_task(self._cleanup())
+                else:
+                    # Create new event loop for cleanup
+                    cleanup_loop = asyncio.new_event_loop()
+                    asyncio.set_event_loop(cleanup_loop)
+                    try:
+                        cleanup_loop.run_until_complete(self._cleanup())
+                    finally:
+                        cleanup_loop.close()
+            except Exception as e:
+                logger.error(f"Error during cleanup: {str(e)}")
 
     @with_retries()
     async def chat(self, messages: List[Dict], **params) -> Dict:
@@ -50,29 +105,32 @@ class OpenAIChatProvider(ChatProvider):
         Raises:
             Various ProviderError subclasses based on the error type
         """
+        if self._shutdown.is_set():
+            raise ServiceUnavailableError("Provider is shutting down")
+            
         model = params.pop("model", self.config.get("default_model", "gpt-4o"))
         
-        # Apply rate limiting
-        wait_time = await self.rate_limiter.acquire()
-        if wait_time > 0:
-            await asyncio.sleep(wait_time)
-        
-        # Apply rate limiting
-        wait_time = await self.rate_limiter.acquire()
-        if wait_time > 0:
-            await asyncio.sleep(wait_time)
-        
-        # Apply rate limiting
-        wait_time = await self.rate_limiter.acquire()
-        if wait_time > 0:
-            await asyncio.sleep(wait_time)
-        
         try:
-            response = await self.client.chat.completions.create(
-                model=model,
-                messages=messages,
-                **params
+            # Apply rate limiting with shield to prevent cancellation during sleep
+            wait_time = await asyncio.shield(self.rate_limiter.acquire())
+            if wait_time > 0:
+                await asyncio.sleep(wait_time)
+            
+            # Create and track the API call task
+            task = asyncio.create_task(
+                self.client.chat.completions.create(
+                    model=model,
+                    messages=messages,
+                    **params
+                )
             )
+            self._tasks.add(task)
+            
+            try:
+                response = await task
+            finally:
+                self._tasks.remove(task)
+                
             return {
                 "content": response.choices[0].message.content,
                 "role": response.choices[0].message.role,
@@ -83,6 +141,10 @@ class OpenAIChatProvider(ChatProvider):
                     "total_tokens": response.usage.total_tokens
                 }
             }
+            
+        except asyncio.CancelledError:
+            logger.warning("OpenAI chat request cancelled")
+            raise
             
         except OpenAIRateLimitError as e:
             retry_after = int(e.headers.get("retry-after", 30))
@@ -117,6 +179,8 @@ class OpenAIChatProvider(ChatProvider):
             raise ServiceUnavailableError(str(e), provider="openai")
             
         except Exception as e:
+            if isinstance(e, asyncio.CancelledError):
+                raise
             raise ServiceUnavailableError(
                 f"Unexpected error: {str(e)}",
                 provider="openai"
@@ -135,6 +199,7 @@ class OpenAIEmbeddingService(EmbeddingService):
     
     def __init__(self, config: Optional[Dict] = None):
         super().__init__(config)
+        config = config or {}
         self.client = AsyncOpenAI(
             api_key=config.get("api_key") or os.getenv("OPENAI_API_KEY"),
             base_url=config.get("base_url"),
@@ -147,6 +212,59 @@ class OpenAIEmbeddingService(EmbeddingService):
             rate=rpm / 60,  # Convert RPM to RPS
             capacity=rpm,   # Burst capacity = 1 minute worth
         )
+        
+        # Create event for shutdown coordination
+        self._shutdown = asyncio.Event()
+        self._tasks: Set[asyncio.Task] = set()
+
+    def _get_loop(self) -> asyncio.AbstractEventLoop:
+        """Get the current event loop or create a new one."""
+        try:
+            loop = asyncio.get_event_loop()
+        except RuntimeError:
+            loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(loop)
+        return loop
+
+    async def _cleanup(self) -> None:
+        """Clean up resources before shutdown."""
+        if self._shutdown.is_set():
+            return
+            
+        self._shutdown.set()
+        
+        # Cancel all pending tasks
+        for task in self._tasks:
+            if not task.done():
+                task.cancel()
+        
+        # Wait for tasks to complete
+        if self._tasks:
+            await asyncio.gather(*self._tasks, return_exceptions=True)
+        
+        # Close the client
+        await self.client.close()
+        
+        # Clear tasks set
+        self._tasks.clear()
+
+    def __del__(self):
+        """Ensure cleanup runs on deletion."""
+        if not self._shutdown.is_set():
+            try:
+                loop = self._get_loop()
+                if loop.is_running():
+                    loop.create_task(self._cleanup())
+                else:
+                    # Create new event loop for cleanup
+                    cleanup_loop = asyncio.new_event_loop()
+                    asyncio.set_event_loop(cleanup_loop)
+                    try:
+                        cleanup_loop.run_until_complete(self._cleanup())
+                    finally:
+                        cleanup_loop.close()
+            except Exception as e:
+                logger.error(f"Error during cleanup: {str(e)}")
 
     @with_retries()
     async def embed(self, text: str, **params) -> List[float]:
@@ -162,18 +280,35 @@ class OpenAIEmbeddingService(EmbeddingService):
         Raises:
             Various ProviderError subclasses based on the error type
         """
-        # Apply rate limiting
-        wait_time = await self.rate_limiter.acquire()
-        if wait_time > 0:
-            await asyncio.sleep(wait_time)
+        if self._shutdown.is_set():
+            raise ServiceUnavailableError("Provider is shutting down")
             
         try:
-            response = await self.client.embeddings.create(
-                model=self._model,
-                input=text,
-                **params
+            # Apply rate limiting with shield to prevent cancellation during sleep
+            wait_time = await asyncio.shield(self.rate_limiter.acquire())
+            if wait_time > 0:
+                await asyncio.sleep(wait_time)
+            
+            # Create and track the API call task
+            task = asyncio.create_task(
+                self.client.embeddings.create(
+                    model=self._model,
+                    input=text,
+                    **params
+                )
             )
+            self._tasks.add(task)
+            
+            try:
+                response = await task
+            finally:
+                self._tasks.remove(task)
+                
             return response.data[0].embedding
+            
+        except asyncio.CancelledError:
+            logger.warning("OpenAI embedding request cancelled")
+            raise
             
         except OpenAIRateLimitError as e:
             retry_after = int(e.headers.get("retry-after", 30))
@@ -202,6 +337,8 @@ class OpenAIEmbeddingService(EmbeddingService):
             raise ServiceUnavailableError(str(e), provider="openai")
             
         except Exception as e:
+            if isinstance(e, asyncio.CancelledError):
+                raise
             raise ServiceUnavailableError(
                 f"Unexpected error: {str(e)}",
                 provider="openai"

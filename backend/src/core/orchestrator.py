@@ -19,9 +19,14 @@ class PipelineOrchestrator:
         self._progress_callback: Optional[Callable[[str, StepProgress], None]] = None
         self._current_pipeline_id: Optional[str] = None
         self.pipeline_definitions = {}
+        self._step_registry = container.get_step_registry()
         self._load_pipeline_definitions()
         self.logger = logging.getLogger(__name__)
     
+    def get_pipeline(self, pipeline_id: str) -> Optional[PipelineDefinition]:
+        """Get a pipeline definition by ID."""
+        return self.pipeline_definitions.get(pipeline_id)
+
     def set_progress_callback(self, callback: Optional[Callable[[str, StepProgress], None]]) -> None:
         """Set a callback for progress updates."""
         self._progress_callback = callback
@@ -186,7 +191,7 @@ class PipelineOrchestrator:
         # Set progress callback if provided
         if self._progress_callback:
             self._dag_executor.set_progress_callback(
-                lambda progress: self._progress_callback(pipeline_id, progress)
+                lambda progress: self._progress_callback(pipeline_id, progress) if self._progress_callback else None
             )
         
         # Execute DAG

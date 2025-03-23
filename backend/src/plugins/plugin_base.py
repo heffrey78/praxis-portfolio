@@ -1,13 +1,14 @@
 from abc import ABC, abstractmethod
-from typing import List, Dict, Any, Optional, Set, TYPE_CHECKING, TypeVar, Union, Awaitable
+from typing import List, Dict, Any, Optional, Set, TYPE_CHECKING
 from src.core.context import PraxisContext
 from src.core.artifact_manager import ArtifactManager
 import logging
+import asyncio
 
 if TYPE_CHECKING:
     from src.core.providers import ChatProvider
 
-T = TypeVar('T')
+logger = logging.getLogger(__name__)
 
 class PluginBase(ABC):
     """Base class for all plugins.
@@ -45,6 +46,11 @@ class PluginBase(ABC):
     INPUT_TYPES: Set[str] = set()   # Plugin can accept these data types
     OUTPUT_TYPES: Set[str] = set()  # Plugin produces these data types
     TYPE_DESCRIPTIONS: Dict[str, str] = {}  # Descriptions for input/output types
+    
+    # Class-level provider registry to track active providers
+    _providers: Set['ChatProvider'] = set()
+    _cleanup_lock = asyncio.Lock()
+    _is_shutting_down = False
 
     def __init__(
         self,
@@ -62,10 +68,60 @@ class PluginBase(ABC):
         self.artifact_manager = artifact_manager
         self._config = config or {}
         self.provider_manager = provider_manager
-        self.logger = logging.getLogger(f"src.plugins.{self.__class__.__name__}")
+        self.logger = logging.getLogger(f"avct.plugins.{self.__class__.__name__}")
+        
+        # Initialize provider tracking
+        self._active_provider: Optional['ChatProvider'] = None
+        self._provider_tasks: Set[asyncio.Task] = set()
+        
+        # Register cleanup on interpreter shutdown
+        self._register_cleanup()
         
         # Validate type descriptions
         self._validate_type_descriptions()
+
+    def _register_cleanup(self) -> None:
+        """Register cleanup handlers for interpreter shutdown."""
+        import atexit
+        
+        def cleanup():
+            # Set shutdown flag
+            PluginBase._is_shutting_down = True
+            
+            # Cancel any pending tasks
+            for task in self._provider_tasks:
+                if not task.done():
+                    task.cancel()
+            
+            # Clean up provider if active
+            if self._active_provider:
+                try:
+                    # Remove from registry
+                    PluginBase._providers.discard(self._active_provider)
+                except Exception as e:
+                    logger.error(f"Error cleaning up provider: {e}")
+        
+        atexit.register(cleanup)
+
+    @classmethod
+    async def cleanup_all_providers(cls) -> None:
+        """Clean up all active providers."""
+        async with cls._cleanup_lock:
+            if cls._is_shutting_down:
+                return
+                
+            cls._is_shutting_down = True
+            
+            # Copy set to avoid modification during iteration
+            providers = set(cls._providers)
+            for provider in providers:
+                try:
+                    if hasattr(provider, '_cleanup'):
+                        await provider._cleanup()
+                except Exception as e:
+                    logger.error(f"Error cleaning up provider: {e}")
+            
+            cls._providers.clear()
 
     async def get_provider(self, context: PraxisContext) -> 'ChatProvider':
         """Get the AI provider from context or provider manager.
@@ -79,21 +135,29 @@ class PluginBase(ABC):
         Raises:
             ValueError: If no provider is available
         """
+        if PluginBase._is_shutting_down:
+            raise ValueError("Cannot get provider during shutdown")
+            
         # First try getting provider from context
         provider = context.get_provider()
         if provider is not None:
+            self._active_provider = provider
+            PluginBase._providers.add(provider)
             return provider
             
         # If no provider in context and we have a provider manager, try getting default provider
         if self.provider_manager is not None:
             try:
-                return self.provider_manager.get_chat_provider()
+                provider = self.provider_manager.get_chat_provider()
+                self._active_provider = provider
+                PluginBase._providers.add(provider)
+                return provider
             except Exception as e:
                 self.logger.warning(f"Failed to get provider from manager: {e}")
                 
         raise ValueError("No AI provider configured in context or available from provider manager")
 
-    async def chat(self, context: PraxisContext, messages: List[Dict[str, str]], **params: Any) -> Dict[str, Any]:
+    async def chat(self, context: PraxisContext, messages: List[Dict], **params) -> Dict:
         """Execute a chat completion using the context's provider.
         
         Args:
@@ -104,11 +168,22 @@ class PluginBase(ABC):
         Returns:
             Chat completion response
         """
+        if PluginBase._is_shutting_down:
+            raise ValueError("Cannot execute chat during shutdown")
+            
         provider = await self.get_provider(context)
         model = context.get_model()
         if model:
             params["model"] = model
-        return await provider.chat(messages, **params)
+            
+        # Create and track the chat task
+        task = asyncio.create_task(provider.chat(messages, **params))
+        self._provider_tasks.add(task)
+        
+        try:
+            return await task
+        finally:
+            self._provider_tasks.discard(task)
 
     def get_config(self, key: str, default: Any = None) -> Any:
         """Get a configuration value, falling back to default if not found.
@@ -139,9 +214,9 @@ class PluginBase(ABC):
 
     def _validate_type_descriptions(self) -> None:
         """Validate that all input and output types have meaningful descriptions."""
-        input_types: Set[str] = getattr(self.__class__, 'INPUT_TYPES', set())
-        output_types: Set[str] = getattr(self.__class__, 'OUTPUT_TYPES', set())
-        type_descriptions: Dict[str, str] = getattr(self.__class__, 'TYPE_DESCRIPTIONS', {})
+        input_types = getattr(self.__class__, 'INPUT_TYPES', set())
+        output_types = getattr(self.__class__, 'OUTPUT_TYPES', set())
+        type_descriptions = getattr(self.__class__, 'TYPE_DESCRIPTIONS', {})
         
         # Check all types have descriptions
         missing_descriptions = []
@@ -168,3 +243,8 @@ class PluginBase(ABC):
                 f"Plugin {self.__class__.__name__} has unused type descriptions: "
                 f"{', '.join(unused_descriptions)}"
             )
+
+    def __del__(self):
+        """Clean up resources on deletion."""
+        if self._active_provider:
+            PluginBase._providers.discard(self._active_provider)

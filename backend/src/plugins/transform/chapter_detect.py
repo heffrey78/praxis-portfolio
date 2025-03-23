@@ -1,11 +1,10 @@
-from typing import Dict, Any, List, Protocol, Optional, Union, cast
+from typing import Dict, Any, List, Protocol, Optional
 from dataclasses import dataclass, field
 import json
 import logging
 import asyncio
 from src.plugins.plugin_base import PluginBase
 from src.core.context import PraxisContext
-from src.core.artifact_manager import ArtifactManager
 import time
 
 logger = logging.getLogger(__name__)
@@ -13,7 +12,7 @@ logger = logging.getLogger(__name__)
 # Domain types
 @dataclass(frozen=True)
 class ChapterConfig:
-    text: str
+    transcript: str
     output_dir: str
     chunk_size: int = 4000
     min_chapter_duration: int = 60
@@ -107,14 +106,14 @@ async def create_mock_chapters(config: ChapterConfig) -> ChapterResult:
     
     return ChapterResult(chapters=chapters, metadata=metadata)
 
-def extract_chapter_text(text: str, start_time: float, end_time: Optional[float]) -> str:
-    """Extract text content for a chapter from the text."""
+def extract_chapter_text(transcript: str, start_time: float, end_time: Optional[float]) -> str:
+    """Extract text content for a chapter from the transcript."""
     # Check if content has timestamps
-    has_timestamps = any(line.strip().startswith('[') and ']' in line.split(' ')[0] for line in text.split('\n') if line.strip())
+    has_timestamps = any(line.strip().startswith('[') and ']' in line.split(' ')[0] for line in transcript.split('\n') if line.strip())
     
     if not has_timestamps:
         # For non-timestamped content, split into roughly equal chunks
-        lines = [line.strip() for line in text.split('\n') if line.strip()]
+        lines = [line.strip() for line in transcript.split('\n') if line.strip()]
         total_lines = len(lines)
         
         # Calculate chunk size based on total lines and number of chapters
@@ -136,7 +135,7 @@ def extract_chapter_text(text: str, start_time: float, end_time: Optional[float]
     
     # For timestamped content
     chapter_text = []
-    for line in text.split('\n'):
+    for line in transcript.split('\n'):
         timestamp_match = line.strip().split(' ')[0] if line.strip() else None
         if timestamp_match and ':' in timestamp_match:
             try:
@@ -160,16 +159,19 @@ def _has_timestamps(text: str) -> bool:
     )
 
 def _merge_close_chapters(chapters: List[Dict[str, Any]], min_duration: int) -> List[Dict[str, Any]]:
-    """Merge chapters that are too close together."""
+    """Merge chapters that are too close together based on min_duration."""
     if not chapters:
         return []
         
     # Sort chapters by start time
     chapters.sort(key=lambda x: x["start_time"])
+    merged = []
     
-    merged: List[Dict[str, Any]] = [chapters[0]]
-    
-    for chapter in chapters[1:]:
+    for chapter in chapters:
+        if not merged:
+            merged.append(chapter)
+            continue
+        
         last_chapter = merged[-1]
         current_start = chapter["start_time"]
         last_start = last_chapter["start_time"]
@@ -223,10 +225,10 @@ async def save_artifacts(context: PraxisContext, result: ChapterResult) -> None:
     )
     logger.info(f"Generated {len(result.chapters)} chapters")
 
-def split_text(text: str, chunk_size: int = 8000) -> List[str]:
-    """Split text into chunks for processing."""
+def split_transcript(transcript: str, chunk_size: int = 8000) -> List[str]:
+    """Split transcript into chunks for processing."""
     # Split into lines and filter empty ones
-    lines = [line.strip() for line in text.split('\n') if line.strip()]
+    lines = [line.strip() for line in transcript.split('\n') if line.strip()]
     
     # Check if content has timestamps
     has_timestamps = any(line.startswith('[') and ']' in line.split(' ')[0] for line in lines)
@@ -236,8 +238,8 @@ def split_text(text: str, chunk_size: int = 8000) -> List[str]:
         total_chars = sum(len(line) for line in lines)
         chars_per_chunk = total_chars // max(1, (total_chars // chunk_size))
         
-        chunks: List[str] = []
-        current_chunk: List[str] = []
+        chunks = []
+        current_chunk = []
         current_size = 0
         
         for line in lines:
@@ -299,22 +301,11 @@ class ChapterDetectPluginConfig:
     temperature: float = 0.3
     mock_mode: bool = False
 
-    @classmethod
-    def from_dict(cls, config: Optional[Dict[str, Any]] = None) -> 'ChapterDetectPluginConfig':
-        if config is None:
-            config = {}
-        return cls(
-            chunk_size=config.get("chunk_size", 4000),
-            min_chapter_duration=config.get("min_chapter_duration", 60),
-            temperature=config.get("temperature", 0.3),
-            mock_mode=config.get("mock_mode", False)
-        )
-
 class ChapterDetectPlugin(PluginBase):
     """Plugin for detecting logical chapters and segments in content using OpenAI.
     
     Requirements:
-        - text: Text content with timestamps to analyze
+        - transcript: Text content with timestamps to analyze
         
     Outputs:
         - chapters: List of detected chapters, each containing:
@@ -331,34 +322,39 @@ class ChapterDetectPlugin(PluginBase):
         - mock_mode: If True, returns mock chapters instead of processing (default: False)
     """
     
-    requirements = ["text"]
+    requirements = ["transcript"]
     outputs = ["chapters"]
     
     # Data types for dynamic pipeline generation
-    INPUT_TYPES = {"text"}  # text to analyze
+    INPUT_TYPES = {"transcript"}  # Transcript to analyze
     OUTPUT_TYPES = {"chapters"}  # Produces chapter segments
     
     # Type descriptions
     TYPE_DESCRIPTIONS = {
-        "text": "Single text text to analyze",
+        "transcript": "Single text transcript to analyze",
         "chapters": "Detected chapter segments with titles and timestamps"
     }
 
     def __init__(
         self,
-        artifact_manager: Optional[ArtifactManager] = None,
-        config: Optional[Dict[str, Any]] = None,
-        provider_manager: Optional[Any] = None
-    ) -> None:
-        super().__init__(artifact_manager, config, provider_manager)
-        config_dict = config or {}
-        self.cfg = ChapterDetectPluginConfig.from_dict(config_dict)
+        artifact_manager=None,
+        config: Dict[str, Any] = None,
+        provider_manager=None
+    ):
+        super().__init__(artifact_manager=artifact_manager, config=config, provider_manager=provider_manager)
+        config = config or {}
+        self.cfg = ChapterDetectPluginConfig(
+            chunk_size=config.get("chunk_size", 4000),
+            min_chapter_duration=config.get("min_chapter_duration", 60),
+            temperature=config.get("temperature", 0.3),
+            mock_mode=config.get("mock_mode", False)
+        )
 
     async def run(self, context: PraxisContext) -> None:
         self.validate_requirements(context)
 
         config = ChapterConfig(
-            text=context["text"],
+            transcript=context["transcript"],
             output_dir=context.artifacts_dir,
             chunk_size=self.cfg.chunk_size,
             min_chapter_duration=self.cfg.min_chapter_duration,
@@ -385,8 +381,8 @@ class ChapterDetectPlugin(PluginBase):
             raise
 
     async def _detect_chapters(self, context: PraxisContext, config: ChapterConfig) -> ChapterResult:
-        """Detect chapters in the text using OpenAI with partial success handling."""
-        metadata: Dict[str, Any] = {
+        """Detect chapters in the transcript using OpenAI with partial success handling."""
+        metadata = {
             "total_chunks": 0,
             "processed_chunks": 0,
             "errors": [],
@@ -394,30 +390,55 @@ class ChapterDetectPlugin(PluginBase):
         }
 
         try:
-            has_timestamps = _has_timestamps(config.text)
+            has_timestamps = _has_timestamps(config.transcript)
             metadata["has_timestamps"] = has_timestamps
             
-            chunks = split_text(config.text, config.chunk_size)
+            chunks = split_transcript(config.transcript, config.chunk_size)
             metadata["total_chunks"] = len(chunks)
-            logger.info(f"Split text into {len(chunks)} chunks")
+            logger.info(f"Split transcript into {len(chunks)} chunks")
 
-            chapters: List[Dict[str, Any]] = []
-            for i, chunk in enumerate(chunks):
+            # Process chunks concurrently with semaphore to limit concurrent tasks
+            sem = asyncio.Semaphore(3)  # Limit concurrent processing
+            tasks = []
+            chapters = []
+
+            async def process_chunk_with_semaphore(i: int, chunk: str) -> None:
                 try:
-                    logger.info(f"Processing chunk {i+1}/{len(chunks)}")
-                    chapter = await asyncio.wait_for(
-                        self._process_chunk(context, chunk, i, len(chunks), config.temperature),
-                        timeout=60  # Increased timeout per chunk
-                    )
-                    if chapter:
-                        chapters.append(chapter)
-                        metadata["processed_chunks"] = metadata.get("processed_chunks", 0) + 1
+                    async with sem:
+                        logger.info(f"Processing chunk {i+1}/{len(chunks)}")
+                        chapter = await asyncio.wait_for(
+                            self._process_chunk(context, chunk, i, len(chunks), config.temperature),
+                            timeout=60
+                        )
+                        if chapter:
+                            chapters.append(chapter)
+                            metadata["processed_chunks"] += 1
                 except asyncio.TimeoutError:
                     logger.warning(f"Chunk {i+1} processing timed out")
                     metadata["errors"].append(f"Timeout: chunk {i+1}")
+                except asyncio.CancelledError:
+                    logger.warning(f"Chunk {i+1} processing cancelled")
+                    raise
                 except Exception as e:
                     logger.error(f"Error processing chunk {i+1}: {str(e)}")
                     metadata["errors"].append(f"Error in chunk {i+1}: {str(e)}")
+
+            # Create tasks for each chunk
+            for i, chunk in enumerate(chunks):
+                task = asyncio.create_task(process_chunk_with_semaphore(i, chunk))
+                tasks.append(task)
+
+            # Wait for all tasks with timeout
+            try:
+                await asyncio.wait_for(asyncio.gather(*tasks, return_exceptions=True), 
+                                     timeout=60 * len(chunks))
+            except asyncio.TimeoutError:
+                # Cancel remaining tasks if timeout occurs
+                for task in tasks:
+                    if not task.done():
+                        task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+                logger.error("Global chunk processing timeout")
 
             if not chapters:
                 logger.warning("No chapters were detected")
@@ -484,7 +505,7 @@ class ChapterDetectPlugin(PluginBase):
                 end=end_time,
                 title=chapter["title"],
                 summary=chapter["summary"],
-                text=extract_chapter_text(config.text, chapter["start_time"], end_time)
+                text=extract_chapter_text(config.transcript, chapter["start_time"], end_time)
             )
             processed.append(processed_chapter)
         
@@ -499,7 +520,7 @@ class ChapterDetectPlugin(PluginBase):
                 end=float(i + 1),
                 title=chapter["title"],
                 summary=chapter["summary"],
-                text=extract_chapter_text(config.text, float(i), float(i + 1))
+                text=extract_chapter_text(config.transcript, float(i), float(i + 1))
             )
             processed.append(processed_chapter)
         
@@ -508,14 +529,17 @@ class ChapterDetectPlugin(PluginBase):
     async def _process_chunk(self, context: PraxisContext, chunk: str, chunk_index: int, total_chunks: int, temperature: float) -> Optional[Dict[str, Any]]:
         """Process a single chunk and return a chapter if valid."""
         try:
-            response = await self.chat(
-                context,
-                messages=[
-                    {"role": "system", "content": 'You are a precise assistant that detects logical chapters in content. Your output must be valid JSON with this exact format:\n{\n    "title": "Chapter title",\n    "start_time": start_time_in_seconds,\n    "end_time": end_time_in_seconds,\n    "summary": "Brief chapter summary"\n}\n\nThe start_time and end_time must be numbers (not strings). Title and summary must be strings.'},
-                    {"role": "user", "content": f"Analyze this content and identify a logical chapter break. Return a single chapter object in JSON format:\n\n{chunk}"}
-                ],
-                temperature=temperature,
-                response_format={"type": "json_object"}
+            # Use asyncio.shield to prevent cancellation during API call
+            response = await asyncio.shield(
+                self.chat(
+                    context,
+                    messages=[
+                        {"role": "system", "content": 'You are a precise assistant that detects logical chapters in content. Your output must be valid JSON with this exact format:\n{\n    "title": "Chapter title",\n    "start_time": start_time_in_seconds,\n    "end_time": end_time_in_seconds,\n    "summary": "Brief chapter summary"\n}\n\nThe start_time and end_time must be numbers (not strings). Title and summary must be strings.'},
+                        {"role": "user", "content": f"Analyze this content and identify a logical chapter break. Return a single chapter object in JSON format:\n\n{chunk}"}
+                    ],
+                    temperature=temperature,
+                    response_format={"type": "json_object"}
+                )
             )
 
             if response and "content" in response:
@@ -525,31 +549,12 @@ class ChapterDetectPlugin(PluginBase):
                     return chapter
                 else:
                     logger.warning("Invalid chapter format in response")
+        except asyncio.CancelledError:
+            logger.warning(f"Chunk {chunk_index+1} processing cancelled during API call")
+            raise
         except json.JSONDecodeError as e:
             logger.error(f"Failed to parse chapter JSON in chunk {chunk_index+1}: {e}")
         except Exception as e:
             logger.error(f"Failed to process chunk {chunk_index+1}: {e}")
         
         return None
-
-    def _merge_overlapping_chapters(self, chapters: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-        """Merge chapters that overlap in time."""
-        if not chapters:
-            return []
-            
-        # Sort chapters by start time
-        sorted_chapters = sorted(chapters, key=lambda x: x.get("start", 0))
-        merged: List[Dict[str, Any]] = [sorted_chapters[0]]
-        
-        for current in sorted_chapters[1:]:
-            previous = merged[-1]
-            
-            # Check for overlap
-            if current.get("start", 0) <= previous.get("end", 0):
-                # Merge chapters
-                previous["end"] = max(previous.get("end", 0), current.get("end", 0))
-                previous["text"] = f"{previous.get('text', '')} {current.get('text', '')}"
-            else:
-                merged.append(current)
-                
-        return merged

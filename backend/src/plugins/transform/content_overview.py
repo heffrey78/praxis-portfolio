@@ -1,4 +1,4 @@
-from typing import Dict, Any, List, Protocol, Tuple, Optional
+from typing import Dict, Any, List, Protocol, Tuple
 from dataclasses import dataclass, field
 import json
 import logging
@@ -8,14 +8,13 @@ import re
 import time
 from src.plugins.plugin_base import PluginBase
 from src.core.context import PraxisContext
-from src.core.artifact_manager import ArtifactManager
 
 logger = logging.getLogger(__name__)
 
 # Domain types
 @dataclass(frozen=True)
 class OverviewConfig:
-    text: str
+    transcript: str
     output_dir: str
     temperature: float = 0.3
     chunk_size: int = 8000  # Tokens per chunk for map-reduce
@@ -33,20 +32,11 @@ class ContentOverviewPluginConfig:
     mock_mode: bool = False
     chunk_size: int = 8000
 
-    @classmethod
-    def from_dict(cls, config: Optional[Dict[str, Any]] = None) -> 'ContentOverviewPluginConfig':
-        config_dict = config or {}
-        return cls(
-            temperature=config_dict.get("temperature", 0.3),
-            mock_mode=config_dict.get("mock_mode", False),
-            chunk_size=config_dict.get("chunk_size", 8000)
-        )
-
 class ContentOverviewPlugin(PluginBase):
     """Plugin for generating high-level content overviews using AI.
     
     Requirements:
-        - text: Text content to analyze
+        - transcript: Text content to analyze
         
     Outputs:
         - overview: Dictionary containing:
@@ -61,16 +51,16 @@ class ContentOverviewPlugin(PluginBase):
         - chunk_size: Size of chunks for map-reduce processing (default: 8000)
     """
     
-    requirements = ["text"]
+    requirements = ["transcript"]
     outputs = ["overview"]
     
     # Data types for dynamic pipeline generation
-    INPUT_TYPES = {"text"}  # text to analyze
+    INPUT_TYPES = {"transcript"}  # Transcript to analyze
     OUTPUT_TYPES = {"overview", "key_points", "key_questions"}  # Produces content analysis
     
     # Type descriptions
     TYPE_DESCRIPTIONS = {
-        "text": "Single text text to analyze",
+        "transcript": "Single text transcript to analyze",
         "overview": "High-level overview of the content",
         "key_points": "Main points and takeaways from the content",
         "key_questions": "Important questions raised in the content"
@@ -78,18 +68,23 @@ class ContentOverviewPlugin(PluginBase):
 
     def __init__(
         self,
-        artifact_manager: Optional[ArtifactManager] = None,
-        config: Optional[Dict[str, Any]] = None,
-        provider_manager: Optional[Any] = None
-    ) -> None:
-        super().__init__(artifact_manager, config, provider_manager)
-        self.cfg = ContentOverviewPluginConfig.from_dict(config)
+        artifact_manager=None,
+        config: Dict[str, Any] = None,
+        provider_manager=None
+    ):
+        super().__init__(artifact_manager=artifact_manager, config=config, provider_manager=provider_manager)
+        config = config or {}
+        self.cfg = ContentOverviewPluginConfig(
+            temperature=config.get("temperature", 0.3),
+            mock_mode=config.get("mock_mode", False),
+            chunk_size=config.get("chunk_size", 8000)
+        )
 
     async def run(self, context: PraxisContext) -> None:
         self.validate_requirements(context)
 
         config = OverviewConfig(
-            text=context["text"],
+            transcript=context["transcript"],
             output_dir=context.artifacts_dir,
             temperature=self.cfg.temperature,
             chunk_size=self.cfg.chunk_size
@@ -98,8 +93,8 @@ class ContentOverviewPlugin(PluginBase):
         try:
             logger.info("Starting content overview generation...")
             result = (
-                await create_mock_overview(config) if self.cfg.mock_mode
-                else await generate_overview(self, context, config)
+                await self.create_mock_overview(config) if self.cfg.mock_mode
+                else await self._generate_overview(context, config)
             )
 
             # Update context with results
@@ -139,54 +134,153 @@ class ContentOverviewPlugin(PluginBase):
             logger.error(f"Content overview generation failed: {str(e)}")
             raise
 
-    def _chunk_text(self, text: str, chunk_size: int = 2000) -> List[str]:
-        """Split text into chunks of roughly equal size."""
-        current_chunk: List[str] = []
-        current_size = 0
-        chunks = []
+    async def create_mock_overview(self, config: OverviewConfig) -> OverviewResult:
+        """Create a mock overview for testing."""
+        overview = {
+            "title": "Mock Content Overview",
+            "summary": "This is a mock overview summary for testing purposes.",
+            "key_points": [
+                "Mock key point 1",
+                "Mock key point 2",
+                "Mock key point 3"
+            ],
+            "topics": [
+                {"name": "Topic 1", "relevance": 0.9},
+                {"name": "Topic 2", "relevance": 0.8},
+                {"name": "Topic 3", "relevance": 0.7}
+            ],
+            "metadata": {
+                "source": "mock",
+                "timestamp": time.time(),
+                "word_count": 500
+            }
+        }
+
+        return OverviewResult(overview)
+
+    def _split_transcript(self, text: str, chunk_size: int = 8000) -> List[str]:
+        """Split content into manageable chunks."""
+        # Split into lines and filter empty ones
+        lines = [line.strip() for line in text.split('\n') if line.strip()]
         
-        for line in text.split('\n'):
-            if current_size + len(line) > chunk_size and current_chunk:
+        # Calculate rough chunk size based on characters
+        total_chars = sum(len(line) for line in lines)
+        chars_per_chunk = total_chars // max(1, (total_chars // chunk_size))
+        
+        chunks = []
+        current_chunk = []
+        current_size = 0
+        
+        for line in lines:
+            current_size += len(line)
+            current_chunk.append(line)
+            
+            if current_size >= chars_per_chunk:
                 chunks.append('\n'.join(current_chunk))
                 current_chunk = []
                 current_size = 0
-            current_chunk.append(line)
-            current_size += len(line)
-            
+        
         if current_chunk:
             chunks.append('\n'.join(current_chunk))
-            
+        
         return chunks
 
-    def _chunk_sentences(self, text: str, chunk_size: int = 10) -> List[List[str]]:
-        """Split text into chunks of sentences."""
-        sentence_chunk: List[str] = []
-        chunks: List[List[str]] = []
-        
-        sentences = re.split(r'(?<=[.!?])\s+', text)
-        
-        for sentence in sentences:
-            sentence_chunk.append(sentence)
-            if len(sentence_chunk) >= chunk_size:
-                chunks.append(sentence_chunk)
-                sentence_chunk = []
-                
-        if sentence_chunk:
-            chunks.append(sentence_chunk)
-            
-        return chunks
-
-    async def process_chunk(self, context: PraxisContext, chunk: str) -> Dict[str, Any]:
-        """Process a single chunk of text."""
+    async def _generate_overview(self, context: PraxisContext, config: OverviewConfig) -> OverviewResult:
+        """Generate complete content overview using map-reduce with partial success handling."""
         try:
-            response = await self.chat(
-                context,
-                messages=[
-                    {"role": "system", "content": "Extract key information from this content chunk. Be concise."},
-                    {"role": "user", "content": f"Please provide a brief summary and key points from this text:\n\n{chunk}"}
-                ],
-                temperature=0.2,
-                model="gpt-4o-mini"
+            # Split transcript into chunks
+            chunks = self._split_transcript(config.transcript, config.chunk_size)
+            logger.info(f"Split transcript into {len(chunks)} chunks")
+            
+            # Process chunks concurrently with semaphore to limit concurrent tasks
+            sem = asyncio.Semaphore(3)  # Limit concurrent processing
+            tasks = []
+            chunk_results = []
+            
+            async def process_chunk_with_semaphore(i: int, chunk: str) -> None:
+                try:
+                    async with sem:
+                        logger.info(f"Processing chunk {i+1}/{len(chunks)}")
+                        result = await asyncio.wait_for(
+                            asyncio.shield(self._process_chunk(context, chunk)),
+                            timeout=60
+                        )
+                        if result:
+                            chunk_results.append(result)
+                            logger.info(f"Processed chunk {i+1}/{len(chunks)}")
+                except asyncio.TimeoutError:
+                    logger.warning(f"Chunk {i+1} processing timed out")
+                except asyncio.CancelledError:
+                    logger.warning(f"Chunk {i+1} processing cancelled")
+                    raise
+                except Exception as e:
+                    logger.error(f"Error processing chunk {i+1}: {str(e)}")
+
+            # Create tasks for each chunk
+            for i, chunk in enumerate(chunks):
+                task = asyncio.create_task(process_chunk_with_semaphore(i, chunk))
+                tasks.append(task)
+
+            # Wait for all tasks with timeout
+            try:
+                await asyncio.wait_for(asyncio.gather(*tasks, return_exceptions=True),
+                                     timeout=60 * len(chunks))
+            except asyncio.TimeoutError:
+                # Cancel remaining tasks if timeout occurs
+                for task in tasks:
+                    if not task.done():
+                        task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+                logger.error("Global chunk processing timeout")
+            
+            if not chunk_results:
+                logger.warning("No chunks were successfully processed")
+                return OverviewResult(
+                    overview="Content processing incomplete",
+                    key_points=["Processing timed out"],
+                    key_questions=["Processing timed out"],
+                    metadata={"error": "all_chunks_failed"}
+                )
+            
+            # Combine available results with timeout protection
+            try:
+                result = await asyncio.wait_for(
+                    asyncio.shield(self._combine_results(context, chunk_results)),
+                    timeout=60
+                )
+                return result
+            except asyncio.TimeoutError:
+                logger.warning("Results combination timed out, returning partial results")
+                # Create a basic overview from available chunks
+                return OverviewResult(
+                    overview="\n".join(r["summary"] for r in chunk_results if r["summary"]),
+                    key_points=[p for r in chunk_results for p in r["points"][:3]],
+                    key_questions=["Content analysis incomplete"],
+                    metadata={
+                        "partial_success": True,
+                        "processed_chunks": len(chunk_results),
+                        "total_chunks": len(chunks)
+                    }
+                )
+
+        except Exception as e:
+            logger.error(f"Overview generation failed: {str(e)}")
+            raise
+
+    async def _process_chunk(self, context: PraxisContext, chunk: str) -> Dict[str, Any]:
+        """Process a single chunk using a faster model."""
+        try:
+            # Use asyncio.shield to prevent cancellation during API call
+            response = await asyncio.shield(
+                self.chat(
+                    context,
+                    messages=[
+                        {"role": "system", "content": "Extract key information from this content chunk. Be concise."},
+                        {"role": "user", "content": f"Please provide a brief summary and key points from this text:\n\n{chunk}"}
+                    ],
+                    temperature=0.2,
+                    model="gpt-3.5-turbo-0125"  # Faster model for map step
+                )
             )
             
             if not response or "content" not in response:
@@ -201,330 +295,49 @@ class ContentOverviewPlugin(PluginBase):
                 "summary": summary,
                 "points": points
             }
+        except asyncio.CancelledError:
+            logger.warning("Chunk processing cancelled during API call")
+            raise
         except Exception as e:
-            logging.error(f"Failed to process chunk: {e}")
+            logger.error(f"Failed to process chunk: {str(e)}")
             return {"summary": "", "points": []}
 
-    async def combine_results(self, context: PraxisContext, chunk_results: List[Dict[str, Any]]) -> OverviewResult:
-        """Combine results from multiple chunks."""
+    async def _combine_results(self, context: PraxisContext, chunk_results: List[Dict[str, Any]]) -> OverviewResult:
+        """Combine chunk results into final overview using a more capable model."""
         # Combine all summaries and points
         all_summaries = "\n\n".join(r["summary"] for r in chunk_results if r["summary"])
         all_points = [p for r in chunk_results for p in r["points"]]
         
         try:
-            response = await self.chat(
-                context,
-                messages=[
-                    {"role": "system", "content": "You are a concise content analyzer. Return your response as a JSON object with three fields: 'summary' (a concise overview), 'key_points' (3-5 main points), and 'questions' (2-3 key questions the content answers)."},
-                    {"role": "user", "content": f"Please analyze and combine this information into a final overview:\n\nSummaries:\n{all_summaries}\n\nKey Points:\n{', '.join(all_points)}"}
-                ],
-                temperature=0.2,
-                model="gpt-4o-mini",  # More capable model for reduce step
-                response_format={"type": "json_object"}
+            # Use asyncio.shield to prevent cancellation during API call
+            response = await asyncio.shield(
+                self.chat(
+                    context,
+                    messages=[
+                        {"role": "system", "content": "You are a concise content analyzer. Return your response as a JSON object with three fields: 'summary' (a concise overview), 'key_points' (3-5 main points), and 'questions' (2-3 key questions the content answers)."},
+                        {"role": "user", "content": f"Please analyze and combine this information into a final overview:\n\nSummaries:\n{all_summaries}\n\nKey Points:\n{', '.join(all_points)}"}
+                    ],
+                    temperature=0.2,
+                    model="gpt-4-turbo",  # More capable model for reduce step
+                    response_format={"type": "json_object"}
+                )
             )
             
             if not response or "content" not in response:
                 return OverviewResult(overview="", key_points=[], key_questions=[])
                 
-            try:
-                result_dict = json.loads(response["content"])
-                if not isinstance(result_dict, dict):
-                    logger.error("Response is not a dictionary")
-                    return OverviewResult(overview="", key_points=[], key_questions=[])
-                    
-                overview = result_dict.get("summary", "")
-                key_points = result_dict.get("key_points", [])
-                key_questions = result_dict.get("questions", [])
-                metadata = result_dict.get("metadata", {})
-                
-                if not isinstance(key_points, list):
-                    key_points = []
-                if not isinstance(key_questions, list):
-                    key_questions = []
-                if not isinstance(metadata, dict):
-                    metadata = {}
-                    
-                return OverviewResult(
-                    overview=overview,
-                    key_points=key_points,
-                    key_questions=key_questions,
-                    metadata=metadata
-                )
-            except json.JSONDecodeError:
-                logger.error("Failed to parse response JSON")
-                return OverviewResult(overview="", key_points=[], key_questions=[])
+            result = json.loads(response["content"])
+            return OverviewResult(
+                overview=result["summary"],
+                key_points=result["key_points"],
+                key_questions=result["questions"]
+            )
+        except asyncio.CancelledError:
+            logger.warning("Results combination cancelled during API call")
+            raise
         except Exception as e:
-            logging.error(f"Failed to combine results: {e}")
+            logger.error(f"Failed to combine results: {str(e)}")
             return OverviewResult(overview="", key_points=[], key_questions=[])
-
-# Pure functions for overview generation
-async def generate_summary(plugin: PluginBase, context: PraxisContext, text: str) -> str:
-    """Generate a concise overview summary of the text."""
-    try:
-        response = await plugin.chat(
-            context,
-            messages=[
-                {"role": "system", "content": "You are a concise and accurate summarizer. Return your response as a JSON object with a 'summary' field containing the overview."},
-                {"role": "user", "content": f"Please provide a concise overview summary of this text:\n\n{text}"}
-            ],
-            temperature=0.3,
-            response_format={"type": "json_object"}
-        )
-        
-        if not response or "content" not in response:
-            return ""
-            
-        return json.loads(response["content"])["summary"]
-    except Exception as e:
-        logging.error(f"Failed to generate summary: {e}")
-        return ""
-
-async def extract_key_points(plugin: PluginBase, context: PraxisContext, text: str) -> List[str]:
-    """Extract key points from the text."""
-    try:
-        response = await plugin.chat(
-            context,
-            messages=[
-                {"role": "system", "content": "You are a precise content analyzer. Return your response as a JSON object with a 'key_points' array containing the important points."},
-                {"role": "user", "content": f"Please extract 3-5 key points from this text:\n\n{text}"}
-            ],
-            temperature=0.3,
-            response_format={"type": "json_object"}
-        )
-        
-        if not response or "content" not in response:
-            return []
-            
-        return json.loads(response["content"])["key_points"]
-    except Exception as e:
-        logging.error(f"Failed to extract key points: {e}")
-        return []
-
-async def generate_key_questions(plugin: PluginBase, context: PraxisContext, text: str) -> List[str]:
-    """Generate key questions that the content answers."""
-    try:
-        response = await plugin.chat(
-            context,
-            messages=[
-                {"role": "system", "content": "You are a skilled content analyzer. Return your response as a JSON object with a 'questions' array containing the key questions."},
-                {"role": "user", "content": f"Please generate 2-3 key questions that this content answers:\n\n{text}"}
-            ],
-            temperature=0.3,
-            response_format={"type": "json_object"}
-        )
-        
-        if not response or "content" not in response:
-            return []
-            
-        return json.loads(response["content"])["questions"]
-    except Exception as e:
-        logging.error(f"Failed to generate key questions: {e}")
-        return []
-
-async def create_mock_overview(config: OverviewConfig) -> OverviewResult:
-    """Create a mock overview for testing."""
-    return OverviewResult(
-        overview="This is a mock overview for testing purposes.",
-        key_points=[
-            "First key point",
-            "Second key point",
-            "Third key point"
-        ],
-        key_questions=[
-            "What is the main topic?",
-            "What are the key findings?"
-        ],
-        metadata={
-            "source": "mock",
-            "timestamp": time.time(),
-            "word_count": 500
-        }
-    )
-
-def count_tokens(text: str, model: str = "gpt-3.5-turbo-0125") -> int:
-    """Count the number of tokens in a text string."""
-    try:
-        encoding = tiktoken.encoding_for_model(model)
-        return len(encoding.encode(text))
-    except Exception as e:
-        # Fallback to rough estimate if tiktoken fails
-        logger.warning(f"Failed to count tokens with tiktoken: {e}. Using rough estimate.")
-        return len(text) // 4
-
-def detect_content_type(text: str) -> str:
-    """Detect the type of content based on its structure."""
-    # Check for timestamps [00:00:00] or [00:00]
-    if re.search(r'\[\d{2}:\d{2}(?::\d{2})?\]', text):
-        return "text"
-    # Check for markdown headings
-    elif re.search(r'^#{1,6}\s', text, re.MULTILINE):
-        return "markdown"
-    else:
-        return "plain"
-
-def split_by_timestamps(text: str, chunk_duration: int = 600) -> List[str]:
-    """Split text by timestamp markers."""
-    current_chunk: List[str] = []
-    chunks: List[str] = []
-    last_timestamp = 0
-    
-    for line in text.split('\n'):
-        # Extract timestamp if present
-        match = re.search(r'\[(\d{2}):(\d{2})(?::(\d{2}))?\]', line)
-        if match:
-            groups = match.groups()
-            minutes = int(groups[0]) * 60 + int(groups[1])
-            seconds = int(groups[2]) if groups[2] else 0
-            current_time = minutes * 60 + seconds
-            
-            if current_time - last_timestamp >= chunk_duration and current_chunk:
-                chunks.append('\n'.join(current_chunk))
-                current_chunk = []
-                last_timestamp = current_time
-        
-        current_chunk.append(line)
-    
-    if current_chunk:
-        chunks.append('\n'.join(current_chunk))
-    
-    return chunks
-
-def split_markdown(text: str, max_tokens: int, model: str) -> List[str]:
-    """Split markdown text into chunks while preserving structure."""
-    current_chunk: List[str] = []
-    chunks: List[str] = []
-    current_size = 0
-    
-    # Split on markdown headings
-    sections = re.split(r'(^#{1,6}\s.*$)', text, flags=re.MULTILINE)
-    
-    for section in sections:
-        section_size = count_tokens(section, model)
-        
-        if section.strip().startswith('#'):
-            # This is a heading - start new chunk if current is too big
-            if current_size > 0 and current_size + section_size > max_tokens:
-                chunks.append('\n'.join(current_chunk))
-                current_chunk = []
-                current_size = 0
-            current_chunk.append(section)
-            current_size += section_size
-        else:
-            # Split content into paragraphs
-            paragraphs = section.split('\n\n')
-            for para in paragraphs:
-                para_size = count_tokens(para, model)
-                
-                if para_size > max_tokens:
-                    # Paragraph too big, split into sentences
-                    sentences = re.split(r'(?<=[.!?])\s+', para)
-                    sentence_chunk: List[str] = []
-                    sentence_size = 0
-                    
-                    for sentence in sentences:
-                        sent_size = count_tokens(sentence, model)
-                        if sentence_size + sent_size > max_tokens and sentence_chunk:
-                            if current_chunk:
-                                chunks.append('\n'.join(current_chunk))
-                            chunks.append('\n'.join(sentence_chunk))
-                            sentence_chunk = [sentence]
-                            sentence_size = sent_size
-                            current_chunk = []
-                            current_size = 0
-                        else:
-                            sentence_chunk.append(sentence)
-                            sentence_size += sent_size
-                    
-                    if sentence_chunk:
-                        if current_chunk:
-                            chunks.append('\n'.join(current_chunk))
-                        chunks.append('\n'.join(sentence_chunk))
-                        current_chunk = []
-                        current_size = 0
-                elif current_size + para_size > max_tokens and current_chunk:
-                    chunks.append('\n'.join(current_chunk))
-                    current_chunk = [para]
-                    current_size = para_size
-                else:
-                    current_chunk.append(para)
-                    current_size += para_size
-    
-    if current_chunk:
-        chunks.append('\n'.join(current_chunk))
-    
-    return chunks
-
-def split_text(text: str, chunk_size: int = 8000, model: str = "gpt-4o-mini") -> List[str]:
-    """Split content based on its type and structure."""
-    # Reserve tokens for system message and response
-    available_tokens = chunk_size - 1000
-    
-    content_type = detect_content_type(text)
-    
-    if content_type == "text":
-        # Split by timestamp ranges first
-        chunks = split_by_timestamps(text)
-        # Further split any chunks that are too large
-        final_chunks = []
-        for chunk in chunks:
-            if count_tokens(chunk, model) > available_tokens:
-                final_chunks.extend(split_markdown(chunk, available_tokens, model))
-            else:
-                final_chunks.append(chunk)
-        return final_chunks
-    else:
-        # For markdown or plain text, use markdown splitter
-        return split_markdown(text, available_tokens, model)
-
-async def generate_overview(plugin: ContentOverviewPlugin, context: PraxisContext, config: OverviewConfig) -> OverviewResult:
-    """Generate complete content overview using map-reduce with partial success handling."""
-    try:
-        # Split text into chunks
-        chunks = split_text(config.text, config.chunk_size)
-        logger.info(f"Split text into {len(chunks)} chunks")
-        
-        # Process chunks with individual error handling
-        chunk_results = []
-        for i, chunk in enumerate(chunks):
-            try:
-                result = await plugin.process_chunk(context, chunk)
-                if isinstance(result, dict):
-                    chunk_results.append(result)
-                    logger.info(f"Processed chunk {i+1}/{len(chunks)}")
-            except asyncio.TimeoutError:
-                logger.warning(f"Chunk {i+1} processing timed out")
-            except Exception as e:
-                logger.error(f"Error processing chunk {i+1}: {str(e)}")
-        
-        if not chunk_results:
-            logger.warning("No chunks were successfully processed")
-            return OverviewResult(
-                overview="Content processing incomplete",
-                key_points=["Processing timed out"],
-                key_questions=["Processing timed out"],
-                metadata={"error": "all_chunks_failed"}
-            )
-        
-        # Combine available results
-        try:
-            combined_result = await plugin.combine_results(context, chunk_results)
-            return combined_result
-        except asyncio.TimeoutError:
-            logger.warning("Results combination timed out, returning partial results")
-            # Create a basic overview from available chunks
-            return OverviewResult(
-                overview="\n".join(r["summary"] for r in chunk_results if r["summary"]),
-                key_points=[p for r in chunk_results for p in r["points"][:3]],
-                key_questions=["Content analysis incomplete"],
-                metadata={
-                    "partial_success": True,
-                    "processed_chunks": len(chunk_results),
-                    "total_chunks": len(chunks)
-                }
-            )
-    except Exception as e:
-        logger.error(f"Overview generation failed: {str(e)}")
-        raise
 
 def update_context(result: OverviewResult) -> Dict[str, Any]:
     """Update context with overview results."""

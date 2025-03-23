@@ -1,6 +1,5 @@
 from dataclasses import dataclass, field
 from typing import List, Dict, Any, Optional
-from .step_config import StepConfig
 
 @dataclass
 class ParamDefinition:

@@ -12,16 +12,19 @@ steps:
   - name: open
     plugin: video_open
     depends_on: []
+    fail_on_error: true
     critical: true
 
   - name: extract_audio
     plugin: audio_extract
     depends_on: [open]
+    fail_on_error: true
     critical: true
     
   - name: transcribe
     plugin: audio_transcribe
     depends_on: [extract_audio]
+    fail_on_error: true
     critical: true
     config:
       audio_path: ${context.audio_path}
