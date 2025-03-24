@@ -7,6 +7,7 @@ from src.plugins.transform.audio_extract import AudioExtractPlugin
 from src.core.step_config import StepConfig
 from src.plugins.plugin_base import PluginBase
 from src.core.dependency_container import DependencyContainer
+import asyncio
 
 class MockVideoDownloadPlugin(VideoDownloadPlugin):
     def __init__(self):
@@ -17,11 +18,15 @@ class MockAudioExtractPlugin(AudioExtractPlugin):
         super().__init__(mock_mode=True)
 
 @pytest.mark.asyncio
-async def test_dag_executor_single_step():
+async def test_dag_executor_single_step(cleanup_tasks):
     container = DependencyContainer()
     registry = container.get_step_registry()
     
     class TestPlugin(PluginBase):
+        requirements = []
+        outputs = ["test"]
+        TYPE_DESCRIPTIONS = {"test": "Test output"}
+        
         async def run(self, context):
             context["test"] = "done"
             
@@ -38,15 +43,23 @@ async def test_dag_executor_single_step():
     assert context["test"] == "done"
 
 @pytest.mark.asyncio
-async def test_dag_executor_multi_step():
+async def test_dag_executor_multi_step(cleanup_tasks):
     container = DependencyContainer()
     registry = container.get_step_registry()
     
     class Step1Plugin(PluginBase):
+        requirements = []
+        outputs = ["step1"]
+        TYPE_DESCRIPTIONS = {"step1": "Step 1 output"}
+        
         async def run(self, context):
             context["step1"] = "done"
             
     class Step2Plugin(PluginBase):
+        requirements = ["step1"]
+        outputs = ["step2"]
+        TYPE_DESCRIPTIONS = {"step2": "Step 2 output"}
+        
         async def run(self, context):
             assert context["step1"] == "done"
             context["step2"] = "done"
@@ -67,11 +80,15 @@ async def test_dag_executor_multi_step():
     assert context["step2"] == "done"
 
 @pytest.mark.asyncio
-async def test_dag_executor_cycle_detection():
+async def test_dag_executor_cycle_detection(cleanup_tasks):
     container = DependencyContainer()
     registry = container.get_step_registry()
     
     class TestPlugin(PluginBase):
+        requirements = []
+        outputs = ["output"]
+        TYPE_DESCRIPTIONS = {"output": "Test output"}
+        
         async def run(self, context):
             pass
             
@@ -89,11 +106,15 @@ async def test_dag_executor_cycle_detection():
         await executor.executeDAG(context, steps)
 
 @pytest.mark.asyncio
-async def test_dag_executor_parallel_steps():
+async def test_dag_executor_parallel_steps(cleanup_tasks):
     container = DependencyContainer()
     registry = container.get_step_registry()
     
     class TestPlugin(PluginBase):
+        requirements = []
+        outputs = []
+        TYPE_DESCRIPTIONS = {}
+        
         async def run(self, context):
             context[f"step_{id(self)}"] = "done"
             

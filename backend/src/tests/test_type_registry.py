@@ -12,21 +12,23 @@ from src.core.artifact_manager import ArtifactManager
 from src.core.type_registry import TypeRegistry, get_type_registry
 from src.core.type_models import TextContent, AudioPath
 
-class TestInput(BaseModel):
+class SampleInput(BaseModel):
     test_field: str = Field(..., description="Test field")
     
-    class Config:
-        schema_extra = {
+    # Pydantic v2 style configuration
+    model_config = {
+        "json_schema_extra": {
             "semantic_type": "test_type",
             "compatible_with": ["compatible_field"]
         }
+    }
 
 def test_type_registry_compatible_fields():
     # Create registry
     registry = TypeRegistry()
     
     # Register semantic types
-    registry.register_model_class(TestInput)
+    registry.register_model_class(SampleInput)
     
     # Test compatibility
     assert registry.are_compatible("test_field", "compatible_field")

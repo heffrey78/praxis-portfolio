@@ -4,6 +4,9 @@ from pydantic import BaseModel
 
 logger = logging.getLogger(__name__)
 
+# Import compatibility helpers
+from src.plugins.plugin_base import get_model_fields, get_schema_extra, get_field_description
+
 class TypeRegistry:
     """Registry for semantic type mappings between context field names.
     
@@ -36,10 +39,8 @@ class TypeRegistry:
     def register_model_class(self, model_class: Type[BaseModel]) -> None:
         """Register a model class and automatically detect its semantic types."""
         # Get the semantic type from Config if available
-        semantic_type = None
-        if hasattr(model_class, "Config") and hasattr(model_class.Config, "schema_extra"):
-            schema_extra = getattr(model_class.Config, "schema_extra", {})
-            semantic_type = schema_extra.get("semantic_type")
+        schema_extra = get_schema_extra(model_class)
+        semantic_type = schema_extra.get("semantic_type")
         
         # If no semantic type specified, infer from class name
         if not semantic_type:
@@ -59,17 +60,22 @@ class TypeRegistry:
         self._model_to_semantic[model_class] = semantic_type
         
         # Register each field
-        for field_name, field in model_class.__fields__.items():
+        fields_dict = get_model_fields(model_class)
+        for field_name, field in fields_dict.items():
             # Get compatible fields from field metadata if available
             compatible_fields = []
-            if hasattr(field, "field_info") and hasattr(field.field_info, "extra"):
+            
+            # Try to get compatible_with from field metadata
+            if hasattr(field, "json_schema_extra") and isinstance(field.json_schema_extra, dict):
+                # Pydantic v2
+                compatible_fields = field.json_schema_extra.get("compatible_with", [])
+            elif hasattr(field, "field_info") and hasattr(field.field_info, "extra"):
+                # Pydantic v1
                 compatible_fields = field.field_info.extra.get("compatible_with", [])
             
             # Register compatible fields from model config
-            if hasattr(model_class, "Config") and hasattr(model_class.Config, "schema_extra"):
-                schema_extra = getattr(model_class.Config, "schema_extra", {})
-                model_compatible = schema_extra.get("compatible_with", [])
-                compatible_fields.extend(model_compatible)
+            model_compatible = schema_extra.get("compatible_with", [])
+            compatible_fields.extend(model_compatible)
             
             # Add the field and its compatible fields to the mappings
             if semantic_type not in self._type_mappings:

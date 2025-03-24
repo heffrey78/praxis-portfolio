@@ -1,5 +1,5 @@
 from typing import Dict, Any, List, Optional, Literal
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ConfigDict
 
 class ContentQAInput(BaseModel):
     """Input for content QA generation."""
@@ -12,11 +12,12 @@ class ContentQAInput(BaseModel):
         description="Chapter segments to structure Q&A around"
     )
     
-    class Config:
-        schema_extra = {
+    model_config = ConfigDict(
+        json_schema_extra={
             "semantic_type": "text_content",
             "compatible_with": ["transcript", "content"]
         }
+    )
 
 class Option(BaseModel):
     """Answer option for multiple choice questions."""
@@ -47,11 +48,12 @@ class ContentQAOutput(BaseModel):
         description="Generated question-answer pairs from the content"
     )
     
-    class Config:
-        schema_extra = {
+    model_config = ConfigDict(
+        json_schema_extra={
             "semantic_type": "qa_content",
             "compatible_with": ["qa", "analysis"]
         }
+    )
 
 class ContentQAConfig(BaseModel):
     """Configuration for content QA plugin."""

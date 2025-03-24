@@ -13,33 +13,37 @@ from src.core.artifact_manager import ArtifactManager
 from src.plugins.plugin_base import PluginBase
 from src.core.type_models import TextContent, AudioPath
 
-class TestInputModel(BaseModel):
+class SampleInputModel(BaseModel):
     text: str = Field(..., description="Input text")
     optional_param: Optional[str] = Field(None, description="Optional parameter")
     
-    class Config:
-        schema_extra = {
+    # Pydantic v2 style configuration
+    model_config = {
+        "json_schema_extra": {
             "semantic_type": "text_content"
         }
+    }
 
-class TestOutputModel(BaseModel):
+class SampleOutputModel(BaseModel):
     result: str = Field(..., description="Output result")
     score: float = Field(..., description="Score value")
     
-    class Config:
-        schema_extra = {
+    # Pydantic v2 style configuration
+    model_config = {
+        "json_schema_extra": {
             "semantic_type": "test_output"
         }
+    }
 
-class TestConfigModel(BaseModel):
+class SampleConfigModel(BaseModel):
     model_name: str = Field("default-model", description="Model name")
     temperature: float = Field(0.7, description="Temperature")
 
-class TestPlugin(PluginBase):
+class SamplePlugin(PluginBase):
     """Test plugin using Pydantic models"""
-    InputModel = TestInputModel
-    OutputModel = TestOutputModel
-    ConfigModel = TestConfigModel
+    InputModel = SampleInputModel  # type: ignore
+    OutputModel = SampleOutputModel  # type: ignore
+    ConfigModel = SampleConfigModel  # type: ignore
     
     # Add required type descriptions for validation
     TYPE_DESCRIPTIONS = {
@@ -72,7 +76,7 @@ class TestPlugin(PluginBase):
 
 def test_plugin_model_requirements():
     """Test that plugin requirements are derived from models"""
-    plugin = TestPlugin()
+    plugin = SamplePlugin()
     
     # Check requirements
     assert plugin.requirements == ["text"]
@@ -81,15 +85,15 @@ def test_plugin_model_requirements():
     assert sorted(plugin.outputs) == sorted(["result", "score"])
     
     # Check config
-    assert plugin.cfg.model_name == "default-model"
-    assert plugin.cfg.temperature == 0.7
+    assert plugin.cfg.model_name == "default-model"  # type: ignore
+    assert plugin.cfg.temperature == 0.7  # type: ignore
 
 def test_plugin_with_context(tmp_path):
     """Test running the plugin with context"""
     # Create context and plugin
     artifact_manager = ArtifactManager(tmp_path)
     context = PipelineContext("test_task", artifact_manager)
-    plugin = TestPlugin()
+    plugin = SamplePlugin()
     
     # Add input
     context["content"] = "Hello world"  # Compatible with "text"
@@ -109,7 +113,7 @@ def test_plugin_missing_requirements(tmp_path):
     # Create context and plugin
     artifact_manager = ArtifactManager(tmp_path)
     context = PipelineContext("test_task", artifact_manager)
-    plugin = TestPlugin()
+    plugin = SamplePlugin()
     
     # Validate should fail
     with pytest.raises(ValueError):

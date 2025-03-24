@@ -4,7 +4,7 @@ import logging
 import sys
 from pathlib import Path
 from typing import Dict, Type, List, Any, Optional, Set, get_type_hints, Tuple
-from src.plugins.plugin_base import PluginBase
+from src.plugins.plugin_base import PluginBase, get_model_fields, get_field_description, get_schema_extra
 
 logger = logging.getLogger(__name__)
 # Set logging level to debug
@@ -21,16 +21,10 @@ class PluginDiscovery:
             return []
         
         try:
-            # Check if this looks like a Pydantic model
-            is_pydantic_v2 = hasattr(model_class, "model_fields")
-            is_pydantic_v1 = hasattr(model_class, "__fields__")
-            
-            if is_pydantic_v2:
-                # Pydantic V2
-                return list(model_class.model_fields.keys())
-            elif is_pydantic_v1:
-                # Pydantic V1
-                return list(model_class.__fields__.keys())
+            # Use helper to get fields that works with both Pydantic v1 and v2
+            fields = get_model_fields(model_class)
+            if fields:
+                return list(fields.keys())
             elif hasattr(model_class, "__annotations__"):
                 # Fallback to annotations
                 return list(model_class.__annotations__.keys())
@@ -47,17 +41,11 @@ class PluginDiscovery:
             return descriptions
             
         try:
-            # Handle Pydantic V2
-            if hasattr(model_class, "model_fields"):
-                for field_name, field_info in model_class.model_fields.items():
-                    if hasattr(field_info, "description") and field_info.description:
-                        descriptions[field_name] = field_info.description
-            
-            # Handle Pydantic V1
-            elif hasattr(model_class, "__fields__"):
-                for field_name, field_info in model_class.__fields__.items():
-                    if hasattr(field_info, "field_info") and hasattr(field_info.field_info, "description"):
-                        descriptions[field_name] = field_info.field_info.description
+            fields = get_model_fields(model_class)
+            for field_name, field_info in fields.items():
+                description = get_field_description(field_info)
+                if description:
+                    descriptions[field_name] = description
         except Exception as e:
             logger.debug(f"Error extracting field descriptions: {e}")
             

@@ -1,5 +1,5 @@
 from typing import Dict, Any, List, Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ConfigDict
 
 class ContentSummarizeInput(BaseModel):
     """Input for content summarization."""
@@ -8,11 +8,12 @@ class ContentSummarizeInput(BaseModel):
         description="Text content to summarize"
     )
     
-    class Config:
-        schema_extra = {
+    model_config = ConfigDict(
+        json_schema_extra={
             "semantic_type": "text_content",
             "compatible_with": ["text", "content", "transcript"]
         }
+    )
 
 class Theme(BaseModel):
     """Theme identified in content."""
@@ -39,11 +40,12 @@ class ContentSummarizeOutput(BaseModel):
         description="Additional metadata about the summarization"
     )
     
-    class Config:
-        schema_extra = {
+    model_config = ConfigDict(
+        json_schema_extra={
             "semantic_type": "summary_content",
             "compatible_with": ["summary", "analysis"]
         }
+    )
 
 class ContentSummarizeConfig(BaseModel):
     """Configuration for content summarization plugin."""

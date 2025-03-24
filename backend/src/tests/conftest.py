@@ -12,102 +12,86 @@ from src.main import app
 import os
 import warnings
 
-# Configure pytest to filter common warnings
+# Configure pytest to filter common warnings - NOTE: These are now in the root conftest.py and pytest.ini
 def pytest_configure(config):
     """Configure pytest with custom settings including warning filters."""
-    
-    # Create categories of warnings for better organization
-    
-    # 1. External dependency warnings we can't fix directly
-    # These come from FastAPI, starlette, and other libraries
-    warnings.filterwarnings(
-        "ignore",
-        message=".*general_plain_validator_function.*",
-        category=DeprecationWarning
-    )
-    warnings.filterwarnings(
-        "ignore",
-        message=".*Please use `import python_multipart`.*",
-        category=PendingDeprecationWarning
-    )
-    
-    # 2. SWIG-related warnings from C extensions
-    warnings.filterwarnings(
-        "ignore",
-        message=".*builtin type SwigPyObject has no __module__ attribute.*",
-        category=DeprecationWarning
-    )
-    warnings.filterwarnings(
-        "ignore", 
-        message=".*builtin type SwigPyPacked has no __module__ attribute.*",
-        category=DeprecationWarning
-    )
-    warnings.filterwarnings(
-        "ignore",
-        message=".*builtin type swigvarlink has no __module__ attribute.*",
-        category=DeprecationWarning
-    )
-    
-    # 3. Note: We're NOT filtering our own code's warnings
-    # This is important because these should be fixed properly
-    # Any Pydantic warnings with 'Field' in our own code should be fixed!
-    
-    # Add a comment explaining our approach to warnings
-    """
-    Note on warning handling strategy:
-    
-    1. We only filter warnings from third-party libraries that we can't fix directly
-    2. We DO NOT filter warnings from our own code - these should be fixed properly
-    3. For Pydantic Field warnings and others in our code, the proper fixes are:
-       - Replace 'example=' with 'json_schema_extra={"example": value}'
-       - Replace 'min_items/max_items' with 'min_length/max_length'
-       - Replace 'class Config' with 'model_config = ConfigDict(...)'
-    """
+    # Add custom project markers if needed
+    pass
 
 @pytest.fixture(autouse=True)
 def cleanup_artifacts():
-    """Clean up test-created contents in the artifacts directory while preserving existing content."""
-    artifacts_dir = Path(__file__).parent.parent.parent / "artifacts"
-    artifacts_dir.mkdir(exist_ok=True)
+    """Fixture to clean up artifacts after tests."""
+    # Setup
+    artifacts_dir = Path(tempfile.mkdtemp())
+    yield artifacts_dir
     
-    # Record the current time - we'll only clean up tasks created after this
-    test_start_time = datetime.now(UTC).isoformat()
+    # Teardown
+    try:
+        shutil.rmtree(artifacts_dir)
+    except:
+        # Windows may sometimes fail to remove files immediately
+        pass
+
+@pytest.fixture
+def mock_container(request):
+    """
+    Create a container with mock artifacts directory.
     
-    # Load existing task history
-    history_file = artifacts_dir / "task_history.json"
-    if not history_file.exists():
-        history_file.write_text('{"tasks": {}}')
+    This fixture creates a fresh dependency container for each test,
+    with a temporary directory for artifacts.
+    """
+    # Create a clean temp dir for this test
+    artifacts_dir = Path(tempfile.mkdtemp())
     
-    with open(history_file, 'r') as f:
-        existing_history = json.load(f)
-    
-    yield
-    
-    # After test: Load current history and identify test-created tasks
-    with open(history_file, 'r') as f:
-        current_history = json.load(f)
-    
-    # Find tasks created during the test
-    test_tasks = {
-        task_id for task_id, task in current_history["tasks"].items()
-        if task.get("created_at", "") >= test_start_time
+    # Create container with the temp dir and mock providers
+    config = {
+        "artifacts_dir": str(artifacts_dir),
+        "mock_providers": True
     }
+    container = DependencyContainer(config)
     
-    # Remove only the test-created task directories
-    for task_id in test_tasks:
-        task_dir = artifacts_dir / task_id
-        if task_dir.exists():
-            shutil.rmtree(task_dir)
+    # Register dummy pipeline for testing
+    registry = container.get_pipeline_registry()
+    pipeline = PipelineDefinition(
+        id="test_pipeline",
+        name="Test Pipeline",
+        description="Pipeline for testing",
+        params=[
+            ParamDefinition(
+                name="param1",
+                required=True,
+                description="Test parameter",
+                type="string"
+            )
+        ],
+        steps=[
+            StepConfig(
+                name="step1", 
+                plugin="mock_plugin",
+                depends_on=[]
+            )
+        ]
+    )
+    registry.register(pipeline)
     
-    # Restore task history to include only non-test tasks
-    restored_history = {"tasks": {}}
-    for task_id, task in current_history["tasks"].items():
-        if task_id not in test_tasks:
-            restored_history["tasks"][task_id] = task
+    # Get registries and register mock plugins
+    step_registry = container.get_step_registry()
     
-    # Write back the restored history
-    with open(history_file, 'w') as f:
-        json.dump(restored_history, f, indent=2)
+    # Return container
+    yield container
+    
+    # Teardown - clean up temp dir
+    try:
+        shutil.rmtree(artifacts_dir)
+    except:
+        # Windows may sometimes fail to remove files immediately
+        pass
+
+@pytest.fixture
+def zero_tasks_file():
+    """Fixture to create a task manager with empty history."""
+    task_manager = DependencyContainer().get_task_manager()
+    task_manager.history_file.write_text('{"tasks": {}}')
 
 @pytest.fixture
 def temp_artifacts_dir(tmp_path):
@@ -146,79 +130,6 @@ def cleanup_task_history(container):
     # Cleanup after test
     if task_manager.history_file.exists():
         task_manager.history_file.write_text('{"tasks": {}}')
-
-@pytest.fixture
-def mock_container():
-    """Create a container with mock plugins for testing."""
-    container = DependencyContainer()
-    registry = container.get_step_registry()
-    
-    # Clear existing plugins
-    registry._plugins.clear()
-    
-    # Register mock plugins
-    class MockVideoDownloadPlugin(PluginBase):
-        INPUT_TYPES = {"video_url"}
-        OUTPUT_TYPES = {"video_file"}
-        TYPE_DESCRIPTIONS = {
-            "video_url": "URL of the video to download",
-            "video_file": "Downloaded video file"
-        }
-        
-        async def create_mock_video(self) -> str:
-            return "mock_video.mp4"
-        
-        async def run(self, context):
-            context["video_file"] = await self.create_mock_video()
-    
-    class MockAudioExtractPlugin(PluginBase):
-        INPUT_TYPES = {"video_file"}
-        OUTPUT_TYPES = {"audio_file"}
-        TYPE_DESCRIPTIONS = {
-            "video_file": "Video file to extract audio from",
-            "audio_file": "Extracted audio file"
-        }
-        
-        async def create_mock_audio(self) -> str:
-            return "mock_audio.wav"
-        
-        async def run(self, context):
-            context["audio_file"] = await self.create_mock_audio()
-    
-    class MockAudioTranscribePlugin(PluginBase):
-        INPUT_TYPES = {"audio_file"}
-        OUTPUT_TYPES = {"transcript"}
-        TYPE_DESCRIPTIONS = {
-            "audio_file": "Audio file to transcribe",
-            "transcript": "Generated transcript text"
-        }
-        
-        async def create_mock_transcript(self) -> str:
-            return "mock transcript"
-        
-        async def run(self, context):
-            context["transcript"] = await self.create_mock_transcript()
-    
-    class MockContentSummarizePlugin(PluginBase):
-        INPUT_TYPES = {"transcript"}
-        OUTPUT_TYPES = {"summary"}
-        TYPE_DESCRIPTIONS = {
-            "transcript": "Transcript text to summarize",
-            "summary": "Generated summary"
-        }
-        
-        async def create_mock_summary(self) -> str:
-            return "mock summary"
-        
-        async def run(self, context):
-            context["summary"] = await self.create_mock_summary()
-    
-    registry.register_plugin("mock_video_download", MockVideoDownloadPlugin)
-    registry.register_plugin("mock_audio_extract", MockAudioExtractPlugin)
-    registry.register_plugin("mock_audio_transcribe", MockAudioTranscribePlugin)
-    registry.register_plugin("mock_content_summarize", MockContentSummarizePlugin)
-    
-    return container
 
 @pytest.fixture
 async def test_client():

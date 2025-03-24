@@ -6,11 +6,53 @@ import logging
 import asyncio
 import inspect
 
+# Pydantic compatibility helpers
+def get_model_fields(model_class) -> Dict:
+    """Get model fields in a way that works with both Pydantic v1 and v2."""
+    if hasattr(model_class, "model_fields"):
+        # Pydantic v2
+        return model_class.model_fields
+    elif hasattr(model_class, "__fields__"):
+        # Pydantic v1
+        return model_class.__fields__
+    else:
+        # Fallback
+        return {}
+
+def get_field_description(field) -> Optional[str]:
+    """Get field description in a way that works with both Pydantic v1 and v2."""
+    if hasattr(field, "description"):
+        # Pydantic v2
+        return field.description
+    elif hasattr(field, "field_info") and hasattr(field.field_info, "description"):
+        # Pydantic v1
+        return field.field_info.description
+    return None
+
+def get_schema_extra(model_class) -> Dict:
+    """Get schema extra information in a way that works with both Pydantic v1 and v2.
+    
+    Pydantic v2 uses model_config with json_schema_extra.
+    Pydantic v1 uses Config class with schema_extra.
+    
+    This function will check for each version's approach in order and return the first found.
+    """
+    # First try Pydantic v2 style
+    if hasattr(model_class, "model_config"):
+        if isinstance(model_class.model_config, dict) and "json_schema_extra" in model_class.model_config:
+            return model_class.model_config["json_schema_extra"]
+    
+    # Then try Pydantic v1 style
+    if hasattr(model_class, "Config") and hasattr(model_class.Config, "schema_extra"):
+        return model_class.Config.schema_extra
+    
+    return {}
+
 try:
     from pydantic import BaseModel as PydanticBaseModel
     PYDANTIC_AVAILABLE = True
     # Use PydanticBaseModel for type hints
-    BaseModel = PydanticBaseModel
+    BaseModel = PydanticBaseModel  # type: ignore
 except ImportError:
     PYDANTIC_AVAILABLE = False
     # Create a stub BaseModel class for type hints to work
@@ -164,15 +206,14 @@ class PluginBase(ABC):
                     cls.INPUT_TYPES = model_fields
                     
                 # Get field descriptions
-                if hasattr(cls.InputModel, '__fields__'):
-                    for field_name, field in cls.InputModel.__fields__.items():
-                        try:
-                            if hasattr(field, 'field_info') and hasattr(field.field_info, 'description'):
-                                description = getattr(field.field_info, 'description', None)
-                                if description:
-                                    cls.TYPE_DESCRIPTIONS[field_name] = description
-                        except (AttributeError, TypeError):
-                            pass
+                fields_dict = get_model_fields(cls.InputModel)
+                for field_name, field in fields_dict.items():
+                    try:
+                        description = get_field_description(field)
+                        if description:
+                            cls.TYPE_DESCRIPTIONS[field_name] = description
+                    except (AttributeError, TypeError):
+                        pass
             
             # Process OutputModel
             if has_output_model and hasattr(cls.OutputModel, '__annotations__'):
@@ -186,15 +227,14 @@ class PluginBase(ABC):
                     cls.OUTPUT_TYPES = model_fields
                     
                 # Get field descriptions
-                if hasattr(cls.OutputModel, '__fields__'):
-                    for field_name, field in cls.OutputModel.__fields__.items():
-                        try:
-                            if hasattr(field, 'field_info') and hasattr(field.field_info, 'description'):
-                                description = getattr(field.field_info, 'description', None)
-                                if description:
-                                    cls.TYPE_DESCRIPTIONS[field_name] = description
-                        except (AttributeError, TypeError):
-                            pass
+                fields_dict = get_model_fields(cls.OutputModel)
+                for field_name, field in fields_dict.items():
+                    try:
+                        description = get_field_description(field)
+                        if description:
+                            cls.TYPE_DESCRIPTIONS[field_name] = description
+                    except (AttributeError, TypeError):
+                        pass
                             
         except (ImportError, AttributeError) as e:
             self.logger.debug(f"Could not derive from models: {str(e)}")
@@ -236,7 +276,7 @@ class PluginBase(ABC):
             for provider in providers:
                 try:
                     if hasattr(provider, '_cleanup'):
-                        await provider._cleanup()
+                        await provider._cleanup()  # type: ignore
                 except Exception as e:
                     logger.error(f"Error cleaning up provider: {e}")
             

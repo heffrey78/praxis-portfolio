@@ -1,6 +1,6 @@
 from typing import Dict, Any, List, Optional, Union
 from pathlib import Path
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ConfigDict
 
 # Pydantic models for declarative type definitions
 class AudioTranscribeInput(BaseModel):
@@ -11,11 +11,12 @@ class AudioTranscribeInput(BaseModel):
         examples=["/path/to/audio.mp3"]
     )
     
-    class Config:
-        schema_extra = {
+    model_config = ConfigDict(
+        json_schema_extra={
             "semantic_type": "audio",
             "compatible_with": ["audio_file", "media_path"]
         }
+    )
 
 class AudioTranscribeOutput(BaseModel):
     """Output from audio transcription."""
@@ -47,11 +48,12 @@ class AudioTranscribeOutput(BaseModel):
         description="Additional metadata about the transcription"
     )
     
-    class Config:
-        schema_extra = {
+    model_config = ConfigDict(
+        json_schema_extra={
             "semantic_type": "text_content",
             "compatible_with": ["text", "content"]
         }
+    )
 
 class AudioTranscribeConfig(BaseModel):
     """Configuration for the audio transcribe plugin."""

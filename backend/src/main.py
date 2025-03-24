@@ -2,6 +2,7 @@ from fastapi import FastAPI, Request
 from strawberry.fastapi import GraphQLRouter
 from src.graphql.schema import schema
 from fastapi.middleware.cors import CORSMiddleware
+from contextlib import asynccontextmanager
 
 # from fastapi.middleware.gzip import GZipMiddleware
 # from slowapi import Limiter, _rate_limit_exceeded_handler
@@ -20,12 +21,30 @@ from src.graphql.context import GraphQLContext, get_context
 
 # limiter = Limiter(key_func=get_remote_address, default_limits=["100/minute"])
 
+async def init_db():
+    pass
+
+
+logger = get_logger()
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Startup
+    await init_db()
+    logger.info("Application startup")
+    yield
+    # Shutdown
+    logger.info("Application shutdown")
+
+
 app = FastAPI(
     title=settings.APP_NAME,
     version=settings.VERSION,
     description="A production-grade FastAPI API.",
     docs_url="/docs",
     redoc_url="/redoc",
+    lifespan=lifespan,
 )
 
 # CORS middleware
@@ -47,8 +66,6 @@ app.add_middleware(
 # Add Gzip compression
 # app.add_middleware(GZipMiddleware, minimum_size=1000, exclude_paths=["/v1/chat/completions"])
 
-logger = get_logger()
-
 
 graphql_app = GraphQLRouter(
     schema,
@@ -61,25 +78,10 @@ app.include_router(chat.router, prefix="/api", tags=["Chat"])
 app.include_router(pipeline.router, prefix="/api", tags=["Pipelines"])
 
 
-async def init_db():
-    pass
-
-
 @app.get("/")
 async def root(request: Request):
     logger.info("Root endpoint accessed")
     return {"message": "Welcome to the API"}
-
-
-@app.on_event("startup")
-async def startup_event():
-    await init_db()
-    logger.info("Application startup")
-
-
-@app.on_event("shutdown")
-async def shutdown_event():
-    logger.info("Application shutdown")
 
 
 # Add security headers
