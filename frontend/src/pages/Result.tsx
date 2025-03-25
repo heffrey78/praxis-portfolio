@@ -160,6 +160,11 @@ export default function Result() {
     navigate("/");
   };
 
+  // Update document title when metadata becomes available
+  useEffect(() => {
+      document.title = `${metadata?.title}`;
+  }, [metadata?.title]);
+
   // Log the taskId once on init for debugging
   useEffect(() => {
     // List common paths for this task
@@ -244,10 +249,17 @@ export default function Result() {
 
   // Calculate completion status for each tab
   const tabCompletionStatus = useMemo(() => {
-    const { artifacts } = pipelineStatus;
+    const { artifacts, isComplete } = pipelineStatus;
     
     // Helper function to check if an artifact with a specific name exists and its status
+    // Also return true if the overall pipeline is complete
     const isArtifactComplete = (name: string): boolean => {
+      // If the entire pipeline is complete, consider all artifacts complete
+      // This handles race conditions where artifact status updates might lag
+      if (isComplete) {
+        return true;
+      }
+      
       const artifact = artifacts.all.find(a => a.name === name || a.info?.path?.includes(`${name}.txt`));
       return artifact ? artifact.status === 'completed' : false;
     };
@@ -258,7 +270,43 @@ export default function Result() {
       chapters: isArtifactComplete('chapters'),
       transcript: isArtifactComplete('transcript')
     };
-  }, [pipelineStatus.artifacts]);
+  }, [pipelineStatus]);
+
+  // Failsafe to ensure all tabs show as complete after the pipeline has finished
+  const [forceAllComplete, setForceAllComplete] = useState(false);
+  
+  useEffect(() => {
+    // Check if the pipeline is complete or if all artifacts are completed
+    const { artifacts, isComplete } = pipelineStatus;
+    const allArtifactsCompleted = artifacts.all.length > 0 && 
+      artifacts.all.every(artifact => artifact.status === 'completed');
+    
+    if ((isComplete || allArtifactsCompleted) && !forceAllComplete) {
+      console.log('🛡️ [Result] Failsafe activated: All artifacts completed, setting force complete in 300ms');
+      
+      // Wait 300ms before forcing all tabs to complete to ensure stability
+      const timer = setTimeout(() => {
+        console.log('🛡️ [Result] Failsafe triggering: Force setting all tabs to complete');
+        setForceAllComplete(true);
+      }, 300);
+      
+      return () => clearTimeout(timer);
+    }
+  }, [pipelineStatus, forceAllComplete]);
+  
+  // Apply the failsafe to tabCompletionStatus if needed
+  const finalTabCompletionStatus = useMemo(() => {
+    if (forceAllComplete) {
+      console.log('🛡️ [Result] Using failsafe tab completion status: All tabs marked complete');
+      return {
+        overview: true,
+        summary: true,
+        chapters: true,
+        transcript: true
+      };
+    }
+    return tabCompletionStatus;
+  }, [tabCompletionStatus, forceAllComplete]);
 
   return (
     <AppLayout>
@@ -271,14 +319,14 @@ export default function Result() {
         {/* Add the status summary component */}
         <StatusSummary status={pipelineStatus} />
 
-        <details className="mt-4">
+        {/* <details className="mt-4">
           <summary className="cursor-pointer text-sm text-gray-600 hover:text-gray-800">
             View Raw Pipeline Status
           </summary>
           <pre className="text-xs mt-2">
             {JSON.stringify(pipelineStatus, null, 2)}
           </pre>
-        </details>
+        </details> */}
 
         <ResultContext.Provider value={contextValue}>
           <Box sx={{ borderBottom: 1, borderColor: "divider", mt: 4 }}>
@@ -296,19 +344,19 @@ export default function Result() {
           </Box>
 
           <TabPanel value={tabValue} index={0}>
-            <Overview isComplete={tabCompletionStatus.overview} />
+            <Overview isComplete={finalTabCompletionStatus.overview} />
           </TabPanel>
 
           <TabPanel value={tabValue} index={1}>
-            <TranscriptSummary isComplete={tabCompletionStatus.summary} />
+            <TranscriptSummary isComplete={finalTabCompletionStatus.summary} />
           </TabPanel>
 
           <TabPanel value={tabValue} index={2}>
-            <Chapters isComplete={tabCompletionStatus.chapters} />
+            <Chapters isComplete={finalTabCompletionStatus.chapters} />
           </TabPanel>
 
           <TabPanel value={tabValue} index={3}>
-            <Transcript isComplete={tabCompletionStatus.transcript} />
+            <Transcript isComplete={finalTabCompletionStatus.transcript} />
           </TabPanel>
         </ResultContext.Provider>
       </div>

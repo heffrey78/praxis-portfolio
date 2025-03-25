@@ -27,6 +27,7 @@ export interface PipelineStatusResult {
     completed: StatusArtifact[];
     failed: StatusArtifact[];
   };
+  data?: any; // Raw GraphQL response data
   refetch: () => void;
 }
 
@@ -423,6 +424,7 @@ export function usePipelineStatus(
     pipelineStatus: processedData.pipelineStatus,
     isComplete: processedData.isComplete,
     artifacts: processedData.artifacts,
+    data: data,
     refetch,
   };
 } 
