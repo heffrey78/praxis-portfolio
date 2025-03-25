@@ -5,7 +5,7 @@ import URLTypeIndicator from '../components/URLTypeIndicator';
 import { useNavigate } from 'react-router-dom';
 import type { URLType } from '../types';
 import { detectURLType } from '../utils/urlUtils';
-import { useRunPipelineMutation } from '../generated/graphql';
+import { usePipelineRunMutation } from '../generated/graphql';
 
 interface UIOptions {
   [key: string]: boolean;
@@ -31,11 +31,11 @@ export default function Home() {
   const [languageModel, setLanguageModel] = useState('gpt-4o');
   
   const navigate = useNavigate();
-  const [runPipeline, { loading }] = useRunPipelineMutation({
+  const [runPipeline, { loading }] = usePipelineRunMutation({
     onCompleted: (data) => {
       console.log('✅ [RunPipeline] Mutation completed:', {
-        taskId: data.runDynamicPipeline.taskId,
-        status: data.runDynamicPipeline.status
+        taskId: data.pipelineRun.taskId,
+        status: data.pipelineRun.status
       });
     },
     onError: (error) => {
@@ -90,7 +90,7 @@ export default function Home() {
       const result = await runPipeline({
         variables: {
           input: {
-            basePipeline: "youtube_full_analysis",
+            pipeline: "youtube_full_analysis",
             url,
             structuredOverview: uiOptions.overview,
             sections: uiOptions.chapters,
@@ -108,7 +108,7 @@ export default function Home() {
         throw new Error('No data returned from pipeline');
       }
 
-      const { taskId } = result.data.runDynamicPipeline;
+      const { taskId } = result.data.pipelineRun;
       console.log('✅ [RunPipeline] Pipeline started successfully:', {
         taskId,
         url

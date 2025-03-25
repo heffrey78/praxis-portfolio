@@ -1,13 +1,17 @@
-from typing import Dict, Type, Any, Optional
+from typing import Dict, Type, Any, Optional, Protocol
 from pathlib import Path
 from src.plugins.plugin_base import PluginBase
 from src.core.plugin_discovery import PluginDiscovery
-from src.core.container_base import ContainerBase
+
+class ContainerProtocol(Protocol):
+    """Protocol defining the required methods for a container."""
+    def get_artifact_manager(self) -> Any: ...
+    def get_service_registry(self) -> Any: ...
 
 class StepRegistry:
     """Registry for plugin classes."""
     
-    def __init__(self, container: ContainerBase) -> None:
+    def __init__(self, container: ContainerProtocol) -> None:
         self._container = container
         self._plugins: Dict[str, Type[PluginBase]] = {}
         self.discover_and_register()

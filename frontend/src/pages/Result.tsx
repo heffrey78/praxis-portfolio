@@ -3,25 +3,71 @@ import { ResultHeader } from "../components/result/ResultHeader";
 import { useVideoContent } from "../hooks/useVideoContent";
 import type { Result } from "../types/result";
 import { AppLayout } from "../components/layout/AppLayout";
-import { usePipelineProgress } from '../hooks/usePipelineProgress';
 import Overview from "./result/Overview";
 import TranscriptSummary from "./result/TranscriptSummary";
 import Chapters from "./result/Chapters";
 import Transcript from "./result/Transcript";
-import QuizQuestion from "./result/QuizQuestion";
-import Downloads from "./result/Downloads";
-import { createContext, useContext } from 'react';
+import {
+  createContext,
+  useContext,
+  useMemo,
+  useEffect,
+  useState,
+  lazy,
+  Suspense,
+  useRef,
+} from "react";
+import { Tabs, Tab, Box } from "@mui/material";
+import { usePipelineStatus } from "../hooks/usePipelineStatus";
+import { StatusSummary } from "../components/result/StatusSummary";
+import { logArtifactStatus, logArtifactSummary } from "../utils/debug";
 
 interface ResultContext {
-  result: Result;
-  pipelineProgress: ReturnType<typeof usePipelineProgress>;
-  getDownloadLink: (path: string) => string;
-  processedContent: {
-    overview?: any;
-    summary?: string;
-    transcript?: string;
-    chapters?: any[];
-    qa_pairs?: any[];
+  taskId: string;
+  getArtifactUrl: (artifactPath: string) => string;
+  metadata: {
+    title: string;
+  };
+}
+
+interface TabPanelProps {
+  children: React.ReactNode;
+  index: number;
+  value: number;
+  keepMounted?: boolean;
+}
+
+function TabPanel(props: TabPanelProps) {
+  const { children, value, index, keepMounted = false, ...other } = props;
+  const [hasBeenVisible, setHasBeenVisible] = useState(value === index);
+
+  // Track if this tab has ever been visible
+  useEffect(() => {
+    if (value === index && !hasBeenVisible) {
+      setHasBeenVisible(true);
+    }
+  }, [value, index, hasBeenVisible]);
+
+  return (
+    <div
+      role="tabpanel"
+      hidden={value !== index}
+      id={`content-tabpanel-${index}`}
+      aria-labelledby={`content-tab-${index}`}
+      {...other}
+    >
+      {/* Only render content if tab is active or has been active before and keepMounted is true */}
+      {(value === index || (keepMounted && hasBeenVisible)) && (
+        <Box p={3}>{children}</Box>
+      )}
+    </div>
+  );
+}
+
+function a11yProps(index: number) {
+  return {
+    id: `content-tab-${index}`,
+    "aria-controls": `content-tabpanel-${index}`,
   };
 }
 
@@ -30,7 +76,9 @@ const ResultContext = createContext<ResultContext | null>(null);
 export function useResultContext() {
   const context = useContext(ResultContext);
   if (!context) {
-    throw new Error('useResultContext must be used within a ResultContextProvider');
+    throw new Error(
+      "useResultContext must be used within a ResultContextProvider"
+    );
   }
   return context;
 }
@@ -38,31 +86,125 @@ export function useResultContext() {
 export default function Result() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const dirName = id;
+  const taskId = id || "";
+  const [tabValue, setTabValue] = useState(0);
 
-  const pipelineProgress = usePipelineProgress(id!);
-  
-  const {
-    overview,
-    summary,
-    transcript,
-    chapters,
-    qa_pairs,
-    metadata,
-    isLoading,
-    error
-  } = useVideoContent(dirName);
+  // Use a ref to track the last logged artifact count to avoid extra renders
+  const lastLoggedArtifactsRef = useRef({
+    total: 0,
+    completed: 0,
+  });
+
+  const handleTabChange = (event: React.SyntheticEvent, newValue: number) => {
+    setTabValue(newValue);
+  };
+
+  // Use our pipeline status hook to track artifact status
+  const pipelineStatus = usePipelineStatus(taskId, {
+    // Set up callback for artifact status changes
+    onArtifactStatusChange: (artifact, prevStatus) => {
+      logArtifactStatus(artifact, prevStatus);
+    },
+    // Set poll interval to 2 seconds
+    pollInterval: 1000,
+    // Stop polling when pipeline is complete
+    stopWhenComplete: true,
+  });
+
+  // Add logging to track polling activity
+  // useEffect(() => {
+  //   console.log(`[${new Date().toISOString()}] Pipeline status polling active:`, {
+  //     isLoading: pipelineStatus.isLoading,
+  //     isComplete: pipelineStatus.isComplete,
+  //     numArtifacts: pipelineStatus.artifacts.all.length
+  //   });
+
+  //   // Set up recurring check to verify polling is still active
+  //   const intervalId = setInterval(() => {
+  //     console.log(`[${new Date().toISOString()}] Polling check - last poll status:`, {
+  //       isLoading: pipelineStatus.isLoading,
+  //       isComplete: pipelineStatus.isComplete
+  //     });
+  //   }, 3000); // Check every 10 seconds
+
+  //   return () => clearInterval(intervalId);
+  // }, [pipelineStatus.isLoading, pipelineStatus.isComplete, pipelineStatus.artifacts.all.length]);
+
+  // Log artifact summary when status changes, using ref to avoid re-renders
+  useEffect(() => {
+    const artifacts = pipelineStatus.artifacts;
+    const totalCount = artifacts.all.length;
+    const completedCount = artifacts.completed.length;
+
+    // Only log when counts change to avoid console spam
+    const lastLogged = lastLoggedArtifactsRef.current;
+
+    if (
+      totalCount > 0 &&
+      (totalCount !== lastLogged.total ||
+        completedCount !== lastLogged.completed)
+    ) {
+      logArtifactSummary(artifacts.all);
+
+      // Update ref with current values
+      lastLoggedArtifactsRef.current = {
+        total: totalCount,
+        completed: completedCount,
+      };
+    }
+  }, [pipelineStatus.artifacts]);
+
+  const { metadata, isLoading, error } = useVideoContent(taskId);
 
   const handleBack = () => {
     navigate("/");
   };
+
+  // Log the taskId once on init for debugging
+  useEffect(() => {
+    // List common paths for this task
+    console.log(`📋 [Result] Artifact paths for task ${taskId}:`);
+    console.log(
+      `- Overview JSON: ${
+        import.meta.env.VITE_API_URL
+      }/api/v1/pipelines/artifacts/${taskId}/json/overview.json`
+    );
+    console.log(
+      `- Overview Text: ${
+        import.meta.env.VITE_API_URL
+      }/api/v1/pipelines/artifacts/${taskId}/text/overview.txt`
+    );
+    console.log(
+      `- Summary: ${
+        import.meta.env.VITE_API_URL
+      }/api/v1/pipelines/artifacts/${taskId}/text/summary.txt`
+    );
+    console.log(
+      `- Transcript: ${
+        import.meta.env.VITE_API_URL
+      }/api/v1/pipelines/artifacts/${taskId}/transcript.txt`
+    );
+    console.log(
+      `- Transcript (alt): ${
+        import.meta.env.VITE_API_URL
+      }/api/v1/pipelines/artifacts/${taskId}/text/transcript.txt`
+    );
+    console.log(
+      `- Chapters: ${
+        import.meta.env.VITE_API_URL
+      }/api/v1/pipelines/artifacts/${taskId}/json/chapters.json`
+    );
+  }, [taskId]);
 
   if (error) {
     return (
       <AppLayout>
         <div className="py-6">
           <p className="text-red-600 mb-4">Failed to load content: {error}</p>
-          <button onClick={handleBack} className="text-blue-600 hover:text-blue-800">
+          <button
+            onClick={handleBack}
+            className="text-blue-600 hover:text-blue-800"
+          >
             Go Back
           </button>
         </div>
@@ -70,51 +212,104 @@ export default function Result() {
     );
   }
 
-  const result: Result = {
-    result: {
-      name: dirName,
-      overview_path: `/api/v1/pipelines/artifacts/${dirName}/overview.json`,
-      summary_path: `/api/v1/pipelines/artifacts/${dirName}/summary.txt`,
-      transcript_path: `/api/v1/pipelines/artifacts/${dirName}/transcript.txt`,
-      chapters_path: `/api/v1/pipelines/artifacts/${dirName}/chapters.json`,
-      qa_pairs_path: `/api/v1/pipelines/artifacts/${dirName}/qa_pairs.json`,
-      video_title: metadata?.title || id,
-    },
-  };
+  // Function to get the URL for any artifact - memoize to keep it stable
+  const getArtifactUrl = useMemo(
+    () => (artifactPath: string) => {
+      if (!artifactPath) return "";
 
-  const getDownloadLink = (path: string) => {
-    if (!path) return "";
-    return `${import.meta.env.VITE_API_URL}${path}`;
-  };
+      // If path already starts with /api, assume it's a full path
+      if (artifactPath.startsWith("/api")) {
+        return `${import.meta.env.VITE_API_URL}${artifactPath}`;
+      }
 
-  const contextValue: ResultContext = {
-    result,
-    pipelineProgress,
-    getDownloadLink,
-    processedContent: {
-      overview,
-      summary,
-      transcript,
-      chapters,
-      qa_pairs,
+      // Otherwise construct a path using taskId and the relative path
+      return `${
+        import.meta.env.VITE_API_URL
+      }/api/v1/pipelines/artifacts/${taskId}/${artifactPath}`;
     },
-  };
+    [taskId]
+  );
+
+  // Memoize the context value to prevent unnecessary re-renders
+  const contextValue = useMemo(
+    () => ({
+      taskId,
+      getArtifactUrl,
+      metadata: {
+        title: metadata?.title || taskId,
+      },
+    }),
+    [taskId, getArtifactUrl, metadata?.title]
+  );
+
+  // Calculate completion status for each tab
+  const tabCompletionStatus = useMemo(() => {
+    const { artifacts } = pipelineStatus;
+    
+    // Helper function to check if an artifact with a specific name exists and its status
+    const isArtifactComplete = (name: string): boolean => {
+      const artifact = artifacts.all.find(a => a.name === name || a.info?.path?.includes(`${name}.txt`));
+      return artifact ? artifact.status === 'completed' : false;
+    };
+    
+    return {
+      overview: isArtifactComplete('overview'),
+      summary: isArtifactComplete('summary'),
+      chapters: isArtifactComplete('chapters'),
+      transcript: isArtifactComplete('transcript')
+    };
+  }, [pipelineStatus.artifacts]);
 
   return (
     <AppLayout>
       <div className="py-6">
         <ResultHeader
-          title={(result.result?.video_title || id) ?? ""}
+          title={metadata?.title || taskId || ""}
           onBack={handleBack}
         />
-        
+
+        {/* Add the status summary component */}
+        <StatusSummary status={pipelineStatus} />
+
+        {/* <details className="mt-4">
+          <summary className="cursor-pointer text-sm text-gray-600 hover:text-gray-800">
+            View Raw Pipeline Status
+          </summary>
+          <pre className="text-xs mt-2">
+            {JSON.stringify(pipelineStatus, null, 2)}
+          </pre>
+        </details> */}
+
         <ResultContext.Provider value={contextValue}>
-          <div className="mt-6 space-y-8">
-            <Overview />
-            <TranscriptSummary />
-            <Chapters />
-            <Transcript />
-          </div>
+          <Box sx={{ borderBottom: 1, borderColor: "divider", mt: 4 }}>
+            <Tabs
+              value={tabValue}
+              onChange={handleTabChange}
+              aria-label="content tabs"
+              variant="fullWidth"
+            >
+              <Tab label="Overview" {...a11yProps(0)} />
+              <Tab label="Summary" {...a11yProps(1)} />
+              <Tab label="Chapters" {...a11yProps(2)} />
+              <Tab label="Transcript" {...a11yProps(3)} />
+            </Tabs>
+          </Box>
+
+          <TabPanel value={tabValue} index={0}>
+            <Overview isComplete={tabCompletionStatus.overview} />
+          </TabPanel>
+
+          <TabPanel value={tabValue} index={1}>
+            <TranscriptSummary isComplete={tabCompletionStatus.summary} />
+          </TabPanel>
+
+          <TabPanel value={tabValue} index={2}>
+            <Chapters isComplete={tabCompletionStatus.chapters} />
+          </TabPanel>
+
+          <TabPanel value={tabValue} index={3}>
+            <Transcript isComplete={tabCompletionStatus.transcript} />
+          </TabPanel>
         </ResultContext.Provider>
       </div>
     </AppLayout>

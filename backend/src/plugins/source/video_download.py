@@ -123,7 +123,7 @@ def download_youtube_video(config: DownloadConfig) -> DownloadResult:
 @dataclass
 class VideoDownloadPluginConfig:
     mock_mode: bool = False
-    video_format: str = "best"
+    video_format: str = "bestvideo+bestaudio/best"
 
     @classmethod
     def from_dict(cls, config: Optional[Dict[str, Any]] = None) -> 'VideoDownloadPluginConfig':
@@ -131,7 +131,7 @@ class VideoDownloadPluginConfig:
             config = {}
         return cls(
             mock_mode=config.get("mock_mode", False),
-            video_format=config.get("video_format", "best")
+            video_format=config.get("video_format", "bestvideo+bestaudio/best")
         )
 
 class VideoDownloadPlugin(PluginBase):
@@ -145,7 +145,7 @@ class VideoDownloadPlugin(PluginBase):
         - video_metadata: Dictionary containing video metadata (title, duration, etc)
         
     Config Options:
-        - video_format: Format to download (default: "best")
+        - video_format: Format to download (default: "bestvideo+bestaudio/best")
         - mock_mode: If True, creates a mock video instead of downloading (default: False)
     """
     
@@ -172,7 +172,7 @@ class VideoDownloadPlugin(PluginBase):
         super().__init__(artifact_manager=artifact_manager, config=config, provider_manager=provider_manager)
         self.cfg = VideoDownloadPluginConfig.from_dict(config)
         # Initialize downloader with default options
-        self._downloader = yt_dlp.YoutubeDL({'format': 'best'})
+        self._downloader = yt_dlp.YoutubeDL({'format': 'bestvideo+bestaudio/best'})
 
     async def download(self, config: DownloadConfig) -> DownloadResult:
         """Download a video from the given URL.

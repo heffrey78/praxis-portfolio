@@ -1,49 +1,117 @@
 import { useResultContext } from '../Result';
 import { useSearchParams } from 'react-router-dom';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useMemo, useEffect } from 'react';
 import MarkdownContent from '../../components/MarkdownContent';
 import { Typography, CircularProgress } from '@mui/material';
-import PipelineProgress from '../../components/PipelineProgress';
+import { useArtifact } from '../../hooks/useArtifact';
 
-export default function Transcript() {
-  const { pipelineProgress, processedContent } = useResultContext();
-  const { getStepStatus, getStepArtifacts } = pipelineProgress;
+interface TranscriptProps {
+  isComplete: boolean;
+}
+
+export default function Transcript({ isComplete = false }: TranscriptProps) {
+  const { taskId, getArtifactUrl } = useResultContext();
   const [searchParams] = useSearchParams();
   const transcriptRef = useRef<HTMLDivElement>(null);
-  const [isLoading, setIsLoading] = useState(true);
+  
+  // Use a ref to track if we've already loaded data
+  const dataLoaded = useRef(false);
+  
+  // Memoize multiple possible URLs to prevent re-renders
+  const urls = useMemo(() => [
+    getArtifactUrl(`transcript.txt`)
+  ], [getArtifactUrl, taskId]);
+  
+  // Try to load transcript from first URL, but only when isComplete is true
+  const { 
+    data: transcript, 
+    isLoading, 
+    error,
+    setData: setTranscript 
+  } = useArtifact<string>(dataLoaded.current && isComplete ? urls[0] : '');
+  
+  // Mark as loaded after first successful load
+  useEffect(() => {
+    if (transcript && !dataLoaded.current) {
+      dataLoaded.current = true;
+    }
+  }, [transcript]);
+  
+  // Effect to initiate loading when component mounts and isComplete is true
+  useEffect(() => {
+    if (!dataLoaded.current && isComplete) {
+      setTranscript(null); // Reset any previous data
+      dataLoaded.current = true;
+      // This will trigger a re-render and start the load since dataLoaded.current is now true
+    }
+  }, [isComplete]);
 
-  const transcriptStatus = getStepStatus('transcript');
-  const transcriptArtifacts = getStepArtifacts('transcript');
-  const transcriptArtifact = transcriptArtifacts.find(a => a.type === 'text');
+  // If first URL fails, try the second one (only when isComplete is true)
+  const { 
+    data: transcriptAlt,
+    isLoading: isLoadingAlt,
+    error: errorAlt
+  } = useArtifact<string>(
+    (!transcript && error && dataLoaded.current && isComplete) ? urls[1] : '',
+    null
+  );
 
-  // If the step is not complete, show progress
-  if (transcriptStatus.status !== 'completed') {
-    return <PipelineProgress stepName="Transcript" status={transcriptStatus} />;
+  // If second URL fails, try the third one
+  const { 
+    data: transcriptFallback,
+    isLoading: isLoadingFallback,
+    error: errorFallback
+  } = useArtifact<string>(
+    (!transcript && !transcriptAlt && error && errorAlt && dataLoaded.current) ? urls[2] : '',
+    null
+  );
+
+  // Combine the results - use the first successful one
+  const finalTranscript = transcript || transcriptAlt || transcriptFallback;
+  const isLoadingAny = (isLoading && urls[0]) || 
+                       (isLoadingAlt && !transcript && error) || 
+                       (isLoadingFallback && !transcript && !transcriptAlt && error && errorAlt);
+  const hasError = error && errorAlt && errorFallback && dataLoaded.current;
+
+  // Show loading when not complete
+  if (!isComplete) {
+    return (
+      <div className="flex justify-center p-8">
+        <CircularProgress />
+      </div>
+    );
   }
-
-  // If completed but no artifact found
-  if (!transcriptArtifact) {
+  
+  // If we have an error and no data
+  if (hasError && !finalTranscript) {
+    return (
+      <Typography color="error" className="text-center p-8">
+        Failed to load transcript: {error || errorAlt || errorFallback}
+      </Typography>
+    );
+  }
+  
+  // If no data was loaded despite finishing loading
+  if (!finalTranscript && !isLoadingAny && dataLoaded.current) {
     return (
       <Typography color="error" className="text-center p-8">
         No transcript data available
       </Typography>
     );
   }
-
-  // Use the processed content directly
-  const transcript = processedContent.transcript;
-
-  if (!transcript) {
+  
+  // If we haven't loaded any data yet, show a loading state
+  if (!dataLoaded.current || !finalTranscript) {
     return (
-      <Typography color="error" className="text-center p-8">
-        Failed to load transcript data
-      </Typography>
+      <div className="flex justify-center p-8">
+        <CircularProgress />
+      </div>
     );
   }
 
   return (
     <div ref={transcriptRef} className="prose prose-sm max-w-none">
-      <MarkdownContent content={transcript} />
+      <MarkdownContent content={finalTranscript} />
     </div>
   );
 } 

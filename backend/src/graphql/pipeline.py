@@ -3,6 +3,7 @@ from typing import Optional, List, Dict, Any, Union
 from strawberry.types import Info
 from src.core.dependency_container import DependencyContainer
 from src.core.context import PipelineContext
+from src.core.dag_executor import StepProgress
 import asyncio
 import json
 from pathlib import Path
@@ -13,7 +14,7 @@ from datetime import datetime
 @dataclass
 class PipelineRunInput:
     """Input type for running a dynamic pipeline."""
-    base_pipeline: str
+    pipeline: str
     url: str
     structured_overview: bool = strawberry.field(default=False)
     sections: bool = strawberry.field(default=False)
@@ -111,7 +112,7 @@ class PipelineResultPayload:
 @strawberry.type
 class Mutation:
     @strawberry.mutation
-    async def run_dynamic_pipeline(self, input: PipelineRunInput, info: Info) -> PipelineRunPayload:
+    async def pipeline_run(self, input: PipelineRunInput, info: Info) -> PipelineRunPayload:
         """Run a dynamic pipeline with the specified configuration.
         
         Args:
@@ -126,7 +127,7 @@ class Mutation:
         """
         # Convert input to dict with correct key names
         options = {
-            "base_pipeline": input.base_pipeline,
+            "pipeline": input.pipeline,
             "url": input.url,
             "structured_overview": input.structured_overview,
             "sections": input.sections,
@@ -144,12 +145,12 @@ class Mutation:
         task_manager = container.get_task_manager()
 
         # Validate pipeline exists
-        if not pipeline_registry.get(input.base_pipeline):
-            raise Exception(f"Pipeline '{input.base_pipeline}' not found")
+        if not pipeline_registry.get(input.pipeline):
+            raise Exception(f"Pipeline '{input.pipeline}' not found")
 
         # Create task and ensure directory structure exists
         task_id = task_manager.create_task(
-            pipeline_id=input.base_pipeline,
+            pipeline_id=input.pipeline,
             params=options
         )
 
@@ -189,11 +190,25 @@ async def _run_pipeline_in_background(task_id: str, options: dict, container: De
 
     try:
         # Get pipeline definition
-        pipeline = pipeline_registry.get(options["base_pipeline"])
+        pipeline = pipeline_registry.get(options["pipeline"])
         if not pipeline:
             task_manager.set_task_error(task_id, "Pipeline not found")
             task_manager.update_task_status(task_id, "failed")
             return
+
+        # Set up a progress callback to update step statuses
+        def progress_callback(pipeline_id: str, progress: StepProgress) -> None:
+            task_manager.update_step_progress(
+                task_id=task_id,
+                step_name=progress.step_name,
+                status=progress.status,
+                error=str(progress.error) if progress.error else None,
+                start_time=progress.start_time,
+                end_time=progress.end_time
+            )
+        
+        # Register the progress callback
+        orchestrator.set_progress_callback(progress_callback)
 
         # Map parameters to pipeline-specific names
         pipeline_params = {
@@ -360,8 +375,8 @@ class Query:
         results = []
         
         for tid, task in tasks_to_process.items():
-            # Skip non-completed tasks
-            if task.get("status") != "completed":
+            # Skip non-completed tasks only when we're listing all tasks (not when a specific task_id was requested)
+            if task_id is None and task.get("status") != "completed":
                 continue
             
             # Get pipeline definition to get step info
