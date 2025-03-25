@@ -7,6 +7,7 @@ import asyncio
 import json
 from pathlib import Path
 from dataclasses import dataclass, field
+from datetime import datetime
 
 @strawberry.input
 @dataclass
@@ -84,12 +85,27 @@ class JSONScalar:
 
 @strawberry.type
 @dataclass
+class StepProgressPayload:
+    """Progress information for a pipeline step."""
+    name: str
+    status: str
+    start_time: Optional[float] = strawberry.field(name="startTime", default=None)
+    end_time: Optional[float] = strawberry.field(name="endTime", default=None)
+    error: Optional[str] = None
+    artifacts: List[ArtifactEntry] = field(default_factory=list)
+
+@strawberry.type
+@dataclass
 class PipelineResultPayload:
     """Response type for pipeline results query."""
-    task_id: str
-    pipeline_id: str
+    task_id: str = strawberry.field(name="taskId")
+    pipeline_id: str = strawberry.field(name="pipelineId")
     artifacts: List[ArtifactEntry]
     status: str
+    step_progress: List[StepProgressPayload] = strawberry.field(name="stepProgress", default_factory=list)
+    params: Optional[JSONScalar] = None
+    created_at: Optional[str] = strawberry.field(name="createdAt", default=None)
+    error: Optional[str] = None
 
 @strawberry.type
 class Mutation:
@@ -301,71 +317,15 @@ class Query:
         )
 
     @strawberry.field
-    def processed_pipelines(self, info: Info) -> List[PipelineStatusPayload]:
-        """Get a list of all processed pipelines.
+    def pipeline_results(self, info: Info, task_id: Optional[str] = None) -> List[PipelineResultPayload]:
+        """Get the results and artifacts from completed pipeline runs.
         
         Args:
+            task_id: Optional ID of a specific task to get results for. If not provided, returns all completed tasks.
             info: GraphQL request info containing context
             
         Returns:
-            List of PipelineStatusPayload containing task details and status
-        """
-        container = info.context.container if hasattr(info.context, "container") else DependencyContainer()
-        task_manager = container.get_task_manager()
-        
-        # Get task history sorted by creation date (newest first)
-        tasks = task_manager.get_task_history()
-        
-        # Convert to GraphQL type with proper artifact conversion
-        result = []
-        for task in tasks:
-            # Convert steps' artifacts from dict to list
-            steps = []
-            for step in task.get("steps", []):
-                artifacts_list = [
-                    ArtifactEntry(
-                        name=name,
-                        info=ArtifactInfo(
-                            path=info["path"],
-                            type=info["type"],
-                            size=info["size"]
-                        )
-                    )
-                    for name, info in step.get("artifacts", {}).items()
-                ]
-                step_payload = StepStatusPayload(
-                    name=step["name"],
-                    plugin=step["plugin"],
-                    status=step["status"],
-                    start_time=step.get("start_time"),
-                    end_time=step.get("end_time"),
-                    error=step.get("error"),
-                    artifacts=artifacts_list
-                )
-                steps.append(step_payload)
-            
-            result.append(PipelineStatusPayload(
-                id=task["id"],
-                task_id=task["task_id"],
-                pipeline_id=task["pipeline_id"],
-                created_at=task["created_at"],
-                status=task["status"],
-                error=task.get("error"),
-                steps=steps
-            ))
-        
-        return result
-
-    @strawberry.field
-    def pipeline_results(self, task_id: str, info: Info) -> PipelineResultPayload:
-        """Get the results and artifacts from a completed pipeline run.
-        
-        Args:
-            task_id: The ID of the task to get results for
-            info: GraphQL request info containing context
-            
-        Returns:
-            PipelineResultPayload containing task details and artifact information
+            List of PipelineResultPayload containing task details and artifact information
             
         Raises:
             Exception: If the task is not found, not completed, or results cannot be loaded
@@ -373,72 +333,104 @@ class Query:
         container = info.context.container if hasattr(info.context, "container") else DependencyContainer()
         task_manager = container.get_task_manager()
 
-        # Get task details
-        details = task_manager.get_task_details(task_id)
-        if not details:
-            raise Exception(f"Task '{task_id}' not found")
+        # Get task details directly from task history
+        try:
+            tasks = task_manager._read_task_history()
+            if not tasks:
+                raise Exception("No tasks found")
+            
+            # Filter for a specific task if task_id is provided
+            if task_id:
+                if task_id not in tasks:
+                    raise Exception(f"Task '{task_id}' not found")
+                tasks_to_process = {task_id: tasks[task_id]}
+            else:
+                # Filter for only completed tasks if we're processing all
+                tasks_to_process = {tid: t for tid, t in tasks.items() if t.get("status") == "completed"}
+                
+                if not tasks_to_process:
+                    raise Exception("No completed tasks found")
+                
+        except Exception as e:
+            raise Exception(f"Error loading task history: {str(e)}")
 
-        # Check if task is completed
-        if details["status"] != "completed":
-            raise Exception(f"Results not available - task status is '{details['status']}'")
-
-        # Get task directory
-        task_dir = task_manager.get_task_dir(task_id)
-        if not task_dir.exists():
-            raise Exception(f"Task directory not found: {task_id}")
-
-        # Collect artifact information
-        artifacts = []
+        # Process all selected tasks
+        results = []
         
-        # Process JSON artifacts
-        json_dir = task_dir / "json"
-        if json_dir.exists():
-            for file in json_dir.glob("*.json"):
-                name = file.stem
+        for tid, task in tasks_to_process.items():
+            # Skip non-completed tasks
+            if task.get("status") != "completed":
+                continue
+            
+            # Get all artifacts directly from the task data
+            artifacts = []
+            
+            # Convert the dictionary of artifacts to a list of ArtifactEntry objects
+            for name, info_dict in task.get("artifacts", {}).items():
                 artifacts.append(ArtifactEntry(
                     name=name,
                     info=ArtifactInfo(
-                        path=str(file.relative_to(task_dir)),
-                        type="json",
-                        size=file.stat().st_size
+                        path=info_dict["path"],
+                        type=info_dict["type"],
+                        size=info_dict["size"]
                     )
                 ))
-        
-        # Process text artifacts
-        text_dir = task_dir / "text"
-        if text_dir.exists():
-            for file in text_dir.glob("*.txt"):
-                name = file.stem
-                artifacts.append(ArtifactEntry(
-                    name=name,
-                    info=ArtifactInfo(
-                        path=str(file.relative_to(task_dir)),
-                        type="text",
-                        size=file.stat().st_size
-                    )
+
+            # Process step progress information
+            step_progress_list = []
+            raw_steps = task.get("step_progress", {})
+            
+            for step_name, step_info in raw_steps.items():
+                # Convert step artifacts to ArtifactEntry list
+                step_artifacts = []
+                for artifact_name, artifact_info in step_info.get("artifacts", {}).items():
+                    step_artifacts.append(ArtifactEntry(
+                        name=artifact_name,
+                        info=ArtifactInfo(
+                            path=artifact_info["path"],
+                            type=artifact_info["type"],
+                            size=artifact_info["size"]
+                        )
+                    ))
+                
+                # Create StepProgressPayload
+                step_progress_list.append(StepProgressPayload(
+                    name=step_name,
+                    status=step_info.get("status", "unknown"),
+                    start_time=step_info.get("start_time"),
+                    end_time=step_info.get("end_time"),
+                    error=step_info.get("error"),
+                    artifacts=step_artifacts
                 ))
-        
-        # Process root directory artifacts
-        for file in task_dir.glob("*.{json,txt}"):
-            name = file.stem
-            artifacts.append(ArtifactEntry(
-                name=name,
-                info=ArtifactInfo(
-                    path=str(file.relative_to(task_dir)),
-                    type=file.suffix.lstrip("."),
-                    size=file.stat().st_size
-                )
+
+            # Format created_at date in a friendly format
+            created_at = None
+            if "created_at" in task:
+                try:
+                    # Parse ISO format date
+                    dt = datetime.fromisoformat(task["created_at"].replace("Z", "+00:00"))
+                    created_at = dt.strftime("%b %d, %Y %H:%M")
+                except Exception:
+                    # If date parsing fails, use the raw string
+                    created_at = task["created_at"]
+
+            # Create a result for this task
+            results.append(PipelineResultPayload(
+                task_id=tid,
+                pipeline_id=task["pipeline_id"],
+                artifacts=artifacts,
+                status=task["status"],
+                step_progress=step_progress_list,
+                params=task.get("params"),
+                created_at=created_at,
+                error=task.get("error")
             ))
 
-        if not artifacts:
-            raise Exception(f"No artifacts found for task: {task_id}")
-
-        return PipelineResultPayload(
-            task_id=details["task_id"],
-            pipeline_id=details["pipeline_id"],
-            artifacts=artifacts,
-            status=details["status"]
-        )
+        # If we requested a specific task, ensure we found it
+        if task_id and not results:
+            raise Exception(f"No results available for task '{task_id}'")
+            
+        return results
 
     @strawberry.field
     def pipelines(self, info: Info) -> List[PipelineDefinition]:
