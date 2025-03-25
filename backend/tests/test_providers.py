@@ -22,7 +22,7 @@ from src.plugins.plugin_base import PluginBase
 @pytest.fixture
 def config_path():
     """Path to test provider config."""
-    return Path(__file__).parent.parent / "config" / "providers.yaml"
+    return Path(__file__).parent.parent / "src" / "config" / "providers.yaml"
 
 
 @pytest.fixture

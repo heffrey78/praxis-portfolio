@@ -123,6 +123,13 @@ class DAGExecutor:
                 task_manager = self._container.get_task_manager()
                 context = self._current_context
                 if context and hasattr(context, "task_id"):
+                    # Find the step configuration to get the plugin name
+                    plugin_name = "unknown"
+                    for step in self._steps:
+                        if step.name == step_name:
+                            plugin_name = step.plugin
+                            break
+                    
                     logger.info(f"Updating task manager for step '{step_name}', task '{context.task_id}'")
                     task_manager.update_step_progress(
                         task_id=context.task_id,
@@ -130,7 +137,8 @@ class DAGExecutor:
                         status=status,
                         error=str(error) if error else None,
                         start_time=self._step_timings.get(step_name, {}).get("start"),
-                        end_time=self._step_timings.get(step_name, {}).get("end")
+                        end_time=self._step_timings.get(step_name, {}).get("end"),
+                        plugin=plugin_name  # Add plugin name to step progress
                     )
                 else:
                     logger.warning(f"Cannot update task manager: context missing task_id")

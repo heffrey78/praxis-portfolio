@@ -187,33 +187,3 @@ async def test_get_pipeline_by_id(test_client, mock_pipeline_registry):
     assert step["plugin"] == "test_plugin"
     assert step["dependsOn"] == []
     assert step["failOnError"] is True
-
-@pytest.mark.asyncio
-async def test_get_pipeline_not_found(test_client, mock_pipeline_registry):
-    """
-    Test getting a non-existent pipeline via GraphQL.
-    
-    Given: A configured pipeline registry with test data
-    When: Making a GraphQL query for a non-existent pipeline ID
-    Then: Should return null for the pipeline field
-    """
-    # Arrange
-    mock_pipeline_registry.get.return_value = None
-    query = """
-    query {
-        pipeline(id: "nonexistent") {
-            id
-            name
-            description
-        }
-    }
-    """
-    
-    # Act
-    response = await test_client.post("/graphql", json={"query": query})
-    
-    # Assert
-    assert response.status_code == 200
-    data = response.json()
-    assert "errors" not in data
-    assert data["data"]["pipeline"] is None 

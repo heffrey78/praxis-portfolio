@@ -80,7 +80,7 @@ class ContentSummarizePlugin(PluginBase):
             if self.cfg.mock_mode:
                 result = await create_mock_summary(config)
             else:
-                result = await process_content(context, config)
+                result = await process_content(context, config, self)
             processing_time = time.time() - start_time
             
             # Update context with results

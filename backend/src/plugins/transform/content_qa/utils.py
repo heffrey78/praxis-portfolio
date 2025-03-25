@@ -44,7 +44,7 @@ async def create_mock_qa(config: QAConfig) -> QAResult:
     
     return QAResult(qa_pairs=questions, metadata=metadata)
 
-async def generate_qa_for_text(context: PipelineContext, text: str, title: Optional[str] = None) -> List[Question]:
+async def generate_qa_for_text(context: PipelineContext, text: str, plugin, title: Optional[str] = None) -> List[Question]:
     """Generate Q&A pairs for a text segment."""
     if not text:
         return []
@@ -86,7 +86,8 @@ For free-response questions:
 
     try:
         # Make API call without shield to reduce overhead
-        response = await context.chat(
+        response = await plugin.chat(
+            context,
             messages=[
                 {"role": "system", "content": "You are a precise and knowledgeable assistant specializing in generating educational questions. Return your response as a JSON array of questions."},
                 {"role": "user", "content": prompt}
@@ -139,7 +140,7 @@ For free-response questions:
         logger.error(f"Failed to generate Q&A for text{f' in section {title}' if title else ''}: {e}")
         return []
 
-async def process_content(context: PipelineContext, config: QAConfig, existing_qa: List[Question]) -> QAResult:
+async def process_content(context: PipelineContext, config: QAConfig, plugin, existing_qa: List[Question]) -> QAResult:
     """Process content to generate Q&A pairs with parallel processing and partial success handling."""
     all_questions = []
     metadata = {
@@ -150,6 +151,7 @@ async def process_content(context: PipelineContext, config: QAConfig, existing_q
 
     try:
         if config.chapters:
+            logger.info(f"Processing content with {len(config.chapters)} chapters")
             metadata["total_sections"] = len(config.chapters)
             # Process chapters concurrently with semaphore to limit concurrent tasks
             sem = asyncio.Semaphore(5)  # Increased from 3 to 5 for better throughput
@@ -158,18 +160,31 @@ async def process_content(context: PipelineContext, config: QAConfig, existing_q
             async def process_chapter_with_semaphore(chapter: Dict[str, Any]) -> None:
                 chapter_title = chapter.get('title', '')
                 chapter_start = chapter.get('start', None)
+                chapter_text = chapter.get('text', '')
+                
+                logger.info(f"Processing chapter '{chapter_title}' with {len(chapter_text)} chars of text")
                 
                 # Skip if we already have Q&A pairs for this chapter
                 if any(qa.chapter_title == chapter_title for qa in existing_qa):
+                    logger.info(f"Skipping chapter '{chapter_title}' as it already has Q&A pairs")
                     return
                 
                 try:
                     async with sem:
-                        logger.info(f"Processing chapter: {chapter_title}")
+                        logger.info(f"Starting Q&A generation for chapter: {chapter_title}")
+                        
+                        # Skip if chapter text is empty
+                        if not chapter_text:
+                            logger.warning(f"Chapter '{chapter_title}' has empty text, skipping")
+                            metadata["errors"].append(f"Empty text in chapter: {chapter_title}")
+                            return
+                            
                         chapter_questions = await asyncio.wait_for(
-                            generate_qa_for_text(context, chapter['text'], chapter_title),
+                            generate_qa_for_text(context, chapter_text, plugin, chapter_title),
                             timeout=180  # Increased timeout per chapter for complex content (from 120 to 180)
                         )
+                        
+                        logger.info(f"Generated {len(chapter_questions)} questions for chapter '{chapter_title}'")
                         
                         # Add chapter start time to questions if available
                         if chapter_questions and chapter_start is not None:
@@ -193,14 +208,18 @@ async def process_content(context: PipelineContext, config: QAConfig, existing_q
                     metadata["errors"].append(f"Error in {chapter_title}: {str(e)}")
             
             # Create tasks for each chapter
+            logger.info(f"Creating {len(config.chapters)} tasks for chapter processing")
             tasks = [asyncio.create_task(process_chapter_with_semaphore(chapter)) for chapter in config.chapters]
             
             # Wait for all tasks with timeout
+            logger.info(f"Waiting for {len(tasks)} chapter processing tasks to complete")
             done, pending = await asyncio.wait(
                 tasks,
                 timeout=max(300, 90 * len(config.chapters)),  # Generous timeout
                 return_when=asyncio.ALL_COMPLETED
             )
+            
+            logger.info(f"Completed {len(done)} of {len(tasks)} chapter processing tasks")
             
             # Cancel any pending coroutines
             if pending:
@@ -210,13 +229,16 @@ async def process_content(context: PipelineContext, config: QAConfig, existing_q
                 # Wait for cancellation to complete
                 await asyncio.gather(*pending, return_exceptions=True)
         else:
+            logger.info("No chapters provided, processing entire transcript")
             metadata["total_sections"] = 1
             # Process the entire transcript with timeout
             try:
+                logger.info(f"Starting Q&A generation for full transcript ({len(config.transcript)} chars)")
                 questions = await asyncio.wait_for(
-                    generate_qa_for_text(context, config.transcript),
+                    generate_qa_for_text(context, config.transcript, plugin),
                     timeout=300  # Increased timeout for full transcript processing (from 180 to 300)
                 )
+                logger.info(f"Generated {len(questions) if questions else 0} questions for full transcript")
                 if questions:
                     all_questions.extend(questions)
                     metadata["processed_sections"] = 1
@@ -229,10 +251,12 @@ async def process_content(context: PipelineContext, config: QAConfig, existing_q
 
         # Return partial results if any questions were generated
         if all_questions:
+            logger.info(f"Returning {len(all_questions)} Q&A pairs across {metadata['processed_sections']} sections")
             metadata["success"] = True
             metadata["questions_generated"] = len(all_questions)
             return QAResult(qa_pairs=all_questions, metadata=metadata)
         else:
+            logger.warning("No Q&A pairs were generated")
             metadata["success"] = False
             return QAResult(
                 qa_pairs=[],
