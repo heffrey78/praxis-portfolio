@@ -33,11 +33,11 @@ export type ArtifactInfo = {
 
 export type Mutation = {
   __typename?: 'Mutation';
-  runDynamicPipeline: PipelineRunPayload;
+  pipelineRun: PipelineRunPayload;
 };
 
 
-export type MutationRunDynamicPipelineArgs = {
+export type MutationPipelineRunArgs = {
   input: PipelineRunInput;
 };
 
@@ -72,10 +72,10 @@ export type PipelineResultPayload = {
 };
 
 export type PipelineRunInput = {
-  basePipeline: Scalars['String']['input'];
   contentSummary?: Scalars['Boolean']['input'];
   languageModel?: Scalars['String']['input'];
   overwriteExisting?: Scalars['Boolean']['input'];
+  pipeline: Scalars['String']['input'];
   qaGeneration?: Scalars['Boolean']['input'];
   sectionSummaries?: Scalars['Boolean']['input'];
   sections?: Scalars['Boolean']['input'];
@@ -126,12 +126,12 @@ export type StepProgressPayload = {
   status: Scalars['String']['output'];
 };
 
-export type RunPipelineMutationVariables = Exact<{
+export type PipelineRunMutationVariables = Exact<{
   input: PipelineRunInput;
 }>;
 
 
-export type RunPipelineMutation = { __typename?: 'Mutation', runDynamicPipeline: { __typename?: 'PipelineRunPayload', taskId: string, status: string } };
+export type PipelineRunMutation = { __typename?: 'Mutation', pipelineRun: { __typename?: 'PipelineRunPayload', taskId: string, status: string } };
 
 export type PipelineStatusQueryVariables = Exact<{
   taskId: Scalars['String']['input'];
@@ -141,40 +141,40 @@ export type PipelineStatusQueryVariables = Exact<{
 export type PipelineStatusQuery = { __typename?: 'Query', pipelineStatus: Array<{ __typename?: 'PipelineResultPayload', taskId: string, pipelineId: string, createdAt?: string | null, status: string, error?: string | null, steps: Array<{ __typename?: 'StepProgressPayload', name: string, plugin: string, status: string, startTime?: number | null, endTime?: number | null, error?: string | null, artifacts: Array<{ __typename?: 'ArtifactEntry', name: string, info: { __typename?: 'ArtifactInfo', path: string, type: string, size: number } }> }> }> };
 
 
-export const RunPipelineDocument = gql`
-    mutation RunPipeline($input: PipelineRunInput!) {
-  runDynamicPipeline(input: $input) {
+export const PipelineRunDocument = gql`
+    mutation PipelineRun($input: PipelineRunInput!) {
+  pipelineRun(input: $input) {
     taskId
     status
   }
 }
     `;
-export type RunPipelineMutationFn = Apollo.MutationFunction<RunPipelineMutation, RunPipelineMutationVariables>;
+export type PipelineRunMutationFn = Apollo.MutationFunction<PipelineRunMutation, PipelineRunMutationVariables>;
 
 /**
- * __useRunPipelineMutation__
+ * __usePipelineRunMutation__
  *
- * To run a mutation, you first call `useRunPipelineMutation` within a React component and pass it any options that fit your needs.
- * When your component renders, `useRunPipelineMutation` returns a tuple that includes:
+ * To run a mutation, you first call `usePipelineRunMutation` within a React component and pass it any options that fit your needs.
+ * When your component renders, `usePipelineRunMutation` returns a tuple that includes:
  * - A mutate function that you can call at any time to execute the mutation
  * - An object with fields that represent the current status of the mutation's execution
  *
  * @param baseOptions options that will be passed into the mutation, supported options are listed on: https://www.apollographql.com/docs/react/api/react-hooks/#options-2;
  *
  * @example
- * const [runPipelineMutation, { data, loading, error }] = useRunPipelineMutation({
+ * const [pipelineRunMutation, { data, loading, error }] = usePipelineRunMutation({
  *   variables: {
  *      input: // value for 'input'
  *   },
  * });
  */
-export function useRunPipelineMutation(baseOptions?: Apollo.MutationHookOptions<RunPipelineMutation, RunPipelineMutationVariables>) {
+export function usePipelineRunMutation(baseOptions?: Apollo.MutationHookOptions<PipelineRunMutation, PipelineRunMutationVariables>) {
         const options = {...defaultOptions, ...baseOptions}
-        return Apollo.useMutation<RunPipelineMutation, RunPipelineMutationVariables>(RunPipelineDocument, options);
+        return Apollo.useMutation<PipelineRunMutation, PipelineRunMutationVariables>(PipelineRunDocument, options);
       }
-export type RunPipelineMutationHookResult = ReturnType<typeof useRunPipelineMutation>;
-export type RunPipelineMutationResult = Apollo.MutationResult<RunPipelineMutation>;
-export type RunPipelineMutationOptions = Apollo.BaseMutationOptions<RunPipelineMutation, RunPipelineMutationVariables>;
+export type PipelineRunMutationHookResult = ReturnType<typeof usePipelineRunMutation>;
+export type PipelineRunMutationResult = Apollo.MutationResult<PipelineRunMutation>;
+export type PipelineRunMutationOptions = Apollo.BaseMutationOptions<PipelineRunMutation, PipelineRunMutationVariables>;
 export const PipelineStatusDocument = gql`
     query PipelineStatus($taskId: String!) {
   pipelineStatus(taskId: $taskId) {
