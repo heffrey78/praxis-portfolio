@@ -371,7 +371,8 @@ class TaskManager:
 
     def update_step_progress(self, task_id: str, step_name: str, status: str, error: Optional[str] = None, 
                            start_time: Optional[float] = None, end_time: Optional[float] = None,
-                           progress: Optional[float] = None, message: Optional[str] = None) -> None:
+                           progress: Optional[float] = None, message: Optional[str] = None,
+                           plugin: Optional[str] = None) -> None:
         """Update the progress of a specific step.
         
         Args:
@@ -383,6 +384,7 @@ class TaskManager:
             end_time: Optional end time (Unix timestamp)
             progress: Optional progress percentage (0-100)
             message: Optional status message
+            plugin: Optional plugin name used for this step
         """
         tasks = self._read_task_history()
         if not tasks or task_id not in tasks:
@@ -427,6 +429,9 @@ class TaskManager:
             # Keep existing start_time if already set and we're updating progress
             if start_time is None and "start_time" in step_data:
                 start_time = step_data["start_time"]
+            # Keep existing plugin if already set
+            if plugin is None and "plugin" in step_data:
+                plugin = step_data["plugin"]
         
         # Update step progress with artifacts and new data
         step_data.update({
@@ -434,6 +439,10 @@ class TaskManager:
             "error": error,
             "artifacts": artifacts
         })
+        
+        # Add plugin if provided
+        if plugin is not None:
+            step_data["plugin"] = plugin
         
         # Add timestamps if provided
         if start_time is not None:

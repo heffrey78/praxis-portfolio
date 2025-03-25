@@ -46,29 +46,29 @@ class ArtifactEntry:
     name: str
     info: ArtifactInfo
 
-@strawberry.type
-@dataclass
-class StepStatusPayload:
-    """Status information for a pipeline step."""
-    name: str
-    plugin: str
-    status: str
-    start_time: Optional[float] = None
-    end_time: Optional[float] = None
-    error: Optional[str] = None
-    artifacts: List[ArtifactEntry] = field(default_factory=list)
+# @strawberry.type
+# @dataclass
+# class StepStatusPayload:
+#     """Status information for a pipeline step."""
+#     name: str
+#     plugin: str
+#     status: str
+#     start_time: Optional[float] = None
+#     end_time: Optional[float] = None
+#     error: Optional[str] = None
+#     artifacts: List[ArtifactEntry] = field(default_factory=list)
 
-@strawberry.type
-@dataclass
-class PipelineStatusPayload:
-    """Response type for pipeline status query."""
-    id: str
-    task_id: str
-    pipeline_id: str
-    created_at: str
-    status: str
-    error: Optional[str] = None
-    steps: List[StepStatusPayload] = field(default_factory=list)
+# @strawberry.type
+# @dataclass
+# class PipelineStatusPayload:
+#     """Response type for pipeline status query."""
+#     id: str
+#     task_id: str
+#     pipeline_id: str
+#     created_at: str
+#     status: str
+#     error: Optional[str] = None
+#     steps: List[StepStatusPayload] = field(default_factory=list)
 
 @strawberry.scalar(description="JSON-like value that can be string, number, boolean, list, or object")
 class JSONScalar:
@@ -88,6 +88,7 @@ class JSONScalar:
 class StepProgressPayload:
     """Progress information for a pipeline step."""
     name: str
+    plugin:str
     status: str
     start_time: Optional[float] = strawberry.field(name="startTime", default=None)
     end_time: Optional[float] = strawberry.field(name="endTime", default=None)
@@ -102,7 +103,7 @@ class PipelineResultPayload:
     pipeline_id: str = strawberry.field(name="pipelineId")
     artifacts: List[ArtifactEntry]
     status: str
-    step_progress: List[StepProgressPayload] = strawberry.field(name="stepProgress", default_factory=list)
+    steps: List[StepProgressPayload] = strawberry.field(name="steps", default_factory=list)
     params: Optional[JSONScalar] = None
     created_at: Optional[str] = strawberry.field(name="createdAt", default=None)
     error: Optional[str] = None
@@ -260,64 +261,64 @@ class PipelineDefinition:
 
 @strawberry.type
 class Query:
-    @strawberry.field
-    def pipeline_status(self, task_id: str, info: Info) -> PipelineStatusPayload:
-        """Get the status of a pipeline run.
+    # @strawberry.field
+    # def pipeline_status(self, task_id: str, info: Info) -> PipelineStatusPayload:
+    #     """Get the status of a pipeline run.
         
-        Args:
-            task_id: The ID of the task to check (can be full UUID or first 8 characters)
-            info: GraphQL request info containing context
+    #     Args:
+    #         task_id: The ID of the task to check (can be full UUID or first 8 characters)
+    #         info: GraphQL request info containing context
             
-        Returns:
-            PipelineStatusPayload containing task details and status
+    #     Returns:
+    #         PipelineStatusPayload containing task details and status
             
-        Raises:
-            Exception: If the task is not found
-        """
-        container = info.context.container if hasattr(info.context, "container") else DependencyContainer()
-        task_manager = container.get_task_manager()
+    #     Raises:
+    #         Exception: If the task is not found
+    #     """
+    #     container = info.context.container if hasattr(info.context, "container") else DependencyContainer()
+    #     task_manager = container.get_task_manager()
 
-        details = task_manager.get_task_details(task_id)
-        if not details:
-            raise Exception(f"Task '{task_id}' not found")
+    #     details = task_manager.get_task_details(task_id)
+    #     if not details:
+    #         raise Exception(f"Task '{task_id}' not found")
 
-        # Convert steps' artifacts from dict to list
-        steps = []
-        for step in details.get("steps", []):
-            artifacts_list = [
-                ArtifactEntry(
-                    name=name,
-                    info=ArtifactInfo(
-                        path=info["path"],
-                        type=info["type"],
-                        size=info["size"]
-                    )
-                )
-                for name, info in step.get("artifacts", {}).items()
-            ]
-            step_payload = StepStatusPayload(
-                name=step["name"],
-                plugin=step["plugin"],
-                status=step["status"],
-                start_time=step.get("start_time"),
-                end_time=step.get("end_time"),
-                error=step.get("error"),
-                artifacts=artifacts_list
-            )
-            steps.append(step_payload)
+    #     # Convert steps' artifacts from dict to list
+    #     steps = []
+    #     for step in details.get("steps", []):
+    #         artifacts_list = [
+    #             ArtifactEntry(
+    #                 name=name,
+    #                 info=ArtifactInfo(
+    #                     path=info["path"],
+    #                     type=info["type"],
+    #                     size=info["size"]
+    #                 )
+    #             )
+    #             for name, info in step.get("artifacts", {}).items()
+    #         ]
+    #         step_payload = StepStatusPayload(
+    #             name=step["name"],
+    #             plugin=step["plugin"],
+    #             status=step["status"],
+    #             start_time=step.get("start_time"),
+    #             end_time=step.get("end_time"),
+    #             error=step.get("error"),
+    #             artifacts=artifacts_list
+    #         )
+    #         steps.append(step_payload)
 
-        return PipelineStatusPayload(
-            id=details["id"],
-            task_id=details["task_id"],
-            pipeline_id=details["pipeline_id"],
-            created_at=details["created_at"],
-            status=details["status"],
-            error=details.get("error"),
-            steps=steps
-        )
+    #     return PipelineStatusPayload(
+    #         id=details["id"],
+    #         task_id=details["task_id"],
+    #         pipeline_id=details["pipeline_id"],
+    #         created_at=details["created_at"],
+    #         status=details["status"],
+    #         error=details.get("error"),
+    #         steps=steps
+    #     )
 
     @strawberry.field
-    def pipeline_results(self, info: Info, task_id: Optional[str] = None) -> List[PipelineResultPayload]:
+    def pipeline_status(self, info: Info, task_id: Optional[str] = None) -> List[PipelineResultPayload]:
         """Get the results and artifacts from completed pipeline runs.
         
         Args:
@@ -332,6 +333,7 @@ class Query:
         """
         container = info.context.container if hasattr(info.context, "container") else DependencyContainer()
         task_manager = container.get_task_manager()
+        pipeline_registry = container.get_pipeline_registry()
 
         # Get task details directly from task history
         try:
@@ -361,6 +363,14 @@ class Query:
             # Skip non-completed tasks
             if task.get("status") != "completed":
                 continue
+            
+            # Get pipeline definition to get step info
+            pipeline_def = pipeline_registry.get(task["pipeline_id"])
+            
+            # Create a map of step names to their plugin names from the pipeline definition
+            step_plugin_map = {}
+            if pipeline_def:
+                step_plugin_map = {step.name: step.plugin for step in pipeline_def.steps}
             
             # Get all artifacts directly from the task data
             artifacts = []
@@ -393,11 +403,15 @@ class Query:
                         )
                     ))
                 
+                # Get plugin name from pipeline definition or fallback to step data
+                plugin_name = step_plugin_map.get(step_name, step_info.get("plugin", "unknown"))
+                
                 # Create StepProgressPayload
                 step_progress_list.append(StepProgressPayload(
                     name=step_name,
                     status=step_info.get("status", "unknown"),
                     start_time=step_info.get("start_time"),
+                    plugin=plugin_name,
                     end_time=step_info.get("end_time"),
                     error=step_info.get("error"),
                     artifacts=step_artifacts
@@ -420,7 +434,7 @@ class Query:
                 pipeline_id=task["pipeline_id"],
                 artifacts=artifacts,
                 status=task["status"],
-                step_progress=step_progress_list,
+                steps=step_progress_list,
                 params=task.get("params"),
                 created_at=created_at,
                 error=task.get("error")

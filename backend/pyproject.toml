@@ -84,8 +84,12 @@ dev = [
 [project.scripts]
 praxis = "src.cli:app"
 
+[tool.pdm]
+src-layout = true
+
 [tool.pdm.scripts]
 dev = "uvicorn src.main:app --host 0.0.0.0 --port 8080 --reload"
+praxis = {cmd = "python -c \"import sys; sys.path.insert(0, '.'); from src.cli import app; app()\"", env = {"PYTHONPATH" = "."}}
 
 [tool.pdm.build]
 includes = ["src"]
