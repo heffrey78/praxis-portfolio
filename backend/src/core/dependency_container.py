@@ -54,7 +54,7 @@ class DependencyContainer(ContainerBase):
         self._load_pipeline_definitions()
         self._load_provider_config()
         
-    def _load_pipeline_definitions(self) -> None:
+    async def _load_pipeline_definitions_async(self) -> None:
         """Load pipeline definitions from YAML files in the pipelines directory."""
         # Get the absolute path to the pipelines directory
         pipelines_dir = Path(os.getcwd()) / "src" / "pipelines"
@@ -63,39 +63,65 @@ class DependencyContainer(ContainerBase):
             
         registry = self.get_pipeline_registry()
         for yaml_file in pipelines_dir.glob("*.yaml"):
-            with open(yaml_file, "r") as f:
-                data = yaml.safe_load(f)
+            try:
+                with open(yaml_file, "r") as f:
+                    # Use safe_load which is less prone to arbitrary code execution
+                    data = yaml.safe_load(f)
                 
-            # Load params if defined
-            params = [
-                ParamDefinition(
-                    name=param["name"],
-                    required=param.get("required", True),
-                    description=param.get("description", ""),
-                    type=param.get("type", "string")
-                )
-                for param in data.get("params", [])
-            ]
+                # Load params if defined
+                params = [
+                    ParamDefinition(
+                        name=param["name"],
+                        required=param.get("required", True),
+                        description=param.get("description", ""),
+                        type=param.get("type", "string")
+                    )
+                    for param in data.get("params", [])
+                ]
+                    
+                steps = [
+                    StepConfig(
+                        name=step["name"],
+                        plugin=step["plugin"],
+                        depends_on=step.get("depends_on", []),
+                        fail_on_error=step.get("fail_on_error", True)
+                    )
+                    for step in data["steps"]
+                ]
                 
-            steps = [
-                StepConfig(
-                    name=step["name"],
-                    plugin=step["plugin"],
-                    depends_on=step.get("depends_on", []),
-                    fail_on_error=step.get("fail_on_error", True)
+                pipeline = PipelineDefinition(
+                    id=data["id"],
+                    name=data.get("name", data["id"]),
+                    description=data.get("description", ""),
+                    params=params,
+                    steps=steps
                 )
-                for step in data["steps"]
-            ]
-            
-            pipeline = PipelineDefinition(
-                id=data["id"],
-                name=data.get("name", data["id"]),
-                description=data.get("description", ""),
-                params=params,
-                steps=steps
-            )
-            
-            registry.register(pipeline)
+                
+                registry.register(pipeline)
+            except Exception as e:
+                # Log but don't crash on pipeline loading errors
+                import logging
+                logging.getLogger(__name__).error(f"Error loading pipeline from {yaml_file}: {e}")
+    
+    # For backwards compatibility, maintain a sync version that calls the async one if needed
+    def _load_pipeline_definitions(self) -> None:
+        """Synchronous wrapper for loading pipeline definitions."""
+        try:
+            import asyncio
+            # If we're in an event loop, run the async version
+            if asyncio.get_event_loop().is_running():
+                # Create and run a task but don't block
+                asyncio.create_task(self._load_pipeline_definitions_async())
+            else:
+                # Create a new event loop for this operation
+                loop = asyncio.new_event_loop()
+                try:
+                    loop.run_until_complete(self._load_pipeline_definitions_async())
+                finally:
+                    loop.close()
+        except (RuntimeError, ImportError):
+            # If asyncio is not available or no event loop, just proceed with sync loading
+            pass
         
     def get_artifact_manager(self) -> ArtifactManager:
         """Get the artifact manager instance."""

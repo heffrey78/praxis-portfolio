@@ -11,6 +11,7 @@ import json
 import logging
 from pathlib import Path
 from typing import Dict, Any
+import asyncio
 
 from src.core.artifact_manager import ArtifactManager
 from src.core.artifacts import ArtifactCommand, CommandStatus
@@ -216,20 +217,31 @@ class TestArtifactManagerUtilityOperations:
         subdir = "subdir"
         content = "Content in subdirectory"
         
-        # When: Save the artifact with a subdirectory
-        result = await artifact_manager.save_artifact(task_id, filename, content, subdir=subdir)
-        
-        # Then: Verify command completed successfully
-        assert result.status == CommandStatus.COMPLETED, f"Command should be completed, got {result.status}"
-        
-        # And: File should exist in subdirectory
-        artifact_path = artifact_manager.get_artifact_path(task_id, filename, subdir=subdir)
-        assert artifact_path.exists(), f"Artifact file should exist at {artifact_path}"
-        assert subdir in str(artifact_path), f"Path should include subdirectory '{subdir}'"
-        
-        # And: Read and verify content using subdirectory
-        read_content = artifact_manager.read_artifact(task_id, filename, subdir=subdir)
-        assert read_content == content, "Retrieved content should match the original"
+        try:
+            # When: Save the artifact with a subdirectory
+            result = await artifact_manager.save_artifact(task_id, filename, content, subdir=subdir)
+            
+            # Then: Verify command completed successfully
+            assert result.status == CommandStatus.COMPLETED, f"Command should be completed, got {result.status}"
+            
+            # And: File should exist in subdirectory
+            artifact_path = artifact_manager.get_artifact_path(task_id, filename, subdir=subdir)
+            assert artifact_path.exists(), f"Artifact file should exist at {artifact_path}"
+            assert subdir in str(artifact_path), f"Path should include subdirectory '{subdir}'"
+            
+            # And: Read and verify content using subdirectory
+            read_content = artifact_manager.read_artifact(task_id, filename, subdir=subdir)
+            assert read_content == content, "Retrieved content should match the original"
+        finally:
+            # Ensure all async resources are properly cleaned up
+            pending = asyncio.all_tasks()
+            for task in pending:
+                if not task.done() and task != asyncio.current_task():
+                    task.cancel()
+                    try:
+                        await task
+                    except asyncio.CancelledError:
+                        pass
 
 
 class TestArtifactManagerErrorHandling:
