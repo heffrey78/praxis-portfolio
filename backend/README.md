@@ -19,13 +19,18 @@ This project uses PDM or Poetry for dependency management:
 
 ## CLI Usage
 
+Make sure to install the cli for dev mode
+```bash
+pdm install --dev 
+```
+
 ### Using Poetry
 
 Run commands directly using `poetry run`:
 ```bash
-poetry run praxis --help
-poetry run praxis pipeline list
-poetry run praxis pipeline run <pipeline-id> [parameters]
+pdm run praxis --help
+pdm run praxis pipeline list
+pdm run praxis pipeline run <pipeline-id> [parameters]
 ```
 
 ### Using PDM (Project Dependency Manager)
@@ -49,98 +54,98 @@ The project also supports PDM for dependency management:
 #### Pipelines
 
 - Show help and available commands:
-  ```bash
-  praxis --help
-  ```
+```bash
+praxis --help
+```
 
 - List available pipelines:
-  ```bash
-  praxis pipeline list
-  ```
+```bash
+praxis pipeline list
+```
 
 - Show pipeline details:
-  ```bash
-  praxis pipeline show <pipeline-id>
-  ```
+```bash
+praxis pipeline show <pipeline-id>
+```
 
 - Run a pipeline:
-  ```bash
-  praxis pipeline run <pipeline-id> [parameters]
-  ```
+```bash
+praxis pipeline run <pipeline-id> [parameters]
+```
   Example:
-  ```bash
-  praxis pipeline run youtube_transcribe --param "video_url=https://www.youtube.com/watch?v=dQw4w9WgXcQ"
-  ```
+```bash
+praxis pipeline run youtube_transcribe --param "video_url=https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+```
 
 #### Task History
 
 - List task history:
-  ```bash
-  # Show all tasks (with truncated IDs)
-  praxis task_history list
+```bash
+# Show all tasks (with truncated IDs)
+praxis task_history list
 
-  # Show all tasks with full IDs
-  praxis task_history list --full-ids
-  ```
+# Show all tasks with full IDs
+praxis task_history list --full-ids
+```
 
 - Show detailed task information:
-  ```bash
-  # Using truncated ID (first 8 characters)
-  praxis task_history show 80b73517
+```bash
+# Using truncated ID (first 8 characters)
+praxis task_history show 80b73517
 
-  # Using full task ID
-  praxis task_history show 80b73517-8c91-416e-86c1-dcc8999f7931
-  ```
+# Using full task ID
+praxis task_history show 80b73517-8c91-416e-86c1-dcc8999f7931
+```
 
 - Clear task history:
-  ```bash
-  # Interactive mode (will ask for confirmation)
-  praxis task_history clear
+```bash
+# Interactive mode (will ask for confirmation)
+praxis task_history clear
 
-  # Force clear without confirmation
-  praxis task_history clear --force
-  ```
+# Force clear without confirmation
+praxis task_history clear --force
+```
 
 #### Plugins
 
 - List available plugins:
-  ```bash
-  praxis plugin list
-  ```
+```bash
+praxis plugin list
+```
 
 - Show plugin details:
-  ```bash
-  praxis plugin info <plugin-name>
-  ```
+```bash
+praxis plugin info <plugin-name>
+```
 
 - Run a plugin directly:
-  ```bash
-  # Basic plugin execution
-  praxis plugin run <plugin-name> --param key=value
+```bash
+# Basic plugin execution
+praxis plugin run <plugin-name> --param key=value
 
-  # Run with file input
-  praxis plugin run content_summarize --param text=@input.txt
+# Run with file input
+praxis plugin run content_summarize --param text=@input.txt
 
-  # Run with custom config
-  praxis plugin run audio_transcribe --param audio_path=input.mp3 --config config.json
-  ```
+# Run with custom config
+praxis plugin run audio_transcribe --param audio_path=input.mp3 --config config.json
+```
 
 #### Dynamic Pipeline Generation
 
 - Generate a pipeline:
-  ```bash
-  praxis dynamic generate --input video_url --output transcript
-  ```
+```bash
+praxis dynamic generate --input video_url --output transcript
+```
 
 - List available transformations:
-  ```bash
-  praxis dynamic list-transforms
-  ```
+```bash
+praxis dynamic list-transforms
+```
 
 - Show transformation details:
-  ```bash
-  praxis dynamic show-transform <transform-id>
-  ```
+```bash
+praxis dynamic show-transform <transform-id>
+```
 
 ### Pipeline Definitions
 
