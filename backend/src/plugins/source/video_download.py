@@ -222,24 +222,53 @@ class VideoDownloadPlugin(PluginBase):
             if not video_id:
                 raise ValueError(f"Failed to get video ID from {config.url}")
                 
-            output_path = str(Path(config.output_dir) / f"{video_id}.mp4")
+            # Create base output path without extension to let yt-dlp add the appropriate one
+            output_dir = Path(config.output_dir)
+            output_template = str(output_dir / f"{video_id}")
             
             # Configure downloader with specific output template
+            # Use a more flexible format selector with mp4 preference
+            format_with_fallback = config.format if config.format != "best" else "bestvideo+bestaudio/best"
+            
             ydl_opts = {
-                'format': 'best',
-                'outtmpl': output_path,
-                'quiet': False
+                'format': format_with_fallback,
+                'outtmpl': output_template,
+                'quiet': False,
+                'merge_output_format': 'mp4',  # Force merged output to be mp4
+                'postprocessors': [{
+                    'key': 'FFmpegVideoConvertor',
+                    'preferedformat': 'mp4',  # Ensure final output is mp4
+                }]
             }
             
             # Create new downloader with our options
             downloader = yt_dlp.YoutubeDL(ydl_opts)
             
             # Download with progress tracking
-            self.logger.info(f"Downloading video from {config.url}")
-            await asyncio.to_thread(
-                downloader.download,
-                [config.url]
+            self.logger.info(f"Downloading video from {config.url} with format {format_with_fallback}")
+            download_info = await asyncio.to_thread(
+                downloader.extract_info,
+                config.url,
+                download=True
             )
+            
+            # Check if download was successful and find the output file
+            if not download_info:
+                raise ValueError(f"Failed to download video from {config.url}")
+            
+            # Determine actual output path
+            # First check for the requested mp4 file
+            expected_mp4_path = f"{output_template}.mp4"
+            if os.path.exists(expected_mp4_path):
+                actual_output_path = expected_mp4_path
+            else:
+                # Look for any file with the video_id as base name
+                possible_files = list(output_dir.glob(f"{video_id}.*"))
+                if not possible_files:
+                    raise ValueError(f"Download completed but could not find output file for {video_id}")
+                actual_output_path = str(possible_files[0])
+            
+            self.logger.info(f"Video downloaded to: {actual_output_path}")
             
             # Create metadata with safe dictionary access
             metadata: Dict[str, Any] = {
@@ -247,15 +276,31 @@ class VideoDownloadPlugin(PluginBase):
                 "duration": info.get("duration", 0),
                 "format": info.get("format", "unknown"),
                 "url": config.url,
-                "video_id": video_id
+                "video_id": video_id,
+                "original_filename": actual_output_path
             }
             
             return DownloadResult(
-                video_path=output_path,
+                video_path=actual_output_path,
                 metadata=metadata
             )
             
         except Exception as e:
+            # If format is not available, try again with a more general format
+            if "Requested format is not available" in str(e) and config.format != "bestvideo+bestaudio/best":
+                self.logger.warning(f"Format {config.format} not available, falling back to general best format")
+                
+                # Create a new config with a more flexible format
+                fallback_config = DownloadConfig(
+                    url=config.url,
+                    output_dir=config.output_dir,
+                    format="bestvideo+bestaudio/best",
+                    filename=config.filename
+                )
+                
+                # Retry with the fallback config
+                return await self.download_youtube_video(fallback_config)
+                
             self.logger.error(f"Failed to download video: {str(e)}")
             raise
 

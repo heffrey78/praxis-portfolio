@@ -1,6 +1,7 @@
 from typing import Dict, Any, Optional, List
 import logging
 import time
+import json
 
 from src.plugins.plugin_base import PluginBase
 from src.core.context import PipelineContext
@@ -74,6 +75,24 @@ class ContentQAPlugin(PluginBase):
         transcript = context["transcript"]
         chapters = context.get("chapters", None)
         
+        # If chapters is a string, try to parse it as JSON
+        if isinstance(chapters, str):
+            try:
+                chapters = json.loads(chapters)
+                logger.info(f"Parsed chapters from JSON string, found {len(chapters)} chapters")
+            except json.JSONDecodeError as e:
+                logger.warning(f"Failed to parse chapters as JSON: {str(e)}")
+                chapters = None
+        
+        # Add debug logging about chapters
+        if chapters:
+            logger.info(f"Working with {len(chapters)} chapters")
+            for i, chapter in enumerate(chapters):
+                logger.info(f"Chapter {i+1}: {chapter.get('title', 'No title')} - Text length: {len(chapter.get('text', ''))}")
+        else:
+            logger.info("No chapters available, will process entire transcript")
+            logger.info(f"Transcript length: {len(transcript)} characters")
+        
         config = QAConfig(
             transcript=transcript,
             chapters=chapters,
@@ -86,9 +105,13 @@ class ContentQAPlugin(PluginBase):
             start_time = time.time()
             result = (
                 await create_mock_qa(config) if self.cfg.mock_mode
-                else await process_content(context, config, [])
+                else await process_content(context, config, self, [])
             )
             processing_time = time.time() - start_time
+            
+            # Add debug about the result
+            logger.info(f"Q&A generation completed. Generated {len(result.qa_pairs)} Q&A pairs")
+            logger.info(f"Metadata: {result.metadata}")
             
             # Update context with results
             context.update(update_context(result))

@@ -58,10 +58,11 @@ async def _run_with_timeout(coro: Coroutine[Any, Any, T], timeout: int, task_nam
             except (asyncio.CancelledError, asyncio.TimeoutError, Exception):
                 pass
 
-async def _generate_summary(context: PipelineContext, text: str) -> str:
+async def _generate_summary(context: PipelineContext, text: str, plugin) -> str:
     """Generate a concise summary of the text."""
     try:
-        response = await context.chat(
+        response = await plugin.chat(
+            context,
             messages=[
                 {"role": "system", "content": "You are a concise and accurate summarizer. Return your response as a JSON object with a 'summary' field containing the summary."},
                 {"role": "user", "content": f"Please provide a concise summary of this text:\n\n{text}"}
@@ -78,10 +79,11 @@ async def _generate_summary(context: PipelineContext, text: str) -> str:
         logging.error(f"Failed to generate summary: {e}")
         return ""
 
-async def _generate_key_points(context: PipelineContext, text: str) -> List[str]:
+async def _generate_key_points(context: PipelineContext, text: str, plugin) -> List[str]:
     """Extract key points from the text."""
     try:
-        response = await context.chat(
+        response = await plugin.chat(
+            context,
             messages=[
                 {"role": "system", "content": "You are a precise content analyzer. Return your response as a JSON object with a 'key_points' array containing the important points."},
                 {"role": "user", "content": f"Please extract key points from this text:\n\n{text}"}
@@ -98,10 +100,11 @@ async def _generate_key_points(context: PipelineContext, text: str) -> List[str]
         logging.error(f"Failed to extract key points: {e}")
         return []
 
-async def _generate_themes(context: PipelineContext, text: str, max_themes: int = 5) -> List[Theme]:
+async def _generate_themes(context: PipelineContext, text: str, plugin, max_themes: int = 5) -> List[Theme]:
     """Identify main themes in the text."""
     try:
-        response = await context.chat(
+        response = await plugin.chat(
+            context,
             messages=[
                 {"role": "system", "content": f"You are a skilled content analyzer. Return your response as a JSON object with a 'themes' array (maximum {max_themes} themes), where each theme has 'name', 'description', and 'relevance' fields."},
                 {"role": "user", "content": f"Please identify themes from this text:\n\n{text}"}
@@ -123,7 +126,7 @@ async def _generate_themes(context: PipelineContext, text: str, max_themes: int 
         logging.error(f"Failed to generate themes: {e}")
         return []
 
-async def process_content(context: PipelineContext, config: SummarizeConfig) -> SummarizeResult:
+async def process_content(context: PipelineContext, config: SummarizeConfig, plugin) -> SummarizeResult:
     """Generate complete content summary with partial success handling."""
     summary = ""
     key_points = []
@@ -132,9 +135,9 @@ async def process_content(context: PipelineContext, config: SummarizeConfig) -> 
 
     # Create tasks
     tasks = [
-        ("summary", _run_with_timeout(_generate_summary(context, config.text), 60, "summary")),
-        ("key_points", _run_with_timeout(_generate_key_points(context, config.text), 60, "key_points")),
-        ("themes", _run_with_timeout(_generate_themes(context, config.text, config.max_themes), 60, "themes"))
+        ("summary", _run_with_timeout(_generate_summary(context, config.text, plugin), 60, "summary")),
+        ("key_points", _run_with_timeout(_generate_key_points(context, config.text, plugin), 60, "key_points")),
+        ("themes", _run_with_timeout(_generate_themes(context, config.text, plugin, config.max_themes), 60, "themes"))
     ]
 
     try:
