@@ -15,6 +15,7 @@ export type Scalars = {
   Boolean: { input: boolean; output: boolean; }
   Int: { input: number; output: number; }
   Float: { input: number; output: number; }
+  JSONScalar: { input: any; output: any; }
 };
 
 export type ArtifactEntry = {
@@ -40,11 +41,33 @@ export type MutationRunDynamicPipelineArgs = {
   input: PipelineRunInput;
 };
 
+export type ParamDefinition = {
+  __typename?: 'ParamDefinition';
+  default?: Maybe<Scalars['JSONScalar']['output']>;
+  description: Scalars['String']['output'];
+  name: Scalars['String']['output'];
+  required: Scalars['Boolean']['output'];
+  type: Scalars['String']['output'];
+};
+
+export type PipelineDefinition = {
+  __typename?: 'PipelineDefinition';
+  description: Scalars['String']['output'];
+  id: Scalars['String']['output'];
+  name: Scalars['String']['output'];
+  params: Array<ParamDefinition>;
+  steps: Array<StepConfig>;
+};
+
 export type PipelineResultPayload = {
   __typename?: 'PipelineResultPayload';
   artifacts: Array<ArtifactEntry>;
+  createdAt?: Maybe<Scalars['String']['output']>;
+  error?: Maybe<Scalars['String']['output']>;
+  params?: Maybe<Scalars['JSONScalar']['output']>;
   pipelineId: Scalars['String']['output'];
   status: Scalars['String']['output'];
+  steps: Array<StepProgressPayload>;
   taskId: Scalars['String']['output'];
 };
 
@@ -67,36 +90,33 @@ export type PipelineRunPayload = {
   taskId: Scalars['String']['output'];
 };
 
-export type PipelineStatusPayload = {
-  __typename?: 'PipelineStatusPayload';
-  createdAt: Scalars['String']['output'];
-  error?: Maybe<Scalars['String']['output']>;
-  fullId: Scalars['String']['output'];
-  id: Scalars['String']['output'];
-  pipelineId: Scalars['String']['output'];
-  status: Scalars['String']['output'];
-  steps: Array<StepStatusPayload>;
-};
-
 export type Query = {
   __typename?: 'Query';
-  pipelineResults: PipelineResultPayload;
-  pipelineStatus: PipelineStatusPayload;
-  processedPipelines: Array<PipelineStatusPayload>;
+  pipeline?: Maybe<PipelineDefinition>;
+  pipelineStatus: Array<PipelineResultPayload>;
+  pipelines: Array<PipelineDefinition>;
 };
 
 
-export type QueryPipelineResultsArgs = {
-  taskId: Scalars['String']['input'];
+export type QueryPipelineArgs = {
+  id: Scalars['String']['input'];
 };
 
 
 export type QueryPipelineStatusArgs = {
-  taskId: Scalars['String']['input'];
+  taskId?: InputMaybe<Scalars['String']['input']>;
 };
 
-export type StepStatusPayload = {
-  __typename?: 'StepStatusPayload';
+export type StepConfig = {
+  __typename?: 'StepConfig';
+  dependsOn: Array<Scalars['String']['output']>;
+  failOnError: Scalars['Boolean']['output'];
+  name: Scalars['String']['output'];
+  plugin: Scalars['String']['output'];
+};
+
+export type StepProgressPayload = {
+  __typename?: 'StepProgressPayload';
   artifacts: Array<ArtifactEntry>;
   endTime?: Maybe<Scalars['Float']['output']>;
   error?: Maybe<Scalars['String']['output']>;
@@ -118,7 +138,7 @@ export type PipelineStatusQueryVariables = Exact<{
 }>;
 
 
-export type PipelineStatusQuery = { __typename?: 'Query', pipelineStatus: { __typename?: 'PipelineStatusPayload', id: string, fullId: string, pipelineId: string, createdAt: string, status: string, error?: string | null, steps: Array<{ __typename?: 'StepStatusPayload', name: string, plugin: string, status: string, startTime?: number | null, endTime?: number | null, error?: string | null, artifacts: Array<{ __typename?: 'ArtifactEntry', info: { __typename?: 'ArtifactInfo', path: string, type: string, size: number } }> }> } };
+export type PipelineStatusQuery = { __typename?: 'Query', pipelineStatus: Array<{ __typename?: 'PipelineResultPayload', taskId: string, pipelineId: string, createdAt?: string | null, status: string, error?: string | null, steps: Array<{ __typename?: 'StepProgressPayload', name: string, plugin: string, status: string, startTime?: number | null, endTime?: number | null, error?: string | null, artifacts: Array<{ __typename?: 'ArtifactEntry', name: string, info: { __typename?: 'ArtifactInfo', path: string, type: string, size: number } }> }> }> };
 
 
 export const RunPipelineDocument = gql`
@@ -158,8 +178,7 @@ export type RunPipelineMutationOptions = Apollo.BaseMutationOptions<RunPipelineM
 export const PipelineStatusDocument = gql`
     query PipelineStatus($taskId: String!) {
   pipelineStatus(taskId: $taskId) {
-    id
-    fullId
+    taskId
     pipelineId
     createdAt
     status
@@ -172,6 +191,7 @@ export const PipelineStatusDocument = gql`
       endTime
       error
       artifacts {
+        name
         info {
           path
           type
