@@ -46,7 +46,7 @@ export default function Transcript({ isComplete = false }: TranscriptProps) {
     }
   }, [isComplete]);
 
-  // If first URL fails, try the second one (only when isComplete is true)
+  // If first URL fails, try the second one
   const { 
     data: transcriptAlt,
     isLoading: isLoadingAlt,
@@ -62,7 +62,7 @@ export default function Transcript({ isComplete = false }: TranscriptProps) {
     isLoading: isLoadingFallback,
     error: errorFallback
   } = useArtifact<string>(
-    (!transcript && !transcriptAlt && error && errorAlt && dataLoaded.current) ? urls[2] : '',
+    (!transcript && !transcriptAlt && error && errorAlt && dataLoaded.current && isComplete) ? urls[2] : '',
     null
   );
 
@@ -73,8 +73,17 @@ export default function Transcript({ isComplete = false }: TranscriptProps) {
                        (isLoadingFallback && !transcript && !transcriptAlt && error && errorAlt);
   const hasError = error && errorAlt && errorFallback && dataLoaded.current;
 
-  // Show loading when not complete
-  if (!isComplete) {
+  // If we haven't loaded any data yet or the artifact is not complete, show a loading state
+  if (!dataLoaded.current || !finalTranscript || !isComplete) {
+    return (
+      <div className="flex justify-center p-8">
+        <CircularProgress />
+      </div>
+    );
+  }
+  
+  // If still loading, show loading state
+  if (isLoadingAny && !finalTranscript) {
     return (
       <div className="flex justify-center p-8">
         <CircularProgress />
@@ -97,15 +106,6 @@ export default function Transcript({ isComplete = false }: TranscriptProps) {
       <Typography color="error" className="text-center p-8">
         No transcript data available
       </Typography>
-    );
-  }
-  
-  // If we haven't loaded any data yet, show a loading state
-  if (!dataLoaded.current || !finalTranscript) {
-    return (
-      <div className="flex justify-center p-8">
-        <CircularProgress />
-      </div>
     );
   }
 

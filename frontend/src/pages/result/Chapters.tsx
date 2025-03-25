@@ -30,10 +30,10 @@ export default function Chapters({ isComplete = false }: ChaptersProps) {
     ]
   }), [getArtifactUrl, taskId]);
 
-  // Try multiple JSON paths in order, but only when isComplete is true
+  // Try multiple JSON paths in order
   const primaryUrl = urls.jsonUrls[0];
   
-  // Try to load chapters from JSON file with empty array as default
+  // Try to load chapters from JSON file with empty array as default, but only when isComplete is true
   const { 
     data: jsonChapters, 
     isLoading: jsonLoading, 
@@ -110,8 +110,8 @@ export default function Chapters({ isComplete = false }: ChaptersProps) {
     && dataLoaded.current;
   const hasError = jsonError && textError && shouldLoadTextFallback && dataLoaded.current;
 
-  // Show loading when not complete
-  if (!isComplete) {
+  // If we haven't loaded any data yet or component is not ready, show a loading state
+  if (!dataLoaded.current || chapters.length === 0 || !isComplete) {
     return (
       <div className="flex justify-center p-8">
         <CircularProgress />
@@ -143,15 +143,6 @@ export default function Chapters({ isComplete = false }: ChaptersProps) {
       <Typography color="info" className="text-center p-8">
         No chapters found
       </Typography>
-    );
-  }
-  
-  // If we haven't loaded any data yet, show a loading state
-  if (!dataLoaded.current && chapters.length === 0) {
-    return (
-      <div className="flex justify-center p-8">
-        <CircularProgress />
-      </div>
     );
   }
 

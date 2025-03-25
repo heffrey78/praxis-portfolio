@@ -4,11 +4,11 @@ import { useResultContext } from '../Result';
 import { useArtifact } from '../../hooks/useArtifact';
 import { useMemo, useRef, useEffect } from 'react';
 
-interface SummaryProps {
+interface TranscriptSummaryProps {
   isComplete: boolean;
 }
 
-export default function TranscriptSummary({ isComplete = false }: SummaryProps) {
+export default function TranscriptSummary({ isComplete = false }: TranscriptSummaryProps) {
   const { taskId, getArtifactUrl } = useResultContext();
   
   // Use a ref to track if we've already loaded data
@@ -44,8 +44,17 @@ export default function TranscriptSummary({ isComplete = false }: SummaryProps) 
     }
   }, [isComplete]);
   
-  // If still loading or not complete, show loading state
-  if (!isComplete || isLoading && dataLoaded.current) {
+  // If we haven't loaded any data yet, show a loading state
+  if (!dataLoaded.current || !summary || !isComplete) {
+    return (
+      <div className="flex justify-center p-8">
+        <CircularProgress />
+      </div>
+    );
+  }
+  
+  // If still loading, show loading state
+  if (isLoading && dataLoaded.current) {
     return (
       <div className="flex justify-center p-8">
         <CircularProgress />
@@ -68,15 +77,6 @@ export default function TranscriptSummary({ isComplete = false }: SummaryProps) 
       <Typography color="error" className="text-center p-8">
         No summary data available
       </Typography>
-    );
-  }
-  
-  // If we haven't loaded any data yet, show a loading state
-  if (!dataLoaded.current || !summary) {
-    return (
-      <div className="flex justify-center p-8">
-        <CircularProgress />
-      </div>
     );
   }
 

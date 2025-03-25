@@ -271,14 +271,14 @@ export default function Result() {
         {/* Add the status summary component */}
         <StatusSummary status={pipelineStatus} />
 
-        {/* <details className="mt-4">
+        <details className="mt-4">
           <summary className="cursor-pointer text-sm text-gray-600 hover:text-gray-800">
             View Raw Pipeline Status
           </summary>
           <pre className="text-xs mt-2">
             {JSON.stringify(pipelineStatus, null, 2)}
           </pre>
-        </details> */}
+        </details>
 
         <ResultContext.Provider value={contextValue}>
           <Box sx={{ borderBottom: 1, borderColor: "divider", mt: 4 }}>
