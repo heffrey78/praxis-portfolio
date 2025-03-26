@@ -37,9 +37,9 @@ def pipeline_callback(ctx: typer.Context):
     """Show interactive selection menu when no command is provided."""
     if ctx.invoked_subcommand is None:
         # Run the pipeline command with no arguments to trigger interactive mode
-        try:
+        try:            
             container = DependencyContainer()
-            pipeline_name = select_pipeline()
+            pipeline_name = select_pipeline(container)
             if not pipeline_name:
                 console.print("[red]No pipeline selected[/red]")
                 raise typer.Exit(1)
@@ -415,12 +415,19 @@ Get JSON format:
 def get_pipeline(container: DependencyContainer, pipeline_name: str) -> Tuple[Optional[PipelineDefinition], Optional[str]]:
     """Get pipeline definition by name."""
     try:
+        logger.debug(f"Getting pipeline registry for pipeline: {pipeline_name}")
         registry = container.get_pipeline_registry()
+        logger.debug(f"Registry contains {len(registry.get_all())} pipelines: {list(registry.get_all().keys())}")
+        
         pipeline = registry.get(pipeline_name)
         if not pipeline:
+            logger.debug(f"Pipeline '{pipeline_name}' not found in registry")
             return None, f"Pipeline '{pipeline_name}' not found"
+        
+        logger.debug(f"Successfully retrieved pipeline: {pipeline_name}")
         return pipeline, None
     except Exception as e:
+        logger.exception(f"Error getting pipeline: {e}")
         return None, str(e)
 
 @dataclass(frozen=True)
@@ -521,10 +528,28 @@ def get_available_pipelines() -> List[Tuple[str, str]]:
     
     return sorted(pipelines)
 
-def select_pipeline() -> Optional[str]:
+def select_pipeline(container: Optional[DependencyContainer] = None) -> Optional[str]:
     """Interactive pipeline selection using questionary."""
-    pipelines = get_available_pipelines()
+    # Use either the provided container or create a new one
+    if container is None:
+        container = DependencyContainer()
+        
+    logger.debug("Getting pipelines from registry for selection")
+    registry = container.get_pipeline_registry()
+    pipeline_dict = registry.get_all()
+    
+    if not pipeline_dict:
+        # Fall back to reading from files if registry is empty
+        logger.debug("Registry is empty, falling back to reading pipeline files directly")
+        pipelines = get_available_pipelines()
+    else:
+        # Convert from registry dict to list of tuples (name, description)
+        logger.debug(f"Using {len(pipeline_dict)} pipelines from registry")
+        pipelines = [(p.id, p.description or "No description") for p in pipeline_dict.values()]
+        pipelines.sort()  # Sort by ID
+    
     if not pipelines:
+        logger.error("No pipelines found in registry or files")
         console.print("[red]No pipelines found[/red]")
         raise typer.Exit(1)
     
@@ -626,19 +651,19 @@ def run_pipeline(
     # Configure logging based on debug flag
     setup_logging(debug)
     
-    # If no pipeline name, use selection menu and force interactive mode
-    if not pipeline_name:
-        pipeline_name = select_pipeline()
-        if not pipeline_name:
-            console.print("[red]Error: No pipeline selected[/red]")
-            raise typer.Exit(1)
-        interactive = True
-    
     try:
         container = DependencyContainer()
     except Exception as e:
         console.print(f"[red]Error:[/red] {str(e)}")
         raise typer.Exit(1)
+    
+    # If no pipeline name, use selection menu and force interactive mode
+    if not pipeline_name:
+        pipeline_name = select_pipeline(container)
+        if not pipeline_name:
+            console.print("[red]Error: No pipeline selected[/red]")
+            raise typer.Exit(1)
+        interactive = True
     
     # Get pipeline definition
     pipeline, error = get_pipeline(container, pipeline_name)
