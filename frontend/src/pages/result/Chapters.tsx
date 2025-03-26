@@ -1,16 +1,38 @@
-import { useResultContext } from '../Result';
+import { useOutletContext } from 'react-router-dom';
 import { useArtifact } from '../../hooks/useArtifact';
 import { CircularProgress, Typography } from '@mui/material';
 import { ChapterList } from '../../components/chapters/ChapterList';
 import type { Chapter } from '../../types/chapters';
 import { useMemo, useRef, useEffect } from 'react';
+import type { ResultOutletContext } from '../Result';
 
-interface ChaptersProps {
-  isComplete: boolean;
+// Interface to match the actual JSON structure
+interface ChapterJson {
+  title: string;
+  start_time: string;
+  end_time: string;
+  summary?: string;
+  text?: string;
 }
 
-export default function Chapters({ isComplete = false }: ChaptersProps) {
-  const { taskId, getArtifactUrl } = useResultContext();
+// Function to convert timestamp string (HH:MM:SS) to seconds
+function timeToSeconds(timeStr: string): number {
+  const parts = timeStr.split(':').map(Number);
+  if (parts.length === 3) {
+    return parts[0] * 3600 + parts[1] * 60 + parts[2];
+  }
+  if (parts.length === 2) {
+    return parts[0] * 60 + parts[1];
+  }
+  return 0;
+}
+
+export default function Chapters() {
+  // Use the outlet context instead of the Result context directly
+  const { taskId, getArtifactUrl, pipelineStatus } = useOutletContext<ResultOutletContext>();
+  
+  // Determine if the pipeline is complete
+  const isComplete = pipelineStatus?.isComplete || false;
   
   // Use a ref to track if we've already loaded data
   const dataLoaded = useRef(false);
@@ -20,13 +42,10 @@ export default function Chapters({ isComplete = false }: ChaptersProps) {
     // JSON paths
     jsonUrls: [
       getArtifactUrl(`json/chapters.json`),
-      getArtifactUrl(`chapters.json`),
-      getArtifactUrl(`text/chapters.json`)
     ],
     // Text paths
     textUrls: [
       getArtifactUrl(`text/chapters.txt`),
-      getArtifactUrl(`chapters.txt`)
     ]
   }), [getArtifactUrl, taskId]);
 
@@ -35,11 +54,25 @@ export default function Chapters({ isComplete = false }: ChaptersProps) {
   
   // Try to load chapters from JSON file with empty array as default, but only when isComplete is true
   const { 
-    data: jsonChapters, 
+    data: rawJsonChapters, 
     isLoading: jsonLoading, 
     error: jsonError,
     setData: setJsonChapters
-  } = useArtifact<Chapter[]>(dataLoaded.current && isComplete ? primaryUrl : '', []);
+  } = useArtifact<ChapterJson[]>(dataLoaded.current && isComplete ? primaryUrl : '', []);
+  
+  // Convert from JSON structure to Chapter interface
+  const jsonChapters = useMemo(() => {
+    if (!rawJsonChapters || rawJsonChapters.length === 0) return [];
+    
+    return rawJsonChapters.map(chapter => ({
+      title: chapter.title,
+      startTime: timeToSeconds(chapter.start_time),
+      endTime: timeToSeconds(chapter.end_time),
+      summary: chapter.summary || '',
+      keyPoints: [],
+      keyQuestions: []
+    }));
+  }, [rawJsonChapters]);
   
   // Mark as loaded after first successful load
   useEffect(() => {
@@ -131,18 +164,18 @@ export default function Chapters({ isComplete = false }: ChaptersProps) {
   // If we have errors from both sources and no data
   if (hasError && chapters.length === 0) {
     return (
-      <Typography color="error" className="text-center p-8">
+      <div className="text-center p-8 text-red-600 font-medium">
         Failed to load chapters: {jsonError || textError}
-      </Typography>
+      </div>
     );
   }
   
   // If no data was loaded despite finishing loading
   if (chapters.length === 0 && !isLoading && dataLoaded.current) {
     return (
-      <Typography color="info" className="text-center p-8">
+      <div className="text-center p-8 text-blue-600 font-medium">
         No chapters found
-      </Typography>
+      </div>
     );
   }
 
