@@ -167,7 +167,7 @@ export default function History() {
         }
       }));
     }
-  }, [pipelineMetadata]);
+  }, []);
   
   // Fetch metadata for all pipelines when data loads
   useEffect(() => {
