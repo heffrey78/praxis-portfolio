@@ -19,6 +19,7 @@ from agno.run.response import RunResponse
 
 logger = get_logger()
 
+# Use a singleton instance to maintain the same agent across requests
 assistant_service = AssistantService()
 
 
@@ -54,10 +55,56 @@ def create_chat_completion_chunk(
     )
 
 
+def extract_session_id(messages: List[Message]) -> Optional[str]:
+    """
+    Extract session ID from the conversation messages
+    
+    We'll look for it in:
+    1. System message that might contain "ID: xxxx"
+    2. A message content that contains a UUID pattern
+    """
+    # First, check if there's a system message with ID
+    if messages and messages[0].role == "system":
+        content = messages[0].content
+        if "ID:" in content:
+            try:
+                # Extract session ID from the system message
+                session_id = content.split("ID:")[1].strip().split()[0]
+                logger.debug(f"Extracted session ID from system message: {session_id}")
+                return session_id
+            except:
+                pass
+                
+    # Next, try to find a folder path or ID in any message
+    for msg in messages:
+        content = msg.content
+        if "folderPath" in content or "ID:" in content:
+            try:
+                if "folderPath" in content:
+                    # Try to extract from something like folderPath: '38193f74-4dad-46b2-85db-f30b454b3754'
+                    parts = content.split("folderPath:")
+                    if len(parts) > 1:
+                        folder_path = parts[1].split("'")[1]
+                        logger.debug(f"Extracted session ID from folder path: {folder_path}")
+                        return folder_path
+            except:
+                pass
+    
+    return None
+
+
 async def generate_chat_completion(
     request: ChatCompletionRequest,
 ) -> Union[ChatCompletionResponse, AsyncGenerator[ChatCompletionChunk, None]]:
     messages = request.messages
+    logger.debug(f"Received {len(messages)} messages in the conversation history")
+    
+    # Try to extract a session ID from the messages
+    session_id = extract_session_id(messages)
+    
+    # Log the session being used
+    if session_id:
+        logger.debug(f"Using session ID: {session_id}")
 
     # Apply input guardrails
     is_valid, reason = validate_input(messages[-1].content)
@@ -77,7 +124,11 @@ async def generate_chat_completion(
                 )
             else:
                 # Get streaming response from assistant
-                response = assistant_service.run_conversation(messages, stream=True)
+                response = assistant_service.run_conversation(
+                    messages, 
+                    stream=True,
+                    session_id=session_id
+                )
                 if isinstance(response, Iterator):
                     for chunk in response:
                         if isinstance(chunk, RunResponse) and chunk.content:
@@ -98,7 +149,11 @@ async def generate_chat_completion(
             )
         else:
             # Get non-streaming response from assistant
-            response = assistant_service.run_conversation(messages, stream=False)
+            response = assistant_service.run_conversation(
+                messages, 
+                stream=False,
+                session_id=session_id
+            )
             content = ""
             if isinstance(response, RunResponse):
                 if response.content:

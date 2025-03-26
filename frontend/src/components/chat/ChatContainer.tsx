@@ -1,52 +1,142 @@
-import { useState } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import type { ChatProps } from '../../types/chat'
 import { useChat } from '../../hooks/useChat'
 import { useChatScroll } from '../../hooks/useChatScroll'
 import { ChatMessages } from './ChatMessages'
 import { ChatInput } from './ChatInput'
+import { ChatDebug } from './ChatDebug'
+import { logger } from '../../utils/logger'
 
 function ChatContainer({ folderPath, onNavigateToTranscript }: ChatProps) {
   const { messages, loading, error, sendMessage, clearChat } = useChat({ folderPath })
   const { messagesEndRef } = useChatScroll({ messages })
   const [isMenuOpen, setIsMenuOpen] = useState(false)
+  const [isMenuFading, setIsMenuFading] = useState(false)
+  const menuRef = useRef<HTMLDivElement>(null)
+  const buttonRef = useRef<HTMLButtonElement>(null)
+  const fadeTimeoutRef = useRef<NodeJS.Timeout | null>(null)
+  const messagesContainerRef = useRef<HTMLDivElement>(null)
 
-  const handleMenuOpen = () => setIsMenuOpen(true)
-  const handleMenuClose = () => setIsMenuOpen(false)
+  // Clean up any timeouts when component unmounts
+  useEffect(() => {
+    return () => {
+      if (fadeTimeoutRef.current) {
+        clearTimeout(fadeTimeoutRef.current)
+      }
+    }
+  }, [])
+
+  // Handle clicks outside the menu
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (
+        isMenuOpen && 
+        menuRef.current && 
+        buttonRef.current && 
+        !menuRef.current.contains(event.target as Node) && 
+        !buttonRef.current.contains(event.target as Node)
+      ) {
+        handleCloseMenu()
+      }
+    }
+
+    document.addEventListener('mousedown', handleClickOutside)
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside)
+    }
+  }, [isMenuOpen])
+
+  // Auto-scroll to bottom when new messages arrive
+  useEffect(() => {
+    if (messagesContainerRef.current && messages.length > 0) {
+      messagesContainerRef.current.scrollTop = messagesContainerRef.current.scrollHeight
+    }
+  }, [messages])
+
+  const handleToggleMenu = () => {
+    if (isMenuOpen) {
+      handleCloseMenu()
+    } else {
+      handleOpenMenu()
+    }
+  }
+
+  const handleOpenMenu = () => {
+    // Cancel any fade out in progress
+    if (fadeTimeoutRef.current) {
+      clearTimeout(fadeTimeoutRef.current)
+      fadeTimeoutRef.current = null
+    }
+    setIsMenuFading(false)
+    setIsMenuOpen(true)
+  }
+
+  const handleCloseMenu = () => {
+    setIsMenuFading(true)
+    // Start fade out and close after animation completes
+    fadeTimeoutRef.current = setTimeout(() => {
+      setIsMenuOpen(false)
+      setIsMenuFading(false)
+      fadeTimeoutRef.current = null
+    }, 200) // Match this to the CSS transition time
+  }
+
+  const handleMenuMouseLeave = () => {
+    // Start the 2 second timeout when mouse leaves the menu area
+    fadeTimeoutRef.current = setTimeout(() => {
+      handleCloseMenu()
+    }, 2000)
+  }
+
+  const handleMenuMouseEnter = () => {
+    // Cancel the timeout if the mouse re-enters the menu area
+    if (fadeTimeoutRef.current) {
+      clearTimeout(fadeTimeoutRef.current)
+      fadeTimeoutRef.current = null
+    }
+  }
 
   const handleClearChat = () => {
     clearChat()
-    handleMenuClose()
+    handleCloseMenu()
   }
 
+  // Only show the menu button if there are messages to clear
+  const hasMessages = messages.length > 0
+
   return (
-    <div className="relative h-full">
-      <div className="absolute top-0 right-0 z-10">
-        <button
-          onClick={handleMenuOpen}
-          className="p-1 hover:bg-gray-100 rounded-full transition-colors"
-          aria-label="chat options"
-          aria-controls={isMenuOpen ? 'chat-menu' : undefined}
-          aria-haspopup="true"
-          aria-expanded={isMenuOpen ? 'true' : undefined}
-        >
-          <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 5v.01M12 12v.01M12 19v.01M12 6a1 1 0 110-2 1 1 0 010 2zm0 7a1 1 0 110-2 1 1 0 010 2zm0 7a1 1 0 110-2 1 1 0 010 2z" />
-          </svg>
-        </button>
+    <div className="relative flex flex-col h-full max-w-4xl mx-auto w-full">
+      {/* Menu Button */}
+      <div 
+        className="absolute top-2 right-2 z-10"
+        onMouseLeave={handleMenuMouseLeave}
+        onMouseEnter={handleMenuMouseEnter}
+      >
+        {hasMessages && (
+          <button
+            ref={buttonRef}
+            onClick={handleToggleMenu}
+            className="p-1 hover:bg-gray-100 rounded-full transition-colors"
+            aria-label="chat options"
+            aria-controls={isMenuOpen ? 'chat-menu' : undefined}
+            aria-haspopup="true"
+            aria-expanded={isMenuOpen ? 'true' : undefined}
+          >
+            <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 5v.01M12 12v.01M12 19v.01M12 6a1 1 0 110-2 1 1 0 010 2zm0 7a1 1 0 110-2 1 1 0 010 2zm0 7a1 1 0 110-2 1 1 0 010 2z" />
+            </svg>
+          </button>
+        )}
         {isMenuOpen && (
           <div 
-            className="absolute right-0 mt-2 w-48 bg-white rounded-md shadow-lg py-1"
+            ref={menuRef}
+            className={`absolute right-0 mt-2 w-48 bg-white rounded-md shadow-lg py-1 transition-opacity duration-200 ${isMenuFading ? 'opacity-0' : 'opacity-100'}`}
             role="menu"
             id="chat-menu"
           >
             <button
               onClick={handleClearChat}
-              disabled={messages.length === 0}
-              className={`w-full text-left px-4 py-2 text-sm ${
-                messages.length === 0 
-                  ? 'text-gray-400 cursor-not-allowed' 
-                  : 'text-red-600 hover:bg-gray-50'
-              } flex items-center`}
+              className="w-full text-left px-4 py-2 text-sm text-red-600 hover:bg-gray-50 flex items-center"
               role="menuitem"
             >
               <svg className="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -58,17 +148,62 @@ function ChatContainer({ folderPath, onNavigateToTranscript }: ChatProps) {
         )}
       </div>
 
-      <ChatMessages
+      {/* OpenAI-style layout: chat input positioned differently based on whether there are messages */}
+      <div className="flex flex-col h-full">
+        {hasMessages ? (
+          <>
+            {/* Messages shown when there are any */}
+            <div 
+              ref={messagesContainerRef}
+              className="flex-grow overflow-y-auto px-4 py-6 space-y-6"
+            >
+              <ChatMessages
+                messages={messages}
+                loading={loading}
+                onCitationClick={onNavigateToTranscript}
+              />
+              <div ref={messagesEndRef} />
+            </div>
+            
+            {/* Input fixed at the bottom when there are messages */}
+            <div className="mt-auto pt-4 border-t border-gray-200">
+              <ChatInput
+                onSendMessage={sendMessage}
+                disabled={!folderPath}
+                loading={loading}
+              />
+            </div>
+          </>
+        ) : (
+          <>
+            {/* Welcome message at top */}
+            <div className="flex-1 flex items-center justify-center">
+              <div className="text-center text-gray-500 mb-8 max-w-md mx-auto">
+                <p className="text-xl font-medium mb-2">How can I help you today?</p>
+                <p className="text-sm">Ask a question about the video content...</p>
+              </div>
+            </div>
+            
+            {/* Input positioned in the middle area when no messages */}
+            <div className="w-full max-w-2xl mx-auto mb-32">
+              <ChatInput
+                onSendMessage={sendMessage}
+                disabled={!folderPath}
+                loading={loading}
+              />
+            </div>
+            
+            {/* Empty space at bottom */}
+            <div className="flex-1"></div>
+          </>
+        )}
+      </div>
+      
+      {/* Debug panel for development */}
+      <ChatDebug 
         messages={messages}
         loading={loading}
-        onCitationClick={onNavigateToTranscript}
-      />
-      <div ref={messagesEndRef} />
-
-      <ChatInput
-        onSendMessage={sendMessage}
-        disabled={!folderPath}
-        loading={loading}
+        error={error}
       />
     </div>
   )

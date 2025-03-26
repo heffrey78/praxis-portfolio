@@ -8,7 +8,8 @@ security = HTTPBearer()
 # TODO: This is a placeholder authentication mechanism using a simple API key comparison.
 # A more robust authentication system should be implemented 
 async def get_api_key(credentials: HTTPAuthorizationCredentials = Security(security)):
-    if credentials.credentials == settings.API_KEY or settings.ENVIRONMENT == "test":
+    # Allow any API key in development or test environment
+    if settings.ENVIRONMENT in ["development", "test"] or credentials.credentials == settings.API_KEY:
         return credentials.credentials
     else:
         raise HTTPException(
