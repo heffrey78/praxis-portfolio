@@ -1,9 +1,12 @@
-import { useMemo, useEffect } from 'react';
+import { useMemo, useEffect, useState, useRef } from 'react';
 import { useNavigate, useOutletContext } from 'react-router-dom';
 import { ChapterList } from '../../components/quiz/ChapterList';
 import type { QuizQuestion } from '../../types/quiz';
 import { useQuizStore } from '../../store/quiz/quiz.store';
-import type { ProcessedContent, Result } from '../../types/result';
+import { CircularProgress, Typography } from '@mui/material';
+import { useArtifact } from '../../hooks/useArtifact';
+import type { ResultOutletContext } from '../Result';
+import type { Chapter as ChapterType } from '../../types/chapters';
 
 interface Chapter {
   title: string;
@@ -18,30 +21,81 @@ interface ChapterProgress {
   lastAttemptedQuestion: number;
 }
 
-interface ResultContext {
-  result: Result;
-  processedContent: ProcessedContent;
-  getDownloadLink: (path: string) => string;
+// Interface for the qa_pairs.json response
+interface QAPairsResponse {
+  qa_pairs: QuizQuestion[];
 }
 
 export default function QuizChapterList() {
   const navigate = useNavigate();
-  const { processedContent } = useOutletContext<ResultContext>();
+  const { taskId, getArtifactUrl, pipelineStatus } = useOutletContext<ResultOutletContext>();
   const { progress, resetProgress, getResumePosition, setChapterProgress } = useQuizStore();
+  
+  // Determine if the pipeline is complete
+  const isComplete = pipelineStatus?.isComplete || false;
+  
+  // Use a ref to track if we've already loaded data
+  const dataLoaded = useRef(false);
+  
+  // URLs for loading data
+  const urls = useMemo(() => ({
+    chaptersUrl: getArtifactUrl('json/chapters.json'),
+    qaUrl: getArtifactUrl('json/qa_pairs.json')
+  }), [getArtifactUrl]);
+  
+  // Load chapters data
+  const { 
+    data: chaptersData, 
+    isLoading: chaptersLoading, 
+    error: chaptersError,
+    setData: setChaptersData
+  } = useArtifact<ChapterType[]>(dataLoaded.current && isComplete ? urls.chaptersUrl : '', []);
+  
+  // Load QA pairs data
+  const { 
+    data: qaPairsResponse, 
+    isLoading: qaPairsLoading, 
+    error: qaPairsError,
+    setData: setQaPairsData
+  } = useArtifact<QAPairsResponse>(dataLoaded.current && isComplete ? urls.qaUrl : '', { qa_pairs: [] });
+  
+  // Extract the actual qa_pairs array from the response
+  const qaPairsData = useMemo(() => {
+    return qaPairsResponse?.qa_pairs || [];
+  }, [qaPairsResponse]);
+  
+  // Mark as loaded after first successful load
+  useEffect(() => {
+    if ((chaptersData || qaPairsResponse) && !dataLoaded.current) {
+      dataLoaded.current = true;
+    }
+  }, [chaptersData, qaPairsResponse]);
+  
+  // Effect to initiate loading when component mounts and isComplete is true
+  useEffect(() => {
+    if (!dataLoaded.current && isComplete) {
+      setChaptersData([]); // Reset any previous data
+      setQaPairsData({ qa_pairs: [] });
+      dataLoaded.current = true;
+    }
+  }, [isComplete, setChaptersData, setQaPairsData]);
+  
+  const isLoading = ((chaptersLoading || qaPairsLoading) && dataLoaded.current);
+  const hasError = chaptersError && qaPairsError && dataLoaded.current;
 
   const chapters = useMemo(() => {
-    if (!processedContent.result?.qa_pairs || !processedContent.result?.chapters) {
+    if (!qaPairsData.length || !chaptersData) {
       return [];
     }
 
     // Group questions by chapter and merge with chapter data
-    const questionsByChapter = processedContent.result.qa_pairs.reduce((acc, question) => {
+    const questionsByChapter = qaPairsData.reduce((acc, question) => {
       const chapter = acc.find((c: Chapter) => c.title === question.chapter_title);
       if (chapter) {
         chapter.questions.push(question);
       } else {
         // Find chapter data
-        const chapterData = processedContent.result?.chapters?.find(c => c.title === question.chapter_title);
+        const chapterData = chaptersData?.find(c => c.title === question.chapter_title);
         acc.push({
           title: question.chapter_title,
           summary: chapterData?.summary ?? '',
@@ -58,7 +112,7 @@ export default function QuizChapterList() {
         (a.chapter_start ?? 0) - (b.chapter_start ?? 0)
       )
     }));
-  }, [processedContent.result?.qa_pairs, processedContent.result?.chapters]);
+  }, [qaPairsData, chaptersData]);
 
   const handleChapterSelect = (chapterTitle: string) => {
     console.log(`[Select] Chapter selected: ${chapterTitle}`);
@@ -122,24 +176,41 @@ export default function QuizChapterList() {
     }
   }, [chapters, progress.chapters, setChapterProgress]);
 
-  if (!processedContent.result?.qa_pairs || !processedContent.result?.chapters) {
+  // Show loading state
+  if (!isComplete || isLoading) {
     return (
-      <div className="p-4 bg-blue-50 text-blue-700 rounded-md">
-        Quiz content is not available
+      <div className="flex justify-center p-8">
+        <CircularProgress />
+        <div className="ml-2 text-gray-500">
+          {!isComplete ? "Processing... Quiz will be available when complete." : "Loading quiz content..."}
+        </div>
+      </div>
+    );
+  }
+  
+  // Show error state
+  if (hasError || (!chaptersData?.length && !qaPairsData?.length)) {
+    return (
+      <div className="max-w-4xl mx-auto px-8 py-8">
+        <Typography color="error" className="text-center p-8">
+          Quiz content is not available
+        </Typography>
       </div>
     );
   }
 
   return (
-    <ChapterList
-      chapters={chapters.map((c: Chapter) => ({ 
-        title: c.title,
-        summary: c.summary,
-        questionCount: c.questions.length 
-      }))}
-      progress={progress.chapters}
-      onChapterSelect={handleChapterSelect}
-      onReset={handleReset}
-    />
+    <div className="max-w-4xl mx-auto px-8 py-8">
+      <ChapterList
+        chapters={chapters.map((c: Chapter) => ({ 
+          title: c.title,
+          summary: c.summary,
+          questionCount: c.questions.length 
+        }))}
+        progress={progress.chapters}
+        onChapterSelect={handleChapterSelect}
+        onReset={handleReset}
+      />
+    </div>
   );
 } 
