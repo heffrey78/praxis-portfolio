@@ -1,80 +1,74 @@
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
+import { motion } from 'framer-motion';
+import { Button, TextField, Typography, Paper, Box } from '@mui/material';
+import { ArrowBack as ArrowBackIcon } from '@mui/icons-material';
 import type { QuizQuestion } from '../../types/quiz';
+import { AnswerEvent } from './MultipleChoiceQuestion';
 
 interface FreeResponseQuestionProps {
   question: QuizQuestion;
   isAnswered: boolean;
-  onAnswer: (answer: string, isCorrect: boolean, isFirstAttempt: boolean) => void;
-  isLastQuestion?: boolean;
+  onAnswer: (event: AnswerEvent) => void;
   onBack?: () => void;
   onNext?: () => void;
   onPrevious?: () => void;
-  currentQuestion: number;
-  totalQuestions: number;
-  chapterProgress?: {
-    completedQuestions: number;
-    correctAnswers: number;
-    totalQuestions: number;
-  } | null;
+  currentQuestion?: number;
+  totalQuestions?: number;
+  isLastQuestion?: boolean;
+  chapterProgress?: { completedQuestions: number; correctAnswers: number; totalQuestions: number } | null;
 }
 
 export function FreeResponseQuestion({
   question,
   isAnswered,
   onAnswer,
-  isLastQuestion = false,
   onBack,
   onNext,
   onPrevious,
   currentQuestion,
   totalQuestions,
+  isLastQuestion,
   chapterProgress
 }: FreeResponseQuestionProps) {
-  const [answer, setAnswer] = useState('');
-  const [isEvaluating, setIsEvaluating] = useState(false);
-  const [evaluationError, setEvaluationError] = useState<string | null>(null);
-  const [hasAttempted, setHasAttempted] = useState(false);
-  const [foundCorrectAnswer, setFoundCorrectAnswer] = useState(false);
+  const [response, setResponse] = useState('');
+  const [submitted, setSubmitted] = useState(false);
+  const [feedback, setFeedback] = useState('');
+  const textFieldRef = useRef<HTMLTextAreaElement>(null);
 
-  const handleSubmit = async () => {
-    if (foundCorrectAnswer && !evaluationError) return;
+  // Reset state when question changes
+  useEffect(() => {
+    setResponse('');
+    setSubmitted(false);
+    setFeedback('');
+  }, [question.question]);
+
+  // Focus on the text field when the component mounts
+  useEffect(() => {
+    if (textFieldRef.current) {
+      textFieldRef.current.focus();
+    }
+  }, []);
+
+  const handleSubmit = () => {
+    if (!response.trim()) return;
     
-    setEvaluationError(null);
-    setIsEvaluating(true);
+    setSubmitted(true);
     
-    try {
-      // In development, always return correct after a short delay
-      await new Promise(resolve => setTimeout(resolve, 500));
-      const result = {
-        score: 100,
-        feedback: "Development mode: Auto-correct response",
-        is_correct: true
-      };
-      
-      const isCorrectAnswer = result.is_correct;
-      const isFirstAttempt = !hasAttempted;
-      
-      console.log('Free response answer:', {
-        answer,
-        isCorrectAnswer,
-        isFirstAttempt,
-        hasAttempted
-      });
-      
-      if (!hasAttempted) {
-        setHasAttempted(true);
-      }
-      
-      if (isCorrectAnswer) {
-        setFoundCorrectAnswer(true);
-      }
-      
-      onAnswer(answer, isCorrectAnswer, isFirstAttempt);
-    } catch (error) {
-      console.error('Error evaluating answer:', error);
-      setEvaluationError(error instanceof Error ? error.message : 'Failed to evaluate answer');
-    } finally {
-      setIsEvaluating(false);
+    // For free response, we don't have a strict "correct" answer
+    // Always consider it "correct" but use isFirstAttempt to track progress
+    onAnswer({
+      answer: response,
+      isCorrect: true,
+      isFirstAttempt: !submitted
+    });
+    
+    setFeedback(question.expectedAnswer || 'Thank you for your response.');
+  };
+
+  const handleKeyPress = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      handleSubmit();
     }
   };
 
@@ -96,22 +90,22 @@ export function FreeResponseQuestion({
 
       <div className="space-y-6">
         <textarea
-          value={answer}
-          onChange={(e) => setAnswer(e.target.value)}
-          disabled={foundCorrectAnswer || isEvaluating}
+          value={response}
+          onChange={(e) => setResponse(e.target.value)}
+          onKeyDown={handleKeyPress}
+          disabled={submitted}
           className={`w-full h-48 p-6 border-2 rounded-xl resize-none transition-colors duration-200 text-lg ${
-            foundCorrectAnswer 
+            submitted
               ? 'border-green-500 bg-green-50 text-green-700'
-              : evaluationError
-                ? 'border-red-500 bg-red-50 text-red-700'
-                : 'border-gray-200 hover:border-blue-200 focus:border-blue-500 focus:ring-1 focus:ring-blue-500'
+              : 'border-gray-200 hover:border-blue-200 focus:border-blue-500 focus:ring-1 focus:ring-blue-500'
           }`}
           placeholder="Type your answer here..."
+          ref={textFieldRef}
         />
         
-        {evaluationError && (
-          <div className="p-4 bg-red-50 border-2 border-red-500 rounded-xl">
-            <p className="text-red-700">{evaluationError}</p>
+        {feedback && (
+          <div className="p-4 bg-green-50 border-2 border-green-500 rounded-xl">
+            <p className="text-green-700">{feedback}</p>
           </div>
         )}
         
@@ -125,26 +119,26 @@ export function FreeResponseQuestion({
             </button>
           )}
 
-          {!foundCorrectAnswer && (
+          {!submitted && (
             <button
               onClick={handleSubmit}
-              disabled={!answer.trim() || isEvaluating}
+              disabled={!response.trim()}
               className={`px-8 py-3 rounded-lg font-medium transition-all duration-200 ${
-                !answer.trim() || isEvaluating
+                !response.trim()
                   ? 'bg-gray-100 text-gray-400 cursor-not-allowed'
                   : 'bg-blue-500 text-white hover:bg-blue-600 active:bg-blue-700 transform hover:scale-[1.02] active:scale-[0.98]'
               }`}
             >
-              {isEvaluating ? 'Checking...' : 'Submit'}
+              Submit
             </button>
           )}
 
-          {foundCorrectAnswer && (
+          {isLastQuestion && (
             <button
               onClick={onNext || onBack}
               className="px-6 py-2 rounded-lg font-medium bg-blue-500 text-white hover:bg-blue-600"
             >
-              {isLastQuestion ? 'Finish' : 'Next'}
+              Finish
             </button>
           )}
         </div>
