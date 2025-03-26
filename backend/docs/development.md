@@ -502,7 +502,7 @@ def process_content():
 class DownloadConfig:
     url: str
     output_dir: str
-    format: str = "best"
+    format: str = "bestvideo+bestaudio/best" # refer to https://github.com/yt-dlp/yt-dlp?tab=readme-ov-file#format-selection
 
 @dataclass
 class DownloadResult:
