@@ -9,6 +9,9 @@ import json
 from pathlib import Path
 from dataclasses import dataclass, field
 from datetime import datetime
+import logging
+
+logger = logging.getLogger(__name__)
 
 @strawberry.input
 @dataclass
@@ -110,6 +113,13 @@ class PipelineResultPayload:
     error: Optional[str] = None
 
 @strawberry.type
+@dataclass
+class DeletePipelineTaskResponse:
+    """Response type for deletePipelineTask mutation."""
+    success: bool
+    message: str
+
+@strawberry.type
 class Mutation:
     @strawberry.mutation
     async def pipeline_run(self, input: PipelineRunInput, info: Info) -> PipelineRunPayload:
@@ -174,6 +184,60 @@ class Mutation:
             task_id=task_id,
             status=details["status"]
         )
+        
+    @strawberry.mutation
+    async def delete_pipeline_task(self, task_id: str, info: Info) -> DeletePipelineTaskResponse:
+        """Delete a pipeline task and its associated artifacts.
+        
+        Args:
+            task_id: The ID of the task to delete
+            info: GraphQL request info containing context
+            
+        Returns:
+            DeletePipelineTaskResponse with success flag and message
+            
+        Raises:
+            Exception: If there's an error deleting the task
+        """
+        # Get dependency container
+        container = info.context.container if hasattr(info.context, "container") else DependencyContainer()
+        task_manager = container.get_task_manager()
+        
+        try:
+            # Get task details first to check if it exists
+            task_details = task_manager.get_task_details(task_id)
+            if not task_details:
+                return DeletePipelineTaskResponse(
+                    success=False,
+                    message=f"Task '{task_id}' not found"
+                )
+            
+            # Try to delete the task
+            result = task_manager.delete_task(task_id)
+            
+            if result:
+                return DeletePipelineTaskResponse(
+                    success=True,
+                    message=f"Task '{task_id}' deleted successfully"
+                )
+            else:
+                return DeletePipelineTaskResponse(
+                    success=False,
+                    message=f"Failed to delete task '{task_id}'"
+                )
+                
+        except ValueError as e:
+            # Handle specific errors from TaskManager
+            return DeletePipelineTaskResponse(
+                success=False,
+                message=str(e)
+            )
+        except Exception as e:
+            # Handle other errors
+            return DeletePipelineTaskResponse(
+                success=False,
+                message=f"Error deleting task: {str(e)}"
+            )
 
 async def _run_pipeline_in_background(task_id: str, options: dict, container: DependencyContainer, info: Info) -> None:
     """Execute pipeline in background.

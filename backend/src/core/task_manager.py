@@ -556,3 +556,68 @@ class TaskManager:
             
         except Exception as e:
             raise ValueError(f"Failed to clear task history: {str(e)}")
+
+    def delete_task(self, task_id: str) -> bool:
+        """Delete a specific task from history and remove its artifact directory.
+        
+        Args:
+            task_id: The ID of the task to delete
+            
+        Returns:
+            True if successful, False if task not found
+            
+        Raises:
+            ValueError: If there is an error removing the task
+        """
+        if not self.history_file.exists():
+            return False
+            
+        try:
+            tasks = self._read_task_history()
+            if not tasks or task_id not in tasks:
+                return False
+                
+            # Get full task_id if only partial ID was provided
+            found = False
+            full_task_id = task_id
+            if task_id not in tasks:
+                # Try to match against short ID (first 8 chars)
+                matching_tasks = [
+                    tid for tid in tasks.keys() 
+                    if tid.startswith(task_id) or tid[:8] == task_id
+                ]
+                
+                if not matching_tasks:
+                    return False
+                    
+                if len(matching_tasks) > 1:
+                    raise ValueError(f"Multiple tasks match ID '{task_id}'. Please use a more specific ID.")
+                    
+                full_task_id = matching_tasks[0]
+                found = True
+            else:
+                found = True
+                
+            if found:
+                # Remove task directory
+                task_dir = self.get_task_dir(full_task_id)
+                if task_dir.exists():
+                    try:
+                        shutil.rmtree(task_dir)
+                        logger.debug(f"Removed artifact directory: {task_dir}")
+                    except Exception as e:
+                        logger.warning(f"Failed to remove artifact directory {task_dir}: {e}")
+                
+                # Remove task from history
+                tasks.pop(full_task_id)
+                
+                # Update history file
+                with open(self.history_file, "w", encoding="utf-8") as f:
+                    json.dump({"tasks": tasks}, f, indent=2)
+                
+                return True
+            
+            return False
+            
+        except Exception as e:
+            raise ValueError(f"Failed to delete task: {str(e)}")
