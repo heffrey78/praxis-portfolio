@@ -2,12 +2,17 @@ import { useState, useEffect } from 'react';
 import { ArrowBack as ArrowBackIcon } from '@mui/icons-material';
 import { motion } from 'framer-motion';
 import type { QuizQuestion as QuizQuestionType } from '../../types/quiz';
-import { MultipleChoiceQuestion } from './MultipleChoiceQuestion';
+import { MultipleChoiceQuestion, AnswerEvent } from './MultipleChoiceQuestion';
 import { FreeResponseQuestion } from './FreeResponseQuestion';
+
+// Define a consistent interface for answer handling
+export interface AnswerHandler {
+  (event: AnswerEvent): void;
+}
 
 interface QuizQuestionProps {
   question: QuizQuestionType;
-  onAnswer: (answer: string, isCorrect: boolean, isFirstAttempt: boolean) => void;
+  onAnswer: AnswerHandler;
   onBack: () => void;
   onNext?: () => void;
   onPrevious?: () => void;
@@ -39,20 +44,23 @@ export function QuizQuestion({
     setIsCorrect(false);
   }, [question.question]); // Reset when question text changes
 
-  const handleMultipleChoiceAnswer = (answer: string, isFirstAttempt: boolean) => {
-    const isCorrectAnswer = question.options?.find(opt => opt.answer === answer)?.isCorrect ?? false;
-    handleAnswer(answer, isCorrectAnswer, isFirstAttempt);
+  const handleMultipleChoiceAnswer = (event: AnswerEvent) => {
+    handleAnswer(event);
   };
 
   const handleFreeResponseAnswer = (answer: string, isCorrect: boolean, isFirstAttempt: boolean) => {
-    handleAnswer(answer, isCorrect, isFirstAttempt);
+    handleAnswer({ answer, isCorrect, isFirstAttempt });
   };
 
-  const handleAnswer = (answer: string, isCorrect: boolean, isFirstAttempt: boolean) => {
+  const handleAnswer = (event: AnswerEvent) => {
+    const { answer, isCorrect: eventIsCorrect, isFirstAttempt } = event;
+    
     setSelectedAnswer(answer);
     setIsAnswered(true);
-    setIsCorrect(isCorrect);
-    onAnswer(answer, isCorrect, isFirstAttempt);
+    setIsCorrect(eventIsCorrect);
+    
+    // Pass the event object to the parent component
+    onAnswer(event);
   };
 
   const handleBack = () => {

@@ -1,36 +1,46 @@
-import { useResultContext } from '../Result';
+import { useOutletContext } from 'react-router-dom';
 import { Typography } from '@mui/material';
+import type { ResultOutletContext } from '../Result';
 
 export default function Downloads() {
-  const { result, getDownloadLink } = useResultContext();
-
-  if (!result?.result) {
+  const { taskId, getArtifactUrl, pipelineStatus } = useOutletContext<ResultOutletContext>();
+  
+  // Determine if the pipeline is complete
+  const isComplete = pipelineStatus?.isComplete || false;
+  
+  if (!isComplete || !taskId) {
     return (
-      <Typography color="error" className="text-center p-8">
-        No download links available
-      </Typography>
+      <div className="flex justify-center p-8">
+        <Typography color="text.secondary">
+          {!isComplete ? "Processing... Downloads will be available when complete." : "No download links available"}
+        </Typography>
+      </div>
     );
   }
 
+  // Function to generate download links
+  const getDownloadLink = (path: string) => {
+    return getArtifactUrl(path);
+  };
+
   const downloadLinks = [
-    { name: 'Overview', path: result.result.overview_path },
-    { name: 'Summary', path: result.result.summary_path },
-    { name: 'Transcript', path: result.result.transcript_path },
-    { name: 'Chapters', path: result.result.chapters_path },
-    { name: 'Quiz Questions', path: result.result.qa_pairs_path },
-  ].filter((link): link is { name: string; path: string } => Boolean(link.path));
+    { name: 'Overview (JSON)', path: 'json/overview.json' },
+    { name: 'Overview (Text)', path: 'text/overview.txt' },
+    { name: 'Summary (JSON)', path: 'json/summary.json' },
+    { name: 'Transcript', path: 'transcript.txt' },
+    { name: 'Chapters', path: 'json/chapters.json' },
+  ];
 
   return (
-    <div className="space-y-4">
-      <h2 className="text-xl font-semibold">Downloads</h2>
+    <div className="max-w-4xl mx-auto px-8 py-8">
+      <h2 className="text-2xl font-medium text-gray-900 mb-6">Downloads</h2>
       <div className="grid gap-4">
         {downloadLinks.map(link => (
           <a
             key={link.name}
             href={getDownloadLink(link.path)}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex items-center gap-2 p-3 text-blue-600 hover:text-blue-800 bg-white rounded-lg border border-gray-200 hover:border-blue-300 transition-colors"
+            download
+            className="flex items-center gap-2 p-4 text-blue-600 hover:text-blue-800 bg-white rounded-lg border border-gray-200 hover:border-blue-300 transition-colors"
           >
             <span className="flex-1">{link.name}</span>
             <span className="text-sm text-gray-500">↓</span>

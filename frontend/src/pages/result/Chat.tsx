@@ -1,16 +1,31 @@
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useOutletContext } from 'react-router-dom';
 import ChatContainer from '../../components/chat/ChatContainer';
-
+import type { ResultOutletContext } from '../Result';
+import { CircularProgress } from '@mui/material';
 
 export default function Chat() {
-  const { id } = useParams();
+  const { taskId, pipelineStatus } = useOutletContext<ResultOutletContext>();
   const navigate = useNavigate();
+  
+  // Determine if the pipeline is complete
+  const isComplete = pipelineStatus?.isComplete || false;
 
   const handleNavigateToTranscript = (timestamp: string) => {
-    navigate(`../transcript?t=${timestamp}`);
+    navigate(`../transcript?timestamp=${timestamp}`);
   };
 
-  if (!id) {
+  if (!isComplete) {
+    return (
+      <div className="flex justify-center p-8">
+        <CircularProgress />
+        <div className="ml-2 text-gray-500">
+          Processing... Chat will be available when complete.
+        </div>
+      </div>
+    );
+  }
+
+  if (!taskId) {
     return (
       <div className="p-4 bg-blue-50 text-blue-700 rounded-md">
         Chat is not available
@@ -19,9 +34,11 @@ export default function Chat() {
   }
 
   return (
-    <ChatContainer
-      folderPath={id}
-      onNavigateToTranscript={handleNavigateToTranscript}
-    />
+    <div className="max-w-4xl mx-auto px-8 py-8">
+      <ChatContainer
+        folderPath={taskId}
+        onNavigateToTranscript={handleNavigateToTranscript}
+      />
+    </div>
   );
 } 

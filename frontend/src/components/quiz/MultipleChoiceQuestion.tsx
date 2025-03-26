@@ -4,12 +4,29 @@ import { cn } from '../../utils/cn';
 import { Confetti } from './Confetti';
 import type { QuizQuestion } from '../../types/quiz';
 
+// Define a type for the answer event
+export interface AnswerEvent {
+  answer: string;
+  isCorrect: boolean;
+  isFirstAttempt: boolean;
+}
+
 interface MultipleChoiceQuestionProps {
   question: QuizQuestion;
   selectedAnswer: string | null;
   isAnswered: boolean;
   isCorrect: boolean;
-  onAnswer: (answer: string, isFirstAttempt: boolean, foundCorrect: boolean) => void;
+  onAnswer: (event: AnswerEvent) => void;
+}
+
+// Fisher-Yates shuffle algorithm for randomizing array elements
+function shuffleArray<T>(array: T[]): T[] {
+  const newArray = [...array]; // Create a copy to avoid mutating the original
+  for (let i = newArray.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [newArray[i], newArray[j]] = [newArray[j], newArray[i]]; // Swap elements
+  }
+  return newArray;
 }
 
 export function MultipleChoiceQuestion({
@@ -25,8 +42,11 @@ export function MultipleChoiceQuestion({
   const [confettiPosition, setConfettiPosition] = useState<{ x: number; y: number } | null>(null);
   const [shakeTarget, setShakeTarget] = useState<string | null>(null);
   const correctAnswerRef = useRef<HTMLDivElement>(null);
+  
+  // Add state for shuffled options
+  const [shuffledOptions, setShuffledOptions] = useState<typeof question.options>([]);
 
-  // Reset state when question changes
+  // Reset state when question changes and shuffle options
   useEffect(() => {
     setHasAttempted(false);
     setIncorrectAttempts([]);
@@ -34,11 +54,20 @@ export function MultipleChoiceQuestion({
     setShowCelebration(false);
     setConfettiPosition(null);
     setShakeTarget(null);
+    
+    // Shuffle the options when question changes
+    if (question.options && question.options.length > 0) {
+      setShuffledOptions(shuffleArray(question.options));
+      console.log('[MultipleChoiceQuestion] Options shuffled for question:', question.question);
+    } else {
+      setShuffledOptions([]);
+    }
   }, [question]);
 
   const handleSubmit = (answer: string): void => {
     if (foundCorrectAnswer) return;
     
+    // Use the original question.options to check correctness to ensure consistency
     const isCorrectAnswer = question.options?.find(opt => opt.answer === answer)?.isCorrect ?? false;
     const isFirstAttempt = !hasAttempted;
     
@@ -72,7 +101,12 @@ export function MultipleChoiceQuestion({
       setHasAttempted(true);
     }
     
-    onAnswer(answer, isFirstAttempt, isCorrectAnswer);
+    // Use object parameter to avoid order issues
+    onAnswer({
+      answer,
+      isCorrect: isCorrectAnswer,
+      isFirstAttempt
+    });
   };
 
   const generateShakeAnimation = () => {
@@ -140,7 +174,7 @@ export function MultipleChoiceQuestion({
     };
   };
 
-  if (!question.options) {
+  if (!shuffledOptions || shuffledOptions.length === 0) {
     return (
       <div className="p-4 text-gray-500">
         No options available for this question.
@@ -160,7 +194,7 @@ export function MultipleChoiceQuestion({
       </AnimatePresence>
 
       <div className="grid gap-3">
-        {question.options.map((option, index) => {
+        {shuffledOptions.map((option, index) => {
           const isSelected = selectedAnswer === option.answer;
           const wasIncorrect = incorrectAttempts.includes(option.answer);
           const showCorrect = foundCorrectAnswer && option.isCorrect;

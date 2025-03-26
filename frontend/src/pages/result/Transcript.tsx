@@ -1,16 +1,54 @@
-import { useResultContext } from '../Result';
-import { useSearchParams } from 'react-router-dom';
+import React from 'react';
+import { useOutletContext, useSearchParams } from 'react-router-dom';
 import { useRef, useMemo, useEffect } from 'react';
-import MarkdownContent from '../../components/MarkdownContent';
-import { Typography, CircularProgress } from '@mui/material';
+import { CircularProgress } from '@mui/material';
 import { useArtifact } from '../../hooks/useArtifact';
+import type { ResultOutletContext } from '../Result';
 
-interface TranscriptProps {
-  isComplete: boolean;
+interface TranscriptLine {
+  timestamp: string;
+  text: string;
+  id: string; // ID for anchor links
 }
 
-export default function Transcript({ isComplete = false }: TranscriptProps) {
-  const { taskId, getArtifactUrl } = useResultContext();
+// Parse transcript text to extract timestamps and text content
+function parseTranscript(transcript: string): TranscriptLine[] {
+  if (!transcript) return [];
+  
+  const lines = transcript.split('\n').filter(line => line.trim());
+  const parsed: TranscriptLine[] = [];
+  
+  for (const line of lines) {
+    const match = line.match(/^\[([0-9:]+)\]\s*(.*)/);
+    if (match) {
+      // Create an ID by removing brackets and colons from timestamp
+      const timestampId = match[1].replace(/[\[\]:]/g, '');
+      
+      parsed.push({
+        timestamp: match[1],
+        text: match[2].trim(),
+        id: `t${timestampId}`
+      });
+    } else {
+      // Handle lines without timestamps
+      parsed.push({
+        timestamp: '',
+        text: line.trim(),
+        id: `line-${parsed.length}`
+      });
+    }
+  }
+  
+  return parsed;
+}
+
+export default function Transcript() {
+  // Use the outlet context instead of the Result context directly
+  const { taskId, getArtifactUrl, pipelineStatus } = useOutletContext<ResultOutletContext>();
+  
+  // Determine if the pipeline is complete
+  const isComplete = pipelineStatus?.isComplete || false;
+  
   const [searchParams] = useSearchParams();
   const transcriptRef = useRef<HTMLDivElement>(null);
   
@@ -73,6 +111,27 @@ export default function Transcript({ isComplete = false }: TranscriptProps) {
                        (isLoadingFallback && !transcript && !transcriptAlt && error && errorAlt);
   const hasError = error && errorAlt && errorFallback && dataLoaded.current;
 
+  // Parse the transcript into a structured format
+  const parsedTranscript = useMemo(() => {
+    return parseTranscript(finalTranscript || '');
+  }, [finalTranscript]);
+  
+  // Effect to scroll to timestamp if present in URL
+  useEffect(() => {
+    const timestampParam = searchParams.get('timestamp');
+    if (timestampParam && transcriptRef.current) {
+      const element = document.getElementById(`t${timestampParam}`);
+      if (element) {
+        element.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        // Add a brief highlight effect
+        element.classList.add('bg-yellow-100');
+        setTimeout(() => {
+          element.classList.remove('bg-yellow-100');
+        }, 2000);
+      }
+    }
+  }, [searchParams, finalTranscript]);
+
   // If we haven't loaded any data yet or the artifact is not complete, show a loading state
   if (!dataLoaded.current || !finalTranscript || !isComplete) {
     return (
@@ -94,24 +153,42 @@ export default function Transcript({ isComplete = false }: TranscriptProps) {
   // If we have an error and no data
   if (hasError && !finalTranscript) {
     return (
-      <Typography color="error" className="text-center p-8">
+      <div className="text-center p-8 text-red-600 font-medium">
         Failed to load transcript: {error || errorAlt || errorFallback}
-      </Typography>
+      </div>
     );
   }
   
   // If no data was loaded despite finishing loading
   if (!finalTranscript && !isLoadingAny && dataLoaded.current) {
     return (
-      <Typography color="error" className="text-center p-8">
+      <div className="text-center p-8 text-red-600 font-medium">
         No transcript data available
-      </Typography>
+      </div>
     );
   }
 
   return (
-    <div ref={transcriptRef} className="prose prose-sm max-w-none">
-      <MarkdownContent content={finalTranscript} />
+    <div ref={transcriptRef} className="max-w-4xl mx-auto px-8 py-8">
+      <div className="grid grid-cols-[120px_1fr] gap-x-6 gap-y-3">
+        {parsedTranscript.map((line, index) => (
+          <React.Fragment key={index}>
+            <div className="text-gray-400 font-mono text-xs relative group" id={line.id}>
+              <a 
+                href={`#${line.id}`} 
+                className="opacity-0 group-hover:opacity-100 absolute -left-5 text-gray-400 hover:text-blue-500 transition-opacity"
+                aria-label="Link to this timestamp"
+              >
+                #
+              </a>
+              {line.timestamp}
+            </div>
+            <div className="text-gray-800">
+              {line.text}
+            </div>
+          </React.Fragment>
+        ))}
+      </div>
     </div>
   );
 } 

@@ -1,22 +1,40 @@
-import { CircularProgress, Typography } from '@mui/material';
-import ReactMarkdown from 'react-markdown';
-import { useResultContext } from '../Result';
+import { CircularProgress, Typography, Box, Paper, Divider } from '@mui/material';
+import { useOutletContext } from 'react-router-dom';
 import { useArtifact } from '../../hooks/useArtifact';
 import { useMemo, useRef, useEffect } from 'react';
+import type { ResultOutletContext } from '../Result';
 
-interface TranscriptSummaryProps {
-  isComplete: boolean;
+interface SummaryData {
+  summary: string;
+  key_points: string[];
+  themes: {
+    name: string;
+    description: string;
+    relevance: number;
+  }[];
+  metadata: {
+    completion_status: {
+      summary: string;
+      key_points: string;
+      themes: string;
+    };
+    partial_success: boolean;
+  };
 }
 
-export default function TranscriptSummary({ isComplete = false }: TranscriptSummaryProps) {
-  const { taskId, getArtifactUrl } = useResultContext();
+export default function TranscriptSummary() {
+  // Use the outlet context instead of the Result context directly
+  const { taskId, getArtifactUrl, pipelineStatus } = useOutletContext<ResultOutletContext>();
+  
+  // Determine if the pipeline is complete
+  const isComplete = pipelineStatus?.isComplete || false;
   
   // Use a ref to track if we've already loaded data
   const dataLoaded = useRef(false);
   
   // Memoize URL to prevent re-renders
   const textUrl = useMemo(() => 
-    getArtifactUrl(`text/summary.txt`), 
+    getArtifactUrl(`json/summary.json`), 
     [getArtifactUrl, taskId]
   );
   
@@ -26,7 +44,7 @@ export default function TranscriptSummary({ isComplete = false }: TranscriptSumm
     isLoading, 
     error,
     setData: setSummary 
-  } = useArtifact<string>(dataLoaded.current && isComplete ? textUrl : '');
+  } = useArtifact<SummaryData>(dataLoaded.current && isComplete ? textUrl : '');
   
   // Mark as loaded after first successful load
   useEffect(() => {
@@ -47,7 +65,7 @@ export default function TranscriptSummary({ isComplete = false }: TranscriptSumm
   // If we haven't loaded any data yet, show a loading state
   if (!dataLoaded.current || !summary || !isComplete) {
     return (
-      <div className="flex justify-center p-8">
+      <div className="flex justify-center p-12">
         <CircularProgress />
       </div>
     );
@@ -56,7 +74,7 @@ export default function TranscriptSummary({ isComplete = false }: TranscriptSumm
   // If still loading, show loading state
   if (isLoading && dataLoaded.current) {
     return (
-      <div className="flex justify-center p-8">
+      <div className="flex justify-center p-12">
         <CircularProgress />
       </div>
     );
@@ -65,24 +83,79 @@ export default function TranscriptSummary({ isComplete = false }: TranscriptSumm
   // If we have an error and no data
   if (error && !summary && dataLoaded.current) {
     return (
-      <Typography color="error" className="text-center p-8">
+      <div className="text-center p-12 text-red-600 font-medium">
         Failed to load summary: {error}
-      </Typography>
+      </div>
     );
   }
   
   // If no data was loaded despite finishing loading
   if (!summary && !isLoading && dataLoaded.current) {
     return (
-      <Typography color="error" className="text-center p-8">
+      <div className="text-center p-12 text-red-600 font-medium">
         No summary data available
-      </Typography>
+      </div>
     );
   }
 
+  // Sort themes by relevance (highest first)
+  const sortedThemes = [...summary.themes].sort((a, b) => b.relevance - a.relevance);
+
   return (
-    <div className="prose prose-sm max-w-none">
-      <ReactMarkdown>{summary}</ReactMarkdown>
+    <div className="max-w-4xl mx-auto px-8 py-12">
+      {/* Summary Section */}
+      <section className="mb-16">
+        <h2 className="text-2xl font-medium text-gray-900 mb-6">
+          Summary
+        </h2>
+        <div className="bg-gray-50 rounded-lg p-8 shadow-sm">
+          <p className="text-gray-800 text-base leading-relaxed">
+            {summary.summary}
+          </p>
+        </div>
+      </section>
+
+      {/* Key Points Section */}
+      <section className="mb-16">
+        <h2 className="text-2xl font-medium text-gray-900 mb-6">
+          Key Points
+        </h2>
+        <div className="bg-gray-50 rounded-lg p-8 shadow-sm">
+          <ul className="list-disc pl-6 space-y-4">
+            {summary.key_points.map((point, index) => (
+              <li key={index} className="text-gray-800">
+                <p className="text-base leading-relaxed">
+                  {point}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </section>
+
+      {/* Themes Section */}
+      <section className="mb-8">
+        <h2 className="text-2xl font-medium text-gray-900 mb-6">
+          Themes
+        </h2>
+        <div className="bg-gray-50 rounded-lg p-8 shadow-sm">
+          <div className="space-y-8">
+            {sortedThemes.map((theme, index) => (
+              <div key={index} className="theme-item">
+                <h3 className="text-xl font-medium text-gray-900 mb-3">
+                  {theme.name}
+                </h3>
+                <p className="text-gray-700 text-sm leading-relaxed">
+                  {theme.description}
+                </p>
+                {index < sortedThemes.length - 1 && (
+                  <div className="border-b border-gray-200 mt-8"></div>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
     </div>
   );
 } 

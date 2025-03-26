@@ -1,26 +1,22 @@
-import { useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams, useLocation, Outlet } from "react-router-dom";
 import { ResultHeader } from "../components/result/ResultHeader";
 import { useVideoContent } from "../hooks/useVideoContent";
 import type { Result } from "../types/result";
 import { AppLayout } from "../components/layout/AppLayout";
-import Overview from "./result/Overview";
-import TranscriptSummary from "./result/TranscriptSummary";
-import Chapters from "./result/Chapters";
-import Transcript from "./result/Transcript";
-import {
-  createContext,
-  useContext,
-  useMemo,
-  useEffect,
-  useState,
-  lazy,
-  Suspense,
-  useRef,
+import { 
+  createContext, 
+  useContext, 
+  useMemo, 
+  useEffect, 
+  useRef 
 } from "react";
 import { Tabs, Tab, Box } from "@mui/material";
 import { usePipelineStatus } from "../hooks/usePipelineStatus";
 import { StatusSummary } from "../components/result/StatusSummary";
 import { logArtifactStatus, logArtifactSummary } from "../utils/debug";
+
+// Define tab paths for navigation and tab indexes
+const TAB_PATHS = ['overview', 'summary', 'chapters', 'transcript', 'downloads', 'chat', 'quiz'];
 
 interface ResultContext {
   taskId: string;
@@ -28,47 +24,7 @@ interface ResultContext {
   metadata: {
     title: string;
   };
-}
-
-interface TabPanelProps {
-  children: React.ReactNode;
-  index: number;
-  value: number;
-  keepMounted?: boolean;
-}
-
-function TabPanel(props: TabPanelProps) {
-  const { children, value, index, keepMounted = false, ...other } = props;
-  const [hasBeenVisible, setHasBeenVisible] = useState(value === index);
-
-  // Track if this tab has ever been visible
-  useEffect(() => {
-    if (value === index && !hasBeenVisible) {
-      setHasBeenVisible(true);
-    }
-  }, [value, index, hasBeenVisible]);
-
-  return (
-    <div
-      role="tabpanel"
-      hidden={value !== index}
-      id={`content-tabpanel-${index}`}
-      aria-labelledby={`content-tab-${index}`}
-      {...other}
-    >
-      {/* Only render content if tab is active or has been active before and keepMounted is true */}
-      {(value === index || (keepMounted && hasBeenVisible)) && (
-        <Box p={3}>{children}</Box>
-      )}
-    </div>
-  );
-}
-
-function a11yProps(index: number) {
-  return {
-    id: `content-tab-${index}`,
-    "aria-controls": `content-tabpanel-${index}`,
-  };
+  pipelineStatus: any; // We're using any here to avoid having to import the full type
 }
 
 const ResultContext = createContext<ResultContext | null>(null);
@@ -83,11 +39,65 @@ export function useResultContext() {
   return context;
 }
 
+// For child components to access the context via outlet
+export type ResultOutletContext = ResultContext;
+
 export default function Result() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const location = useLocation();
   const taskId = id || "";
-  const [tabValue, setTabValue] = useState(0);
+
+  // Determine current tab index from the URL path
+  const getCurrentTabIndex = () => {
+    const path = location.pathname;
+    console.log(`[Result] Determining tab index for path: ${path}`);
+    
+    // Get all path segments after /result/[id]/
+    const segments = path.split('/').slice(3).filter(Boolean);
+    console.log(`[Result] Path segments: ${segments.join(', ')}`);
+    
+    // Define parent-child relationships for routes
+    // This maps child routes to their parent tab
+    const childRouteMapping: Record<string, string> = {
+      'chapters': 'chapters', // Default chapter routes belong to chapters tab
+      'questions': 'quiz'     // However, question routes belong to quiz tab
+    };
+    
+    // Important: Check parent-child relationships first
+    // If we have both "quiz" and "chapters" in the path, determine the relationship
+    if (segments.includes('quiz') && segments.includes('chapters')) {
+      console.log('[Result] Found both quiz and chapters in path, determining relationship');
+      return TAB_PATHS.indexOf('quiz');
+    }
+    
+    // Then check each segment in reverse order (most specific first)
+    for (let i = segments.length - 1; i >= 0; i--) {
+      const segment = segments[i];
+      
+      // Check if this segment maps to a parent tab
+      if (childRouteMapping[segment]) {
+        const parentTab = childRouteMapping[segment];
+        const tabIndex = TAB_PATHS.indexOf(parentTab);
+        console.log(`[Result] Found mapped parent tab: ${parentTab} (index ${tabIndex}) for segment: ${segment}`);
+        return tabIndex;
+      }
+      
+      // Check if segment is directly a tab
+      const tabIndex = TAB_PATHS.indexOf(segment);
+      if (tabIndex >= 0) {
+        console.log(`[Result] Found tab directly: ${segment} (index ${tabIndex})`);
+        return tabIndex;
+      }
+    }
+    
+    // Default behavior
+    console.log('[Result] No matching tab found, defaulting to Overview (index 0)');
+    return 0;
+  };
+
+  // Current tab value from URL
+  const tabValue = getCurrentTabIndex();
 
   // Use a ref to track the last logged artifact count to avoid extra renders
   const lastLoggedArtifactsRef = useRef({
@@ -96,7 +106,9 @@ export default function Result() {
   });
 
   const handleTabChange = (event: React.SyntheticEvent, newValue: number) => {
-    setTabValue(newValue);
+    // Navigate to the selected tab path
+    const basePath = `/result/${taskId}`;
+    navigate(`${basePath}/${TAB_PATHS[newValue]}`);
   };
 
   // Use our pipeline status hook to track artifact status
@@ -110,25 +122,6 @@ export default function Result() {
     // Stop polling when pipeline is complete
     stopWhenComplete: true,
   });
-
-  // Add logging to track polling activity
-  // useEffect(() => {
-  //   console.log(`[${new Date().toISOString()}] Pipeline status polling active:`, {
-  //     isLoading: pipelineStatus.isLoading,
-  //     isComplete: pipelineStatus.isComplete,
-  //     numArtifacts: pipelineStatus.artifacts.all.length
-  //   });
-
-  //   // Set up recurring check to verify polling is still active
-  //   const intervalId = setInterval(() => {
-  //     console.log(`[${new Date().toISOString()}] Polling check - last poll status:`, {
-  //       isLoading: pipelineStatus.isLoading,
-  //       isComplete: pipelineStatus.isComplete
-  //     });
-  //   }, 3000); // Check every 10 seconds
-
-  //   return () => clearInterval(intervalId);
-  // }, [pipelineStatus.isLoading, pipelineStatus.isComplete, pipelineStatus.artifacts.all.length]);
 
   // Log artifact summary when status changes, using ref to avoid re-renders
   useEffect(() => {
@@ -243,70 +236,10 @@ export default function Result() {
       metadata: {
         title: metadata?.title || taskId,
       },
+      pipelineStatus,
     }),
-    [taskId, getArtifactUrl, metadata?.title]
+    [taskId, getArtifactUrl, metadata?.title, pipelineStatus]
   );
-
-  // Calculate completion status for each tab
-  const tabCompletionStatus = useMemo(() => {
-    const { artifacts, isComplete } = pipelineStatus;
-    
-    // Helper function to check if an artifact with a specific name exists and its status
-    // Also return true if the overall pipeline is complete
-    const isArtifactComplete = (name: string): boolean => {
-      // If the entire pipeline is complete, consider all artifacts complete
-      // This handles race conditions where artifact status updates might lag
-      if (isComplete) {
-        return true;
-      }
-      
-      const artifact = artifacts.all.find(a => a.name === name || a.info?.path?.includes(`${name}.txt`));
-      return artifact ? artifact.status === 'completed' : false;
-    };
-    
-    return {
-      overview: isArtifactComplete('overview'),
-      summary: isArtifactComplete('summary'),
-      chapters: isArtifactComplete('chapters'),
-      transcript: isArtifactComplete('transcript')
-    };
-  }, [pipelineStatus]);
-
-  // Failsafe to ensure all tabs show as complete after the pipeline has finished
-  const [forceAllComplete, setForceAllComplete] = useState(false);
-  
-  useEffect(() => {
-    // Check if the pipeline is complete or if all artifacts are completed
-    const { artifacts, isComplete } = pipelineStatus;
-    const allArtifactsCompleted = artifacts.all.length > 0 && 
-      artifacts.all.every(artifact => artifact.status === 'completed');
-    
-    if ((isComplete || allArtifactsCompleted) && !forceAllComplete) {
-      console.log('🛡️ [Result] Failsafe activated: All artifacts completed, setting force complete in 300ms');
-      
-      // Wait 300ms before forcing all tabs to complete to ensure stability
-      const timer = setTimeout(() => {
-        console.log('🛡️ [Result] Failsafe triggering: Force setting all tabs to complete');
-        setForceAllComplete(true);
-      }, 300);
-      
-      return () => clearTimeout(timer);
-    }
-  }, [pipelineStatus, forceAllComplete]);
-  
-  // Apply the failsafe to tabCompletionStatus if needed
-  const finalTabCompletionStatus = useMemo(() => {
-    if (forceAllComplete) {
-      console.log('🛡️ [Result] Using failsafe tab completion status: All tabs marked complete');
-      return {
-        overview: true,
-        summary: true,
-        chapters: true,
-        transcript: true
-      };
-    }
-    return tabCompletionStatus;
-  }, [tabCompletionStatus, forceAllComplete]);
 
   return (
     <AppLayout>
@@ -319,45 +252,29 @@ export default function Result() {
         {/* Add the status summary component */}
         <StatusSummary status={pipelineStatus} />
 
-        {/* <details className="mt-4">
-          <summary className="cursor-pointer text-sm text-gray-600 hover:text-gray-800">
-            View Raw Pipeline Status
-          </summary>
-          <pre className="text-xs mt-2">
-            {JSON.stringify(pipelineStatus, null, 2)}
-          </pre>
-        </details> */}
-
         <ResultContext.Provider value={contextValue}>
           <Box sx={{ borderBottom: 1, borderColor: "divider", mt: 4 }}>
             <Tabs
               value={tabValue}
               onChange={handleTabChange}
               aria-label="content tabs"
-              variant="fullWidth"
+              variant="scrollable"
+              scrollButtons="auto"
+              allowScrollButtonsMobile
             >
-              <Tab label="Overview" {...a11yProps(0)} />
-              <Tab label="Summary" {...a11yProps(1)} />
-              <Tab label="Chapters" {...a11yProps(2)} />
-              <Tab label="Transcript" {...a11yProps(3)} />
+              <Tab label="Overview" />
+              <Tab label="Summary" />
+              <Tab label="Chapters" />
+              <Tab label="Transcript" />
+              <Tab label="Downloads" />
+              <Tab label="Chat" />
+              <Tab label="Quiz" />
             </Tabs>
           </Box>
 
-          <TabPanel value={tabValue} index={0}>
-            <Overview isComplete={finalTabCompletionStatus.overview} />
-          </TabPanel>
-
-          <TabPanel value={tabValue} index={1}>
-            <TranscriptSummary isComplete={finalTabCompletionStatus.summary} />
-          </TabPanel>
-
-          <TabPanel value={tabValue} index={2}>
-            <Chapters isComplete={finalTabCompletionStatus.chapters} />
-          </TabPanel>
-
-          <TabPanel value={tabValue} index={3}>
-            <Transcript isComplete={finalTabCompletionStatus.transcript} />
-          </TabPanel>
+          <Box p={3}>
+            <Outlet context={contextValue} />
+          </Box>
         </ResultContext.Provider>
       </div>
     </AppLayout>
