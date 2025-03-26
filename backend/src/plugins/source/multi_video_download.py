@@ -24,7 +24,7 @@ logger = logging.getLogger(__name__)
 class MultiDownloadConfig:
     urls: List[str]
     output_dir: str
-    video_format: str = "best"
+    video_format: str = "bestvideo+bestaudio/best"
     supported_formats: tuple = ('mp4', 'mov', 'avi', 'mkv', 'webm')
 
 @dataclass
@@ -109,7 +109,7 @@ def update_context(result: MultiDownloadResult) -> Dict[str, Any]:
 @dataclass
 class MultiVideoDownloadPluginConfig:
     mock_mode: bool = False
-    video_format: str = "best"
+    video_format: str = "bestvideo+bestaudio/best"
     supported_formats: tuple = ('mp4', 'mov', 'avi', 'mkv', 'webm')
 
 class MultiVideoDownloadPlugin(PluginBase):
@@ -152,7 +152,7 @@ class MultiVideoDownloadPlugin(PluginBase):
         config_dict = config or {}
         self.cfg = MultiVideoDownloadPluginConfig(
             mock_mode=config_dict.get("mock_mode", False),
-            video_format=config_dict.get("video_format", "best"),
+            video_format=config_dict.get("video_format", "bestvideo+bestaudio/best"),
             supported_formats=config_dict.get("supported_formats", ('mp4', 'mov', 'avi', 'mkv', 'webm'))
         )
 

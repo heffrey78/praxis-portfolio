@@ -1,4 +1,4 @@
-from typing import Dict, Any, Protocol, Optional, cast
+from typing import Dict, Any, Protocol, Optional, cast, List
 from dataclasses import dataclass, field
 import os
 import json
@@ -18,7 +18,7 @@ logger = logging.getLogger(__name__)
 class DownloadConfig:
     output_dir: str
     url: str
-    format: str = 'best'
+    format: str = 'bestvideo[height<=720]+bestaudio/best[height<=720]'
     filename: Optional[str] = None  # If None, will use video ID
     
 @dataclass
@@ -69,6 +69,61 @@ def _get_video_id(url: str) -> str:
         else:
             return url.split("/")[-1].split("?")[0]
     return "video"  # Fallback for non-YouTube URLs
+
+async def get_available_formats(url: str) -> List[Dict[str, Any]]:
+    """Get available formats for a video.
+    
+    Args:
+        url: URL of the video
+        
+    Returns:
+        List of format dictionaries with format details
+    """
+    ydl_opts = {
+        'quiet': True,
+        'no_warnings': True,
+        'skip_download': True,
+    }
+    
+    try:
+        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            info = await asyncio.to_thread(ydl.extract_info, url, download=False)
+            if not info or 'formats' not in info:
+                return []
+            return info['formats']
+    except Exception as e:
+        logger.error(f"Failed to get formats: {str(e)}")
+        return []
+
+def determine_best_format(formats: List[Dict[str, Any]], prefer_small: bool = True) -> str:
+    """Determine the best format based on preferences.
+    
+    Args:
+        formats: List of available formats
+        prefer_small: Whether to prefer smaller file sizes
+        
+    Returns:
+        Format selector string with appropriate fallbacks
+    """
+    if not formats:
+        # Default fallback with multiple options to ensure we get something
+        return "bv*[height<=720]+ba/b[height<=720]/bv*+ba/b"
+    
+    # Check if we have separate video and audio streams
+    has_video_only = any(f.get('vcodec') != 'none' and f.get('acodec') == 'none' for f in formats)
+    has_audio_only = any(f.get('acodec') != 'none' and f.get('vcodec') == 'none' for f in formats)
+    
+    if prefer_small and has_video_only and has_audio_only:
+        # First preference: 480p with good audio
+        # Second preference: Any video under 720p with audio
+        # Final fallback: Best available with no size restriction
+        return "bv*[height<=480]+ba/b[height<=480]/bv*[height<=720]+ba/b[height<=720]/bv*+ba/b"
+    elif prefer_small:
+        # Size-optimized with fallbacks
+        return "b[height<=480]/b[height<=720]/b[filesize<50M]/b"
+    else:
+        # Quality-optimized with fallbacks
+        return "bv*+ba/b"
 
 def download_youtube_video(config: DownloadConfig) -> DownloadResult:
     """Download a video from YouTube."""
@@ -123,7 +178,8 @@ def download_youtube_video(config: DownloadConfig) -> DownloadResult:
 @dataclass
 class VideoDownloadPluginConfig:
     mock_mode: bool = False
-    video_format: str = "bestvideo+bestaudio/best"
+    video_format: str = "bv*[height<=720]+ba/b[height<=720]"
+    prefer_small: bool = True
 
     @classmethod
     def from_dict(cls, config: Optional[Dict[str, Any]] = None) -> 'VideoDownloadPluginConfig':
@@ -131,7 +187,8 @@ class VideoDownloadPluginConfig:
             config = {}
         return cls(
             mock_mode=config.get("mock_mode", False),
-            video_format=config.get("video_format", "bestvideo+bestaudio/best")
+            video_format=config.get("video_format", "bv*[height<=720]+ba/b[height<=720]"),
+            prefer_small=config.get("prefer_small", True)
         )
 
 class VideoDownloadPlugin(PluginBase):
@@ -145,7 +202,13 @@ class VideoDownloadPlugin(PluginBase):
         - video_metadata: Dictionary containing video metadata (title, duration, etc)
         
     Config Options:
-        - video_format: Format to download (default: "bestvideo+bestaudio/best")
+        - video_format: Format to download (default: "bv*[height<=720]+ba/b[height<=720]")
+          Format follows yt-dlp syntax for format selection.
+          Examples:
+            - "bv*[height<=480]+ba/b[height<=480]" - 480p video with audio
+            - "bv*[height<=1080]+ba/b[height<=1080]" - 1080p video with audio
+            - "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]" - MP4 video with M4A audio
+        - prefer_small: If True, prefers smaller video files with good audio (default: True)
         - mock_mode: If True, creates a mock video instead of downloading (default: False)
     """
     
@@ -217,6 +280,33 @@ class VideoDownloadPlugin(PluginBase):
             if not info:
                 raise ValueError(f"Failed to extract video info from {config.url}")
             
+            # Always check for available formats
+            self.logger.info(f"Checking available formats for {config.url}")
+            formats = await get_available_formats(config.url)
+            
+            # Determine the best format based on preferences with fallbacks
+            format_to_use = determine_best_format(formats, self.cfg.prefer_small)
+            
+            # If user explicitly specified a format and it's not the default, use that instead
+            if config.format != "bv*[height<=720]+ba/b[height<=720]" and config.format != "bestvideo[height<=720]+bestaudio/best[height<=720]":
+                format_to_use = config.format
+                self.logger.info(f"Using user-specified format: {format_to_use}")
+            else:
+                self.logger.info(f"Selected format based on preferences: {format_to_use}")
+            
+            # Create formats summary for metadata
+            formats_info = [
+                {
+                    "format_id": f.get("format_id", "unknown"),
+                    "ext": f.get("ext", "unknown"),
+                    "resolution": f"{f.get('width', 0)}x{f.get('height', 0)}",
+                    "filesize": f.get("filesize", 0),
+                    "vcodec": f.get("vcodec", "none"),
+                    "acodec": f.get("acodec", "none"),
+                }
+                for f in formats
+            ]
+            
             # Prepare output path using video ID
             video_id = info.get('id')
             if not video_id:
@@ -227,11 +317,8 @@ class VideoDownloadPlugin(PluginBase):
             output_template = str(output_dir / f"{video_id}")
             
             # Configure downloader with specific output template
-            # Use a more flexible format selector with mp4 preference
-            format_with_fallback = config.format if config.format != "best" else "bestvideo+bestaudio/best"
-            
             ydl_opts = {
-                'format': format_with_fallback,
+                'format': format_to_use,
                 'outtmpl': output_template,
                 'quiet': False,
                 'merge_output_format': 'mp4',  # Force merged output to be mp4
@@ -245,7 +332,7 @@ class VideoDownloadPlugin(PluginBase):
             downloader = yt_dlp.YoutubeDL(ydl_opts)
             
             # Download with progress tracking
-            self.logger.info(f"Downloading video from {config.url} with format {format_with_fallback}")
+            self.logger.info(f"Downloading video from {config.url} with format {format_to_use}")
             download_info = await asyncio.to_thread(
                 downloader.extract_info,
                 config.url,
@@ -275,10 +362,15 @@ class VideoDownloadPlugin(PluginBase):
                 "title": info.get("title", "Unknown"),
                 "duration": info.get("duration", 0),
                 "format": info.get("format", "unknown"),
+                "selected_format": format_to_use,
                 "url": config.url,
                 "video_id": video_id,
                 "original_filename": actual_output_path
             }
+            
+            # Add available formats to metadata if we have them
+            if formats_info:
+                metadata["available_formats"] = formats_info
             
             return DownloadResult(
                 video_path=actual_output_path,
@@ -287,14 +379,14 @@ class VideoDownloadPlugin(PluginBase):
             
         except Exception as e:
             # If format is not available, try again with a more general format
-            if "Requested format is not available" in str(e) and config.format != "bestvideo+bestaudio/best":
-                self.logger.warning(f"Format {config.format} not available, falling back to general best format")
+            if "Requested format is not available" in str(e):
+                self.logger.warning(f"Format {config.format} not available, falling back to most compatible format")
                 
-                # Create a new config with a more flexible format
+                # Create a new config with the most compatible fallback format
                 fallback_config = DownloadConfig(
                     url=config.url,
                     output_dir=config.output_dir,
-                    format="bestvideo+bestaudio/best",
+                    format="b/bv*+ba/w",  # Ultimate fallback that should work in almost all cases
                     filename=config.filename
                 )
                 

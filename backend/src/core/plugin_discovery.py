@@ -197,11 +197,11 @@ class PluginDiscovery:
                     try:
                         # Try to import the plugin.py file
                         plugin_module = importlib.import_module(plugin_module_name)
-                        logger.debug(f"Found plugin package: {package_name}")
+                        # logger.debug(f"Found plugin package: {package_name}")
                         
                         # Process the module
                         for plugin_name, plugin_class in self._find_plugins_in_module(plugin_module, plugin_module_name):
-                            logger.debug(f"Registering package plugin: {plugin_name}")
+                            # logger.debug(f"Registering package plugin: {plugin_name}")
                             plugins[plugin_name] = plugin_class
                             
                         # Mark this package as visited to avoid processing individual files
@@ -209,7 +209,7 @@ class PluginDiscovery:
                         
                     except ImportError:
                         # No plugin.py file in this package, skip
-                        logger.debug(f"No plugin.py found in package: {package_name}")
+                        # logger.debug(f"No plugin.py found in package: {package_name}")
                         continue
                 
                 # Skip files in packages we've already processed
@@ -217,12 +217,12 @@ class PluginDiscovery:
                     continue
                 
                 # Handle standalone plugin files
-                logger.debug(f"Importing module: {modname}")
+                # logger.debug(f"Importing module: {modname}")
                 module = importlib.import_module(modname)
                 
                 # Process the module
                 for plugin_name, plugin_class in self._find_plugins_in_module(module, modname):
-                    logger.debug(f"Registering file plugin: {plugin_name}")
+                    # logger.debug(f"Registering file plugin: {plugin_name}")
                     plugins[plugin_name] = plugin_class
                 
             except ImportError as e:
