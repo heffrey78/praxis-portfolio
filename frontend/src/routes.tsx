@@ -42,7 +42,7 @@ export const router = createBrowserRouter([
             element: <Overview />,
           },
           {
-            path: 'transcript-summary',
+            path: 'summary',
             element: <TranscriptSummary />,
           },
           {

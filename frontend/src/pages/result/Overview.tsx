@@ -1,17 +1,18 @@
-import { useResultContext } from '../Result';
+import { useOutletContext } from 'react-router-dom';
 import { useArtifact } from '../../hooks/useArtifact';
 import { CircularProgress, Typography } from '@mui/material';
 import { OverviewContainer } from '../../components/overview/OverviewContainer';
 import type { Overview as OverviewType } from '../../types/overview';
 import { useMemo, useRef, useEffect } from 'react';
+import type { ResultOutletContext } from '../Result';
 
-interface OverviewProps {
-  isComplete: boolean;
-}
-
-export default function Overview({ isComplete = false }: OverviewProps) {
-  const { taskId, getArtifactUrl } = useResultContext();
+export default function Overview() {
+  // Use the outlet context instead of the Result context directly
+  const { taskId, getArtifactUrl, pipelineStatus } = useOutletContext<ResultOutletContext>();
   
+  // Determine if the pipeline is complete
+  const isComplete = pipelineStatus?.isComplete || false;
+
   // Use a ref to track if we've already loaded data
   const dataLoaded = useRef(false);
   
