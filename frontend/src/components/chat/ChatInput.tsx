@@ -15,7 +15,7 @@ export function ChatInput({ onSendMessage, disabled, loading }: ChatInputProps) 
   return (
     <form
       onSubmit={handleSubmit}
-      className="p-4 bg-white shadow-md flex gap-2 items-center"
+      className="p-4 bg-white dark:bg-gray-800 shadow-md dark:shadow-gray-900/30 flex gap-2 items-center"
     >
       <input
         type="text"
@@ -23,12 +23,12 @@ export function ChatInput({ onSendMessage, disabled, loading }: ChatInputProps) 
         onChange={(e) => setInput(e.target.value)}
         placeholder="Ask a question about the video..."
         disabled={disabled}
-        className="flex-1 px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent disabled:bg-gray-100 disabled:text-gray-500"
+        className="flex-1 px-3 py-2 border border-gray-300 dark:border-gray-700 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent disabled:bg-gray-100 dark:disabled:bg-gray-700 disabled:text-gray-500 dark:disabled:text-gray-400 dark:bg-gray-700 dark:text-gray-200 dark:placeholder-gray-400"
       />
       <button
         type="submit"
         disabled={loading || !input.trim() || disabled}
-        className="p-2 text-blue-600 hover:bg-blue-50 rounded-full disabled:text-gray-400 disabled:hover:bg-transparent transition-colors"
+        className="p-2 text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-gray-700 rounded-full disabled:text-gray-400 dark:disabled:text-gray-500 disabled:hover:bg-transparent transition-colors"
       >
         {loading ? (
           <svg className="animate-spin h-5 w-5" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">

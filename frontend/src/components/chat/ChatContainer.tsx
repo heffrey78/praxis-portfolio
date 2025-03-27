@@ -111,12 +111,13 @@ function ChatContainer({ folderPath, onNavigateToTranscript }: ChatProps) {
         className="absolute top-2 right-2 z-10"
         onMouseLeave={handleMenuMouseLeave}
         onMouseEnter={handleMenuMouseEnter}
+        style={{ right: "-40px" }}
       >
         {hasMessages && (
           <button
             ref={buttonRef}
             onClick={handleToggleMenu}
-            className="p-1 hover:bg-gray-100 rounded-full transition-colors"
+            className="p-1 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-full transition-colors mr-2 text-gray-600 dark:text-gray-300"
             aria-label="chat options"
             aria-controls={isMenuOpen ? 'chat-menu' : undefined}
             aria-haspopup="true"
@@ -130,13 +131,14 @@ function ChatContainer({ folderPath, onNavigateToTranscript }: ChatProps) {
         {isMenuOpen && (
           <div 
             ref={menuRef}
-            className={`absolute right-0 mt-2 w-48 bg-white rounded-md shadow-lg py-1 transition-opacity duration-200 ${isMenuFading ? 'opacity-0' : 'opacity-100'}`}
+            className={`absolute right-0 mt-2 w-48 bg-white dark:bg-gray-800 rounded-md shadow-lg py-1 transition-opacity duration-200 ${isMenuFading ? 'opacity-0' : 'opacity-100'}`}
             role="menu"
             id="chat-menu"
+            style={{ right: "12px" }}
           >
             <button
               onClick={handleClearChat}
-              className="w-full text-left px-4 py-2 text-sm text-red-600 hover:bg-gray-50 flex items-center"
+              className="w-full text-left px-4 py-2 text-sm text-red-600 dark:text-red-400 hover:bg-gray-50 dark:hover:bg-gray-700 flex items-center"
               role="menuitem"
             >
               <svg className="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -166,7 +168,7 @@ function ChatContainer({ folderPath, onNavigateToTranscript }: ChatProps) {
             </div>
             
             {/* Input fixed at the bottom when there are messages */}
-            <div className="mt-auto pt-4 border-t border-gray-200">
+            <div className="mt-auto pt-4 border-t border-gray-200 dark:border-gray-700">
               <ChatInput
                 onSendMessage={sendMessage}
                 disabled={!folderPath}
@@ -178,7 +180,7 @@ function ChatContainer({ folderPath, onNavigateToTranscript }: ChatProps) {
           <>
             {/* Welcome message at top */}
             <div className="flex-1 flex items-center justify-center">
-              <div className="text-center text-gray-500 mb-8 max-w-md mx-auto">
+              <div className="text-center text-gray-500 dark:text-gray-400 mb-8 max-w-md mx-auto">
                 <p className="text-xl font-medium mb-2">How can I help you today?</p>
                 <p className="text-sm">Ask a question about the video content...</p>
               </div>

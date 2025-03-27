@@ -9,9 +9,9 @@ const chapterCardVariants = cva(
   {
     variants: {
       state: {
-        default: 'border-gray-100 hover:border-blue-100 bg-white hover:bg-blue-50/50',
-        completed: 'border-green-100 hover:border-green-200 bg-green-50/50',
-        inProgress: 'border-blue-100 hover:border-blue-200 bg-blue-50/50'
+        default: 'border-gray-100 hover:border-blue-100 bg-white hover:bg-blue-50/50 dark:border-gray-700 dark:hover:border-blue-700 dark:bg-gray-800 dark:hover:bg-blue-900/30',
+        completed: 'border-green-100 hover:border-green-200 bg-green-50/50 dark:border-green-800 dark:hover:border-green-700 dark:bg-green-900/30',
+        inProgress: 'border-blue-100 hover:border-blue-200 bg-blue-50/50 dark:border-blue-800 dark:hover:border-blue-700 dark:bg-blue-900/30'
       }
     },
     defaultVariants: {
@@ -64,10 +64,10 @@ export function ChapterList({ chapters, progress, onChapterSelect, onReset }: Ch
   };
 
   return (
-    <div className="min-h-screen bg-gray-50/50">
+    <div className="min-h-screen bg-gray-50/50 dark:bg-gray-900/30">
       <div className="max-w-4xl mx-auto px-6 py-12">
-        <h1 className="text-4xl font-bold mb-3 text-gray-900">Quiz Chapters</h1>
-        <p className="text-lg text-gray-600 mb-8">Select a chapter to begin your journey</p>
+        <h1 className="text-4xl font-bold mb-3 text-gray-900 dark:text-gray-100">Quiz Chapters</h1>
+        <p className="text-lg text-gray-600 dark:text-gray-400 mb-8">Select a chapter to begin your journey</p>
         
         <div className="space-y-6">
           {chapters.map((chapter) => {
@@ -90,21 +90,21 @@ export function ChapterList({ chapters, progress, onChapterSelect, onReset }: Ch
               >
                 <div className="flex flex-col h-full">
                   <div className="flex items-center justify-between mb-1">
-                    <h2 className="text-2xl font-bold text-gray-900">{chapter.title}</h2>
+                    <h2 className="text-2xl font-bold text-gray-900 dark:text-gray-100">{chapter.title}</h2>
                     {state === 'completed' && (
-                      <span className="px-3 py-1 text-sm font-medium text-green-700 bg-green-100 rounded-full">
+                      <span className="px-3 py-1 text-sm font-medium text-green-700 bg-green-100 dark:text-green-400 dark:bg-green-900/50 rounded-full">
                         Completed
                       </span>
                     )}
                   </div>
                   
-                  <p className="text-base text-gray-600 mb-6 line-clamp-2">
+                  <p className="text-base text-gray-600 dark:text-gray-400 mb-6 line-clamp-2">
                     {chapter.summary}
                   </p>
                   
                   <div className="mt-auto">
                     <div className="flex items-center gap-3 mb-2">
-                      <div className="flex-1 bg-gray-200 rounded-full h-2">
+                      <div className="flex-1 bg-gray-200 dark:bg-gray-700 rounded-full h-2">
                         <div 
                           className={cn(
                             "h-2 rounded-full transition-all duration-300",
@@ -113,12 +113,12 @@ export function ChapterList({ chapters, progress, onChapterSelect, onReset }: Ch
                           style={{ width: `${(stats.completedQuestions / chapter.questionCount) * 100}%` }}
                         />
                       </div>
-                      <span className="text-sm font-medium text-gray-700 whitespace-nowrap">
+                      <span className="text-sm font-medium text-gray-700 dark:text-gray-300 whitespace-nowrap">
                         {stats.completedQuestions} / {chapter.questionCount}
                       </span>
                     </div>
                     
-                    <p className="text-sm text-gray-500">
+                    <p className="text-sm text-gray-500 dark:text-gray-500">
                       {state === 'completed' 
                         ? 'All questions completed'
                         : state === 'inProgress'
@@ -134,7 +134,7 @@ export function ChapterList({ chapters, progress, onChapterSelect, onReset }: Ch
 
         <button 
           onClick={onReset}
-          className="mt-8 text-center w-full text-gray-500 text-sm hover:text-gray-700 transition-colors"
+          className="mt-8 text-center w-full text-gray-500 text-sm hover:text-gray-700 dark:text-gray-500 dark:hover:text-gray-300 transition-colors"
         >
           Reset All Progress
         </button>

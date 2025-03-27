@@ -67,6 +67,9 @@ export default function TranscriptSummary() {
     return (
       <div className="flex justify-center p-12">
         <CircularProgress />
+        <div className="ml-2 text-gray-500 dark:text-gray-400">
+          Loading summary...
+        </div>
       </div>
     );
   }
@@ -76,6 +79,9 @@ export default function TranscriptSummary() {
     return (
       <div className="flex justify-center p-12">
         <CircularProgress />
+        <div className="ml-2 text-gray-500 dark:text-gray-400">
+          Loading summary...
+        </div>
       </div>
     );
   }
@@ -83,7 +89,7 @@ export default function TranscriptSummary() {
   // If we have an error and no data
   if (error && !summary && dataLoaded.current) {
     return (
-      <div className="text-center p-12 text-red-600 font-medium">
+      <div className="text-center p-12 text-red-600 dark:text-red-400 font-medium">
         Failed to load summary: {error}
       </div>
     );
@@ -92,7 +98,7 @@ export default function TranscriptSummary() {
   // If no data was loaded despite finishing loading
   if (!summary && !isLoading && dataLoaded.current) {
     return (
-      <div className="text-center p-12 text-red-600 font-medium">
+      <div className="text-center p-12 text-red-600 dark:text-red-400 font-medium">
         No summary data available
       </div>
     );
@@ -105,11 +111,11 @@ export default function TranscriptSummary() {
     <div className="max-w-4xl mx-auto px-8 py-12">
       {/* Summary Section */}
       <section className="mb-16">
-        <h2 className="text-2xl font-medium text-gray-900 mb-6">
+        <h2 className="text-2xl font-medium text-gray-900 dark:text-gray-100 mb-6">
           Summary
         </h2>
-        <div className="bg-gray-50 rounded-lg p-8 shadow-sm">
-          <p className="text-gray-800 text-base leading-relaxed">
+        <div className="bg-gray-50 dark:bg-gray-800 rounded-lg p-8 shadow-sm">
+          <p className="text-gray-800 dark:text-gray-200 text-base leading-relaxed">
             {summary.summary}
           </p>
         </div>
@@ -117,13 +123,13 @@ export default function TranscriptSummary() {
 
       {/* Key Points Section */}
       <section className="mb-16">
-        <h2 className="text-2xl font-medium text-gray-900 mb-6">
+        <h2 className="text-2xl font-medium text-gray-900 dark:text-gray-100 mb-6">
           Key Points
         </h2>
-        <div className="bg-gray-50 rounded-lg p-8 shadow-sm">
+        <div className="bg-gray-50 dark:bg-gray-800 rounded-lg p-8 shadow-sm">
           <ul className="list-disc pl-6 space-y-4">
             {summary.key_points.map((point, index) => (
-              <li key={index} className="text-gray-800">
+              <li key={index} className="text-gray-800 dark:text-gray-200">
                 <p className="text-base leading-relaxed">
                   {point}
                 </p>
@@ -135,21 +141,21 @@ export default function TranscriptSummary() {
 
       {/* Themes Section */}
       <section className="mb-8">
-        <h2 className="text-2xl font-medium text-gray-900 mb-6">
+        <h2 className="text-2xl font-medium text-gray-900 dark:text-gray-100 mb-6">
           Themes
         </h2>
-        <div className="bg-gray-50 rounded-lg p-8 shadow-sm">
+        <div className="bg-gray-50 dark:bg-gray-800 rounded-lg p-8 shadow-sm">
           <div className="space-y-8">
             {sortedThemes.map((theme, index) => (
               <div key={index} className="theme-item">
-                <h3 className="text-xl font-medium text-gray-900 mb-3">
+                <h3 className="text-xl font-medium text-gray-900 dark:text-gray-100 mb-3">
                   {theme.name}
                 </h3>
-                <p className="text-gray-700 text-sm leading-relaxed">
+                <p className="text-gray-700 dark:text-gray-300 text-sm leading-relaxed">
                   {theme.description}
                 </p>
                 {index < sortedThemes.length - 1 && (
-                  <div className="border-b border-gray-200 mt-8"></div>
+                  <div className="border-b border-gray-200 dark:border-gray-700 mt-8"></div>
                 )}
               </div>
             ))}

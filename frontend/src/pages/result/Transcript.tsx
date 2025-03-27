@@ -124,9 +124,9 @@ export default function Transcript() {
       if (element) {
         element.scrollIntoView({ behavior: 'smooth', block: 'center' });
         // Add a brief highlight effect
-        element.classList.add('bg-yellow-100');
+        element.classList.add('bg-yellow-100', 'dark:bg-yellow-900');
         setTimeout(() => {
-          element.classList.remove('bg-yellow-100');
+          element.classList.remove('bg-yellow-100', 'dark:bg-yellow-900');
         }, 2000);
       }
     }
@@ -137,6 +137,9 @@ export default function Transcript() {
     return (
       <div className="flex justify-center p-8">
         <CircularProgress />
+        <div className="ml-2 text-gray-500 dark:text-gray-400">
+          Loading transcript...
+        </div>
       </div>
     );
   }
@@ -146,6 +149,9 @@ export default function Transcript() {
     return (
       <div className="flex justify-center p-8">
         <CircularProgress />
+        <div className="ml-2 text-gray-500 dark:text-gray-400">
+          Loading transcript...
+        </div>
       </div>
     );
   }
@@ -153,7 +159,7 @@ export default function Transcript() {
   // If we have an error and no data
   if (hasError && !finalTranscript) {
     return (
-      <div className="text-center p-8 text-red-600 font-medium">
+      <div className="text-center p-8 text-red-600 dark:text-red-400 font-medium">
         Failed to load transcript: {error || errorAlt || errorFallback}
       </div>
     );
@@ -162,7 +168,7 @@ export default function Transcript() {
   // If no data was loaded despite finishing loading
   if (!finalTranscript && !isLoadingAny && dataLoaded.current) {
     return (
-      <div className="text-center p-8 text-red-600 font-medium">
+      <div className="text-center p-8 text-red-600 dark:text-red-400 font-medium">
         No transcript data available
       </div>
     );
@@ -173,17 +179,17 @@ export default function Transcript() {
       <div className="grid grid-cols-[120px_1fr] gap-x-6 gap-y-3">
         {parsedTranscript.map((line, index) => (
           <React.Fragment key={index}>
-            <div className="text-gray-400 font-mono text-xs relative group" id={line.id}>
+            <div className="text-gray-400 dark:text-gray-500 font-mono text-xs relative group" id={line.id}>
               <a 
                 href={`#${line.id}`} 
-                className="opacity-0 group-hover:opacity-100 absolute -left-5 text-gray-400 hover:text-blue-500 transition-opacity"
+                className="opacity-0 group-hover:opacity-100 absolute -left-5 text-gray-400 dark:text-gray-500 hover:text-blue-500 dark:hover:text-blue-400 transition-opacity"
                 aria-label="Link to this timestamp"
               >
                 #
               </a>
               {line.timestamp}
             </div>
-            <div className="text-gray-800">
+            <div className="text-gray-800 dark:text-gray-200">
               {line.text}
             </div>
           </React.Fragment>

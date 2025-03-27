@@ -181,7 +181,7 @@ export default function QuizChapterList() {
     return (
       <div className="flex justify-center p-8">
         <CircularProgress />
-        <div className="ml-2 text-gray-500">
+        <div className="ml-2 text-gray-500 dark:text-gray-400">
           {!isComplete ? "Processing... Quiz will be available when complete." : "Loading quiz content..."}
         </div>
       </div>
@@ -192,7 +192,7 @@ export default function QuizChapterList() {
   if (hasError || (!chaptersData?.length && !qaPairsData?.length)) {
     return (
       <div className="max-w-4xl mx-auto px-8 py-8">
-        <Typography color="error" className="text-center p-8">
+        <Typography color="error" className="text-center p-8 dark:text-red-400">
           Quiz content is not available
         </Typography>
       </div>

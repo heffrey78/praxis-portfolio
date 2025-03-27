@@ -10,10 +10,11 @@ import {
   useEffect, 
   useRef 
 } from "react";
-import { Tabs, Tab, Box } from "@mui/material";
+import { Tabs, Tab, Box, ThemeProvider, createTheme } from "@mui/material";
 import { usePipelineStatus } from "../hooks/usePipelineStatus";
 import { StatusSummary } from "../components/result/StatusSummary";
 import { logArtifactStatus, logArtifactSummary } from "../utils/debug";
+import { useTheme } from "../context/ThemeContext";
 
 // Define tab paths for navigation and tab indexes
 const TAB_PATHS = ['overview', 'summary', 'chapters', 'transcript', 'downloads', 'chat', 'quiz'];
@@ -47,6 +48,28 @@ export default function Result() {
   const navigate = useNavigate();
   const location = useLocation();
   const taskId = id || "";
+  const { theme } = useTheme();
+  const isDarkMode = theme === 'dark';
+
+  // Create a custom MUI theme based on the current theme mode
+  const muiTheme = useMemo(() => 
+    createTheme({
+      palette: {
+        mode: isDarkMode ? 'dark' : 'light',
+        primary: {
+          main: '#3b82f6', // blue-500
+        },
+        background: {
+          default: isDarkMode ? '#111827' : '#f9fafb',
+          paper: isDarkMode ? '#1f2937' : '#ffffff',
+        },
+        text: {
+          primary: isDarkMode ? '#f9fafb' : '#111827',
+          secondary: isDarkMode ? '#d1d5db' : '#4b5563',
+        },
+      },
+    }),
+  [isDarkMode]);
 
   // Determine current tab index from the URL path
   const getCurrentTabIndex = () => {
@@ -198,85 +221,110 @@ export default function Result() {
     return (
       <AppLayout>
         <div className="py-6">
-          <p className="text-red-600 mb-4">Failed to load content: {error}</p>
-          <button
-            onClick={handleBack}
-            className="text-blue-600 hover:text-blue-800"
-          >
-            Go Back
-          </button>
+          <ResultHeader title={metadata?.title || "Error"} onBack={handleBack} />
+          <p className="text-red-600 dark:text-red-400 mt-4">Error: {error.toString()}</p>
         </div>
       </AppLayout>
     );
   }
 
-  // Function to get the URL for any artifact - memoize to keep it stable
-  const getArtifactUrl = useMemo(
-    () => (artifactPath: string) => {
-      if (!artifactPath) return "";
+  // Memoize getArtifactUrl to prevent re-creating it on each render
+  const getArtifactUrl = useMemo(() => {
+    return (artifactPath: string) => {
+      const baseUrl = `${import.meta.env.VITE_API_URL}/api/v1/pipelines/artifacts/${taskId}`;
+      return `${baseUrl}/${artifactPath}`;
+    };
+  }, [taskId]);
 
-      // If path already starts with /api, assume it's a full path
-      if (artifactPath.startsWith("/api")) {
-        return `${import.meta.env.VITE_API_URL}${artifactPath}`;
-      }
-
-      // Otherwise construct a path using taskId and the relative path
-      return `${
-        import.meta.env.VITE_API_URL
-      }/api/v1/pipelines/artifacts/${taskId}/${artifactPath}`;
-    },
-    [taskId]
-  );
-
-  // Memoize the context value to prevent unnecessary re-renders
   const contextValue = useMemo(
     () => ({
       taskId,
       getArtifactUrl,
-      metadata: {
-        title: metadata?.title || taskId,
-      },
+      metadata: { title: metadata?.title || "Loading..." },
       pipelineStatus,
     }),
-    [taskId, getArtifactUrl, metadata?.title, pipelineStatus]
+    [taskId, getArtifactUrl, metadata, pipelineStatus]
   );
 
   return (
-    <AppLayout>
-      <div className="py-6">
-        <ResultHeader
-          title={metadata?.title || taskId || ""}
-          onBack={handleBack}
-        />
+    <ThemeProvider theme={muiTheme}>
+      <ResultContext.Provider value={contextValue}>
+        <AppLayout>
+          <div className="py-6">
+            <ResultHeader
+              title={metadata?.title || "Loading..."}
+              onBack={handleBack}
+            />
 
-        {/* Add the status summary component */}
-        <StatusSummary status={pipelineStatus} />
+            {/* Pipeline status summary */}
+            {!pipelineStatus.isComplete && (
+              <div className="mt-4 mb-6">
+                <StatusSummary status={pipelineStatus} />
+              </div>
+            )}
 
-        <ResultContext.Provider value={contextValue}>
-          <Box sx={{ borderBottom: 1, borderColor: "divider", mt: 4 }}>
-            <Tabs
-              value={tabValue}
-              onChange={handleTabChange}
-              aria-label="content tabs"
-              variant="scrollable"
-              scrollButtons="auto"
-              allowScrollButtonsMobile
-            >
-              <Tab label="Overview" />
-              <Tab label="Summary" />
-              <Tab label="Chapters" />
-              <Tab label="Transcript" />
-              <Tab label="Downloads" />
-              <Tab label="Chat" />
-              <Tab label="Quiz" />
-            </Tabs>
-          </Box>
+            {/* Tab navigation */}
+            <Box sx={{ borderBottom: 1, borderColor: 'divider', marginTop: 3, marginBottom: 3 }} className="dark:border-gray-700">
+              <Tabs 
+                value={tabValue} 
+                onChange={handleTabChange} 
+                aria-label="Result tabs"
+                className="dark:text-gray-200"
+                textColor="primary"
+                indicatorColor="primary"
+              >
+                <Tab 
+                  className="dark:text-gray-200" 
+                  label="OVERVIEW" 
+                  id="result-tab-0" 
+                  aria-controls="result-tabpanel-0" 
+                />
+                <Tab 
+                  className="dark:text-gray-200" 
+                  label="SUMMARY" 
+                  id="result-tab-1" 
+                  aria-controls="result-tabpanel-1" 
+                />
+                <Tab 
+                  className="dark:text-gray-200" 
+                  label="CHAPTERS" 
+                  id="result-tab-2" 
+                  aria-controls="result-tabpanel-2" 
+                />
+                <Tab 
+                  className="dark:text-gray-200" 
+                  label="TRANSCRIPT" 
+                  id="result-tab-3" 
+                  aria-controls="result-tabpanel-3" 
+                />
+                <Tab 
+                  className="dark:text-gray-200" 
+                  label="DOWNLOADS" 
+                  id="result-tab-4" 
+                  aria-controls="result-tabpanel-4" 
+                />
+                <Tab 
+                  className="dark:text-gray-200" 
+                  label="CHAT" 
+                  id="result-tab-5" 
+                  aria-controls="result-tabpanel-5" 
+                />
+                <Tab 
+                  className="dark:text-gray-200" 
+                  label="QUIZ" 
+                  id="result-tab-6" 
+                  aria-controls="result-tabpanel-6" 
+                />
+              </Tabs>
+            </Box>
 
-          <Box p={3}>
-            <Outlet context={contextValue} />
-          </Box>
-        </ResultContext.Provider>
-      </div>
-    </AppLayout>
+            {/* Tab content (rendered via outlet) */}
+            <div role="tabpanel" id={`result-tabpanel-${tabValue}`} aria-labelledby={`result-tab-${tabValue}`}>
+              <Outlet context={contextValue} />
+            </div>
+          </div>
+        </AppLayout>
+      </ResultContext.Provider>
+    </ThemeProvider>
   );
 }

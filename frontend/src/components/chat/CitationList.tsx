@@ -37,7 +37,7 @@ export function CitationList({ citations, onCitationClick }: CitationListProps) 
   })
 
   return (
-    <div className="mt-2 border-t border-gray-200 pt-2">
+    <div className="mt-2 border-t border-gray-200 dark:border-gray-700 pt-2">
       {sortedCitations.map((citation, idx) => {
         // Check if the text starts with a timestamp
         const inlineTimestamp = extractTimestamp(citation.text)
@@ -49,18 +49,18 @@ export function CitationList({ citations, onCitationClick }: CitationListProps) 
         return (
           <div
             key={idx}
-            className="flex items-center gap-2 text-xs text-gray-600 last:mb-0 mb-1"
+            className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-400 last:mb-0 mb-1"
           >
             <button
               onClick={(e: React.MouseEvent) => {
                 e.preventDefault()
                 onCitationClick(timestamp)
               }}
-              className="text-blue-600 hover:text-blue-800 hover:underline cursor-pointer w-[75px] text-left"
+              className="text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 hover:underline cursor-pointer w-[75px] text-left"
             >
               {timestamp}
             </button>
-            <span className="text-gray-400">-</span>
+            <span className="text-gray-400 dark:text-gray-500">-</span>
             <span className="truncate">{text}</span>
           </div>
         )
