@@ -101,6 +101,7 @@ const StatusChip = ({ status }: { status: string }) => {
       size="small" 
       icon={icon}
       variant="outlined"
+      className="dark:border-opacity-70"
     />
   );
 };
@@ -265,7 +266,7 @@ export default function History() {
 
   // Helper to format the URL for display
   const formatSourceUrl = (url: string) => {
-    if (!url) return 'Unknown source';
+    if (!url) return ''; // Return empty string instead of 'Unknown source'
     
     try {
       const urlObj = new URL(url);
@@ -280,19 +281,21 @@ export default function History() {
   };
 
   return (
-    <Box sx={{ maxWidth: 'lg', mx: 'auto', p: 3 }}>
-      <Typography variant="h4" sx={{ mb: 3 }}>Previously Processed Content</Typography>
+    <div className="max-w-4xl mx-auto px-8 py-8 space-y-8 dark:text-gray-100">
+      <h1 className="text-4xl font-bold mb-3 text-gray-900 dark:text-gray-100">
+        Previously Processed Content
+      </h1>
       
       {loading ? (
-        <Box sx={{ display: 'flex', justifyContent: 'center', p: 3 }}>
-          <CircularProgress />
-        </Box>
+        <div className="flex justify-center p-8">
+          <CircularProgress sx={{ color: theme => theme.palette.mode === 'dark' ? '#60a5fa' : 'primary.main' }} />
+        </div>
       ) : error ? (
-        <Typography color="error" sx={{ p: 2 }}>
+        <div className="p-4 bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800 rounded-lg text-red-700 dark:text-red-400">
           Error loading pipeline data: {error.message}
-        </Typography>
+        </div>
       ) : (
-        <List sx={{ bgcolor: 'background.paper', borderRadius: 1 }}>
+        <div className="space-y-4">
           {sortedPipelines.map((pipeline, index) => {
             // Extract URL from params
             const sourceUrl = pipeline.params?.url || '';
@@ -300,149 +303,89 @@ export default function History() {
             const metadata = pipelineMetadata[pipeline.taskId];
             
             return (
-              <ListItem 
+              <div 
                 key={pipeline.taskId}
-                disablePadding
-                sx={{
-                  borderBottom: '1px solid',
-                  borderColor: 'divider'
-                }}
+                className="bg-white dark:bg-gray-800 rounded-lg shadow hover:shadow-md dark:shadow-gray-900/30 transition-shadow flex relative"
               >
-                <ListItemButton
+                <div 
+                  className="flex-grow p-6 cursor-pointer"
                   onClick={() => handlePipelineSelect(pipeline.taskId)}
-                  sx={{
-                    '&:hover': {
-                      bgcolor: 'action.hover'
-                    },
-                    position: 'relative',
-                    py: 2
-                  }}
                 >
+                  <div className="flex items-center justify-between mb-2">
+                    <h2 className="text-xl font-semibold text-gray-900 dark:text-gray-100">
+                      {metadata?.title || formatPipelineName(pipeline.pipelineId)}
+                    </h2>
+                    {/* <StatusChip status={pipeline.status} /> */}
+                  </div>
+                  
+                  <div className="space-y-2">
+                    {sourceUrl && (
+                      <div className="flex items-center text-gray-700 dark:text-gray-300">
+                        {sourceUrl.includes('youtube') && (
+                          <span 
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              const videoId = extractVideoId(sourceUrl);
+                              const youtubeUrl = getYoutubeUrl(videoId);
+                              if (youtubeUrl) {
+                                window.open(youtubeUrl, '_blank');
+                              }
+                            }}
+                            className="inline-flex items-center mr-2 text-red-600 dark:text-red-400 cursor-pointer"
+                          >
+                            <YouTubeIcon fontSize="small" className="mr-1" />
+                          </span>
+                        )}
+                        <Tooltip title={sourceUrl}>
+                          <span className="text-gray-700 dark:text-gray-300 font-medium">
+                            {formatSourceUrl(sourceUrl)}
+                          </span>
+                        </Tooltip>
+                      </div>
+                    )}
+                    
+                    <div className="flex items-center space-x-2 text-sm text-gray-500 dark:text-gray-400">
+                      <span>ID: {pipeline.taskId.substring(0, 8)}...</span>
+                      <span>•</span>
+                      <span>{pipeline.steps?.length || 0} steps</span>
+                      <span>•</span>
+                      <span>
+                        {pipeline.createdAt ? 
+                          (() => {
+                            // Ensure proper date formatting with "ago" suffix
+                            const date = new Date(pipeline.createdAt);
+                            // Make sure the date is in the past if it appears to be in the future
+                            const now = new Date();
+                            const displayDate = date > now ? now : date;
+                            return formatDistanceToNow(displayDate, { addSuffix: true });
+                          })() 
+                          : 'Unknown date'}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                
+                <div className="absolute top-4 right-4">
                   <IconButton
                     onClick={(e) => handleDeleteClick(e, pipeline.taskId, pipeline.pipelineId)}
-                    sx={{
-                      position: 'absolute',
-                      right: 8,
-                      color: (theme) => theme.palette.error.main,
-                      opacity: 0.7,
-                      '&:hover': {
-                        opacity: 1
-                      }
-                    }}
+                    className="text-red-500 dark:text-red-400 opacity-70 hover:opacity-100"
+                    size="small"
                   >
-                    <DeleteIcon />
+                    <DeleteIcon fontSize="small" />
                   </IconButton>
-                  <ListItemText 
-                    primary={
-                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                        <Typography variant="subtitle1" sx={{ fontWeight: 500 }}>
-                          {metadata?.title || formatPipelineName(pipeline.pipelineId)}
-                        </Typography>
-                        <StatusChip status={pipeline.status} />
-                      </Box>
-                    }
-                    secondary={
-                      <Stack 
-                        direction="column" 
-                        spacing={0.5}
-                        component="span"
-                      >
-                        <Tooltip title={sourceUrl}>
-                          <Typography 
-                            component="span" 
-                            variant="body2" 
-                            color="text.primary"
-                            sx={{ 
-                              fontWeight: 'medium',
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: 0.5
-                            }}
-                          >
-                            {sourceUrl.includes('youtube') && (
-                              <IconButton
-                                size="small"
-                                color="error"
-                                onClick={(e) => {
-                                  e.stopPropagation(); // Prevent the ListItemButton click
-                                  const videoId = extractVideoId(sourceUrl);
-                                  const youtubeUrl = getYoutubeUrl(videoId);
-                                  if (youtubeUrl) {
-                                    window.open(youtubeUrl, '_blank');
-                                  }
-                                }}
-                                sx={{ p: 0.5 }}
-                              >
-                                <YouTubeIcon fontSize="small" />
-                              </IconButton>
-                            )}
-                            {formatSourceUrl(sourceUrl)}
-                          </Typography>
-                        </Tooltip>
-                        <Stack 
-                          direction="row" 
-                          spacing={1} 
-                          alignItems="center"
-                          component="span"
-                        >
-                          <Typography 
-                            component="span" 
-                            variant="body2" 
-                            color="text.secondary"
-                          >
-                            ID: {pipeline.taskId.substring(0, 8)}...
-                          </Typography>
-                          <Typography 
-                            component="span" 
-                            variant="body2" 
-                            color="text.secondary"
-                          >
-                            •
-                          </Typography>
-                          <Typography 
-                            component="span" 
-                            variant="body2" 
-                            color="text.secondary"
-                          >
-                            {pipeline.steps?.length || 0} steps
-                          </Typography>
-                          <Typography 
-                            component="span" 
-                            variant="body2" 
-                            color="text.secondary"
-                          >
-                            •
-                          </Typography>
-                          <Typography 
-                            component="span" 
-                            variant="body2" 
-                            color="text.secondary"
-                          >
-                            {pipeline.createdAt ? 
-                              (() => {
-                                // Ensure proper date formatting with "ago" suffix
-                                const date = new Date(pipeline.createdAt);
-                                // Make sure the date is in the past if it appears to be in the future
-                                const now = new Date();
-                                const displayDate = date > now ? now : date;
-                                return formatDistanceToNow(displayDate, { addSuffix: true });
-                              })() 
-                              : 'Unknown date'}
-                          </Typography>
-                        </Stack>
-                      </Stack>
-                    }
-                  />
-                </ListItemButton>
-              </ListItem>
+                </div>
+              </div>
             );
           })}
+          
           {sortedPipelines.length === 0 && (
-            <Typography color="text.secondary" sx={{ p: 2 }}>
-              No previously processed content found
-            </Typography>
+            <div className="bg-white dark:bg-gray-800 rounded-lg shadow p-8 text-center">
+              <p className="text-gray-500 dark:text-gray-400">
+                No previously processed content found
+              </p>
+            </div>
           )}
-        </List>
+        </div>
       )}
 
       <ConfirmationDialog
@@ -452,6 +395,6 @@ export default function History() {
         title="Delete Processed Content"
         message={`Are you sure you want to delete "${formatPipelineName(confirmDialog.pipelineId)}" (${confirmDialog.taskId.substring(0, 8)}...)? This action cannot be undone.`}
       />
-    </Box>
+    </div>
   );
 } 
