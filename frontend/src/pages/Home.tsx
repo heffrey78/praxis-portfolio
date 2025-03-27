@@ -124,7 +124,7 @@ export default function Home() {
 
   return (
     <main className="container max-w-3xl mx-auto py-8">
-      <div className="bg-white rounded-lg shadow-md p-8">
+      <div className="bg-white dark:bg-gray-800 rounded-lg shadow-md dark:shadow-gray-900/30 p-8">
         
         <form onSubmit={handleSubmit} className="space-y-6">
           <TextField
@@ -141,7 +141,28 @@ export default function Home() {
                 <InputAdornment position="end">
                   <URLTypeIndicator type={urlType} />
                 </InputAdornment>
-              )
+              ),
+              className: "dark:text-gray-200",
+            }}
+            InputLabelProps={{
+              className: "dark:text-gray-300"
+            }}
+            className="dark:bg-gray-800"
+            sx={{
+              '& .MuiOutlinedInput-root': {
+                '& fieldset': {
+                  borderColor: 'rgba(156, 163, 175, 0.5)',
+                },
+                '&:hover fieldset': {
+                  borderColor: 'rgba(156, 163, 175, 0.8)',
+                },
+                '&.Mui-focused fieldset': {
+                  borderColor: '#3b82f6',
+                },
+              },
+              '& .MuiFormHelperText-root': {
+                color: theme => theme.palette.mode === 'dark' ? 'rgba(239, 68, 68, 0.8)' : undefined
+              }
             }}
           />
 
@@ -168,6 +189,7 @@ export default function Home() {
               color="primary"
               fullWidth
               disabled={loading || !url}
+              className="bg-blue-600 dark:bg-blue-700 hover:bg-blue-700 dark:hover:bg-blue-800"
             >
               {loading ? 'Processing...' : 'Submit URL'}
             </Button>
