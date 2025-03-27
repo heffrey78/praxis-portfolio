@@ -12,7 +12,7 @@ export function OverviewSection({ title, content }: OverviewSectionProps) {
       <SectionHeading 
         icon={
           <svg 
-            className="w-6 h-6 text-primary" 
+            className="w-6 h-6 text-primary dark:text-blue-400" 
             viewBox="0 0 24 24" 
             fill="none" 
             stroke="currentColor" 
@@ -27,7 +27,7 @@ export function OverviewSection({ title, content }: OverviewSectionProps) {
         }
         title={title}
       />
-      <p className="whitespace-pre-wrap leading-loose text-gray-900 text-[1.05rem] tracking-wide">
+      <p className="whitespace-pre-wrap leading-loose text-gray-900 dark:text-gray-200 text-[1.05rem] tracking-wide">
         {content}
       </p>
     </section>

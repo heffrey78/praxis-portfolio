@@ -18,7 +18,7 @@ export default function Chat() {
     return (
       <div className="flex justify-center p-8">
         <CircularProgress />
-        <div className="ml-2 text-gray-500">
+        <div className="ml-2 text-gray-500 dark:text-gray-400">
           Processing... Chat will be available when complete.
         </div>
       </div>
@@ -27,7 +27,7 @@ export default function Chat() {
 
   if (!taskId) {
     return (
-      <div className="p-4 bg-blue-50 text-blue-700 rounded-md">
+      <div className="p-4 bg-blue-50 dark:bg-blue-900 text-blue-700 dark:text-blue-300 rounded-md">
         Chat is not available
       </div>
     );

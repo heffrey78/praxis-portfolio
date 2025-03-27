@@ -74,7 +74,7 @@ export function QuizQuestion({
       <div className="flex items-center justify-between mb-8">
         <motion.button
           onClick={handleBack}
-          className="inline-flex items-center text-gray-600 hover:text-gray-900 transition-colors text-sm group"
+          className="inline-flex items-center text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200 transition-colors text-sm group"
           whileHover={{ scale: 1.05 }}
           whileTap={{ scale: 0.95 }}
         >
@@ -82,14 +82,14 @@ export function QuizQuestion({
           Back to chapters
         </motion.button>
 
-        <div className="text-sm text-gray-600">
+        <div className="text-sm text-gray-600 dark:text-gray-400">
           Question {currentQuestion} of {totalQuestions}
         </div>
       </div>
 
       {/* Question Content */}
       <div className="mb-8">
-        <h1 className="text-2xl font-semibold mb-6">{question.question}</h1>
+        <h1 className="text-2xl font-semibold mb-6 text-gray-900 dark:text-gray-100">{question.question}</h1>
 
         {question.type === 'MULTIPLE_CHOICE' ? (
           <MultipleChoiceQuestion
@@ -120,7 +120,7 @@ export function QuizQuestion({
         {onPrevious && (
           <button
             onClick={onPrevious}
-            className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50"
+            className="px-4 py-2 text-sm font-medium text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-md hover:bg-gray-50 dark:hover:bg-gray-700"
           >
             Previous
           </button>
@@ -128,7 +128,7 @@ export function QuizQuestion({
         {isAnswered && isCorrect && (
           <button
             onClick={onNext || onBack}
-            className="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-md hover:bg-blue-700 ml-auto"
+            className="px-4 py-2 text-sm font-medium text-white bg-blue-600 dark:bg-blue-700 rounded-md hover:bg-blue-700 dark:hover:bg-blue-600 ml-auto"
           >
             {isLastQuestion ? 'Finished - Back to chapters' : 'Next'}
           </button>
@@ -137,7 +137,7 @@ export function QuizQuestion({
 
       {/* Progress */}
       {chapterProgress && (
-        <div className="mt-8 text-sm text-gray-600">
+        <div className="mt-8 text-sm text-gray-600 dark:text-gray-400">
           <div>Completed: {chapterProgress.completedQuestions} of {chapterProgress.totalQuestions}</div>
           {chapterProgress.completedQuestions > 0 && (
             <div>Correct: {chapterProgress.correctAnswers} ({Math.round((chapterProgress.correctAnswers / chapterProgress.completedQuestions) * 100)}%)</div>

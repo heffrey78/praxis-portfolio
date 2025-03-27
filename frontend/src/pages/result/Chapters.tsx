@@ -148,6 +148,9 @@ export default function Chapters() {
     return (
       <div className="flex justify-center p-8">
         <CircularProgress />
+        <div className="ml-2 text-gray-500 dark:text-gray-400">
+          Loading chapters...
+        </div>
       </div>
     );
   }
@@ -157,6 +160,9 @@ export default function Chapters() {
     return (
       <div className="flex justify-center p-8">
         <CircularProgress />
+        <div className="ml-2 text-gray-500 dark:text-gray-400">
+          Loading chapters...
+        </div>
       </div>
     );
   }
@@ -164,7 +170,7 @@ export default function Chapters() {
   // If we have errors from both sources and no data
   if (hasError && chapters.length === 0) {
     return (
-      <div className="text-center p-8 text-red-600 font-medium">
+      <div className="text-center p-8 text-red-600 dark:text-red-400 font-medium">
         Failed to load chapters: {jsonError || textError}
       </div>
     );
@@ -173,7 +179,7 @@ export default function Chapters() {
   // If no data was loaded despite finishing loading
   if (chapters.length === 0 && !isLoading && dataLoaded.current) {
     return (
-      <div className="text-center p-8 text-blue-600 font-medium">
+      <div className="text-center p-8 text-blue-600 dark:text-blue-400 font-medium">
         No chapters found
       </div>
     );

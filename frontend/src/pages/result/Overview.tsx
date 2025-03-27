@@ -3,84 +3,119 @@ import { useArtifact } from '../../hooks/useArtifact';
 import { CircularProgress, Typography } from '@mui/material';
 import { OverviewContainer } from '../../components/overview/OverviewContainer';
 import type { Overview as OverviewType } from '../../types/overview';
-import { useMemo, useRef, useEffect, useState, useCallback } from 'react';
+import { useMemo, useRef, useEffect, useState } from 'react';
 import type { ResultOutletContext } from '../Result';
 
 export default function Overview() {
+  // Use state to handle loading and initialization
+  const [initialized, setInitialized] = useState(false);
+  
   // Use the outlet context instead of the Result context directly
-  const { taskId, getArtifactUrl, pipelineStatus } = useOutletContext<ResultOutletContext>();
+  const context = useOutletContext<ResultOutletContext>();
+  
+  // Initialize taskId and other context values, with fallbacks
+  const taskId = context?.taskId || '';
+  const getArtifactUrl = context?.getArtifactUrl || ((path: string) => path);
+  const pipelineStatus = context?.pipelineStatus || { isComplete: false };
   
   // Determine if the pipeline is complete
   const isComplete = pipelineStatus?.isComplete || false;
+
+  // Use a ref to track if we've already loaded data
+  const dataLoaded = useRef(false);
   
-  // Use state for "should load data" to force re-renders
-  const [shouldLoadData, setShouldLoadData] = useState(false);
+  // Use a ref to track if we've shown the completion state for debugging
+  const isCompleteLogged = useRef(false);
   
-  // Use a ref to avoid double-fetching
-  const hasInitiatedLoading = useRef(false);
-  
-  // Keep track of retry attempts to avoid infinite loops
-  const retryAttempts = useRef(0);
-  const MAX_RETRIES = 3;
+  // Use state to force re-fetch when needed
+  const [jsonUrlState, setJsonUrlState] = useState('');
+  const [textUrlState, setTextUrlState] = useState('');
   
   // Memoize URLs to prevent re-renders
   const urls = useMemo(() => ({
-    jsonUrl: getArtifactUrl(`json/overview.json`),
-    textUrl: getArtifactUrl(`text/overview.txt`)
+    jsonUrl: taskId ? getArtifactUrl(`json/overview.json`) : '',
+    textUrl: taskId ? getArtifactUrl(`text/overview.txt`) : ''
   }), [getArtifactUrl, taskId]);
   
-  // Try to load overview from JSON file first
+  // Initialize on first render if context is available
+  useEffect(() => {
+    if (taskId && !initialized) {
+      console.log('🔄 [Overview] Initializing with taskId:', taskId);
+      setInitialized(true);
+      
+      // Set initial URLs
+      if (urls.jsonUrl) {
+        setJsonUrlState(urls.jsonUrl);
+      }
+    }
+  }, [taskId, initialized, urls.jsonUrl]);
+  
+  // Log when isComplete changes
+  useEffect(() => {
+    if (isComplete && !isCompleteLogged.current) {
+      console.log('🧩 [Overview] isComplete changed to true', { taskId, dataLoaded: dataLoaded.current });
+      isCompleteLogged.current = true;
+      
+      // When pipeline completes, update URLs to trigger fetches
+      if (urls.jsonUrl) {
+        setJsonUrlState(urls.jsonUrl);
+      }
+    }
+  }, [isComplete, taskId, urls.jsonUrl]);
+  
+  // Try to load overview from JSON file first, but only when isComplete is true
   const { 
     data: jsonData, 
     isLoading: jsonLoading, 
     error: jsonError,
     setData: setJsonData 
-  } = useArtifact<OverviewType>(shouldLoadData ? urls.jsonUrl : '');
+  } = useArtifact<OverviewType>(
+    // Use state-based URL to force re-fetches
+    initialized && taskId && isComplete ? jsonUrlState : ''
+  );
   
-  // Reset function as a stable callback to avoid recreating it on each render
-  const resetAndRetryLoading = useCallback(() => {
-    if (retryAttempts.current >= MAX_RETRIES) {
-      console.warn(`⚠️ [Overview] Max retry attempts (${MAX_RETRIES}) reached, giving up`);
-      return;
-    }
-    
-    console.log(`⚠️ [Overview] Data loading timeout - forcing reload (attempt ${retryAttempts.current + 1}/${MAX_RETRIES})`);
-    retryAttempts.current += 1;
-    
-    // Reset state completely
-    hasInitiatedLoading.current = false;
-    setJsonData(null);
-    setShouldLoadData(false);
-    
-    // Try again after a short delay to ensure state updates have propagated
-    setTimeout(() => {
-      console.log('🔄 [Overview] Retrying data load');
-      hasInitiatedLoading.current = true;
-      setShouldLoadData(true);
-    }, 100);
-  }, [setJsonData]);
-  
-  // SIMPLIFIED LOADING LOGIC:
-  // Single effect to handle loading initiation based on isComplete
+  // Effect to update the JSON URL state when component mounts or URLs change
   useEffect(() => {
-    console.log(`🔍 [Overview] Loading effect running - isComplete: ${isComplete}, hasInitiatedLoading: ${hasInitiatedLoading.current}, taskId: ${taskId}`);
-    
-    if (isComplete && !hasInitiatedLoading.current) {
-      console.log('🚀 [Overview] Pipeline complete, initiating data load', { taskId });
-      hasInitiatedLoading.current = true;
-      retryAttempts.current = 0; // Reset retry counter on fresh load
-      setShouldLoadData(true);
+    if (initialized && taskId && isComplete && urls.jsonUrl) {
+      console.log('🔄 [Overview] Updating JSON URL state to trigger fetch');
+      setJsonUrlState(urls.jsonUrl + '?t=' + new Date().getTime());
     }
-  }, [isComplete, taskId]);
+  }, [initialized, taskId, isComplete, urls.jsonUrl]);
   
-  // As a fallback, try to load from text file (only when JSON fails and we should load data)
+  // Mark as loaded after first successful load
+  useEffect(() => {
+    if (jsonData && !dataLoaded.current) {
+      console.log('📊 [Overview] JSON data loaded, marking as loaded');
+      dataLoaded.current = true;
+    }
+  }, [jsonData]);
+  
+  // Effect to initiate loading when component mounts and isComplete is true
+  useEffect(() => {
+    if (initialized && taskId && !dataLoaded.current && isComplete) {
+      console.log('🚀 [Overview] Initiating data load', { taskId, urls });
+      setJsonData(null); // Reset any previous data
+      dataLoaded.current = true;
+      
+      // This will trigger a re-render and start the load
+      setJsonUrlState(urls.jsonUrl + '?t=' + new Date().getTime());
+    }
+  }, [initialized, isComplete, taskId, urls, setJsonData]);
+  
+  // Effect to try text fallback when JSON fails
+  useEffect(() => {
+    if (initialized && taskId && jsonError && isComplete && urls.textUrl && !textUrlState) {
+      console.log('⚠️ [Overview] JSON load failed, trying text fallback');
+      setTextUrlState(urls.textUrl + '?t=' + new Date().getTime());
+    }
+  }, [initialized, taskId, jsonError, isComplete, urls.textUrl, textUrlState]);
+  
+  // As a fallback, try to load from text file (only when isComplete is true and JSON failed)
   const { 
     data: textData, 
     isLoading: textLoading, 
-    error: textError 
-  } = useArtifact<string>(
-    (shouldLoadData && jsonError && !jsonData) ? urls.textUrl : '',
-  );
+    error: textError
+  } = useArtifact<string>(textUrlState);
   
   // Format text data into overview format if needed
   const textOverview = useMemo(() => {
@@ -96,64 +131,51 @@ export default function Overview() {
   
   // Use either JSON or text data, preferring JSON
   const overview = jsonData || textOverview;
-  const isLoading = (jsonLoading || textLoading) && shouldLoadData;
-  const hasError = jsonError && textError && shouldLoadData;
+  const isLoading = (jsonLoading || textLoading) && dataLoaded.current;
+  const hasError = jsonError && textError && dataLoaded.current;
   
-  // Add debug logging for state changes
+  // Additional debug for loading state
   useEffect(() => {
     console.log('⚙️ [Overview] State update:', { 
-      isComplete,
-      shouldLoadData,
-      hasInitiatedLoading: hasInitiatedLoading.current,
-      retryAttempts: retryAttempts.current,
+      initialized,
+      taskId,
+      isComplete, 
+      dataLoaded: dataLoaded.current, 
       hasOverview: !!overview, 
       isLoading, 
       jsonLoading, 
       textLoading,
       jsonError,
       textError,
-      taskId
+      jsonUrlState: jsonUrlState ? 'set' : 'empty',
+      textUrlState: textUrlState ? 'set' : 'empty'
     });
-  }, [isComplete, shouldLoadData, overview, isLoading, jsonLoading, textLoading, jsonError, textError, taskId]);
+  }, [initialized, taskId, isComplete, overview, isLoading, jsonLoading, textLoading, 
+      jsonError, textError, jsonUrlState, textUrlState]);
   
-  // Safeguard effect - if data isn't loading after we expect it to,
-  // force a reset and retry
-  useEffect(() => {
-    // Only if we're supposed to be loading data, but we're not loading and have no data
-    if (shouldLoadData && !overview && !isLoading) {
-      const timer = setTimeout(() => {
-        resetAndRetryLoading();
-      }, 1500); // Reduced from 2000ms to be more responsive
-      
-      return () => clearTimeout(timer);
-    }
-  }, [shouldLoadData, overview, isLoading, resetAndRetryLoading]);
-  
-  // If component is unmounted and remounted with hasInitiatedLoading still true
-  // but no data loading happening, reset the state
-  useEffect(() => {
-    return () => {
-      // This will run when component unmounts
-      console.log('🧹 [Overview] Component unmounting, cleaning up state');
-    };
-  }, []);
-  
-  // Effect to detect when we first get a valid overview
-  useEffect(() => {
-    if (overview) {
-      console.log('✅ [Overview] Successfully loaded overview data');
-    }
-  }, [overview]);
-  
-  // Show loading state when:
-  // 1. Pipeline is not complete, OR
-  // 2. We're loading data, OR 
-  // 3. We should be loading but don't have data yet
-  if (!isComplete || isLoading || (shouldLoadData && !overview)) {
+  // Show a loading state if we're not initialized or don't have a taskId yet
+  if (!initialized || !taskId) {
     return (
       <div className="flex justify-center p-8">
         <CircularProgress />
-        <div className="ml-2 text-gray-500">
+        <div className="ml-2 text-gray-500 dark:text-gray-400">
+          Initializing...
+        </div>
+      </div>
+    );
+  }
+  
+  // If both are still loading, show loading state
+  // If we haven't loaded any data yet, show a loading state
+  // Show loading state when:
+  // 1. Pipeline is not complete, OR
+  // 2. We're waiting for data to load, OR 
+  // 3. We don't have any overview data yet
+  if (!isComplete || isLoading || (!overview && dataLoaded.current)) {
+    return (
+      <div className="flex justify-center p-8">
+        <CircularProgress />
+        <div className="ml-2 text-gray-500 dark:text-gray-400">
           {!isComplete ? "Waiting for pipeline to complete..." : 
            isLoading ? "Loading overview data..." : 
            "Preparing overview..."}
@@ -173,7 +195,7 @@ export default function Overview() {
   }
   
   // If no data was loaded despite finishing loading
-  if (!overview && !isLoading && shouldLoadData) {
+  if (!overview && !isLoading && dataLoaded.current) {
     console.warn('⚠️ [Overview] No overview data available after loading');
     return (
       <Typography color="error" className="text-center p-8">

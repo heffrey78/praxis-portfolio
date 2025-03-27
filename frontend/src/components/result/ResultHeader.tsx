@@ -5,10 +5,10 @@ export function ResultHeader({ title, onBack }: ResultHeaderProps) {
     <div>
       <button
         onClick={onBack}
-        className="flex items-center text-sm font-medium text-gray-600 hover:text-gray-900"
+        className="flex items-center text-sm font-medium text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200"
       >
         <svg 
-          className="h-5 w-5 text-gray-500" 
+          className="h-5 w-5 text-gray-500 dark:text-gray-400" 
           fill="none" 
           stroke="currentColor" 
           viewBox="0 0 24 24"
@@ -18,7 +18,7 @@ export function ResultHeader({ title, onBack }: ResultHeaderProps) {
         <span className="ml-2">Back</span>
       </button>
 
-      <h2 className="mt-4 text-2xl font-bold text-gray-900 sm:text-3xl">
+      <h2 className="mt-4 text-2xl font-bold text-gray-900 dark:text-gray-100 sm:text-3xl">
         {title}
       </h2>
     </div>

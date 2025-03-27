@@ -12,7 +12,7 @@ export function OverviewContainer({ overview }: OverviewContainerProps) {
   }
 
   return (
-    <div className="space-y-8 p-4">
+    <div className="space-y-8 p-4 dark:text-gray-100">
       {/* Overview Section */}
       <OverviewSection title="Overview" content={overview.overview} />
 

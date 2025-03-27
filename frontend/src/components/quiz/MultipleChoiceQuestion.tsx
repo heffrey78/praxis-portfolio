@@ -176,7 +176,7 @@ export function MultipleChoiceQuestion({
 
   if (!shuffledOptions || shuffledOptions.length === 0) {
     return (
-      <div className="p-4 text-gray-500">
+      <div className="p-4 text-gray-500 dark:text-gray-400">
         No options available for this question.
       </div>
     );
@@ -207,14 +207,14 @@ export function MultipleChoiceQuestion({
           );
 
           const stateClasses = showCorrect
-            ? "bg-green-50 border-green-500 text-green-700"
+            ? "bg-green-50 border-green-500 text-green-700 dark:bg-green-900/30 dark:border-green-600 dark:text-green-400"
             : wasIncorrect
-              ? "bg-red-50 border-red-500 text-red-700 opacity-50 cursor-not-allowed"
+              ? "bg-red-50 border-red-500 text-red-700 dark:bg-red-900/30 dark:border-red-600 dark:text-red-400 opacity-50 cursor-not-allowed"
               : isSelected
-                ? "border-blue-500 bg-blue-50 text-blue-700"
+                ? "border-blue-500 bg-blue-50 text-blue-700 dark:border-blue-600 dark:bg-blue-900/30 dark:text-blue-400"
                 : !foundCorrectAnswer 
-                  ? "border-gray-200 hover:border-blue-200 hover:bg-blue-50 hover:text-blue-600"
-                  : "border-gray-200 bg-gray-50";
+                  ? "border-gray-200 hover:border-blue-200 hover:bg-blue-50 hover:text-blue-600 dark:border-gray-700 dark:hover:border-blue-700 dark:hover:bg-blue-900/30 dark:hover:text-blue-400 dark:text-gray-200"
+                  : "border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300";
 
           return (
             <motion.button
@@ -230,7 +230,7 @@ export function MultipleChoiceQuestion({
             >
               <div className="flex items-center justify-between">
                 <div className="flex items-center">
-                  <span className="flex-shrink-0 w-8 h-8 flex items-center justify-center rounded-lg bg-gray-100 text-gray-600 mr-4 font-semibold">
+                  <span className="flex-shrink-0 w-8 h-8 flex items-center justify-center rounded-lg bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 mr-4 font-semibold">
                     {String.fromCharCode(65 + index)}
                   </span>
                   <span className="flex-grow">

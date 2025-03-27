@@ -21,7 +21,7 @@ export function ChatMessages({ messages, loading, onCitationClick }: ChatMessage
       ))}
       {loading && (
         <div className="flex justify-center py-2">
-          <div className="animate-spin h-6 w-6 border-2 border-blue-500 rounded-full border-t-transparent"></div>
+          <div className="animate-spin h-6 w-6 border-2 border-blue-500 dark:border-blue-400 rounded-full border-t-transparent"></div>
         </div>
       )}
     </div>
