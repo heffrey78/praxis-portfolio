@@ -133,7 +133,7 @@ export function FreeResponseQuestion({
             </button>
           )}
 
-          {isLastQuestion && (
+          {isLastQuestion && submitted && (
             <button
               onClick={onNext || onBack}
               className="px-6 py-2 rounded-lg font-medium bg-blue-500 dark:bg-blue-600 text-white hover:bg-blue-600 dark:hover:bg-blue-700"
