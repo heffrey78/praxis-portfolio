@@ -16,4 +16,4 @@ class InteractivePromptOutput(BaseModel):
 class InteractivePromptConfig(BaseModel):
     """Configuration model for the interactive prompt plugin."""
     prompt: str = Field(default="Please enter a {current_question}: ", description="Prompt template")
-    validate: bool = Field(default=False, description="Whether to validate user input") 
+    validate_input: bool = Field(default=False, description="Whether to validate user input") 
