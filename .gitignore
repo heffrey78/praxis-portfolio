@@ -176,4 +176,8 @@ backend/artifacts/
 backend/custom_artifacts/
 
 archive
+
+# Generated files
 backend/code.txt
+backend/codebase_structure.json
+backend/codebase_structure.puml
