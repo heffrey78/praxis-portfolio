@@ -77,16 +77,16 @@ export function FreeResponseQuestion({
       <div className="flex items-center mb-4">
         <button
           onClick={onBack}
-          className="text-gray-600 hover:text-gray-800 flex items-center"
+          className="text-gray-600 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200 flex items-center"
         >
           <span className="mr-1">←</span> Back to chapters
         </button>
-        <div className="ml-auto text-gray-600">
+        <div className="ml-auto text-gray-600 dark:text-gray-400">
           Question {currentQuestion} of {totalQuestions}
         </div>
       </div>
 
-      <h2 className="text-2xl font-semibold mb-8">{question.question}</h2>
+      <h2 className="text-2xl font-semibold mb-8 text-gray-900 dark:text-gray-100">{question.question}</h2>
 
       <div className="space-y-6">
         <textarea
@@ -96,16 +96,16 @@ export function FreeResponseQuestion({
           disabled={submitted}
           className={`w-full h-48 p-6 border-2 rounded-xl resize-none transition-colors duration-200 text-lg ${
             submitted
-              ? 'border-green-500 bg-green-50 text-green-700'
-              : 'border-gray-200 hover:border-blue-200 focus:border-blue-500 focus:ring-1 focus:ring-blue-500'
+              ? 'border-green-500 bg-green-50 dark:bg-green-900/30 text-green-700 dark:text-green-400'
+              : 'border-gray-200 dark:border-gray-700 hover:border-blue-200 dark:hover:border-blue-700 focus:border-blue-500 dark:focus:border-blue-600 focus:ring-1 focus:ring-blue-500 dark:focus:ring-blue-600 dark:bg-gray-800 dark:text-gray-200 dark:placeholder-gray-500'
           }`}
           placeholder="Type your answer here..."
           ref={textFieldRef}
         />
         
         {feedback && (
-          <div className="p-4 bg-green-50 border-2 border-green-500 rounded-xl">
-            <p className="text-green-700">{feedback}</p>
+          <div className="p-4 bg-green-50 dark:bg-green-900/30 border-2 border-green-500 dark:border-green-700 rounded-xl">
+            <p className="text-green-700 dark:text-green-400">{feedback}</p>
           </div>
         )}
         
@@ -113,7 +113,7 @@ export function FreeResponseQuestion({
           {onPrevious && (
             <button
               onClick={onPrevious}
-              className="px-6 py-2 rounded-lg font-medium text-gray-600 hover:text-gray-800"
+              className="px-6 py-2 rounded-lg font-medium text-gray-600 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200"
             >
               Previous
             </button>
@@ -125,8 +125,8 @@ export function FreeResponseQuestion({
               disabled={!response.trim()}
               className={`px-8 py-3 rounded-lg font-medium transition-all duration-200 ${
                 !response.trim()
-                  ? 'bg-gray-100 text-gray-400 cursor-not-allowed'
-                  : 'bg-blue-500 text-white hover:bg-blue-600 active:bg-blue-700 transform hover:scale-[1.02] active:scale-[0.98]'
+                  ? 'bg-gray-100 dark:bg-gray-800 text-gray-400 dark:text-gray-600 cursor-not-allowed'
+                  : 'bg-blue-500 dark:bg-blue-600 text-white hover:bg-blue-600 dark:hover:bg-blue-700 active:bg-blue-700 dark:active:bg-blue-800 transform hover:scale-[1.02] active:scale-[0.98]'
               }`}
             >
               Submit
@@ -136,7 +136,7 @@ export function FreeResponseQuestion({
           {isLastQuestion && (
             <button
               onClick={onNext || onBack}
-              className="px-6 py-2 rounded-lg font-medium bg-blue-500 text-white hover:bg-blue-600"
+              className="px-6 py-2 rounded-lg font-medium bg-blue-500 dark:bg-blue-600 text-white hover:bg-blue-600 dark:hover:bg-blue-700"
             >
               Finish
             </button>
@@ -144,7 +144,7 @@ export function FreeResponseQuestion({
         </div>
 
         {chapterProgress && (
-          <div className="mt-8 text-sm text-gray-600">
+          <div className="mt-8 text-sm text-gray-600 dark:text-gray-400">
             <div className="flex justify-between">
               <span>Completed: {chapterProgress.completedQuestions} of {chapterProgress.totalQuestions}</span>
               <span>Correct: {chapterProgress.correctAnswers} ({Math.round(chapterProgress.correctAnswers / chapterProgress.totalQuestions * 100)}%)</span>
