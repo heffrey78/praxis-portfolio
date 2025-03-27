@@ -48,10 +48,6 @@ export function QuizQuestion({
     handleAnswer(event);
   };
 
-  const handleFreeResponseAnswer = (answer: string, isCorrect: boolean, isFirstAttempt: boolean) => {
-    handleAnswer({ answer, isCorrect, isFirstAttempt });
-  };
-
   const handleAnswer = (event: AnswerEvent) => {
     const { answer, isCorrect: eventIsCorrect, isFirstAttempt } = event;
     
@@ -107,7 +103,7 @@ export function QuizQuestion({
           <FreeResponseQuestion
             question={question}
             isAnswered={isAnswered}
-            onAnswer={handleFreeResponseAnswer}
+            onAnswer={handleAnswer}
             isLastQuestion={isLastQuestion}
             currentQuestion={currentQuestion}
             totalQuestions={totalQuestions}

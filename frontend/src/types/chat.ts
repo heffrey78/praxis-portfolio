@@ -3,10 +3,16 @@ export interface Citation {
   text: string
 }
 
+export type MessageStatus = 'pending' | 'streaming' | 'complete' | 'error';
+export type MessageRole = 'user' | 'assistant' | 'system';
+
 export interface Message {
-  role: 'user' | 'assistant'
+  id: string
+  role: MessageRole
   content: string
   citations?: Citation[]
+  status?: MessageStatus
+  timestamp?: number
 }
 
 export interface ChatProps {

@@ -7,6 +7,7 @@ from src.services.chat_service import generate_chat_completion
 from src.auth import get_api_key
 from typing import AsyncGenerator
 import json
+from src.config import settings
 
 router = APIRouter()
 logger = get_logger()
@@ -36,6 +37,7 @@ async def create_chat_completion(
 
     Security:
         Requires a valid API key to be provided in the Authorization header.
+        Any API key is accepted in development or test environment.
 
     Example:
         Request body:
