@@ -1,0 +1,8 @@
+{
+  "jest.env": {
+    "NODE_ENV": "test"
+  },
+  "playwright.env": {
+    "NODE_ENV": "test"
+  }
+} 
