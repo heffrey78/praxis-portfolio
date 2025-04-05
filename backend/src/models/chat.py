@@ -26,6 +26,9 @@ class ChatCompletionRequest(BaseModel):
     top_p: Optional[float] = Field(default=1.0, ge=0, le=1, json_schema_extra={"example": 1.0})
     n: Optional[int] = Field(default=1, ge=1, json_schema_extra={"example": 1})
     stream: Optional[bool] = Field(default=False, json_schema_extra={"example": False})  # New field for streaming
+    task_id: Optional[str] = Field(
+        None, description="Task ID for retrieving vector database knowledge", json_schema_extra={"example": "38193f74-4dad-46b2-85db-f30b454b3754"}
+    )
 
 
 class Usage(BaseModel):

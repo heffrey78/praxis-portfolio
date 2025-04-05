@@ -5,16 +5,16 @@
 groups = ["default", "dev"]
 strategy = ["inherit_metadata"]
 lock_version = "4.5.0"
-content_hash = "sha256:b932765b30007b773c18cfc378d50603c6cecfc9bb819f58e7dc73bdb420cf07"
+content_hash = "sha256:45dd92783c2e7786b648dffeb3396ddaed0799d22ce5d2887a5f7f3516105797"
 
 [[metadata.targets]]
 requires_python = "~=3.11"
 
 [[package]]
 name = "agno"
-version = "1.1.16"
+version = "1.2.10"
 requires_python = "<4,>=3.7"
-summary = "Agno: a lightweight framework for building multi-modal Agents"
+summary = "Agno: a lightweight framework for building Multimodal Agents"
 groups = ["default"]
 dependencies = [
     "docstring-parser",
@@ -31,8 +31,8 @@ dependencies = [
     "typing-extensions",
 ]
 files = [
-    {file = "agno-1.1.16-py3-none-any.whl", hash = "sha256:5b43cc43ec6fda7b0f15c601769c9a3ad951e7b6f936a910934294428f186854"},
-    {file = "agno-1.1.16.tar.gz", hash = "sha256:6d00e54cabf844025dca78d86a9478c28b5e3f6aec48f3b9061654579de7e26c"},
+    {file = "agno-1.2.10-py3-none-any.whl", hash = "sha256:bf944906fcc2a618b5d45a462392779fbb9ba9d340fafa7e8d1868bc2723c5b2"},
+    {file = "agno-1.2.10.tar.gz", hash = "sha256:171eeeb3f9fed83473cd12f8144a19a40b976cd0ac08434e82306303e76fdc3d"},
 ]
 
 [[package]]

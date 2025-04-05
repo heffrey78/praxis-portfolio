@@ -1,7 +1,11 @@
 import time
 import uuid
+import os
+import json
+import traceback
+from pathlib import Path
 from src.logger import get_logger
-from typing import List, Optional, AsyncGenerator, Union, Iterator
+from typing import List, Optional, AsyncGenerator, Union, Iterator, Any
 from src.models.chat import (
     Model,
     ChatCompletionRequest,
@@ -14,13 +18,22 @@ from src.models.chat import (
     ChatCompletionChoice,
 )
 from src.services.assistant_service import AssistantService
+from src.services.vector_store_manager import VectorStoreManager
 from src.utils.input_validation import validate_input
+from src.core.artifact_manager import ArtifactManager
+from src.config import settings
 from agno.run.response import RunResponse
 
 logger = get_logger()
 
-# Use a singleton instance to maintain the same agent across requests
+# Get the artifacts directory path from the environment or use a default
+ARTIFACTS_DIR = os.getenv("PRAXIS_ARTIFACTS_DIR", os.path.join(os.path.dirname(os.path.abspath(__file__)), "../..", "artifacts"))
+logger.info(f"Using artifacts directory: {ARTIFACTS_DIR}")
+
+# Use singleton instances to maintain state across requests
 assistant_service = AssistantService()
+artifact_manager = ArtifactManager(base_dir=ARTIFACTS_DIR)
+vector_store_manager = VectorStoreManager(artifact_manager)
 
 
 async def get_models() -> List[Model]:
@@ -96,15 +109,122 @@ def extract_session_id(messages: List[Message]) -> Optional[str]:
 async def generate_chat_completion(
     request: ChatCompletionRequest,
 ) -> Union[ChatCompletionResponse, AsyncGenerator[ChatCompletionChunk, None]]:
-    messages = request.messages
+    messages = request.messages.copy()  # Make a copy to avoid modifying the original
     logger.debug(f"Received {len(messages)} messages in the conversation history")
     
     # Try to extract a session ID from the messages
     session_id = extract_session_id(messages)
     
-    # Log the session being used
+    # Get the task_id from the request
+    task_id = request.task_id
+    
+    # Log the session/task being used
+    if task_id:
+        logger.info(f"Using task_id for knowledge retrieval: {task_id}")
+        
+        # Add context about the artifacts if we have a task_id
+        try:
+            # Get artifact directory
+            artifacts_dir = ARTIFACTS_DIR
+            task_dir = Path(artifacts_dir) / task_id
+            json_dir = task_dir / "json"
+            logger.info(f"Looking for context in task directory: {task_dir}")
+            logger.info(f"JSON directory: {json_dir}, exists: {json_dir.exists()}")
+            
+            # Look for transcript.json, overview.json, etc.
+            transcript_path = task_dir / "transcript.txt"
+            overview_path = json_dir / "overview.json"
+            chapters_path = json_dir / "chapters.json"
+            
+            context_added = False
+            context_text = ""
+            
+            # List available files for debugging
+            if task_dir.exists():
+                logger.info(f"Files in task directory: {[f.name for f in task_dir.iterdir() if f.is_file()]}")
+            if json_dir.exists():
+                logger.info(f"Files in json directory: {[f.name for f in json_dir.iterdir() if f.is_file()]}")
+            
+            # Add transcript context
+            if transcript_path.exists():
+                try:
+                    with open(transcript_path, 'r') as f:
+                        transcript_text = f.read()
+                    
+                    # Add transcript text to context
+                    context_text += f"Transcript: {transcript_text[:1500]}...\n\n"
+                    context_added = True
+                    logger.info(f"Added transcript context ({len(transcript_text)} chars)")
+                except Exception as e:
+                    logger.warning(f"Failed to add transcript context: {e}")
+            
+            # Add overview context
+            if overview_path.exists():
+                try:
+                    with open(overview_path, 'r') as f:
+                        overview_data = json.load(f)
+                    
+                    logger.info(f"Found overview data: {type(overview_data)}")
+                    
+                    if isinstance(overview_data, dict) and "content" in overview_data:
+                        # Add overview text to context
+                        context_text += f"Overview: {overview_data['content']}\n\n"
+                        context_added = True
+                        logger.info(f"Added overview context ({len(overview_data['content'])} chars)")
+                except Exception as e:
+                    logger.warning(f"Failed to add overview context: {e}")
+            
+            # Add chapters context
+            if chapters_path.exists():
+                try:
+                    with open(chapters_path, 'r') as f:
+                        chapters_data = json.load(f)
+                    
+                    if isinstance(chapters_data, list) and chapters_data:
+                        chapter_text = "Chapters:\n"
+                        for i, chapter in enumerate(chapters_data):
+                            if isinstance(chapter, dict) and "title" in chapter:
+                                chapter_text += f"{i+1}. {chapter['title']}\n"
+                        
+                        context_text += f"{chapter_text}\n\n"
+                        context_added = True
+                        logger.info(f"Added chapters context ({len(chapter_text)} chars)")
+                except Exception as e:
+                    logger.warning(f"Failed to add chapters context: {e}")
+            
+            # If we found context, add it as a system message
+            if context_added:
+                context_msg = Message(
+                    role="system",
+                    content=f"Context for this conversation:\n\n{context_text}\n\nPlease use this information to answer the user's questions about the video content."
+                )
+                
+                # Add at the beginning if there's no system message, otherwise after the first one
+                if not messages or messages[0].role != "system":
+                    messages.insert(0, context_msg)
+                else:
+                    messages.insert(1, context_msg)
+                
+                logger.info(f"Added context to messages: {len(context_text)} chars")
+                    
+        except Exception as e:
+            logger.warning(f"Failed to add context from artifacts: {e}")
+            logger.warning(f"Traceback: {traceback.format_exc()}")
+            
     if session_id:
         logger.debug(f"Using session ID: {session_id}")
+
+    # Load vector store if task_id is provided
+    vector_store = None
+    if task_id:
+        try:
+            vector_store = await vector_store_manager.get_vector_store(task_id)
+            if vector_store:
+                logger.info(f"Successfully loaded vector store for task {task_id}")
+            else:
+                logger.warning(f"No vector store found for task {task_id}")
+        except Exception as e:
+            logger.error(f"Error loading vector store for task {task_id}: {e}")
 
     # Apply input guardrails
     is_valid, reason = validate_input(messages[-1].content)
@@ -123,11 +243,12 @@ async def generate_chat_completion(
                     request.model, content=content, role="assistant"
                 )
             else:
-                # Get streaming response from assistant
+                # Get streaming response from assistant with vector store if available
                 response = assistant_service.run_conversation(
                     messages, 
                     stream=True,
-                    session_id=session_id
+                    session_id=session_id,
+                    vector_store=vector_store
                 )
                 if isinstance(response, Iterator):
                     for chunk in response:
@@ -148,11 +269,12 @@ async def generate_chat_completion(
                 else "I'm sorry, we've detected language that's not appropriate for this service. Please rephrase or ask something else appropriate for this service."
             )
         else:
-            # Get non-streaming response from assistant
+            # Get non-streaming response from assistant with vector store if available
             response = assistant_service.run_conversation(
                 messages, 
                 stream=False,
-                session_id=session_id
+                session_id=session_id,
+                vector_store=vector_store
             )
             content = ""
             if isinstance(response, RunResponse):
