@@ -23,8 +23,6 @@ steps:
     plugin: audio_transcribe
     depends_on: [extract_audio]
     critical: true
-    config:
-      audio_path: ${context.audio_path}
 
   - name: "overview"
     plugin: "content_overview"
@@ -39,4 +37,9 @@ steps:
   - name: "qa"
     plugin: "content_qa"
     depends_on: ["transcribe"] 
+    fail_on_error: false
+
+  - name: "vector_store"
+    plugin: "vector_store"
+    depends_on: ["transcribe"]
     fail_on_error: false

@@ -61,7 +61,9 @@ dependencies = [
     "sqlalchemy>=2.0.36,<3.0.0",
     "agno>=1.1.4,<2.0.0",
     "pydantic-ai>=0.0.24,<1.0.0",
-    "reportlab>=4.3.1"
+    "reportlab>=4.3.1",
+    "pymilvus>=2.5.6",
+    "chonkie>=0.5.1"
 ]
 
 [project.optional-dependencies]
