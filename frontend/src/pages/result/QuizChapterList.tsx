@@ -85,6 +85,22 @@ export default function QuizChapterList() {
 
   const chapters = useMemo(() => {
     if (!qaPairsData.length || !chaptersData) {
+      console.log('[QuizChapterList] Empty data detected:', {
+        qaPairsDataLength: qaPairsData.length,
+        chaptersDataLength: chaptersData?.length || 0
+      });
+      
+      // If we have chapter data but no QA pairs, create a default set of chapters
+      // This allows the UI to show something even when no quiz questions are available
+      if (chaptersData && chaptersData.length > 0) {
+        console.log('[QuizChapterList] Creating default chapters from chapter data');
+        return chaptersData.map((chapter) => ({
+          title: chapter.title,
+          summary: chapter.summary || '',
+          questions: []
+        }));
+      }
+      
       return [];
     }
 
@@ -201,16 +217,27 @@ export default function QuizChapterList() {
 
   return (
     <div className="max-w-4xl mx-auto px-8 py-8">
-      <ChapterList
-        chapters={chapters.map((c: Chapter) => ({ 
-          title: c.title,
-          summary: c.summary,
-          questionCount: c.questions.length 
-        }))}
-        progress={progress.chapters}
-        onChapterSelect={handleChapterSelect}
-        onReset={handleReset}
-      />
+      {chapters.length > 0 ? (
+        <ChapterList
+          chapters={chapters.map((c: Chapter) => ({ 
+            title: c.title,
+            summary: c.summary,
+            questionCount: c.questions?.length || 0
+          }))}
+          progress={progress.chapters}
+          onChapterSelect={handleChapterSelect}
+          onReset={handleReset}
+        />
+      ) : (
+        <div className="text-center py-12">
+          <Typography variant="h5" className="mb-4 dark:text-gray-200">
+            No quiz content available
+          </Typography>
+          <Typography variant="body1" className="text-gray-600 dark:text-gray-400">
+            We couldn't find any quiz questions for this content. Try another video or check back later.
+          </Typography>
+        </div>
+      )}
     </div>
   );
 } 

@@ -1,12 +1,13 @@
 import os
 import yaml
 from pathlib import Path
-from typing import Dict, Any, Optional, Type
+from typing import Dict, Any, Optional, Type, List
 from src.core.container_base import ContainerBase
 from src.core.artifact_manager import ArtifactManager
 from src.core.task_manager import TaskManager
 from src.core.step_registry import StepRegistry
-from src.core.pipeline_definition import PipelineDefinition, ParamDefinition, StepConfig
+from src.core.pipeline_definition import PipelineDefinition, ParamDefinition
+from src.core.step_config import StepConfig, LoopConfig
 from src.core.orchestrator import PipelineOrchestrator
 from src.core.providers import ServiceRegistry
 
@@ -78,16 +79,9 @@ class DependencyContainer(ContainerBase):
                     )
                     for param in data.get("params", [])
                 ]
-                    
-                steps = [
-                    StepConfig(
-                        name=step["name"],
-                        plugin=step["plugin"],
-                        depends_on=step.get("depends_on", []),
-                        fail_on_error=step.get("fail_on_error", True)
-                    )
-                    for step in data["steps"]
-                ]
+                
+                # Load steps with proper loop_config handling
+                steps = self._parse_step_configs(data["steps"])
                 
                 pipeline = PipelineDefinition(
                     id=data["id"],
@@ -151,16 +145,9 @@ class DependencyContainer(ContainerBase):
                     )
                     for param in data.get("params", [])
                 ]
-                    
-                steps = [
-                    StepConfig(
-                        name=step["name"],
-                        plugin=step["plugin"],
-                        depends_on=step.get("depends_on", []),
-                        fail_on_error=step.get("fail_on_error", True)
-                    )
-                    for step in data["steps"]
-                ]
+                
+                # Load steps with proper loop_config handling
+                steps = self._parse_step_configs(data["steps"])
                 
                 pipeline = PipelineDefinition(
                     id=data["id"],
@@ -175,6 +162,56 @@ class DependencyContainer(ContainerBase):
             except Exception as e:
                 # Log but don't crash on pipeline loading errors
                 logger.error(f"Error loading pipeline from {yaml_file}: {e}")
+    
+    def _parse_step_configs(self, step_data: List[Dict[str, Any]]) -> List[StepConfig]:
+        """Parse step configurations from YAML data, handling loop_config recursively.
+        
+        Args:
+            step_data: List of step configuration dictionaries from YAML
+            
+        Returns:
+            List of StepConfig objects with properly parsed loop_config
+        """
+        steps = []
+        
+        for step in step_data:
+            # Parse loop_config if present
+            loop_config = None
+            if "loop_config" in step:
+                loop_data = step["loop_config"]
+                
+                # Parse body steps recursively
+                body_steps = []
+                if "body" in loop_data:
+                    body_steps = self._parse_step_configs(loop_data["body"])
+                
+                # Create LoopConfig object
+                loop_config = LoopConfig(
+                    body=body_steps,
+                    collection=loop_data.get("collection"),
+                    item_name=loop_data.get("item_name"),
+                    index_name=loop_data.get("index_name"),
+                    result_name=loop_data.get("result_name"),
+                    count=loop_data.get("count"),
+                    delay=loop_data.get("delay"),
+                    fail_fast=loop_data.get("fail_fast", False),
+                    max_iterations=loop_data.get("max_iterations", 100),
+                    condition=loop_data.get("condition")
+                )
+                
+            # Create StepConfig with optional loop_config
+            step_config = StepConfig(
+                name=step["name"],
+                plugin=step["plugin"],
+                depends_on=step.get("depends_on", []),
+                fail_on_error=step.get("fail_on_error", True),
+                loop_config=loop_config,
+                config=step.get("config", {})
+            )
+            
+            steps.append(step_config)
+        
+        return steps
     
     def get_artifact_manager(self) -> ArtifactManager:
         """Get the artifact manager instance."""

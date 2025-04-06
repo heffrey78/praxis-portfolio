@@ -11,7 +11,8 @@ const chapterCardVariants = cva(
       state: {
         default: 'border-gray-100 hover:border-blue-100 bg-white hover:bg-blue-50/50 dark:border-gray-700 dark:hover:border-blue-700 dark:bg-gray-800 dark:hover:bg-blue-900/30',
         completed: 'border-green-100 hover:border-green-200 bg-green-50/50 dark:border-green-800 dark:hover:border-green-700 dark:bg-green-900/30',
-        inProgress: 'border-blue-100 hover:border-blue-200 bg-blue-50/50 dark:border-blue-800 dark:hover:border-blue-700 dark:bg-blue-900/30'
+        inProgress: 'border-blue-100 hover:border-blue-200 bg-blue-50/50 dark:border-blue-800 dark:hover:border-blue-700 dark:bg-blue-900/30',
+        disabled: 'border-gray-100 bg-gray-50 dark:border-gray-700 dark:bg-gray-800 opacity-60 cursor-not-allowed'
       }
     },
     defaultVariants: {
@@ -33,6 +34,15 @@ interface ChapterListProps {
 
 export function ChapterList({ chapters, progress, onChapterSelect, onReset }: ChapterListProps) {
   const handleChapterClick = async (chapterTitle: string) => {
+    // Find the chapter by title
+    const chapter = chapters.find(c => c.title === chapterTitle);
+    
+    // If no chapter found or it has no questions, don't proceed
+    if (!chapter || chapter.questionCount === 0) {
+      console.log(`[ChapterList] Cannot select chapter "${chapterTitle}" - no questions available`);
+      return;
+    }
+    
     const chapterProg = progress[chapterTitle];
     if (chapterProg) {
       const stats = calculateChapterStats(chapterProg);
@@ -52,6 +62,13 @@ export function ChapterList({ chapters, progress, onChapterSelect, onReset }: Ch
   };
 
   const getChapterState = (chapterTitle: string) => {
+    const chapter = chapters.find(c => c.title === chapterTitle);
+    
+    // If the chapter has no questions, show it as disabled
+    if (chapter && chapter.questionCount === 0) {
+      return 'disabled';
+    }
+    
     const chapterProg = progress[chapterTitle];
     if (!chapterProg) return 'default';
     
@@ -84,8 +101,8 @@ export function ChapterList({ chapters, progress, onChapterSelect, onReset }: Ch
                 key={chapter.title}
                 onClick={() => handleChapterClick(chapter.title)}
                 className={cn(chapterCardVariants({ state }), 'w-full text-left')}
-                whileHover={{ scale: 1.01, translateY: -2 }}
-                whileTap={{ scale: 0.99 }}
+                whileHover={chapter.questionCount > 0 ? { scale: 1.01, translateY: -2 } : {}}
+                whileTap={chapter.questionCount > 0 ? { scale: 0.99 } : {}}
                 data-testid={`chapter-card-${chapter.title}`}
               >
                 <div className="flex flex-col h-full">
@@ -119,11 +136,13 @@ export function ChapterList({ chapters, progress, onChapterSelect, onReset }: Ch
                     </div>
                     
                     <p className="text-sm text-gray-500 dark:text-gray-500">
-                      {state === 'completed' 
-                        ? 'All questions completed'
-                        : state === 'inProgress'
-                        ? 'Continue where you left off'
-                        : 'Start this chapter'}
+                      {chapter.questionCount === 0 
+                        ? 'No questions available'
+                        : state === 'completed' 
+                          ? 'All questions completed'
+                          : state === 'inProgress'
+                          ? 'Continue where you left off'
+                          : 'Start this chapter'}
                     </p>
                   </div>
                 </div>
