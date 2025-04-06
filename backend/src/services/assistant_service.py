@@ -151,13 +151,8 @@ class AssistantService:
             try:
                 agent = Agent(**agent_kwargs)
                 
-                # Activate tools separately if supported
-                if hasattr(agent, 'activate_tools'):
-                    try:
-                        agent.activate_tools()
-                        logger.info("Activated tools for agent")
-                    except Exception as tool_e:
-                        logger.warning(f"Failed to activate tools: {tool_e}")
+                # Tools are already configured in agent_kwargs, no need to activate separately
+                logger.info("Created agent with configured tools")
                         
             except Exception as e:
                 logger.error(f"Error creating agent with kwargs {agent_kwargs}: {e}")
