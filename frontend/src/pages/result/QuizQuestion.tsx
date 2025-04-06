@@ -104,15 +104,6 @@ export default function QuizQuestion() {
   const chapters = useMemo(() => {
     if (!qa_pairs || !qa_pairs.length) return [];
     
-    // Helper function to shuffle array
-    const shuffleArray = <T extends any>(array: T[]): T[] => {
-      const newArray = [...array];
-      for (let i = newArray.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [newArray[i], newArray[j]] = [newArray[j], newArray[i]];
-      }
-      return newArray;
-    };
     
     // Group questions by chapter
     const chaptersMap = qa_pairs.reduce((acc: Record<string, QuizQuestionType[]>, question) => {
@@ -127,8 +118,7 @@ export default function QuizQuestion() {
     const chaptersArray = Object.entries(chaptersMap).map(([title, questions]) => ({
       title,
       summary: '',
-      // Shuffle questions within each chapter
-      questions: shuffleArray(questions)
+      questions
     }));
     
     console.log('[QuizQuestion] Chapters with shuffled questions:', 

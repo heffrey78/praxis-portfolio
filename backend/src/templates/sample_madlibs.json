@@ -1,0 +1,12 @@
+{
+    "title": "The Silly Adventure",
+    "questions": [
+        "adjective",
+        "noun",
+        "verb",
+        "adverb",
+        "animal",
+        "place"
+    ],
+    "story": "Once upon a time, there was a {adjective} {noun} who loved to {verb} {adverb}. One day, they decided to visit the {place} where they met a friendly {animal}. Together, they had many amazing adventures!"
+} 

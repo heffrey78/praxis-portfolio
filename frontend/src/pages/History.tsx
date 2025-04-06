@@ -283,7 +283,7 @@ export default function History() {
   return (
     <div className="max-w-4xl mx-auto px-8 py-8 space-y-8 dark:text-gray-100">
       <h1 className="text-4xl font-bold mb-3 text-gray-900 dark:text-gray-100">
-        Previously Processed Content
+        History
       </h1>
       
       {loading ? (
@@ -291,8 +291,8 @@ export default function History() {
           <CircularProgress sx={{ color: theme => theme.palette.mode === 'dark' ? '#60a5fa' : 'primary.main' }} />
         </div>
       ) : error ? (
-        <div className="p-4 bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800 rounded-lg text-red-700 dark:text-red-400">
-          Error loading pipeline data: {error.message}
+        <div className="p-4 bg-gray-50 dark:bg-gray-900/30 border border-gray-200 dark:border-gray-800 rounded-lg text-gray-900 dark:text-gray-100">
+          No History Found
         </div>
       ) : (
         <div className="space-y-4">

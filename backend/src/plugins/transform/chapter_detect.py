@@ -6,8 +6,15 @@ import asyncio
 from src.plugins.plugin_base import PluginBase
 from src.core.context import PipelineContext
 import time
+import sys  # For CLI debugging
 
 logger = logging.getLogger(__name__)
+# Set up more detailed logging for debugging
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
+    handlers=[logging.StreamHandler(sys.stdout)]
+)
 
 # Domain types
 @dataclass(frozen=True)
@@ -17,6 +24,40 @@ class ChapterConfig:
     chunk_size: int = 4000
     min_chapter_duration: int = 60
     temperature: float = 0.3
+
+    @staticmethod
+    def get_adaptive_config(transcript: str, base_config: Dict[str, Any] = None) -> Dict[str, Any]:
+        """Adaptively configure parameters based on content length."""
+        base_config = base_config or {}
+        content_length = len(transcript)
+        num_lines = len(transcript.split('\n'))
+        
+        logger.info(f"Adapting config for content length: {content_length} chars, {num_lines} lines")
+        
+        # For very short content (like the Rick Astley lyrics ~2000 chars)
+        if content_length < 3000:
+            chunk_size = min(1000, content_length // 3)  # Aim for at least 3 chunks
+            min_chapter_duration = 10  # Short duration for song-like content
+            logger.info(f"Short content detected, using chunk_size={chunk_size}, min_chapter_duration={min_chapter_duration}")
+        # For medium content (3000-10000 chars)
+        elif content_length < 10000:
+            chunk_size = min(2000, content_length // 4)
+            min_chapter_duration = 30
+            logger.info(f"Medium content detected, using chunk_size={chunk_size}, min_chapter_duration={min_chapter_duration}")
+        else:
+            # For longer content, use default or provided values
+            chunk_size = base_config.get('chunk_size', 4000)
+            min_chapter_duration = base_config.get('min_chapter_duration', 60)
+            logger.info(f"Long content detected, using chunk_size={chunk_size}, min_chapter_duration={min_chapter_duration}")
+        
+        # Override with any provided config values
+        config = {
+            'chunk_size': chunk_size,
+            'min_chapter_duration': min_chapter_duration,
+            'temperature': base_config.get('temperature', 0.3)
+        }
+        
+        return config
 
 @dataclass
 class Chapter:
@@ -44,11 +85,13 @@ def format_timestamp(seconds: Optional[float]) -> str:
 def parse_timestamp(timestamp: str) -> float:
     """Parse timestamp string to seconds."""
     if not timestamp or '[' not in timestamp or ']' not in timestamp:
+        logger.debug(f"Invalid timestamp format: {timestamp}")
         return 0.0
     
     # Extract time part
     time_str = timestamp.strip('[]')
     if not time_str:
+        logger.debug(f"Empty timestamp after stripping brackets: {timestamp}")
         return 0.0
     
     try:
@@ -61,13 +104,20 @@ def parse_timestamp(timestamp: str) -> float:
         parts = main_part.split(':')
         if len(parts) == 3:
             hours, minutes, seconds = map(float, parts)
-            return hours * 3600 + minutes * 60 + seconds
+            result = hours * 3600 + minutes * 60 + seconds
+            logger.debug(f"Parsed timestamp {timestamp} to {result} seconds")
+            return result
         elif len(parts) == 2:
             minutes, seconds = map(float, parts)
-            return minutes * 60 + seconds
+            result = minutes * 60 + seconds
+            logger.debug(f"Parsed timestamp {timestamp} to {result} seconds")
+            return result
         else:
-            return float(parts[0])
-    except:
+            result = float(parts[0])
+            logger.debug(f"Parsed timestamp {timestamp} to {result} seconds")
+            return result
+    except Exception as e:
+        logger.warning(f"Error parsing timestamp {timestamp}: {e}")
         return 0.0
 
 
@@ -163,6 +213,8 @@ def _merge_close_chapters(chapters: List[Dict[str, Any]], min_duration: int) -> 
     if not chapters:
         return []
         
+    logger.info(f"Before merging: {len(chapters)} chapters - {chapters}")
+    
     # Sort chapters by start time
     chapters.sort(key=lambda x: x["start_time"])
     merged = []
@@ -176,9 +228,14 @@ def _merge_close_chapters(chapters: List[Dict[str, Any]], min_duration: int) -> 
         current_start = chapter["start_time"]
         last_start = last_chapter["start_time"]
         
+        logger.info(f"Checking chapter gap: current({current_start}) - last({last_start}) = {current_start - last_start} seconds vs min {min_duration} seconds")
+        
         if current_start - last_start >= min_duration:
             merged.append(chapter)
+        else:
+            logger.info(f"Skipping chapter '{chapter['title']}' as it's too close to previous chapter")
     
+    logger.info(f"After merging: {len(merged)} chapters")
     return merged
 
 
@@ -233,10 +290,15 @@ def split_transcript(transcript: str, chunk_size: int = 8000) -> List[str]:
     # Check if content has timestamps
     has_timestamps = any(line.startswith('[') and ']' in line.split(' ')[0] for line in lines)
     
+    logger.info(f"Transcript has {len(lines)} lines, has_timestamps: {has_timestamps}")
+    logger.info(f"First few lines: {lines[:5]}")
+    
     if not has_timestamps:
         # For non-timestamped content, split into roughly equal chunks
         total_chars = sum(len(line) for line in lines)
         chars_per_chunk = total_chars // max(1, (total_chars // chunk_size))
+        
+        logger.info(f"No timestamps, splitting {total_chars} chars into chunks of ~{chars_per_chunk} chars")
         
         chunks = []
         current_chunk = []
@@ -272,19 +334,23 @@ def split_transcript(transcript: str, chunk_size: int = 8000) -> List[str]:
                 if len(parts) == 3:
                     hours, minutes, seconds = map(float, parts)
                     current_time = hours * 3600 + minutes * 60 + seconds
+                    logger.debug(f"Parsed timestamp {timestamp_str} to {current_time} seconds")
                     
                     # Start new chunk if this is the first line
                     if chunk_start_time is None:
                         chunk_start_time = current_time
-            except:
+                        logger.debug(f"Starting new chunk at {current_time} seconds")
+            except Exception as e:
+                logger.warning(f"Error parsing timestamp {timestamp_str}: {e}")
                 pass  # Skip timestamp parsing if format is invalid
         
         current_size += len(line)
         current_chunk.append(line)
         
         # Split chunk if it exceeds size limit or represents about 2-3 minutes of content
-        if current_size >= chunk_size or (chunk_start_time is not None and current_time - chunk_start_time >= 180):
+        if current_size >= chunk_size or (chunk_start_time is not None and 'current_time' in locals() and current_time - chunk_start_time >= 180):
             chunks.append('\n'.join(current_chunk))
+            logger.debug(f"Creating chunk of size {current_size} chars, time span: {chunk_start_time} to {current_time if 'current_time' in locals() else 'unknown'}")
             current_chunk = []
             current_size = 0
             chunk_start_time = current_time if 'current_time' in locals() else None
@@ -292,6 +358,7 @@ def split_transcript(transcript: str, chunk_size: int = 8000) -> List[str]:
     if current_chunk:
         chunks.append('\n'.join(current_chunk))
     
+    logger.info(f"Split transcript into {len(chunks)} chunks")
     return chunks
 
 @dataclass
@@ -353,12 +420,16 @@ class ChapterDetectPlugin(PluginBase):
     async def run(self, context: PipelineContext) -> None:
         self.validate_requirements(context)
 
+        # Get adaptive config based on content length
+        transcript = context["transcript"]
+        adaptive_config = ChapterConfig.get_adaptive_config(transcript, self.cfg.__dict__)
+        
         config = ChapterConfig(
-            transcript=context["transcript"],
+            transcript=transcript,
             output_dir=context.artifacts_dir,
-            chunk_size=self.cfg.chunk_size,
-            min_chapter_duration=self.cfg.min_chapter_duration,
-            temperature=self.cfg.temperature
+            chunk_size=adaptive_config["chunk_size"],
+            min_chapter_duration=adaptive_config["min_chapter_duration"],
+            temperature=adaptive_config["temperature"]
         )
 
         try:
@@ -492,6 +563,10 @@ class ChapterDetectPlugin(PluginBase):
 
     async def _process_timestamped_chapters(self, chapters: List[Dict[str, Any]], config: ChapterConfig) -> List[Chapter]:
         """Process chapters with timestamps, including merging and text extraction."""
+        logger.info(f"Processing {len(chapters)} timestamped chapters with min_duration {config.min_chapter_duration}")
+        for ch in chapters:
+            logger.info(f"  - Chapter: '{ch.get('title', '')}' at {ch.get('start_time', 0)} seconds")
+            
         merged = _merge_close_chapters(chapters, config.min_chapter_duration)
         processed = []
         
@@ -507,6 +582,7 @@ class ChapterDetectPlugin(PluginBase):
                 summary=chapter["summary"],
                 text=extract_chapter_text(config.transcript, chapter["start_time"], end_time)
             )
+            logger.info(f"Created chapter {i+1}: '{processed_chapter.title}' from {processed_chapter.start} to {processed_chapter.end or 'end'}")
             processed.append(processed_chapter)
         
         return processed
@@ -529,13 +605,15 @@ class ChapterDetectPlugin(PluginBase):
     async def _process_chunk(self, context: PipelineContext, chunk: str, chunk_index: int, total_chunks: int, temperature: float) -> Optional[Dict[str, Any]]:
         """Process a single chunk and return a chapter if valid."""
         try:
+            logger.info(f"Chunk {chunk_index+1} first 100 chars: {chunk[:100]}...")
+            
             # Use asyncio.shield to prevent cancellation during API call
             response = await asyncio.shield(
                 self.chat(
                     context,
                     messages=[
                         {"role": "system", "content": 'You are a precise assistant that detects logical chapters in content. Your output must be valid JSON with this exact format:\n{\n    "title": "Chapter title",\n    "start_time": start_time_in_seconds,\n    "end_time": end_time_in_seconds,\n    "summary": "Brief chapter summary"\n}\n\nThe start_time and end_time must be numbers (not strings). Title and summary must be strings.'},
-                        {"role": "user", "content": f"Analyze this content and identify a logical chapter break. Return a single chapter object in JSON format:\n\n{chunk}"}
+                        {"role": "user", "content": f"Analyze this content and identify a logical chapter break. Return a single chapter object in JSON format. If there are timestamps like [HH:MM:SS], use them to determine the chapter start time in seconds. Important: Use exact timestamps from the content, don't make them up.\n\n{chunk}"}
                     ],
                     temperature=temperature,
                     response_format={"type": "json_object"}
@@ -545,16 +623,90 @@ class ChapterDetectPlugin(PluginBase):
             if response and "content" in response:
                 chapter = json.loads(response["content"])
                 if all(key in chapter for key in ["title", "start_time", "end_time", "summary"]):
-                    logger.info(f"Detected chapter: {chapter['title']}")
+                    logger.info(f"Detected chapter: {chapter['title']} at start_time {chapter['start_time']}")
                     return chapter
                 else:
-                    logger.warning("Invalid chapter format in response")
+                    logger.warning(f"Invalid chapter format in response: {response['content']}")
+            else:
+                logger.warning(f"Empty or invalid response from AI for chunk {chunk_index+1}")
         except asyncio.CancelledError:
             logger.warning(f"Chunk {chunk_index+1} processing cancelled during API call")
             raise
         except json.JSONDecodeError as e:
-            logger.error(f"Failed to parse chapter JSON in chunk {chunk_index+1}: {e}")
+            logger.error(f"Failed to parse chapter JSON in chunk {chunk_index+1}: {e}, content: {response.get('content', '')}")
         except Exception as e:
             logger.error(f"Failed to process chunk {chunk_index+1}: {e}")
         
         return None
+
+if __name__ == "__main__":
+    # CLI debugging mode
+    import argparse
+    import os
+    from src.core.plugin_executor import PluginExecutor
+    
+    # Setup argument parser
+    parser = argparse.ArgumentParser(description="Debug Chapter Detection Plugin")
+    parser.add_argument("--transcript", required=True, help="Path to transcript file")
+    parser.add_argument("--artifacts-dir", default="./debug_artifacts", help="Output directory for artifacts")
+    parser.add_argument("--chunk-size", type=int, default=4000, help="Chunk size for processing")
+    parser.add_argument("--min-chapter-duration", type=int, default=60, help="Minimum duration between chapters")
+    parser.add_argument("--log-level", default="INFO", choices=["DEBUG", "INFO", "WARNING", "ERROR"], help="Logging level")
+    
+    args = parser.parse_args()
+    
+    # Configure logging
+    logging.basicConfig(
+        level=getattr(logging, args.log_level),
+        format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
+        handlers=[logging.StreamHandler(sys.stdout)]
+    )
+    
+    # Ensure output directory exists
+    os.makedirs(args.artifacts_dir, exist_ok=True)
+    
+    # Load transcript
+    logger.info(f"Loading transcript from {args.transcript}")
+    with open(args.transcript, "r") as f:
+        transcript_text = f.read()
+    
+    logger.info(f"Transcript loaded: {len(transcript_text)} chars, configuring plugin...")
+    
+    # Configure plugin
+    plugin_config = {
+        "chunk_size": args.chunk_size,
+        "min_chapter_duration": args.min_chapter_duration
+    }
+    
+    # Execute plugin
+    async def run_plugin():
+        logger.info("Initializing plugin executor...")
+        executor = PluginExecutor()
+        
+        logger.info("Running chapter detection plugin...")
+        result = await executor.execute_plugin(
+            "chapter_detect",
+            {"transcript": transcript_text},
+            args.artifacts_dir,
+            plugin_config
+        )
+        
+        logger.info(f"Plugin execution complete. Result: {result}")
+        return result
+    
+    # Run the async function
+    if __name__ == "__main__":
+        import asyncio
+        loop = asyncio.get_event_loop()
+        result = loop.run_until_complete(run_plugin())
+        
+        # Print chapter info
+        if "chapters" in result:
+            logger.info(f"Detected {len(result['chapters'])} chapters:")
+            for i, chapter in enumerate(result["chapters"]):
+                logger.info(f"Chapter {i+1}: {chapter['title']}")
+                logger.info(f"  Start: {chapter['start']} seconds")
+                logger.info(f"  End: {chapter['end']} seconds")
+                logger.info(f"  Summary: {chapter['summary'][:100]}...")
+        else:
+            logger.error("No chapters detected")
