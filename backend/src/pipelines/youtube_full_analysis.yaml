@@ -45,3 +45,8 @@ steps:
     plugin: "content_qa"
     depends_on: ["transcribe", "chapter_detect"]
     fail_on_error: false
+
+  - name: "vector_store"
+    plugin: "vector_store"
+    depends_on: ["transcribe"]
+    fail_on_error: false

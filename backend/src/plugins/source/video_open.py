@@ -227,11 +227,11 @@ class VideoOpenPlugin(PluginBase):
 
     def __init__(
         self,
-        openai_client: Optional[Any] = None,
         artifact_manager: Optional[Any] = None,
-        config: Optional[Dict[str, Any]] = None
+        config: Optional[Dict[str, Any]] = None,
+        provider_manager: Optional[Any] = None
     ) -> None:
-        super().__init__(openai_client, artifact_manager, config)
+        super().__init__(artifact_manager, config, provider_manager)
         config = config or {}
         self.cfg = VideoOpenPluginConfig(
             validate=config.get("validate", True),

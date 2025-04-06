@@ -221,63 +221,66 @@ export function useChat({ folderPath }: UseChatProps): UseChatReturn {
       // Format all messages in the conversation for the API
       // First add a system message to provide context
       const systemMessage = {
-        role: 'system',
+        role: "system",
         content: `You are an AI assistant answering questions about a video with ID: ${folderPath}. 
         Provide helpful, accurate, and concise responses based on the content of the video.
-        If you don't know the answer, admit that you don't know rather than making up information.`
+        If you don't know the answer, admit that you don't know rather than making up information.`,
       };
-      
+
       // Log system message specifically
-      logger.trace('System message for context:', 'useChat', systemMessage);
-      
+      logger.trace("System message for context:", "useChat", systemMessage);
+
       // Then add all the conversation history
       const conversationMessages = state.messages
-        .filter(msg => {
+        .filter((msg) => {
           // Exclude the message we're currently waiting for a response to
-          return msg.status !== 'pending';
+          return msg.status !== "pending";
         })
-        .map(msg => ({
-          role: msg.role, 
-          content: msg.content
+        .map((msg) => ({
+          role: msg.role,
+          content: msg.content,
         }));
-      
+
       // Log conversation history
-      logger.trace('Conversation history messages:', 'useChat', conversationMessages);
-      
+      logger.trace(
+        "Conversation history messages:",
+        "useChat",
+        conversationMessages
+      );
+
       // Add the new user message
-      const userMessage = { 
-        role: 'user', 
-        content: content.trim() 
+      const userMessage = {
+        role: "user",
+        content: content.trim(),
       };
-      
+
       // Log new user message
-      logger.trace('New user message:', 'useChat', userMessage);
-      
+      logger.trace("New user message:", "useChat", userMessage);
+
       // Combine all messages in the correct order
-      const apiMessages = [
-        systemMessage,
-        ...conversationMessages,
-        userMessage
-      ];
+      const apiMessages = [systemMessage, ...conversationMessages, userMessage];
+
+      // Construct the API endpoint URL with taskId in the path
+      const chatEndpoint = `${getApiUrl()}/api/v1/chat/completions/${folderPath}`;
 
       // Log the full message sequence
-      logger.info('Sending chat request', 'useChat', { 
+      logger.info("Sending chat request", "useChat", {
         messagesCount: apiMessages.length,
-        endpoint: `${getApiUrl()}/api/v1/chat/completions`
+        endpoint: chatEndpoint,
       });
-      logger.trace('FULL API MESSAGE PAYLOAD:', 'useChat', apiMessages);
+      logger.trace("FULL API MESSAGE PAYLOAD:", "useChat", apiMessages);
 
       // Make the API request
-      const response = await fetch(`${getApiUrl()}/api/v1/chat/completions`, {
-        method: 'POST',
+      const response = await fetch(chatEndpoint, {
+        method: "POST",
         headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${getApiKey()}`
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${getApiKey()}`,
         },
         body: JSON.stringify({
-          model: 'agent',
+          model: "agent",
           messages: apiMessages,
-          stream: true
+          stream: true,
         }),
       });
 
@@ -286,42 +289,39 @@ export function useChat({ folderPath }: UseChatProps): UseChatReturn {
       }
 
       // Process the streaming response
-      await processStreamResponse(
-        response,
-        {
-          onChunk: (chunk: StreamingChunk) => {
-            if (chunk.content) {
-              assistantContent += chunk.content;
-              dispatch({ 
-                type: 'UPDATE_ASSISTANT_MESSAGE', 
-                assistantId, 
-                content: assistantContent,
-                isComplete: chunk.isComplete,
-                citations: chunk.citations
-              });
-            }
-
-            if (chunk.citations) {
-              dispatch({ 
-                type: 'UPDATE_ASSISTANT_MESSAGE', 
-                assistantId, 
-                content: assistantContent,
-                citations: chunk.citations
-              });
-            }
-          },
-          onComplete: () => {
-            dispatch({ type: 'SET_COMPLETE', messageId: assistantId });
-            dispatch({ type: 'SET_LOADING', loading: false });
-            logger.info('Chat completion finished', 'useChat');
-          },
-          onError: (error: Error) => {
-            dispatch({ type: 'SET_ERROR', error: error.message });
-            dispatch({ type: 'SET_LOADING', loading: false });
-            logger.error('Streaming error', 'useChat', error);
+      await processStreamResponse(response, {
+        onChunk: (chunk: StreamingChunk) => {
+          if (chunk.content) {
+            assistantContent += chunk.content;
+            dispatch({
+              type: "UPDATE_ASSISTANT_MESSAGE",
+              assistantId,
+              content: assistantContent,
+              isComplete: chunk.isComplete,
+              citations: chunk.citations,
+            });
           }
-        }
-      );
+
+          if (chunk.citations) {
+            dispatch({
+              type: "UPDATE_ASSISTANT_MESSAGE",
+              assistantId,
+              content: assistantContent,
+              citations: chunk.citations,
+            });
+          }
+        },
+        onComplete: () => {
+          dispatch({ type: "SET_COMPLETE", messageId: assistantId });
+          dispatch({ type: "SET_LOADING", loading: false });
+          logger.info("Chat completion finished", "useChat");
+        },
+        onError: (error: Error) => {
+          dispatch({ type: "SET_ERROR", error: error.message });
+          dispatch({ type: "SET_LOADING", loading: false });
+          logger.error("Streaming error", "useChat", error);
+        },
+      });
     } catch (error) {
       let errorMessage = 'An unknown error occurred';
       

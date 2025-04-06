@@ -1,9 +1,6 @@
-import { useState, useEffect, useRef } from 'react';
-import { motion } from 'framer-motion';
-import { Button, TextField, Typography, Paper, Box } from '@mui/material';
-import { ArrowBack as ArrowBackIcon } from '@mui/icons-material';
-import type { QuizQuestion } from '../../types/quiz';
-import { AnswerEvent } from './MultipleChoiceQuestion';
+import { useState, useEffect, useRef } from "react";
+import type { QuizQuestion } from "../../types/quiz";
+import { AnswerEvent } from "./MultipleChoiceQuestion";
 
 interface FreeResponseQuestionProps {
   question: QuizQuestion;
@@ -15,7 +12,11 @@ interface FreeResponseQuestionProps {
   currentQuestion?: number;
   totalQuestions?: number;
   isLastQuestion?: boolean;
-  chapterProgress?: { completedQuestions: number; correctAnswers: number; totalQuestions: number } | null;
+  chapterProgress?: {
+    completedQuestions: number;
+    correctAnswers: number;
+    totalQuestions: number;
+  } | null;
 }
 
 export function FreeResponseQuestion({
@@ -28,18 +29,18 @@ export function FreeResponseQuestion({
   currentQuestion,
   totalQuestions,
   isLastQuestion,
-  chapterProgress
+  chapterProgress,
 }: FreeResponseQuestionProps) {
-  const [response, setResponse] = useState('');
+  const [response, setResponse] = useState("");
   const [submitted, setSubmitted] = useState(false);
-  const [feedback, setFeedback] = useState('');
+  const [feedback, setFeedback] = useState("");
   const textFieldRef = useRef<HTMLTextAreaElement>(null);
 
   // Reset state when question changes
   useEffect(() => {
-    setResponse('');
+    setResponse("");
     setSubmitted(false);
-    setFeedback('');
+    setFeedback("");
   }, [question.question]);
 
   // Focus on the text field when the component mounts
@@ -51,33 +52,33 @@ export function FreeResponseQuestion({
 
   const handleSubmit = () => {
     if (!response.trim()) return;
-    
+
     setSubmitted(true);
-    
+
     // For free response, we don't have a strict "correct" answer
     // Always consider it "correct" but use isFirstAttempt to track progress
     onAnswer({
       answer: response,
       isCorrect: true,
-      isFirstAttempt: !submitted
+      isFirstAttempt: !submitted,
     });
-    
-    setFeedback(question.expectedAnswer || 'Thank you for your response.');
+
+    setFeedback(question.expectedAnswer || "Thank you for your response.");
   };
 
   const handleKeyPress = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
+    if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       handleSubmit();
     }
   };
 
   return (
-    <div className="max-w-2xl mx-auto p-4">
+    <div className="max-w-2xl p-4 mx-auto">
       <div className="flex items-center mb-4">
         <button
           onClick={onBack}
-          className="text-gray-600 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200 flex items-center"
+          className="flex items-center text-gray-600 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200"
         >
           <span className="mr-1">←</span> Back to chapters
         </button>
@@ -86,7 +87,9 @@ export function FreeResponseQuestion({
         </div>
       </div>
 
-      <h2 className="text-2xl font-semibold mb-8 text-gray-900 dark:text-gray-100">{question.question}</h2>
+      <h2 className="mb-8 text-2xl font-semibold text-gray-900 dark:text-gray-100">
+        {question.question}
+      </h2>
 
       <div className="space-y-6">
         <textarea
@@ -96,24 +99,24 @@ export function FreeResponseQuestion({
           disabled={submitted}
           className={`w-full h-48 p-6 border-2 rounded-xl resize-none transition-colors duration-200 text-lg ${
             submitted
-              ? 'border-green-500 bg-green-50 dark:bg-green-900/30 text-green-700 dark:text-green-400'
-              : 'border-gray-200 dark:border-gray-700 hover:border-blue-200 dark:hover:border-blue-700 focus:border-blue-500 dark:focus:border-blue-600 focus:ring-1 focus:ring-blue-500 dark:focus:ring-blue-600 dark:bg-gray-800 dark:text-gray-200 dark:placeholder-gray-500'
+              ? "border-green-500 bg-green-50 dark:bg-green-900/30 text-green-700 dark:text-green-400"
+              : "border-gray-200 dark:border-gray-700 hover:border-blue-200 dark:hover:border-blue-700 focus:border-blue-500 dark:focus:border-blue-600 focus:ring-1 focus:ring-blue-500 dark:focus:ring-blue-600 dark:bg-gray-800 dark:text-gray-200 dark:placeholder-gray-500"
           }`}
           placeholder="Type your answer here..."
           ref={textFieldRef}
         />
-        
+
         {feedback && (
-          <div className="p-4 bg-green-50 dark:bg-green-900/30 border-2 border-green-500 dark:border-green-700 rounded-xl">
+          <div className="p-4 border-2 border-green-500 bg-green-50 dark:bg-green-900/30 dark:border-green-700 rounded-xl">
             <p className="text-green-700 dark:text-green-400">{feedback}</p>
           </div>
         )}
-        
-        <div className="flex justify-between items-center">
+
+        <div className="flex items-center justify-between">
           {onPrevious && (
             <button
               onClick={onPrevious}
-              className="px-6 py-2 rounded-lg font-medium text-gray-600 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200"
+              className="px-6 py-2 font-medium text-gray-600 rounded-lg dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200"
             >
               Previous
             </button>
@@ -125,8 +128,8 @@ export function FreeResponseQuestion({
               disabled={!response.trim()}
               className={`px-8 py-3 rounded-lg font-medium transition-all duration-200 ${
                 !response.trim()
-                  ? 'bg-gray-100 dark:bg-gray-800 text-gray-400 dark:text-gray-600 cursor-not-allowed'
-                  : 'bg-blue-500 dark:bg-blue-600 text-white hover:bg-blue-600 dark:hover:bg-blue-700 active:bg-blue-700 dark:active:bg-blue-800 transform hover:scale-[1.02] active:scale-[0.98]'
+                  ? "bg-gray-100 dark:bg-gray-800 text-gray-400 dark:text-gray-600 cursor-not-allowed"
+                  : "bg-blue-500 dark:bg-blue-600 text-white hover:bg-blue-600 dark:hover:bg-blue-700 active:bg-blue-700 dark:active:bg-blue-800 transform hover:scale-[1.02] active:scale-[0.98]"
               }`}
             >
               Submit
@@ -136,7 +139,7 @@ export function FreeResponseQuestion({
           {isLastQuestion && submitted && (
             <button
               onClick={onNext || onBack}
-              className="px-6 py-2 rounded-lg font-medium bg-blue-500 dark:bg-blue-600 text-white hover:bg-blue-600 dark:hover:bg-blue-700"
+              className="px-6 py-2 font-medium text-white bg-blue-500 rounded-lg dark:bg-blue-600 hover:bg-blue-600 dark:hover:bg-blue-700"
             >
               Finish
             </button>
@@ -146,12 +149,23 @@ export function FreeResponseQuestion({
         {chapterProgress && (
           <div className="mt-8 text-sm text-gray-600 dark:text-gray-400">
             <div className="flex justify-between">
-              <span>Completed: {chapterProgress.completedQuestions} of {chapterProgress.totalQuestions}</span>
-              <span>Correct: {chapterProgress.correctAnswers} ({Math.round(chapterProgress.correctAnswers / chapterProgress.totalQuestions * 100)}%)</span>
+              <span>
+                Completed: {chapterProgress.completedQuestions} of{" "}
+                {chapterProgress.totalQuestions}
+              </span>
+              <span>
+                Correct: {chapterProgress.correctAnswers} (
+                {Math.round(
+                  (chapterProgress.correctAnswers /
+                    chapterProgress.totalQuestions) *
+                    100
+                )}
+                %)
+              </span>
             </div>
           </div>
         )}
       </div>
     </div>
   );
-} 
+}

@@ -90,6 +90,9 @@ class PluginExecutor:
         """Process and validate input parameters for the plugin."""
         processed = {}
         
+        # Handle plugins with alternative input requirements
+        self._handle_alternative_requirements(plugin_class, params)
+        
         # Check all required parameters are present
         for req in plugin_class.requirements:
             if req not in params:
@@ -115,6 +118,58 @@ class PluginExecutor:
                 processed[req] = value
         
         return processed
+    
+    def _handle_alternative_requirements(self, plugin_class: Type[PluginBase], params: Dict[str, Any]) -> None:
+        """Handle plugins that accept alternative input parameter names.
+        
+        This checks if a plugin has defined alternative input parameters through:
+        1. A get_requirements() class method that returns all acceptable input fields
+        2. An _accepted_inputs class attribute listing acceptable input fields
+        
+        If a match is found in the params that isn't in the primary requirements,
+        it will be mapped to the primary requirement.
+        
+        Args:
+            plugin_class: The plugin class to check
+            params: Dictionary of input parameters
+        """
+        # Skip if all requirements are already present
+        if all(req in params for req in plugin_class.requirements):
+            return
+            
+        # Get alternative requirements through the get_requirements method
+        if hasattr(plugin_class, 'get_requirements') and callable(getattr(plugin_class, 'get_requirements')):
+            all_possible_reqs = set(plugin_class.get_requirements())
+            primary_reqs = set(plugin_class.requirements)
+            
+            # Find parameters that match alternative requirements but not primary ones
+            alt_params = all_possible_reqs.intersection(set(params.keys())) - primary_reqs
+            
+            # If we found alternative parameters, map them to primary requirements
+            if alt_params:
+                for primary_req in plugin_class.requirements:
+                    if primary_req not in params:  # Only map if primary requirement is missing
+                        alt_param = list(alt_params)[0]
+                        params[primary_req] = params[alt_param]
+                        logger.debug(f"Mapped alternative parameter '{alt_param}' to '{primary_req}'")
+                        break
+                        
+        # Try checking _accepted_inputs attribute as fallback
+        elif hasattr(plugin_class, '_accepted_inputs'):
+            all_possible_reqs = set(plugin_class._accepted_inputs)
+            primary_reqs = set(plugin_class.requirements)
+            
+            # Find parameters that match alternative requirements but not primary ones
+            alt_params = all_possible_reqs.intersection(set(params.keys())) - primary_reqs
+            
+            # If we found alternative parameters, map them to primary requirements
+            if alt_params:
+                for primary_req in plugin_class.requirements:
+                    if primary_req not in params:  # Only map if primary requirement is missing
+                        alt_param = list(alt_params)[0]
+                        params[primary_req] = params[alt_param]
+                        logger.debug(f"Mapped alternative parameter '{alt_param}' to '{primary_req}'")
+                        break
     
     async def execute_plugin(
         self,

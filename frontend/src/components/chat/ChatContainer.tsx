@@ -4,8 +4,7 @@ import { useChat } from '../../hooks/useChat'
 import { useChatScroll } from '../../hooks/useChatScroll'
 import { ChatMessages } from './ChatMessages'
 import { ChatInput } from './ChatInput'
-import { ChatDebug } from './ChatDebug'
-import { logger } from '../../utils/logger'
+import { ChatDebug } from "./ChatDebug";
 
 function ChatContainer({ folderPath, onNavigateToTranscript }: ChatProps) {
   const { messages, loading, error, sendMessage, clearChat } = useChat({ folderPath })
@@ -105,10 +104,10 @@ function ChatContainer({ folderPath, onNavigateToTranscript }: ChatProps) {
   const hasMessages = messages.length > 0
 
   return (
-    <div className="relative flex flex-col h-full max-w-4xl mx-auto w-full">
+    <div className="relative flex flex-col w-full h-full max-w-4xl mx-auto">
       {/* Menu Button */}
-      <div 
-        className="absolute top-2 right-2 z-10"
+      <div
+        className="absolute z-10 top-2 right-2"
         onMouseLeave={handleMenuMouseLeave}
         onMouseEnter={handleMenuMouseEnter}
         style={{ right: "-40px" }}
@@ -117,32 +116,54 @@ function ChatContainer({ folderPath, onNavigateToTranscript }: ChatProps) {
           <button
             ref={buttonRef}
             onClick={handleToggleMenu}
-            className="p-1 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-full transition-colors mr-2 text-gray-600 dark:text-gray-300"
+            className="p-1 mr-2 text-gray-600 transition-colors rounded-full hover:bg-gray-100 dark:hover:bg-gray-700 dark:text-gray-300"
             aria-label="chat options"
-            aria-controls={isMenuOpen ? 'chat-menu' : undefined}
+            aria-controls={isMenuOpen ? "chat-menu" : undefined}
             aria-haspopup="true"
-            aria-expanded={isMenuOpen ? 'true' : undefined}
+            aria-expanded={isMenuOpen ? "true" : undefined}
           >
-            <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 5v.01M12 12v.01M12 19v.01M12 6a1 1 0 110-2 1 1 0 010 2zm0 7a1 1 0 110-2 1 1 0 010 2zm0 7a1 1 0 110-2 1 1 0 010 2z" />
+            <svg
+              className="w-6 h-6"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth={2}
+                d="M12 5v.01M12 12v.01M12 19v.01M12 6a1 1 0 110-2 1 1 0 010 2zm0 7a1 1 0 110-2 1 1 0 010 2zm0 7a1 1 0 110-2 1 1 0 010 2z"
+              />
             </svg>
           </button>
         )}
         {isMenuOpen && (
-          <div 
+          <div
             ref={menuRef}
-            className={`absolute right-0 mt-2 w-48 bg-white dark:bg-gray-800 rounded-md shadow-lg py-1 transition-opacity duration-200 ${isMenuFading ? 'opacity-0' : 'opacity-100'}`}
+            className={`absolute right-0 mt-2 w-48 bg-white dark:bg-gray-800 rounded-md shadow-lg py-1 transition-opacity duration-200 ${
+              isMenuFading ? "opacity-0" : "opacity-100"
+            }`}
             role="menu"
             id="chat-menu"
             style={{ right: "12px" }}
           >
             <button
               onClick={handleClearChat}
-              className="w-full text-left px-4 py-2 text-sm text-red-600 dark:text-red-400 hover:bg-gray-50 dark:hover:bg-gray-700 flex items-center"
+              className="flex items-center w-full px-4 py-2 text-sm text-left text-red-600 dark:text-red-400 hover:bg-gray-50 dark:hover:bg-gray-700"
               role="menuitem"
             >
-              <svg className="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+              <svg
+                className="w-4 h-4 mr-2"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2}
+                  d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
+                />
               </svg>
               Clear chat history
             </button>
@@ -155,9 +176,9 @@ function ChatContainer({ folderPath, onNavigateToTranscript }: ChatProps) {
         {hasMessages ? (
           <>
             {/* Messages shown when there are any */}
-            <div 
+            <div
               ref={messagesContainerRef}
-              className="flex-grow overflow-y-auto px-4 py-6 space-y-6"
+              className="flex-grow px-4 py-6 space-y-6 overflow-y-auto"
             >
               <ChatMessages
                 messages={messages}
@@ -166,9 +187,9 @@ function ChatContainer({ folderPath, onNavigateToTranscript }: ChatProps) {
               />
               <div ref={messagesEndRef} />
             </div>
-            
+
             {/* Input fixed at the bottom when there are messages */}
-            <div className="mt-auto pt-4 border-t border-gray-200 dark:border-gray-700">
+            <div className="pt-4 mt-auto border-t border-gray-200 dark:border-gray-700">
               <ChatInput
                 onSendMessage={sendMessage}
                 disabled={!folderPath}
@@ -179,13 +200,17 @@ function ChatContainer({ folderPath, onNavigateToTranscript }: ChatProps) {
         ) : (
           <>
             {/* Welcome message at top */}
-            <div className="flex-1 flex items-center justify-center">
-              <div className="text-center text-gray-500 dark:text-gray-400 mb-8 max-w-md mx-auto">
-                <p className="text-xl font-medium mb-2">How can I help you today?</p>
-                <p className="text-sm">Ask a question about the video content...</p>
+            <div className="flex items-center justify-center flex-1">
+              <div className="max-w-md mx-auto mb-8 text-center text-gray-500 dark:text-gray-400">
+                <p className="mb-2 text-xl font-medium">
+                  How can I help you today?
+                </p>
+                <p className="text-sm">
+                  Ask a question about the video content...
+                </p>
               </div>
             </div>
-            
+
             {/* Input positioned in the middle area when no messages */}
             <div className="w-full max-w-2xl mx-auto mb-32">
               <ChatInput
@@ -194,21 +219,17 @@ function ChatContainer({ folderPath, onNavigateToTranscript }: ChatProps) {
                 loading={loading}
               />
             </div>
-            
+
             {/* Empty space at bottom */}
             <div className="flex-1"></div>
           </>
         )}
       </div>
-      
+
       {/* Debug panel for development */}
-      <ChatDebug 
-        messages={messages}
-        loading={loading}
-        error={error}
-      />
+      <ChatDebug messages={messages} loading={loading} error={error} />
     </div>
-  )
+  );
 }
 
 export default ChatContainer 
