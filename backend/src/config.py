@@ -23,5 +23,12 @@ class Settings:
     ).split(",")
     ENVIRONMENT: str = os.getenv("ENVIRONMENT", "development")
 
+    # Evaluation settings
+    EVALUATION_MODEL_ID: str = os.getenv("EVALUATION_MODEL_ID", "gpt-4o-mini")
+    EVALUATION_TEMPERATURE: float = float(os.getenv("EVALUATION_TEMPERATURE", 0.3))
+    
+    # OpenAI API configuration
+    OPENAI_API_KEY: str = os.getenv("OPENAI_API_KEY", "")
+
 
 settings = Settings()

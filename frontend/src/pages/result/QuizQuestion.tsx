@@ -10,12 +10,6 @@ import type { ResultOutletContext } from '../Result';
 import { useArtifact } from '../../hooks/useArtifact';
 import { AnswerEvent } from '../../components/quiz/MultipleChoiceQuestion';
 
-interface Chapter {
-  title: string;
-  summary: string;
-  questions: QuizQuestionType[];
-}
-
 // Interface for the qa_pairs.json response
 interface QAPairsResponse {
   qa_pairs: QuizQuestionType[];
@@ -267,7 +261,7 @@ export default function QuizQuestion() {
   );
 
   const renderErrorState = (errorMessage: string) => (
-    <Typography color="error" className="text-center p-8">
+    <Typography color="error" className="p-8 text-center">
       {errorMessage}
     </Typography>
   );
