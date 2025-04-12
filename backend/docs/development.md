@@ -1,6 +1,6 @@
 # Development Guide
 
-This document provides guidelines and best practices for **implementing and extending** the **Next-Gen Praxis Pipeline Architecture**. It also addresses five critical questions new developers typically have when approaching a codebase:
+This document provides guidelines and best practices for **implementing and extending** the existing codebase. It also addresses five critical questions new developers typically have when approaching a codebase:
 
 1. **Entry Point & Control Flow**  
 2. **Core Domain Models & Data Structures**  
@@ -32,7 +32,7 @@ This document provides guidelines and best practices for **implementing and exte
 
 ## Overview
 
-The **Next-Gen Praxis Pipeline Architecture** uses a **DAG-based orchestrator** to run **modular processing steps** (plugins) in a **flexible, parallelizable** manner. Each plugin handles a single responsibility (e.g., downloading a video, extracting audio, summarizing text) and declares any prerequisites. The **PipelineOrchestrator** reads a YAML or JSON pipeline definition, then uses the **DAGExecutor** to schedule and run these plugins based on their dependencies.
+The **Pipeline Architecture** uses a **DAG-based orchestrator** to run **modular processing steps** (plugins) in a **flexible, parallelizable** manner. Each plugin handles a single responsibility (e.g., downloading a video, extracting audio, summarizing text) and declares any prerequisites. The **PipelineOrchestrator** reads a YAML or JSON pipeline definition, then uses the **DAGExecutor** to schedule and run these plugins based on their dependencies.
 
 ### Goals
 
@@ -120,14 +120,9 @@ These boundaries are kept **modular** so that new integrations (e.g., another AI
 
 ## Project Structure
 
-A typical layout follows:
-
 ```
 ├── README.md
 ├── artifacts
-│   ├── 93188aa4-6fdf-4f01-a41c-f18b93afc563
-│   │   ├── video.mp4
-│   │   └── video_metadata.json
 │   └── task_history.json
 ├── praxis
 │   ├── __init__.py
@@ -148,42 +143,12 @@ A typical layout follows:
 │   │   ├── step_registry.py
 │   │   └── task_manager.py
 │   ├── pipelines
-│   │   ├── web_scrape.yaml
-│   │   ├── youtube_analysis.yaml
-│   │   ├── youtube_basic.yaml
-│   │   ├── youtube_full_analysis.yaml
-│   │   ├── youtube_transcribe.yaml
-│   │   └── youtube_with_audio.yaml
 │   ├── plugins
 │   │   ├── __init__.py
 │   │   ├── plugin_base.py
 │   │   ├── source
-│   │   │   ├── __init__.py
-│   │   │   ├── video_download.py
-│   │   │   └── web_scrape.py
 │   │   └── transform
-│   │       ├── __init__.py
-│   │       ├── audio_extract.py
-│   │       ├── audio_transcribe.py
-│   │       ├── chapter_detect.py
-│   │       ├── content_overview.py
-│   │       ├── content_qa.py
-│   │       └── content_summarize.py
 │   └── tests
-│       ├── __init__.py
-│       ├── conftest.py
-│       ├── test_artifact_manager.py
-│       ├── test_cli.py
-│       ├── test_dag_executor.py
-│       ├── test_dependency_container.py
-│       ├── test_full_pipeline.py
-│       ├── test_orchestrator.py
-│       ├── test_plugin_discovery.py
-│       ├── test_registry_and_plugins.py
-│       ├── test_task_manager.py
-│       ├── test_transcribe_pipeline.py
-│       ├── test_web_pipeline.py
-│       └── test_web_scrape.py
 ├── docs
 │   ├── praxis-uml-flow.mmd
 │   ├── praxis-uml-flow.svg
