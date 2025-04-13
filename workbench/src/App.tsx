@@ -1,0 +1,1034 @@
+import React, { useCallback, useRef, useState } from "react";
+import ReactFlow, {
+  Background,
+  Controls,
+  ReactFlowProvider,
+  useReactFlow,
+  Connection,
+  Edge,
+  Node,
+  Panel,
+  ConnectionLineType,
+  useKeyPress,
+  MiniMap,
+  DefaultEdgeOptions,
+} from "reactflow";
+import "reactflow/dist/style.css";
+
+import { PluginNode } from "./components/PluginNode";
+import { PluginPanel } from "./components/PluginPanel";
+import {
+  Plugin,
+  NodeType,
+  NODE_COLORS,
+  ConnectionStatus,
+  ConfigField,
+} from "./types";
+import { useWorkflowStore } from "./store/workflowStore";
+
+// Define node types for the flow
+const nodeTypes = {
+  plugin: PluginNode,
+};
+
+// Set default edge options
+const defaultEdgeOptions: DefaultEdgeOptions = {
+  type: "smoothstep",
+  animated: true,
+  style: {
+    strokeWidth: 2,
+  },
+  labelShowBg: true,
+  labelBgPadding: [4, 2] as [number, number],
+  labelBgBorderRadius: 4,
+  labelBgStyle: { fill: "rgba(255, 255, 255, 0.8)", fillOpacity: 0.8 },
+  labelStyle: { fill: "#333", fontSize: 10 },
+};
+
+// Plugin definitions from the YAML files to support all workflows
+const pluginData = {
+  plugins: [
+    // Source Plugins
+    {
+      type: "source" as NodeType,
+      name: "video_open",
+      description: "Load video files from disk",
+      inputTypes: [
+        {
+          name: "file_path",
+          description: "Path to video file",
+          type: "string",
+          jsonSchema: null,
+        },
+      ],
+      outputTypes: [
+        {
+          name: "video_path",
+          description: "Path to loaded video file",
+          type: "string",
+          jsonSchema: null,
+        },
+        {
+          name: "metadata",
+          description: "Video metadata (duration, resolution, etc)",
+          type: "string",
+          jsonSchema: null,
+        },
+      ],
+      configFields: [],
+      category: "Media",
+    },
+    {
+      type: "source" as NodeType,
+      name: "video_download",
+      description: "Download video from URL (YouTube, etc.)",
+      inputTypes: [
+        {
+          name: "video_url",
+          description: "URL of the video to download",
+          type: "string",
+          jsonSchema: null,
+        },
+      ],
+      outputTypes: [
+        {
+          name: "video_path",
+          description: "Path to downloaded video file",
+          type: "string",
+          jsonSchema: null,
+        },
+        {
+          name: "metadata",
+          description: "Video metadata",
+          type: "string",
+          jsonSchema: null,
+        },
+      ],
+      configFields: [],
+      category: "Media",
+    },
+    {
+      type: "source" as NodeType,
+      name: "audio_open",
+      description: "Load audio files from disk",
+      inputTypes: [
+        {
+          name: "file_path",
+          description: "Path to audio file",
+          type: "string",
+          jsonSchema: null,
+        },
+      ],
+      outputTypes: [
+        {
+          name: "audio_path",
+          description: "Path to loaded audio file",
+          type: "string",
+          jsonSchema: null,
+        },
+        {
+          name: "audio_metadata",
+          description: "Audio metadata (duration, format, etc)",
+          type: "string",
+          jsonSchema: null,
+        },
+      ],
+      configFields: [],
+      category: "Media",
+    },
+    {
+      type: "source" as NodeType,
+      name: "load_transcript",
+      description: "Load transcript from file",
+      inputTypes: [
+        {
+          name: "file_path",
+          description: "Path to transcript file",
+          type: "string",
+          jsonSchema: null,
+        },
+      ],
+      outputTypes: [
+        {
+          name: "transcript",
+          description: "Loaded transcript text",
+          type: "string",
+          jsonSchema: null,
+        },
+      ],
+      configFields: [],
+      category: "Text",
+    },
+    {
+      type: "source" as NodeType,
+      name: "web_scrape",
+      description: "Scrape content from a web page",
+      inputTypes: [
+        {
+          name: "url",
+          description: "URL of the webpage to scrape",
+          type: "string",
+          jsonSchema: null,
+        },
+      ],
+      outputTypes: [
+        {
+          name: "content",
+          description: "Scraped web content",
+          type: "string",
+          jsonSchema: null,
+        },
+        {
+          name: "metadata",
+          description: "Page metadata",
+          type: "string",
+          jsonSchema: null,
+        },
+      ],
+      configFields: [],
+      category: "Web",
+    },
+    {
+      type: "source" as NodeType,
+      name: "multi_feed_reader",
+      description: "Process multiple RSS feeds",
+      inputTypes: [
+        {
+          name: "feed_urls",
+          description: "List of feed URLs to process",
+          type: "array",
+          jsonSchema: null,
+        },
+      ],
+      outputTypes: [
+        {
+          name: "transcript",
+          description: "Combined feed content",
+          type: "string",
+          jsonSchema: null,
+        },
+        {
+          name: "items",
+          description: "Individual feed items",
+          type: "array",
+          jsonSchema: null,
+        },
+      ],
+      configFields: [
+        {
+          name: "max_items_per_feed",
+          description: "Maximum items to process per feed",
+          type: "number",
+          required: false,
+          default: 10,
+        },
+      ] as ConfigField[],
+      category: "Web",
+    },
+    {
+      type: "source" as NodeType,
+      name: "user_input",
+      description: "Collect input from the user",
+      inputTypes: [],
+      outputTypes: [
+        {
+          name: "input_value",
+          description: "Value provided by the user",
+          type: "string",
+          jsonSchema: null,
+        },
+      ],
+      configFields: [
+        {
+          name: "prompt",
+          description: "Question to ask the user",
+          type: "string",
+          required: true,
+        },
+        {
+          name: "input_type",
+          description: "Type of input to collect",
+          type: "string",
+          required: false,
+          options: ["text", "number", "boolean"],
+          default: "text",
+        },
+      ] as ConfigField[],
+      category: "Interaction",
+    },
+
+    // Transform Plugins
+    {
+      type: "transform" as NodeType,
+      name: "audio_extract",
+      description: "Extract audio from video files",
+      inputTypes: [
+        {
+          name: "video_path",
+          description: "Path to video file",
+          type: "string",
+          jsonSchema: null,
+        },
+      ],
+      outputTypes: [
+        {
+          name: "audio_path",
+          description: "Path to extracted audio file",
+          type: "string",
+          jsonSchema: null,
+        },
+        {
+          name: "metadata",
+          description: "Additional metadata about the extraction",
+          type: "string",
+          jsonSchema: null,
+        },
+      ],
+      configFields: [],
+      category: "Media",
+    },
+    {
+      type: "transform" as NodeType,
+      name: "audio_transcribe",
+      description: "Transcribe audio to text with timestamps",
+      inputTypes: [
+        {
+          name: "audio_path",
+          description: "Path to audio file",
+          type: "string",
+          jsonSchema: null,
+        },
+      ],
+      outputTypes: [
+        {
+          name: "transcript",
+          description: "Plain transcribed text without timestamps",
+          type: "string",
+          jsonSchema: null,
+        },
+        {
+          name: "timestamped_text",
+          description: "Transcribed text with timestamps",
+          type: "string",
+          jsonSchema: null,
+        },
+      ],
+      configFields: [],
+      category: "Media",
+    },
+    {
+      type: "transform" as NodeType,
+      name: "content_summarize",
+      description: "Generate a concise summary of content",
+      inputTypes: [
+        {
+          name: "transcript",
+          description: "Content to summarize",
+          type: "string",
+          jsonSchema: null,
+        },
+      ],
+      outputTypes: [
+        {
+          name: "summary",
+          description: "Generated summary",
+          type: "string",
+          jsonSchema: null,
+        },
+      ],
+      configFields: [],
+      category: "Text Analysis",
+    },
+    {
+      type: "transform" as NodeType,
+      name: "content_overview",
+      description: "Create a structured overview of content",
+      inputTypes: [
+        {
+          name: "transcript",
+          description: "Content to analyze",
+          type: "string",
+          jsonSchema: null,
+        },
+      ],
+      outputTypes: [
+        {
+          name: "overview",
+          description: "Structured content overview",
+          type: "string",
+          jsonSchema: null,
+        },
+      ],
+      configFields: [],
+      category: "Text Analysis",
+    },
+    {
+      type: "transform" as NodeType,
+      name: "chapter_detect",
+      description: "Detect logical chapters in content",
+      inputTypes: [
+        {
+          name: "transcript",
+          description: "Content to analyze",
+          type: "string",
+          jsonSchema: null,
+        },
+      ],
+      outputTypes: [
+        {
+          name: "chapters",
+          description: "Detected chapters with timestamps",
+          type: "array",
+          jsonSchema: null,
+        },
+      ],
+      configFields: [],
+      category: "Text Analysis",
+    },
+    {
+      type: "transform" as NodeType,
+      name: "pdf_to_markdown",
+      description: "Convert PDF to Markdown format",
+      inputTypes: [
+        {
+          name: "file_path",
+          description: "Path to PDF file",
+          type: "string",
+          jsonSchema: null,
+        },
+      ],
+      outputTypes: [
+        {
+          name: "transcript",
+          description: "Extracted text in Markdown format",
+          type: "string",
+          jsonSchema: null,
+        },
+      ],
+      configFields: [
+        {
+          name: "preserve_tables",
+          description: "Preserve table formatting",
+          type: "boolean",
+          required: false,
+          default: true,
+        },
+      ] as ConfigField[],
+      category: "Document",
+    },
+    {
+      type: "transform" as NodeType,
+      name: "vector_store",
+      description: "Store text in vector database",
+      inputTypes: [
+        {
+          name: "transcript",
+          description: "Text to store",
+          type: "string",
+          jsonSchema: null,
+        },
+      ],
+      outputTypes: [
+        {
+          name: "store_id",
+          description: "ID of the stored vector",
+          type: "string",
+          jsonSchema: null,
+        },
+      ],
+      configFields: [],
+      category: "Data",
+    },
+    {
+      type: "transform" as NodeType,
+      name: "text_categorizer",
+      description: "Categorize text content",
+      inputTypes: [
+        {
+          name: "transcript",
+          description: "Text to categorize",
+          type: "string",
+          jsonSchema: null,
+        },
+      ],
+      outputTypes: [
+        {
+          name: "categories",
+          description: "Assigned categories",
+          type: "array",
+          jsonSchema: null,
+        },
+      ],
+      configFields: [],
+      category: "Text Analysis",
+    },
+    {
+      type: "transform" as NodeType,
+      name: "git_diff_handling",
+      description: "Process git diff information",
+      inputTypes: [],
+      outputTypes: [
+        {
+          name: "git_diff",
+          description: "Git diff content",
+          type: "string",
+          jsonSchema: null,
+        },
+      ],
+      configFields: [],
+      category: "Version Control",
+    },
+    {
+      type: "transform" as NodeType,
+      name: "commit_message_generation",
+      description: "Generate git commit message",
+      inputTypes: [
+        {
+          name: "git_diff",
+          description: "Git diff content",
+          type: "string",
+          jsonSchema: null,
+        },
+      ],
+      outputTypes: [
+        {
+          name: "commit_message",
+          description: "Generated commit message",
+          type: "string",
+          jsonSchema: null,
+        },
+      ],
+      configFields: [],
+      category: "Version Control",
+    },
+
+    // Interaction Plugins
+    {
+      type: "interaction" as NodeType,
+      name: "interactive_prompt",
+      description: "Prompt user for input",
+      inputTypes: [
+        {
+          name: "prompt",
+          description: "Prompt to display",
+          type: "string",
+          jsonSchema: null,
+        },
+      ],
+      outputTypes: [
+        {
+          name: "user_input",
+          description: "User's response",
+          type: "string",
+          jsonSchema: null,
+        },
+      ],
+      configFields: [],
+      category: "User Interaction",
+    },
+    {
+      type: "interaction" as NodeType,
+      name: "user_confirmation",
+      description: "Ask the user for confirmation before proceeding",
+      inputTypes: [
+        {
+          name: "prompt",
+          description: "Message to display to the user",
+          type: "string",
+          jsonSchema: null,
+        },
+      ],
+      outputTypes: [
+        {
+          name: "result",
+          description: "User's response (true/false)",
+          type: "boolean",
+          jsonSchema: null,
+        },
+      ],
+      configFields: [],
+      category: "User Interaction",
+    },
+    {
+      type: "interaction" as NodeType,
+      name: "nano_editor",
+      description: "Open text in nano editor",
+      inputTypes: [
+        {
+          name: "commit_message",
+          description: "Text to edit",
+          type: "string",
+          jsonSchema: null,
+        },
+      ],
+      outputTypes: [
+        {
+          name: "edited_text",
+          description: "Edited text",
+          type: "string",
+          jsonSchema: null,
+        },
+      ],
+      configFields: [],
+      category: "User Interaction",
+    },
+    {
+      type: "interaction" as NodeType,
+      name: "commit_confirmation",
+      description: "Confirm and execute git commit",
+      inputTypes: [
+        {
+          name: "commit_message",
+          description: "Commit message",
+          type: "string",
+          jsonSchema: null,
+        },
+      ],
+      outputTypes: [
+        {
+          name: "commit_confirmed",
+          description: "Whether commit was confirmed",
+          type: "boolean",
+          jsonSchema: null,
+        },
+        {
+          name: "commit_result",
+          description: "Result of commit operation",
+          type: "string",
+          jsonSchema: null,
+        },
+      ],
+      configFields: [],
+      category: "Version Control",
+    },
+
+    // Flow Control Plugins
+    {
+      type: "flow-loop" as NodeType,
+      name: "loop_controller",
+      description: "Loop over a collection or until condition",
+      inputTypes: [
+        {
+          name: "items",
+          description: "Collection to iterate over",
+          type: "array",
+          jsonSchema: null,
+        },
+      ],
+      outputTypes: [
+        {
+          name: "next_iteration",
+          description: "Start of next loop iteration",
+          type: "unknown",
+          jsonSchema: null,
+        },
+        {
+          name: "exit_loop",
+          description: "Path followed when loop completes",
+          type: "unknown",
+          jsonSchema: null,
+        },
+      ],
+      configFields: [
+        {
+          name: "condition",
+          description: "Loop condition expression",
+          type: "string",
+          required: false,
+        },
+        {
+          name: "max_iterations",
+          description: "Maximum number of iterations",
+          type: "number",
+          required: false,
+          default: 100,
+        },
+      ] as ConfigField[],
+      category: "Flow Control",
+    },
+    {
+      type: "flow-conditional" as NodeType,
+      name: "if_condition",
+      description: "Branch workflow based on a condition",
+      inputTypes: [
+        {
+          name: "condition",
+          description: "Boolean expression to evaluate",
+          type: "boolean",
+          jsonSchema: null,
+        },
+      ],
+      outputTypes: [
+        {
+          name: "true",
+          description: "Path followed when condition is true",
+          type: "unknown",
+          jsonSchema: null,
+        },
+        {
+          name: "false",
+          description: "Path followed when condition is false",
+          type: "unknown",
+          jsonSchema: null,
+        },
+      ],
+      configFields: [],
+      category: "Flow Control",
+    },
+    {
+      type: "flow-conditional" as NodeType,
+      name: "switch",
+      description: "Multi-way branch based on value",
+      inputTypes: [
+        {
+          name: "value",
+          description: "Value to evaluate",
+          type: "string",
+          jsonSchema: null,
+        },
+      ],
+      outputTypes: [
+        {
+          name: "case_1",
+          description: "First case branch",
+          type: "unknown",
+          jsonSchema: null,
+        },
+        {
+          name: "case_2",
+          description: "Second case branch",
+          type: "unknown",
+          jsonSchema: null,
+        },
+        {
+          name: "default",
+          description: "Default case branch",
+          type: "unknown",
+          jsonSchema: null,
+        },
+      ],
+      configFields: [
+        {
+          name: "cases",
+          description: "Case values to match",
+          type: "array",
+          required: true,
+        },
+      ] as ConfigField[],
+      category: "Flow Control",
+    },
+  ] as Plugin[],
+};
+
+function WorkflowBuilder() {
+  const { project, fitView } = useReactFlow();
+  const reactFlowWrapper = useRef<HTMLDivElement>(null);
+  const {
+    nodes,
+    edges,
+    selectedNodeId,
+    onNodesChange,
+    onEdgesChange,
+    addNode,
+    addConnection,
+    removeNode,
+  } = useWorkflowStore((state) => ({
+    nodes: state.nodes,
+    edges: state.edges,
+    selectedNodeId: state.selectedNodeId,
+    onNodesChange: state.onNodesChange,
+    onEdgesChange: state.onEdgesChange,
+    addNode: state.addNode,
+    addConnection: state.addConnection,
+    removeNode: state.removeNode,
+  }));
+
+  const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>(
+    ConnectionStatus.Valid
+  );
+
+  const deletePressed = useKeyPress("Delete");
+
+  React.useEffect(() => {
+    if (deletePressed && selectedNodeId) {
+      removeNode(selectedNodeId);
+    }
+  }, [deletePressed, selectedNodeId, removeNode]);
+
+  const isValidConnection = useCallback((connection: Connection): boolean => {
+    const currentNodes = useWorkflowStore.getState().nodes;
+    const sourceNode = currentNodes.find(
+      (node) => node.id === connection.source
+    );
+    const targetNode = currentNodes.find(
+      (node) => node.id === connection.target
+    );
+
+    if (!sourceNode || !targetNode || !sourceNode.data || !targetNode.data)
+      return false;
+
+    const sourceHandle = connection.sourceHandle?.replace("output-", "") || "";
+    const targetHandle = connection.targetHandle?.replace("input-", "") || "";
+
+    const sourceOutput = sourceNode.data.outputTypes.find(
+      (output: { name: string; type: string }) => output.name === sourceHandle
+    );
+    const targetInput = targetNode.data.inputTypes.find(
+      (input: { name: string; type: string }) => input.name === targetHandle
+    );
+
+    if (!sourceOutput || !targetInput) return false;
+
+    if (sourceOutput.type === targetInput.type) {
+      return true;
+    }
+
+    if (targetInput.type === "unknown" || sourceOutput.type === "unknown") {
+      return true;
+    }
+
+    if (
+      sourceOutput.type === "string" &&
+      (targetInput.type === "string" || targetInput.type === "any")
+    ) {
+      return true;
+    }
+
+    return false;
+  }, []);
+
+  const onDragOver = useCallback((event: React.DragEvent) => {
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+  }, []);
+
+  const onDrop = useCallback(
+    (event: React.DragEvent) => {
+      event.preventDefault();
+
+      if (!reactFlowWrapper.current) return;
+
+      const reactFlowBounds = reactFlowWrapper.current.getBoundingClientRect();
+      const pluginData: Plugin = JSON.parse(
+        event.dataTransfer.getData("application/reactflow")
+      );
+
+      const position = project({
+        x: event.clientX - reactFlowBounds.left,
+        y: event.clientY - reactFlowBounds.top,
+      });
+
+      if (pluginData.type === "source") {
+        position.x = 50;
+      }
+
+      addNode(pluginData, position);
+
+      setTimeout(() => {
+        fitView({ padding: 0.2 });
+      }, 50);
+    },
+    [project, fitView, addNode]
+  );
+
+  const onConnectStart = useCallback(() => {
+    setConnectionStatus(ConnectionStatus.Dragging);
+  }, []);
+
+  const onConnectEnd = useCallback(() => {
+    setConnectionStatus(ConnectionStatus.Valid);
+  }, []);
+
+  const onConnect = useCallback(
+    (params: Connection) => {
+      if (!isValidConnection(params)) {
+        setConnectionStatus(ConnectionStatus.Invalid);
+        setTimeout(() => setConnectionStatus(ConnectionStatus.Valid), 1000);
+        console.warn("Invalid connection: type mismatch");
+        return;
+      }
+
+      if (!params.source || !params.target) return;
+
+      const currentNodes = useWorkflowStore.getState().nodes;
+      const sourceNode = currentNodes.find((node) => node.id === params.source);
+      const sourceType = sourceNode?.data.type || "default";
+      const sourceHandle = params.sourceHandle?.replace("output-", "") || "";
+
+      const newConnection: Edge = {
+        id: `${params.source}-${params.sourceHandle}-${params.target}-${params.targetHandle}`,
+        source: params.source,
+        target: params.target,
+        sourceHandle: params.sourceHandle,
+        targetHandle: params.targetHandle,
+        type: "smoothstep",
+        animated: true,
+        label: sourceHandle,
+        style: {
+          strokeWidth: 2,
+          stroke: NODE_COLORS[sourceType as NodeType] || "#888",
+        },
+      };
+
+      addConnection(newConnection);
+    },
+    [addConnection, isValidConnection]
+  );
+
+  const getConnectionLineStyle = () => {
+    switch (connectionStatus) {
+      case ConnectionStatus.Valid:
+        return { stroke: "#4CAF50" };
+      case ConnectionStatus.Invalid:
+        return { stroke: "#F44336" };
+      case ConnectionStatus.Dragging:
+        return { stroke: "#2196F3", strokeDasharray: "5,5" };
+      default:
+        return { stroke: "#888" };
+    }
+  };
+
+  return (
+    <div className="flex h-screen bg-slate-50">
+      <PluginPanel plugins={pluginData.plugins} />
+      <div
+        ref={reactFlowWrapper}
+        className="flex-1"
+        style={{ height: "100vh" }}
+      >
+        <ReactFlow
+          nodes={nodes}
+          edges={edges}
+          nodeTypes={nodeTypes}
+          onNodesChange={onNodesChange}
+          onEdgesChange={onEdgesChange}
+          defaultEdgeOptions={defaultEdgeOptions}
+          connectionLineType={ConnectionLineType.SmoothStep}
+          connectionLineStyle={getConnectionLineStyle()}
+          onConnectStart={onConnectStart}
+          onConnectEnd={onConnectEnd}
+          onDragOver={onDragOver}
+          onDrop={onDrop}
+          onConnect={onConnect}
+          fitView
+          minZoom={0.2}
+          maxZoom={1.5}
+          deleteKeyCode={null}
+          selectionKeyCode="Shift"
+          multiSelectionKeyCode="Control"
+          snapToGrid={true}
+          snapGrid={[12, 12]}
+          selectNodesOnDrag={false}
+        >
+          <Background color="#aaa" gap={12} size={1} />
+          <Controls showInteractive={false} />
+          <MiniMap
+            nodeColor={(node) => {
+              const nodeType = node.data?.type as NodeType;
+              return NODE_COLORS[nodeType] || "#d9d9d9";
+            }}
+            style={{ height: 120 }}
+            zoomable
+            pannable
+          />
+
+          <Panel
+            position="top-left"
+            className="bg-white p-3 rounded shadow m-4"
+          >
+            <h3 className="text-md font-semibold text-gray-700">
+              Workflow Workbench
+            </h3>
+            <div className="text-xs text-gray-500 mt-1">
+              Drag plugins from the sidebar to build your workflow
+            </div>
+            <div className="flex flex-wrap gap-2 mt-3 text-xs">
+              <div
+                className="flex items-center p-1 rounded"
+                style={{ backgroundColor: `${NODE_COLORS.source}20` }}
+              >
+                <div
+                  className="w-3 h-3 rounded-full mr-1"
+                  style={{ backgroundColor: NODE_COLORS.source }}
+                ></div>
+                <span>Source</span>
+              </div>
+              <div
+                className="flex items-center p-1 rounded"
+                style={{ backgroundColor: `${NODE_COLORS.transform}20` }}
+              >
+                <div
+                  className="w-3 h-3 rounded-full mr-1"
+                  style={{ backgroundColor: NODE_COLORS.transform }}
+                ></div>
+                <span>Transform</span>
+              </div>
+              <div
+                className="flex items-center p-1 rounded"
+                style={{
+                  backgroundColor: `${NODE_COLORS["flow-conditional"]}20`,
+                }}
+              >
+                <div
+                  className="w-3 h-3 rounded-full mr-1"
+                  style={{ backgroundColor: NODE_COLORS["flow-conditional"] }}
+                ></div>
+                <span>Conditional</span>
+              </div>
+              <div
+                className="flex items-center p-1 rounded"
+                style={{ backgroundColor: `${NODE_COLORS["flow-loop"]}20` }}
+              >
+                <div
+                  className="w-3 h-3 rounded-full mr-1"
+                  style={{ backgroundColor: NODE_COLORS["flow-loop"] }}
+                ></div>
+                <span>Loop</span>
+              </div>
+              <div
+                className="flex items-center p-1 rounded"
+                style={{ backgroundColor: `${NODE_COLORS.interaction}20` }}
+              >
+                <div
+                  className="w-3 h-3 rounded-full mr-1"
+                  style={{ backgroundColor: NODE_COLORS.interaction }}
+                ></div>
+                <span>Interaction</span>
+              </div>
+            </div>
+          </Panel>
+
+          <Panel
+            position="bottom-center"
+            className="bg-white p-2 rounded shadow mb-4"
+          >
+            <div className="text-xs text-gray-500">
+              <kbd className="px-1 py-0.5 bg-gray-100 border border-gray-300 rounded">
+                Delete
+              </kbd>{" "}
+              to remove node •
+              <kbd className="ml-2 px-1 py-0.5 bg-gray-100 border border-gray-300 rounded">
+                Shift
+              </kbd>{" "}
+              + click to select •
+              <kbd className="ml-2 px-1 py-0.5 bg-gray-100 border border-gray-300 rounded">
+                Ctrl
+              </kbd>{" "}
+              + drag to select multiple
+            </div>
+          </Panel>
+        </ReactFlow>
+      </div>
+    </div>
+  );
+}
+
+function App() {
+  return (
+    <ReactFlowProvider>
+      <WorkflowBuilder />
+    </ReactFlowProvider>
+  );
+}
+
+export default App;

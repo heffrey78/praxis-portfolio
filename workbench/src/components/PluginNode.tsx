@@ -1,0 +1,268 @@
+import React, { memo } from "react";
+import { Handle, Position } from "reactflow";
+import { Plugin, NODE_COLORS, NODE_ICONS, NodeType } from "../types";
+
+interface PluginNodeProps {
+  data: Plugin;
+  selected?: boolean;
+}
+
+// Get shape styling based on node type
+const getNodeShape = (type: NodeType) => {
+  switch (type) {
+    case "source":
+      return "rounded-l-full rounded-r-md"; // Left-anchored pill
+    case "transform":
+      return "rounded-md"; // Rounded rectangle
+    case "interaction":
+      return "rounded-full"; // Horizontal capsule (pill)
+    case "flow-conditional":
+      return "diamond-shape"; // Diamond using clip-path
+    case "flow-loop":
+      return "clip-path-hexagon"; // Hexagon using clip-path
+    case "composite":
+      return "rounded-t-md"; // Rectangle with tabs
+    default:
+      return "rounded-md";
+  }
+};
+
+// Note: This function is defined for future use but not currently used
+/* 
+const isNodeResizable = (type: NodeType): boolean => {
+  switch (type) {
+    case "source":
+      return false;
+    case "transform":
+      return true;
+    case "interaction":
+      return true;
+    case "flow-conditional":
+      return true;
+    case "flow-loop":
+      return false;
+    case "composite":
+      return true;
+    default:
+      return false;
+  }
+};
+*/
+
+export const PluginNode = memo(
+  ({ data, selected = false }: PluginNodeProps) => {
+    // Get node color and icon
+    const nodeColor = NODE_COLORS[data.type] || "#78909C";
+    const nodeIcon = NODE_ICONS[data.type] || "📦";
+    const nodeShape = getNodeShape(data.type);
+    const isSourceNode = data.type === "source";
+
+    // Special styles for flow control nodes
+    const isFlowControlNode =
+      data.type === "flow-conditional" || data.type === "flow-loop";
+    const isConditionalNode = data.type === "flow-conditional";
+
+    // --- WIDTH ADJUSTMENT --- //
+    // Adjust minWidth here to change the default horizontal size of nodes.
+    const minWidth = isConditionalNode ? 240 : 464;
+    const maxWidth = isConditionalNode ? 320 : 520;
+
+    // Base container classes without content rotation
+    const containerClasses = `
+    flex flex-col shadow-md border
+    min-w-[${minWidth}px] max-w-[${maxWidth}px]
+    transition-all duration-150
+    ${nodeShape}
+    ${
+      selected
+        ? "ring-2 ring-blue-500"
+        : isSourceNode
+        ? "border-blue-300"
+        : "border-gray-200"
+    }
+    ${isSourceNode ? "text-white" : "text-gray-800"}
+  `;
+
+    // Apply unified background for source nodes
+    const containerStyle = {
+      backgroundColor: isSourceNode ? nodeColor : undefined,
+      minHeight: isFlowControlNode ? "180px" : "auto",
+      width: isConditionalNode ? "240px" : undefined,
+      height: isConditionalNode ? "240px" : undefined,
+    };
+
+    // --- ICON POSITIONING & HEADER SPACING --- //
+    // Icon positioning for source nodes is handled here via absolute positioning.
+    // Adjust padding (`pl-8`) below to change space between icon and title for source nodes.
+    const headerClasses = `
+    relative /* Needed for absolute icon positioning */
+    pl-4 pr-3 py-2
+    ${!isSourceNode ? "border-t-4" : "border-none"}
+    ${
+      selected && !isSourceNode
+        ? "bg-opacity-70"
+        : !isSourceNode
+        ? "bg-opacity-50"
+        : ""
+    }
+  `;
+
+    const headerStyle = isSourceNode
+      ? {} // No special header style if source node
+      : {
+          backgroundColor: `${nodeColor}30`,
+          borderTopColor: nodeColor,
+        };
+
+    const connectionSectionClasses = `
+    px-4 py-3 flex justify-between
+    ${isSourceNode ? "" : "bg-gray-50 border-t border-gray-200"}
+  `;
+
+    return (
+      <div className={containerClasses} style={containerStyle}>
+        {/* Header */}
+        <div
+          className={`${headerClasses} ${isSourceNode ? "pt-4" : ""}`}
+          style={headerStyle}
+        >
+          <div className="flex items-center justify-between">
+            <div
+              className={`flex items-center gap-3 ${
+                isSourceNode ? "pl-2" : ""
+              } pr-10`}
+            >
+              <span
+                className={`flex items-center justify-center p-1.5 rounded-md ${
+                  isSourceNode ? "absolute -left-2 top-0 text-2xl" : "text-sm"
+                }`}
+                style={{
+                  backgroundColor: isSourceNode
+                    ? "rgba(255,255,255,0.2)"
+                    : `${nodeColor}20`,
+                  color: isSourceNode ? "white" : nodeColor,
+                  width: "28px",
+                  height: "28px",
+                }}
+              >
+                {nodeIcon}
+              </span>
+              <span
+                className={`text-xs font-semibold truncate max-w-[140px] ${
+                  isSourceNode ? "text-white" : "text-gray-800"
+                }`}
+                title={data.name}
+              >
+                {data.name}
+              </span>
+            </div>
+            <span
+              className={`text-[10px] px-1.5 py-0.5 rounded capitalize ml-2 ${
+                isSourceNode
+                  ? "bg-white bg-opacity-20 text-white"
+                  : "bg-white bg-opacity-50"
+              }`}
+              style={{ color: isSourceNode ? undefined : nodeColor }}
+            >
+              {data.type.replace("flow-", "")}
+            </span>
+          </div>
+        </div>
+
+        {/* Body - only show if there's a description
+        {data.description && (
+          <div className={`${bodyClasses} px-2 text-gray-500`}>
+            {data.description}
+          </div>
+        )} */}
+
+        {/* Connection Points Section */}
+        <div className={connectionSectionClasses}>
+          {/* Input Ports - Source nodes should not have inputs per spec, but handle case if data includes them */}
+          <div className="flex flex-col gap-3">
+            {data.inputTypes.map((input, idx) => (
+              <div
+                key={`input-${idx}`}
+                className="relative flex items-center gap-1 group"
+              >
+                {/* --- PORT POSITIONING (Input) --- */}
+                {/* This div wrapper controls the exact position of the input handle. */}
+                {/* 'left: 0' & 'transform: translateX(-50%)' center it on the left edge. */}
+                <div
+                  className="absolute"
+                  style={{ left: -8, transform: "translateX(-50%)" }}
+                  title="Input Port"
+                >
+                  {/* Handle specific styling (color, border) */}
+                  <Handle
+                    type="target"
+                    position={Position.Left}
+                    id={`input-${input.name}`}
+                    className="w-3 h-3 !rounded-full block"
+                    style={{
+                      backgroundColor: "white",
+                      border: `2px solid #FF9800`,
+                    }}
+                  />
+                </div>
+                {/* --- LABEL POSITIONING (Input) --- */}
+                {/* 'pl-2' adds space between handle area and label. */}
+                {/* Vertical alignment is controlled by 'items-center' on the parent div. */}
+                <span
+                  className={`text-[10px] capitalize whitespace-nowrap truncate max-w-[100px] ${
+                    isSourceNode ? "text-blue-100" : "text-gray-600"
+                  }`}
+                  title={input.name}
+                >
+                  {input.name}
+                </span>
+              </div>
+            ))}
+          </div>
+
+          {/* Output Ports */}
+          <div className="flex flex-col items-end gap-3">
+            {data.outputTypes.map((output, idx) => (
+              <div
+                key={`output-${idx}`}
+                className="relative flex items-center justify-end gap-1 group"
+              >
+                {/* --- LABEL POSITIONING (Output) --- */}
+                {/* 'pr-2' adds space between label and handle area. */}
+                {/* Vertical alignment is controlled by 'items-center' on the parent div. */}
+                <span
+                  className={`text-[10px] capitalize whitespace-nowrap truncate max-w-[100px] ${
+                    isSourceNode ? "text-blue-100" : "text-gray-600"
+                  }`}
+                  title={output.name}
+                >
+                  {output.name}
+                </span>
+                {/* --- PORT POSITIONING (Output) --- */}
+                {/* This div wrapper controls the exact position of the output handle. */}
+                {/* 'right: 0' & 'transform: translateX(50%)' center it on the right edge. */}
+                <div
+                  className="absolute"
+                  style={{ right: -22, transform: "translateX(50%)" }}
+                  title="Output Port"
+                >
+                  {/* Handle specific styling (color, border) */}
+                  <Handle
+                    type="source"
+                    position={Position.Right}
+                    id={`output-${output.name}`}
+                    className="w-3 h-3 !rounded-full block"
+                    style={{
+                      backgroundColor: isSourceNode ? nodeColor : "white",
+                      border: `2px solid ${isSourceNode ? "white" : nodeColor}`,
+                    }}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  }
+);

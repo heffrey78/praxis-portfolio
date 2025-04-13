@@ -1,0 +1,107 @@
+import { create } from "zustand";
+import {
+  Edge,
+  NodeChange,
+  EdgeChange,
+  applyNodeChanges,
+  applyEdgeChanges,
+  Node,
+} from "reactflow";
+import { Plugin } from "../types";
+
+interface WorkflowState {
+  nodes: Node<Plugin>[];
+  edges: Edge[];
+  selectedNodeId: string | null;
+  addNode: (plugin: Plugin, position: { x: number; y: number }) => void;
+  updateNodePosition: (
+    nodeId: string,
+    position: { x: number; y: number }
+  ) => void;
+  addConnection: (connection: Edge) => void;
+  removeNode: (nodeId: string) => void;
+  setSelectedNodeId: (nodeId: string | null) => void;
+  onNodesChange: (changes: NodeChange[]) => void;
+  onEdgesChange: (changes: EdgeChange[]) => void;
+}
+
+export const useWorkflowStore = create<WorkflowState>((set, get) => ({
+  nodes: [],
+  edges: [],
+  selectedNodeId: null,
+
+  setSelectedNodeId: (nodeId) => set({ selectedNodeId: nodeId }),
+
+  addNode: (plugin, position) => {
+    const newNode: Node<Plugin> = {
+      id: `${plugin.type}-${plugin.name}-${Date.now()}`,
+      type: "plugin",
+      position,
+      data: plugin,
+    };
+
+    set((state) => ({
+      nodes: [...state.nodes, newNode],
+    }));
+  },
+
+  updateNodePosition: (nodeId, position) => {
+    set((state) => ({
+      nodes: state.nodes.map((node) =>
+        node.id === nodeId ? { ...node, position } : node
+      ),
+    }));
+  },
+
+  addConnection: (connection) => {
+    const { edges } = get();
+    const connectionExists = edges.some(
+      (edge) =>
+        edge.source === connection.source &&
+        edge.target === connection.target &&
+        edge.sourceHandle === connection.sourceHandle &&
+        edge.targetHandle === connection.targetHandle
+    );
+
+    if (connectionExists) {
+      console.warn("Connection already exists");
+      return;
+    }
+
+    set((state) => ({
+      edges: [...state.edges, connection],
+    }));
+  },
+
+  removeNode: (nodeId) => {
+    set((state) => ({
+      nodes: state.nodes.filter((node) => node.id !== nodeId),
+      edges: state.edges.filter(
+        (edge) => edge.source !== nodeId && edge.target !== nodeId
+      ),
+      selectedNodeId:
+        state.selectedNodeId === nodeId ? null : state.selectedNodeId,
+    }));
+  },
+
+  onNodesChange: (changes: NodeChange[]) => {
+    set((state) => ({
+      nodes: applyNodeChanges(changes, state.nodes) as Node<Plugin>[],
+    }));
+    changes.forEach((change) => {
+      if (change.type === "select" && change.selected) {
+        set({ selectedNodeId: change.id });
+      } else if (change.type === "select" && !change.selected) {
+        if (get().selectedNodeId === change.id) {
+          set({ selectedNodeId: null });
+        }
+      }
+    });
+  },
+
+  onEdgesChange: (changes: EdgeChange[]) => {
+    set((state) => ({
+      edges: applyEdgeChanges(changes, state.edges),
+    }));
+  },
+}));

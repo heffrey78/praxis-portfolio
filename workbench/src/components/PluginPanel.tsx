@@ -1,0 +1,325 @@
+import React, { useState } from "react";
+import { Plugin, NODE_COLORS, NODE_ICONS, NodeType } from "../types";
+
+interface PluginPanelProps {
+  plugins: Plugin[];
+  onDragStart?: (plugin: Plugin) => void;
+}
+
+export const PluginPanel = ({
+  plugins,
+  onDragStart = () => {},
+}: PluginPanelProps) => {
+  const [searchTerm, setSearchTerm] = useState("");
+  const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
+  const [selectedPluginType, setSelectedPluginType] = useState<NodeType | null>(
+    null
+  );
+
+  // Get unique categories from plugins
+  const allCategories = [
+    ...new Set(plugins.map((plugin) => plugin.category || "Uncategorized")),
+  ];
+
+  // Get unique plugin types
+  const pluginTypes = [...new Set(plugins.map((plugin) => plugin.type))];
+
+  // Filter by search term, category, and plugin type
+  const filteredPlugins = plugins.filter((plugin) => {
+    const matchesSearch =
+      searchTerm === "" ||
+      plugin.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      plugin.description.toLowerCase().includes(searchTerm.toLowerCase());
+
+    const matchesCategory =
+      selectedCategory === null || plugin.category === selectedCategory;
+
+    const matchesType =
+      selectedPluginType === null || plugin.type === selectedPluginType;
+
+    return matchesSearch && matchesCategory && matchesType;
+  });
+
+  // Group plugins by category
+  const pluginsByCategory = filteredPlugins.reduce((acc, plugin) => {
+    const category = plugin.category || "Uncategorized";
+    if (!acc[category]) {
+      acc[category] = [];
+    }
+    acc[category].push(plugin);
+    return acc;
+  }, {} as Record<string, Plugin[]>);
+
+  // Render a plugin card with proper styling
+  const renderPluginCard = (plugin: Plugin) => {
+    const color = NODE_COLORS[plugin.type as NodeType] || "#78909C";
+    const icon = NODE_ICONS[plugin.type as NodeType] || "📦";
+
+    // Custom styling based on type
+    const getBorderStyle = (type: NodeType) => {
+      switch (type) {
+        case "source":
+          return "border-l-4 rounded-l-md";
+        case "transform":
+          return "border-t-4 rounded-md";
+        case "interaction":
+          return "border-t-4 rounded-full";
+        case "flow-conditional":
+          return "border-t-4 rounded-md";
+        case "flow-loop":
+          return "border-t-4 rounded-md";
+        case "composite":
+          return "border-t-4 rounded-t-md";
+        default:
+          return "border-t-4 rounded-md";
+      }
+    };
+
+    return (
+      <div
+        key={plugin.name}
+        draggable
+        onDragStart={(e) => {
+          e.dataTransfer.setData(
+            "application/reactflow",
+            JSON.stringify(plugin)
+          );
+          onDragStart(plugin);
+        }}
+        className={`
+          p-3 cursor-move transition-all
+          bg-white hover:shadow-md mb-2
+          ${getBorderStyle(plugin.type as NodeType)}
+        `}
+        style={{
+          borderLeftColor: plugin.type === "source" ? color : "transparent",
+          borderTopColor: plugin.type !== "source" ? color : "transparent",
+        }}
+      >
+        <div className="flex items-center gap-2 mb-1">
+          <span
+            className="flex items-center justify-center p-1 text-sm rounded-md"
+            style={{
+              backgroundColor: `${color}20`,
+              color,
+              width: "24px",
+              height: "24px",
+            }}
+          >
+            {icon}
+          </span>
+          <div
+            className="text-sm font-medium text-gray-800 truncate"
+            title={plugin.name}
+          >
+            {plugin.name}
+          </div>
+        </div>
+
+        {plugin.description && (
+          <div
+            className="mt-1 text-xs text-gray-500 line-clamp-2"
+            title={plugin.description}
+          >
+            {plugin.description}
+          </div>
+        )}
+
+        <div className="flex flex-wrap gap-2 mt-2">
+          {plugin.inputTypes.length > 0 && (
+            <span className="inline-flex items-center text-xs bg-gray-50 rounded px-1.5 py-0.5 border border-gray-200">
+              <span className="uppercase text-[10px] font-medium">IN:</span>
+              &nbsp;{plugin.inputTypes.length}
+            </span>
+          )}
+
+          {plugin.outputTypes.length > 0 && (
+            <span className="inline-flex items-center text-xs bg-gray-50 rounded px-1.5 py-0.5 border border-gray-200">
+              <span className="uppercase text-[10px] font-medium">OUT:</span>
+              &nbsp;{plugin.outputTypes.length}
+            </span>
+          )}
+
+          <span
+            className="inline-flex items-center text-xs rounded px-1.5 py-0.5 ml-auto"
+            style={{ backgroundColor: `${color}20`, color }}
+          >
+            {plugin.type.replace("flow-", "")}
+          </span>
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div className="flex flex-col h-full bg-white border-r border-gray-200 shadow-sm w-72">
+      {/* Header */}
+      <div className="p-4 border-b border-gray-200">
+        <h2 className="mb-4 text-lg font-bold text-gray-800">Plugin Toolbox</h2>
+
+        {/* Search box */}
+        <div className="relative mb-3">
+          <div className="absolute inset-y-0 left-0 flex items-center pl-3 pointer-events-none">
+            <svg
+              className="w-4 h-4 text-gray-400"
+              viewBox="0 0 20 20"
+              fill="currentColor"
+            >
+              <path
+                fillRule="evenodd"
+                d="M8 4a4 4 0 100 8 4 4 0 000-8zM2 8a6 6 0 1110.89 3.476l4.817 4.817a1 1 0 01-1.414 1.414l-4.816-4.816A6 6 0 012 8z"
+                clipRule="evenodd"
+              />
+            </svg>
+          </div>
+          <input
+            type="text"
+            placeholder="Search plugins..."
+            className="w-full py-2 pl-10 pr-3 text-sm border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+          />
+        </div>
+
+        {/* Plugin type filters */}
+        <div className="mb-2">
+          <div className="mb-1 text-xs font-medium text-gray-700">
+            Filter by Type:
+          </div>
+          <div className="flex flex-wrap gap-1">
+            <button
+              onClick={() => setSelectedPluginType(null)}
+              className={`px-2 py-1 text-xs rounded-md transition-colors ${
+                selectedPluginType === null
+                  ? "bg-gray-800 text-white"
+                  : "bg-gray-100 text-gray-600 hover:bg-gray-200"
+              }`}
+            >
+              All
+            </button>
+            {pluginTypes.map((type) => {
+              const color = NODE_COLORS[type as NodeType] || "#78909C";
+              const icon = NODE_ICONS[type as NodeType] || "📦";
+
+              return (
+                <button
+                  key={type}
+                  onClick={() =>
+                    setSelectedPluginType(
+                      type === selectedPluginType ? null : (type as NodeType)
+                    )
+                  }
+                  className={`px-2 py-1 text-xs rounded-md transition-colors flex items-center gap-1`}
+                  style={{
+                    backgroundColor:
+                      selectedPluginType === type ? "#1f2937" : `${color}20`,
+                    color: selectedPluginType === type ? "white" : color,
+                  }}
+                >
+                  <span className="text-xs">{icon}</span>
+                  <span className="capitalize">
+                    {type.replace("flow-", "")}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Category filters */}
+        <div>
+          <div className="mb-1 text-xs font-medium text-gray-700">
+            Filter by Category:
+          </div>
+          <div className="flex flex-wrap gap-1">
+            <button
+              onClick={() => setSelectedCategory(null)}
+              className={`px-2 py-1 text-xs rounded-md transition-colors ${
+                selectedCategory === null
+                  ? "bg-gray-800 text-white"
+                  : "bg-gray-100 text-gray-600 hover:bg-gray-200"
+              }`}
+            >
+              All
+            </button>
+            {allCategories.map((category) => (
+              <button
+                key={category}
+                onClick={() =>
+                  setSelectedCategory(
+                    category === selectedCategory ? null : category
+                  )
+                }
+                className={`px-2 py-1 text-xs rounded-md transition-colors ${
+                  selectedCategory === category
+                    ? "bg-gray-800 text-white"
+                    : "bg-gray-100 text-gray-600 hover:bg-gray-200"
+                }`}
+              >
+                {category}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Plugin list content */}
+      <div className="flex-grow overflow-y-auto">
+        {Object.entries(pluginsByCategory).map(([category, plugins]) => (
+          <div key={category} className="p-3 border-b border-gray-100">
+            <div className="flex items-center gap-1 mb-2">
+              <h3 className="text-sm font-medium text-gray-700">{category}</h3>
+              <span className="ml-auto text-xs rounded-full px-2 py-0.5 bg-gray-100">
+                {plugins.length}
+              </span>
+            </div>
+
+            <div className="space-y-2">{plugins.map(renderPluginCard)}</div>
+          </div>
+        ))}
+
+        {Object.keys(pluginsByCategory).length === 0 && (
+          <div className="flex flex-col items-center justify-center h-32 p-6 text-center text-gray-500">
+            <svg
+              className="w-8 h-8 mb-2 text-gray-300"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth={1.5}
+                d="M9.172 16.172a4 4 0 015.656 0M9 10h.01M15 10h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
+              />
+            </svg>
+            {searchTerm || selectedCategory || selectedPluginType ? (
+              <>
+                <div className="text-sm">No plugins match your filters</div>
+                <button
+                  onClick={() => {
+                    setSearchTerm("");
+                    setSelectedCategory(null);
+                    setSelectedPluginType(null);
+                  }}
+                  className="mt-1 text-xs text-blue-500 hover:underline"
+                >
+                  Clear all filters
+                </button>
+              </>
+            ) : (
+              <div className="text-sm">No plugins available</div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Footer */}
+      <div className="p-3 border-t border-gray-200 bg-gray-50">
+        <div className="text-xs text-center text-gray-500">
+          Drag plugins onto the canvas to build your workflow
+        </div>
+      </div>
+    </div>
+  );
+};
