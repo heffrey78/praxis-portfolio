@@ -9,10 +9,26 @@ import {
 } from "reactflow";
 import { Plugin } from "../types";
 
+// Define the structure for workflow metadata and the setWorkflow payload
+interface WorkflowMetadata {
+  id: string | null;
+  name: string | null;
+  description: string | null;
+}
+
+interface SetWorkflowPayload extends WorkflowMetadata {
+  nodes: Node<Plugin>[];
+  edges: Edge[];
+}
+
+// Corrected WorkflowState interface
 interface WorkflowState {
   nodes: Node<Plugin>[];
   edges: Edge[];
   selectedNodeId: string | null;
+  workflowId: string | null; // Defined directly
+  workflowName: string | null; // Defined directly
+  workflowDescription: string | null; // Defined directly
   addNode: (plugin: Plugin, position: { x: number; y: number }) => void;
   updateNodePosition: (
     nodeId: string,
@@ -23,12 +39,16 @@ interface WorkflowState {
   setSelectedNodeId: (nodeId: string | null) => void;
   onNodesChange: (changes: NodeChange[]) => void;
   onEdgesChange: (changes: EdgeChange[]) => void;
+  setWorkflow: (payload: SetWorkflowPayload) => void; // Added action
 }
 
 export const useWorkflowStore = create<WorkflowState>((set, get) => ({
   nodes: [],
   edges: [],
   selectedNodeId: null,
+  workflowId: null,
+  workflowName: null,
+  workflowDescription: null,
 
   setSelectedNodeId: (nodeId) => set({ selectedNodeId: nodeId }),
 
@@ -122,5 +142,18 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
     set((state) => ({
       edges: applyEdgeChanges(changes, state.edges),
     }));
+  },
+
+  // Action to replace the entire workflow state
+  setWorkflow: (payload) => {
+    console.log("[WorkflowStore] Setting new workflow:", payload);
+    set({
+      nodes: payload.nodes,
+      edges: payload.edges,
+      workflowId: payload.id,
+      workflowName: payload.name,
+      workflowDescription: payload.description,
+      selectedNodeId: null, // Reset selection
+    });
   },
 }));

@@ -16,6 +16,7 @@ import "reactflow/dist/style.css";
 
 import { PluginNode } from "./components/PluginNode";
 import { PluginPanel } from "./components/PluginPanel";
+import { ImportModal } from "./components/ImportModal";
 import {
   Plugin,
   NodeType,
@@ -24,6 +25,8 @@ import {
   ConfigField,
 } from "./types";
 import { useWorkflowStore } from "./store/workflowStore";
+import { convertReactFlowToYaml } from "./utils/workflowConverter";
+import { saveYamlFile } from "./utils/fileUtils";
 
 // Define node types for the flow
 const nodeTypes = {
@@ -731,6 +734,9 @@ function WorkflowBuilder() {
       addNode: state.addNode,
       addConnection: state.addConnection,
     }));
+  const { workflowName } = useWorkflowStore((state) => ({
+    workflowName: state.workflowName,
+  }));
 
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>(
     ConnectionStatus.Valid
@@ -763,6 +769,10 @@ function WorkflowBuilder() {
     type: "node" | "edge";
   } | null>(null);
   // --- End Context Menu State --- //
+
+  // --- Import Modal State --- //
+  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
+  // --- End Import Modal State --- //
 
   const isValidConnection = useCallback((connection: Connection): boolean => {
     const currentNodes = useWorkflowStore.getState().nodes;
@@ -918,6 +928,29 @@ function WorkflowBuilder() {
   const onPaneClick = useCallback(() => setMenu(null), [setMenu]);
   // --- End Context Menu Handlers --- //
 
+  // --- Export Handler --- //
+  const handleExport = useCallback(() => {
+    const currentNodes = useWorkflowStore.getState().nodes;
+    const currentEdges = useWorkflowStore.getState().edges;
+    if (currentNodes.length === 0) {
+      alert("Cannot export an empty workflow."); // Or use a more sophisticated notification
+      return;
+    }
+    try {
+      const yamlString = convertReactFlowToYaml(currentNodes, currentEdges);
+      const filename = `${workflowName || "workflow"}.yaml`;
+      saveYamlFile(yamlString, filename);
+    } catch (error) {
+      console.error("Export failed:", error);
+      alert(
+        `Export failed: ${
+          error instanceof Error ? error.message : String(error)
+        }`
+      );
+    }
+  }, [workflowName]); // Dependency on workflowName for filename
+  // --- End Export Handler --- //
+
   const getConnectionLineStyle = () => {
     switch (connectionStatus) {
       case ConnectionStatus.Valid:
@@ -979,21 +1012,39 @@ function WorkflowBuilder() {
 
           <Panel
             position="top-left"
-            className="bg-white p-3 rounded shadow m-4"
+            className="p-3 m-4 bg-white rounded shadow"
           >
-            <h3 className="text-md font-semibold text-gray-700">
+            <h3 className="font-semibold text-gray-700 text-md">
               Workflow Workbench
             </h3>
-            <div className="text-xs text-gray-500 mt-1">
+            <div className="mt-1 text-xs text-gray-500">
               Drag plugins from the sidebar to build your workflow
             </div>
+            {/* Action Buttons Panel */}
+            <div className="flex flex-col mt-4 space-y-2">
+              <button
+                onClick={() => setIsImportModalOpen(true)}
+                className="inline-flex justify-center w-full px-4 py-2 text-sm font-medium text-white bg-indigo-600 border border-transparent rounded-md shadow-sm hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500"
+              >
+                Import Workflow
+              </button>
+              {edges.length > 0 && (
+                <button
+                  onClick={handleExport}
+                  className="inline-flex justify-center w-full px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md shadow-sm hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-gray-500"
+                >
+                  Export Workflow (YAML)
+                </button>
+              )}
+            </div>
+            {/* End Action Buttons Panel */}
             <div className="flex flex-wrap gap-2 mt-3 text-xs">
               <div
                 className="flex items-center p-1 rounded"
                 style={{ backgroundColor: `${NODE_COLORS.source}20` }}
               >
                 <div
-                  className="w-3 h-3 rounded-full mr-1"
+                  className="w-3 h-3 mr-1 rounded-full"
                   style={{ backgroundColor: NODE_COLORS.source }}
                 ></div>
                 <span>Source</span>
@@ -1003,7 +1054,7 @@ function WorkflowBuilder() {
                 style={{ backgroundColor: `${NODE_COLORS.transform}20` }}
               >
                 <div
-                  className="w-3 h-3 rounded-full mr-1"
+                  className="w-3 h-3 mr-1 rounded-full"
                   style={{ backgroundColor: NODE_COLORS.transform }}
                 ></div>
                 <span>Transform</span>
@@ -1015,7 +1066,7 @@ function WorkflowBuilder() {
                 }}
               >
                 <div
-                  className="w-3 h-3 rounded-full mr-1"
+                  className="w-3 h-3 mr-1 rounded-full"
                   style={{ backgroundColor: NODE_COLORS["flow-conditional"] }}
                 ></div>
                 <span>Conditional</span>
@@ -1025,7 +1076,7 @@ function WorkflowBuilder() {
                 style={{ backgroundColor: `${NODE_COLORS["flow-loop"]}20` }}
               >
                 <div
-                  className="w-3 h-3 rounded-full mr-1"
+                  className="w-3 h-3 mr-1 rounded-full"
                   style={{ backgroundColor: NODE_COLORS["flow-loop"] }}
                 ></div>
                 <span>Loop</span>
@@ -1035,7 +1086,7 @@ function WorkflowBuilder() {
                 style={{ backgroundColor: `${NODE_COLORS.interaction}20` }}
               >
                 <div
-                  className="w-3 h-3 rounded-full mr-1"
+                  className="w-3 h-3 mr-1 rounded-full"
                   style={{ backgroundColor: NODE_COLORS.interaction }}
                 ></div>
                 <span>Interaction</span>
@@ -1045,7 +1096,7 @@ function WorkflowBuilder() {
 
           <Panel
             position="bottom-center"
-            className="bg-white p-2 rounded shadow mb-4"
+            className="p-2 mb-4 bg-white rounded shadow"
           >
             <div className="text-xs text-gray-500">
               <kbd className="px-1 py-0.5 bg-gray-100 border border-gray-300 rounded">
@@ -1076,6 +1127,16 @@ function WorkflowBuilder() {
         />
       )}
       {/* --- End Context Menu Component --- */}
+
+      {/* --- Import Modal Component --- */}
+      {isImportModalOpen && (
+        <ImportModal
+          isOpen={isImportModalOpen}
+          onClose={() => setIsImportModalOpen(false)}
+          availablePlugins={pluginData.plugins}
+        />
+      )}
+      {/* --- End Import Modal Component --- */}
     </div>
   );
 }
@@ -1115,12 +1176,12 @@ const ContextMenu: React.FC<ContextMenuProps> = ({
   return (
     <div
       style={{ top, left }}
-      className="absolute z-50 bg-white rounded shadow-md border border-gray-200"
+      className="absolute z-50 bg-white border border-gray-200 rounded shadow-md"
       // onClick={(e) => e.stopPropagation()} // Prevent closing when clicking inside menu
     >
       <button
         onClick={handleDelete}
-        className="block w-full text-left px-4 py-2 text-sm text-red-600 hover:bg-red-50"
+        className="block w-full px-4 py-2 text-sm text-left text-red-600 hover:bg-red-50"
       >
         Delete {type === "node" ? "Node" : "Edge"}
       </button>
