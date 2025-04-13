@@ -1,15 +1,18 @@
-import React, { useState } from "react";
-import { Plugin, NODE_COLORS, NODE_ICONS, NodeType } from "../types";
+import React, { useMemo, useState } from "react";
+import { Plugin, NODE_COLORS, NodeType, PluginNode } from "../types";
+import { canConnectTypes } from "../utils/compatibilityUtils";
 
 interface PluginPanelProps {
   plugins: Plugin[];
-  onDragStart?: (plugin: Plugin) => void;
+  isSmartBuilderActive: boolean;
+  selectedNode: PluginNode | null | undefined;
 }
 
-export const PluginPanel = ({
+export const PluginPanel: React.FC<PluginPanelProps> = ({
   plugins,
-  onDragStart = () => {},
-}: PluginPanelProps) => {
+  isSmartBuilderActive,
+  selectedNode,
+}) => {
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [selectedPluginType, setSelectedPluginType] = useState<NodeType | null>(
@@ -24,21 +27,48 @@ export const PluginPanel = ({
   // Get unique plugin types
   const pluginTypes = [...new Set(plugins.map((plugin) => plugin.type))];
 
-  // Filter by search term, category, and plugin type
-  const filteredPlugins = plugins.filter((plugin) => {
-    const matchesSearch =
-      searchTerm === "" ||
-      plugin.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      plugin.description.toLowerCase().includes(searchTerm.toLowerCase());
+  // Filter plugins based on search term AND smart builder logic
+  const filteredPlugins = useMemo(() => {
+    let availablePlugins = plugins;
 
-    const matchesCategory =
-      selectedCategory === null || plugin.category === selectedCategory;
+    // 1. Apply Smart Builder Filter (if active)
+    if (isSmartBuilderActive) {
+      if (!selectedNode) {
+        // If smart builder is on and nothing is selected, show only Source nodes
+        availablePlugins = plugins.filter(
+          (plugin) => plugin.type === NodeType.Source
+        );
+      } else {
+        // If smart builder is on and a node IS selected, filter based on compatibility
+        const selectedNodeOutputs = selectedNode.data.outputTypes;
+        if (selectedNodeOutputs && selectedNodeOutputs.length > 0) {
+          availablePlugins = plugins.filter((plugin) =>
+            plugin.inputTypes.some((input) =>
+              selectedNodeOutputs.some((output) =>
+                canConnectTypes(output, input)
+              )
+            )
+          );
+        } else {
+          // If selected node has no outputs, technically nothing can connect
+          availablePlugins = [];
+        }
+      }
+    }
 
-    const matchesType =
-      selectedPluginType === null || plugin.type === selectedPluginType;
+    // 2. Apply Search Term Filter (to the already smart-filtered list)
+    if (!searchTerm) {
+      return availablePlugins; // Return smart-filtered list if no search term
+    }
 
-    return matchesSearch && matchesCategory && matchesType;
-  });
+    const lowerCaseSearchTerm = searchTerm.toLowerCase();
+    return availablePlugins.filter(
+      (plugin) =>
+        plugin.name.toLowerCase().includes(lowerCaseSearchTerm) ||
+        plugin.description.toLowerCase().includes(lowerCaseSearchTerm) ||
+        plugin.category.toLowerCase().includes(lowerCaseSearchTerm)
+    );
+  }, [plugins, searchTerm, isSmartBuilderActive, selectedNode]); // Dependencies for memoization
 
   // Group plugins by category
   const pluginsByCategory = filteredPlugins.reduce((acc, plugin) => {
@@ -53,7 +83,6 @@ export const PluginPanel = ({
   // Render a plugin card with proper styling
   const renderPluginCard = (plugin: Plugin) => {
     const color = NODE_COLORS[plugin.type as NodeType] || "#78909C";
-    const icon = NODE_ICONS[plugin.type as NodeType] || "📦";
 
     // Custom styling based on type
     const getBorderStyle = (type: NodeType) => {
@@ -84,7 +113,6 @@ export const PluginPanel = ({
             "application/reactflow",
             JSON.stringify(plugin)
           );
-          onDragStart(plugin);
         }}
         className={`
           p-3 cursor-move transition-all
@@ -97,17 +125,6 @@ export const PluginPanel = ({
         }}
       >
         <div className="flex items-center gap-2 mb-1">
-          <span
-            className="flex items-center justify-center p-1 text-sm rounded-md"
-            style={{
-              backgroundColor: `${color}20`,
-              color,
-              width: "24px",
-              height: "24px",
-            }}
-          >
-            {icon}
-          </span>
           <div
             className="text-sm font-medium text-gray-800 truncate"
             title={plugin.name}
@@ -127,14 +144,24 @@ export const PluginPanel = ({
 
         <div className="flex flex-wrap gap-2 mt-2">
           {plugin.inputTypes.length > 0 && (
-            <span className="inline-flex items-center text-xs bg-gray-50 rounded px-1.5 py-0.5 border border-gray-200">
+            <span
+              className="inline-flex items-center text-xs bg-gray-50 rounded px-1.5 py-0.5 border border-gray-200 cursor-default"
+              title={`Inputs:\n${plugin.inputTypes
+                .map((input) => `- ${input.name} (${input.type})`)
+                .join("\n")}`}
+            >
               <span className="uppercase text-[10px] font-medium">IN:</span>
               &nbsp;{plugin.inputTypes.length}
             </span>
           )}
 
           {plugin.outputTypes.length > 0 && (
-            <span className="inline-flex items-center text-xs bg-gray-50 rounded px-1.5 py-0.5 border border-gray-200">
+            <span
+              className="inline-flex items-center text-xs bg-gray-50 rounded px-1.5 py-0.5 border border-gray-200 cursor-default"
+              title={`Outputs:\n${plugin.outputTypes
+                .map((output) => `- ${output.name} (${output.type})`)
+                .join("\n")}`}
+            >
               <span className="uppercase text-[10px] font-medium">OUT:</span>
               &nbsp;{plugin.outputTypes.length}
             </span>
@@ -199,7 +226,6 @@ export const PluginPanel = ({
             </button>
             {pluginTypes.map((type) => {
               const color = NODE_COLORS[type as NodeType] || "#78909C";
-              const icon = NODE_ICONS[type as NodeType] || "📦";
 
               return (
                 <button
@@ -216,7 +242,6 @@ export const PluginPanel = ({
                     color: selectedPluginType === type ? "white" : color,
                   }}
                 >
-                  <span className="text-xs">{icon}</span>
                   <span className="capitalize">
                     {type.replace("flow-", "")}
                   </span>

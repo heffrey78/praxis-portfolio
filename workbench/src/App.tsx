@@ -11,6 +11,12 @@ import ReactFlow, {
   ConnectionLineType,
   MiniMap,
   DefaultEdgeOptions,
+  NodeChange,
+  // Remove unused specific types
+  // NodeSelectionChange,
+  // NodePositionChange,
+  // NodeDimensionChange,
+  // NodeRemoveChange,
 } from "reactflow";
 import "reactflow/dist/style.css";
 
@@ -21,6 +27,7 @@ import { Plugin, NodeType, NODE_COLORS, ConnectionStatus } from "./types";
 import { useWorkflowStore } from "./store/workflowStore";
 import { convertReactFlowToYaml } from "./utils/workflowConverter";
 import { saveYamlFile } from "./utils/fileUtils";
+import { canConnectTypes } from "./utils/compatibilityUtils";
 
 // Define node types for the flow
 const nodeTypes = {
@@ -925,15 +932,29 @@ const pluginData = {
 function WorkflowBuilder() {
   const { project, fitView } = useReactFlow();
   const reactFlowWrapper = useRef<HTMLDivElement>(null);
-  const { nodes, edges, onNodesChange, onEdgesChange, addNode, addConnection } =
-    useWorkflowStore((state) => ({
-      nodes: state.nodes,
-      edges: state.edges,
-      onNodesChange: state.onNodesChange,
-      onEdgesChange: state.onEdgesChange,
-      addNode: state.addNode,
-      addConnection: state.addConnection,
-    }));
+  const {
+    nodes,
+    edges,
+    selectedNodeId,
+    isSmartBuilderActive,
+    onNodesChange,
+    onEdgesChange,
+    addNode,
+    addConnection,
+    clearWorkflow,
+    toggleSmartBuilder,
+  } = useWorkflowStore((state) => ({
+    nodes: state.nodes,
+    edges: state.edges,
+    selectedNodeId: state.selectedNodeId,
+    isSmartBuilderActive: state.isSmartBuilderActive,
+    onNodesChange: state.onNodesChange,
+    onEdgesChange: state.onEdgesChange,
+    addNode: state.addNode,
+    addConnection: state.addConnection,
+    clearWorkflow: state.clearWorkflow,
+    toggleSmartBuilder: state.toggleSmartBuilder,
+  }));
   const { workflowName } = useWorkflowStore((state) => ({
     workflowName: state.workflowName,
   }));
@@ -990,26 +1011,15 @@ function WorkflowBuilder() {
     const targetHandle = connection.targetHandle?.replace("input-", "") || "";
 
     const sourceOutput = sourceNode.data.outputTypes.find(
-      (output: { name: string; type: string }) => output.name === sourceHandle
+      (output) => output.name === sourceHandle
     );
     const targetInput = targetNode.data.inputTypes.find(
-      (input: { name: string; type: string }) => input.name === targetHandle
+      (input) => input.name === targetHandle
     );
 
     if (!sourceOutput || !targetInput) return false;
 
-    if (sourceOutput.type === targetInput.type) {
-      return true;
-    }
-
-    if (targetInput.type === "unknown" || sourceOutput.type === "unknown") {
-      return true;
-    }
-
-    if (
-      sourceOutput.type === "string" &&
-      (targetInput.type === "string" || targetInput.type === "any")
-    ) {
+    if (canConnectTypes(sourceOutput, targetInput)) {
       return true;
     }
 
@@ -1028,7 +1038,7 @@ function WorkflowBuilder() {
       if (!reactFlowWrapper.current) return;
 
       const reactFlowBounds = reactFlowWrapper.current.getBoundingClientRect();
-      const pluginData: Plugin = JSON.parse(
+      const plugin: Plugin = JSON.parse(
         event.dataTransfer.getData("application/reactflow")
       );
 
@@ -1037,17 +1047,117 @@ function WorkflowBuilder() {
         y: event.clientY - reactFlowBounds.top,
       });
 
-      if (pluginData.type === "source") {
+      if (plugin.type === NodeType.Source) {
         position.x = 50;
       }
 
-      addNode(pluginData, position);
+      // --- Create the new node ---
+      const newNodeId = `${plugin.type}-${plugin.name}-${Date.now()}`;
+      addNode(plugin, position);
+      // Acknowledging the limitation: We assume the node added uses an ID similar enough to newNodeId
+      // or is the last node added. A better `addNode` return value is needed for robustness.
 
+      // --- Smart Builder Auto-Connect (Requires previous node) ---
+      const currentStoreState = useWorkflowStore.getState();
+      const activeSmartBuilder = currentStoreState.isSmartBuilderActive;
+      const previouslySelectedNodeId = currentStoreState.selectedNodeId;
+      const currentNodes = currentStoreState.nodes;
+
+      const actualTargetNode =
+        currentNodes.find((n) => n.id === newNodeId) ??
+        currentNodes[currentNodes.length - 1];
+
+      // --- Smart Builder Auto-Connect (Requires previous node) ---
+      if (activeSmartBuilder && previouslySelectedNodeId && actualTargetNode) {
+        const sourceNode = currentNodes.find(
+          (n) => n.id === previouslySelectedNodeId
+        );
+        // Ensure source and target are valid and different before trying to connect
+        if (sourceNode && sourceNode.id !== actualTargetNode.id) {
+          let connectionMade = false;
+          for (const output of sourceNode.data.outputTypes) {
+            for (const input of actualTargetNode.data.inputTypes) {
+              if (canConnectTypes(output, input)) {
+                const sourceHandle = `output-${output.name}`;
+                const targetHandle = `input-${input.name}`;
+                const connectionParams: Connection = {
+                  source: sourceNode.id,
+                  target: actualTargetNode.id,
+                  sourceHandle,
+                  targetHandle,
+                };
+
+                if (isValidConnection(connectionParams)) {
+                  const newEdge: Edge = {
+                    id: `${sourceNode.id}-${sourceHandle}-${actualTargetNode.id}-${targetHandle}`,
+                    source: sourceNode.id,
+                    target: actualTargetNode.id,
+                    sourceHandle,
+                    targetHandle,
+                    type: "smoothstep",
+                    animated: true,
+                    label: output.name,
+                    style: {
+                      strokeWidth: 2,
+                      stroke:
+                        NODE_COLORS[sourceNode.data.type as NodeType] || "#888",
+                    },
+                  };
+                  console.log("[Smart Builder] Auto-connecting:", newEdge);
+                  addConnection(newEdge);
+                  connectionMade = true;
+                  break;
+                }
+              }
+            }
+            if (connectionMade) break;
+          }
+        }
+      }
+      // --- End Smart Builder Auto-Connect ---
+
+      // --- Smart Builder Auto-Select (Runs if SB is active and node exists) ---
+      if (activeSmartBuilder && actualTargetNode) {
+        const changes: NodeChange[] = [];
+        // Deselect previous node ONLY if it's different from the new node
+        if (
+          previouslySelectedNodeId &&
+          previouslySelectedNodeId !== actualTargetNode.id
+        ) {
+          changes.push({
+            type: "select",
+            id: previouslySelectedNodeId,
+            selected: false,
+          });
+        }
+        // Select the new node (even if it's the same as the previous one, ensures it's selected)
+        changes.push({
+          type: "select",
+          id: actualTargetNode.id,
+          selected: true,
+        });
+
+        console.log("[Smart Builder] Applying selection changes:", changes);
+        if (changes.length > 0) {
+          onNodesChange(changes);
+        }
+      }
+      // --- End Smart Builder Auto-Select ---
+
+      // Fit view after node is potentially connected and selected
       setTimeout(() => {
         fitView({ padding: 0.2 });
       }, 50);
     },
-    [project, fitView, addNode]
+    [
+      project,
+      fitView,
+      addNode, // Need addNode from store
+      addConnection, // Need addConnection from store
+      onNodesChange, // Need onNodesChange from store
+      isValidConnection, // Need isValidConnection callback
+      // isSmartBuilderActive, selectedNodeId, nodes are accessed via getState() inside
+    ]
   );
 
   const onConnectStart = useCallback(() => {
@@ -1072,7 +1182,8 @@ function WorkflowBuilder() {
       const currentNodes = useWorkflowStore.getState().nodes;
       const sourceNode = currentNodes.find((node) => node.id === params.source);
       const sourceType = sourceNode?.data.type || "default";
-      const sourceHandle = params.sourceHandle?.replace("output-", "") || "";
+      const sourceHandleName =
+        params.sourceHandle?.replace("output-", "") || "";
 
       const newConnection: Edge = {
         id: `${params.source}-${params.sourceHandle}-${params.target}-${params.targetHandle}`,
@@ -1082,7 +1193,7 @@ function WorkflowBuilder() {
         targetHandle: params.targetHandle,
         type: "smoothstep",
         animated: true,
-        label: sourceHandle,
+        label: sourceHandleName, // Use the cleaned handle name for the label
         style: {
           strokeWidth: 2,
           stroke: NODE_COLORS[sourceType as NodeType] || "#888",
@@ -1091,7 +1202,7 @@ function WorkflowBuilder() {
 
       addConnection(newConnection);
     },
-    [addConnection, isValidConnection]
+    [addConnection, isValidConnection] // Dependencies for onConnect
   );
 
   // --- Context Menu Handlers --- //
@@ -1151,6 +1262,21 @@ function WorkflowBuilder() {
   }, [workflowName]); // Dependency on workflowName for filename
   // --- End Export Handler --- //
 
+  const handleClearWorkflow = useCallback(() => {
+    if (nodes.length === 0 && edges.length === 0) {
+      alert("Workflow is already empty.");
+      return;
+    }
+    if (
+      window.confirm(
+        "Are you sure you want to clear the entire workflow? This action cannot be undone."
+      )
+    ) {
+      clearWorkflow();
+      console.log("Workflow cleared by user.");
+    }
+  }, [nodes.length, edges.length, clearWorkflow]);
+
   const getConnectionLineStyle = () => {
     switch (connectionStatus) {
       case ConnectionStatus.Valid:
@@ -1166,7 +1292,11 @@ function WorkflowBuilder() {
 
   return (
     <div className="flex h-screen bg-slate-50">
-      <PluginPanel plugins={pluginData.plugins} />
+      <PluginPanel
+        plugins={pluginData.plugins}
+        isSmartBuilderActive={isSmartBuilderActive}
+        selectedNode={nodes.find((node) => node.id === selectedNodeId)}
+      />
       <div
         ref={reactFlowWrapper}
         className="flex-1"
@@ -1220,6 +1350,23 @@ function WorkflowBuilder() {
             <div className="mt-1 text-xs text-gray-500">
               Drag plugins from the sidebar to build your workflow
             </div>
+            {/* Smart Builder Toggle */}
+            <div className="flex items-center mt-4 mb-2">
+              <input
+                type="checkbox"
+                id="smart-builder-toggle"
+                checked={isSmartBuilderActive}
+                onChange={toggleSmartBuilder}
+                className="w-4 h-4 text-indigo-600 border-gray-300 rounded focus:ring-indigo-500"
+              />
+              <label
+                htmlFor="smart-builder-toggle"
+                className="block ml-2 text-sm font-medium text-gray-900"
+              >
+                Smart Builder
+              </label>
+            </div>
+            {/* End Smart Builder Toggle */}
             {/* Action Buttons Panel */}
             <div className="flex flex-col mt-4 space-y-2">
               <button
@@ -1234,6 +1381,14 @@ function WorkflowBuilder() {
                   className="inline-flex justify-center w-full px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md shadow-sm hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-gray-500"
                 >
                   Export Workflow (YAML)
+                </button>
+              )}
+              {(nodes.length > 0 || edges.length > 0) && (
+                <button
+                  onClick={handleClearWorkflow}
+                  className="inline-flex justify-center w-full px-4 py-2 mt-2 text-sm font-medium text-red-700 bg-white border border-red-300 rounded-md shadow-sm hover:bg-red-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-red-500"
+                >
+                  Clear Workflow
                 </button>
               )}
             </div>

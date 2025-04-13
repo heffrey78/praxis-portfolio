@@ -1,24 +1,50 @@
-export interface PluginIO {
-  name: string;
-  description: string;
-  type: string;
-  jsonSchema: string | null;
+import { Node } from "reactflow";
+
+export enum NodeType {
+  Source = "source",
+  Transform = "transform",
+  Interaction = "interaction",
+  FlowLoop = "flow-loop",
+  FlowConditional = "flow-conditional",
+  Composite = "composite",
 }
 
-export type NodeType =
-  | "source"
-  | "transform"
-  | "interaction"
-  | "flow-loop"
-  | "flow-conditional"
-  | "composite";
+export const NODE_COLORS: Record<NodeType, string> = {
+  [NodeType.Source]: "#3b82f6", // Blue
+  [NodeType.Transform]: "#8b5cf6", // Purple
+  [NodeType.Interaction]: "#FF9800", // Orange
+  [NodeType.FlowLoop]: "#4CAF50", // Green
+  [NodeType.FlowConditional]: "#F44336", // Red
+  [NodeType.Composite]: "#78909C", // Grey
+};
+
+export const NODE_ICONS: Record<NodeType, string> = {
+  [NodeType.Source]: "📂",
+  [NodeType.Transform]: "🔄",
+  [NodeType.Interaction]: "💬",
+  [NodeType.FlowLoop]: "🔁",
+  [NodeType.FlowConditional]: "❓",
+  [NodeType.Composite]: "📋",
+};
+
+export enum ConnectionStatus {
+  Valid = "valid",
+  Invalid = "invalid",
+  Dragging = "dragging",
+}
+
+export interface IOType {
+  name: string;
+  description: string;
+  type: string; // e.g., 'string', 'array', 'object', 'boolean', 'number', 'unknown', 'any'
+  jsonSchema: Record<string, unknown> | null;
+}
 
 export interface ConfigField {
   name: string;
   description: string;
   type: string;
-  required: boolean;
-  options?: string[];
+  required?: boolean;
   default?: unknown;
 }
 
@@ -26,10 +52,10 @@ export interface Plugin {
   type: NodeType;
   name: string;
   description: string;
-  inputTypes: PluginIO[];
-  outputTypes: PluginIO[];
-  configFields: Record<string, unknown>[] | ConfigField[];
-  category?: string; // For additional grouping
+  inputTypes: IOType[];
+  outputTypes: IOType[];
+  configFields: ConfigField[];
+  category: string;
 }
 
 export interface PluginData {
@@ -70,26 +96,5 @@ export interface WorkflowConnection {
   };
 }
 
-export enum ConnectionStatus {
-  Valid = "valid",
-  Invalid = "invalid",
-  Dragging = "dragging",
-}
-
-export const NODE_COLORS = {
-  source: "#2196F3", // Cool Blue
-  transform: "#9C27B0", // Purple
-  interaction: "#FF9800", // Orange
-  "flow-loop": "#4CAF50", // Green
-  "flow-conditional": "#F44336", // Red
-  composite: "#78909C", // Grey
-};
-
-export const NODE_ICONS = {
-  source: "📂",
-  transform: "🔄",
-  interaction: "💬",
-  "flow-loop": "🔁",
-  "flow-conditional": "❓",
-  composite: "📋",
-};
+export type PluginNodeData = Plugin;
+export type PluginNode = Node<PluginNodeData>;

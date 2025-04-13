@@ -40,6 +40,9 @@ interface WorkflowState {
   onNodesChange: (changes: NodeChange[]) => void;
   onEdgesChange: (changes: EdgeChange[]) => void;
   setWorkflow: (payload: SetWorkflowPayload) => void; // Added action
+  clearWorkflow: () => void; // Add the clearWorkflow action type
+  isSmartBuilderActive: boolean; // Add smart builder state
+  toggleSmartBuilder: () => void; // Add smart builder toggle action
 }
 
 export const useWorkflowStore = create<WorkflowState>((set, get) => ({
@@ -49,6 +52,7 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
   workflowId: null,
   workflowName: null,
   workflowDescription: null,
+  isSmartBuilderActive: false, // Initialize smart builder state
 
   setSelectedNodeId: (nodeId) => set({ selectedNodeId: nodeId }),
 
@@ -155,5 +159,28 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
       workflowDescription: payload.description,
       selectedNodeId: null, // Reset selection
     });
+  },
+
+  // Action to clear the entire workflow state
+  clearWorkflow: () => {
+    set({
+      nodes: [],
+      edges: [],
+      workflowId: null,
+      workflowName: null,
+      workflowDescription: null,
+      selectedNodeId: null, // Reset selection as well
+    });
+    console.log("[WorkflowStore] Workflow cleared.");
+  },
+
+  // Action to toggle the smart builder mode
+  toggleSmartBuilder: () => {
+    set((state) => ({
+      isSmartBuilderActive: !state.isSmartBuilderActive,
+    }));
+    console.log(
+      `[WorkflowStore] Smart Builder toggled: ${!get().isSmartBuilderActive}`
+    );
   },
 }));
