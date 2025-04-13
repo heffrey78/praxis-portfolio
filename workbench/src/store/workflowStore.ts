@@ -85,6 +85,17 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
   },
 
   onNodesChange: (changes: NodeChange[]) => {
+    // --- DIAGNOSTIC LOGGING ---
+    changes.forEach((change) => {
+      if (change.type === "remove") {
+        console.log("[WorkflowStore] Node Remove Change:", change);
+      }
+      if (change.type === "select") {
+        console.log("[WorkflowStore] Node Select Change:", change);
+      }
+    });
+    // --- END LOGGING ---
+
     set((state) => ({
       nodes: applyNodeChanges(changes, state.nodes) as Node<Plugin>[],
     }));
@@ -100,6 +111,14 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
   },
 
   onEdgesChange: (changes: EdgeChange[]) => {
+    // --- DIAGNOSTIC LOGGING ---
+    changes.forEach((change) => {
+      if (change.type === "remove") {
+        console.log("[WorkflowStore] Edge Remove Change:", change);
+      }
+    });
+    // --- END LOGGING ---
+
     set((state) => ({
       edges: applyEdgeChanges(changes, state.edges),
     }));

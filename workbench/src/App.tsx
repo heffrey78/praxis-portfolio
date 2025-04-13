@@ -1,4 +1,4 @@
-import React, { useCallback, useRef, useState } from "react";
+import React, { useCallback, useRef, useState, useMemo } from "react";
 import ReactFlow, {
   Background,
   Controls,
@@ -9,7 +9,6 @@ import ReactFlow, {
   Node,
   Panel,
   ConnectionLineType,
-  useKeyPress,
   MiniMap,
   DefaultEdgeOptions,
 } from "reactflow";
@@ -723,37 +722,47 @@ const pluginData = {
 function WorkflowBuilder() {
   const { project, fitView } = useReactFlow();
   const reactFlowWrapper = useRef<HTMLDivElement>(null);
-  const {
-    nodes,
-    edges,
-    selectedNodeId,
-    onNodesChange,
-    onEdgesChange,
-    addNode,
-    addConnection,
-    removeNode,
-  } = useWorkflowStore((state) => ({
-    nodes: state.nodes,
-    edges: state.edges,
-    selectedNodeId: state.selectedNodeId,
-    onNodesChange: state.onNodesChange,
-    onEdgesChange: state.onEdgesChange,
-    addNode: state.addNode,
-    addConnection: state.addConnection,
-    removeNode: state.removeNode,
-  }));
+  const { nodes, edges, onNodesChange, onEdgesChange, addNode, addConnection } =
+    useWorkflowStore((state) => ({
+      nodes: state.nodes,
+      edges: state.edges,
+      onNodesChange: state.onNodesChange,
+      onEdgesChange: state.onEdgesChange,
+      addNode: state.addNode,
+      addConnection: state.addConnection,
+    }));
 
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>(
     ConnectionStatus.Valid
   );
 
-  const deletePressed = useKeyPress("Delete");
+  // --- Process Edges for Selection Styling --- //
+  const processedEdges = useMemo(() => {
+    return edges.map((edge) => {
+      if (edge.selected) {
+        return {
+          ...edge,
+          style: {
+            ...edge.style, // Keep original style (like color from onConnect)
+            strokeWidth: parseFloat(String(edge.style?.strokeWidth ?? 2)) + 1.5,
+            stroke: "#3b82f6", // Apply a distinct blue selection color
+          },
+          // zIndex: 1000, // Optional: Bring selected edges to the front
+        };
+      }
+      return edge; // Return original edge if not selected
+    });
+  }, [edges]);
+  // --- End Edge Processing --- //
 
-  React.useEffect(() => {
-    if (deletePressed && selectedNodeId) {
-      removeNode(selectedNodeId);
-    }
-  }, [deletePressed, selectedNodeId, removeNode]);
+  // --- Context Menu State --- //
+  const [menu, setMenu] = useState<{
+    id: string;
+    top: number;
+    left: number;
+    type: "node" | "edge";
+  } | null>(null);
+  // --- End Context Menu State --- //
 
   const isValidConnection = useCallback((connection: Connection): boolean => {
     const currentNodes = useWorkflowStore.getState().nodes;
@@ -875,6 +884,40 @@ function WorkflowBuilder() {
     [addConnection, isValidConnection]
   );
 
+  // --- Context Menu Handlers --- //
+  const onNodeContextMenu = useCallback(
+    (event: React.MouseEvent, node: Node) => {
+      event.preventDefault();
+      const pane = reactFlowWrapper.current?.getBoundingClientRect();
+      if (!pane) return;
+      setMenu({
+        id: node.id,
+        top: event.clientY - pane.top,
+        left: event.clientX - pane.left,
+        type: "node",
+      });
+    },
+    [setMenu]
+  );
+
+  const onEdgeContextMenu = useCallback(
+    (event: React.MouseEvent, edge: Edge) => {
+      event.preventDefault();
+      const pane = reactFlowWrapper.current?.getBoundingClientRect();
+      if (!pane) return;
+      setMenu({
+        id: edge.id,
+        top: event.clientY - pane.top,
+        left: event.clientX - pane.left,
+        type: "edge",
+      });
+    },
+    [setMenu]
+  );
+
+  const onPaneClick = useCallback(() => setMenu(null), [setMenu]);
+  // --- End Context Menu Handlers --- //
+
   const getConnectionLineStyle = () => {
     switch (connectionStatus) {
       case ConnectionStatus.Valid:
@@ -898,7 +941,7 @@ function WorkflowBuilder() {
       >
         <ReactFlow
           nodes={nodes}
-          edges={edges}
+          edges={processedEdges}
           nodeTypes={nodeTypes}
           onNodesChange={onNodesChange}
           onEdgesChange={onEdgesChange}
@@ -910,10 +953,12 @@ function WorkflowBuilder() {
           onDragOver={onDragOver}
           onDrop={onDrop}
           onConnect={onConnect}
+          onNodeContextMenu={onNodeContextMenu}
+          onEdgeContextMenu={onEdgeContextMenu}
+          onPaneClick={onPaneClick}
           fitView
           minZoom={0.2}
           maxZoom={1.5}
-          deleteKeyCode={null}
           selectionKeyCode="Shift"
           multiSelectionKeyCode="Control"
           snapToGrid={true}
@@ -1019,9 +1064,71 @@ function WorkflowBuilder() {
           </Panel>
         </ReactFlow>
       </div>
+
+      {/* --- Context Menu Component --- */}
+      {menu && (
+        <ContextMenu
+          id={menu.id}
+          top={menu.top}
+          left={menu.left}
+          type={menu.type}
+          onClose={() => setMenu(null)}
+        />
+      )}
+      {/* --- End Context Menu Component --- */}
     </div>
   );
 }
+
+// --- Context Menu Component Definition --- //
+interface ContextMenuProps {
+  id: string;
+  top: number;
+  left: number;
+  type: "node" | "edge";
+  onClose: () => void;
+}
+
+const ContextMenu: React.FC<ContextMenuProps> = ({
+  id,
+  top,
+  left,
+  type,
+  onClose,
+}) => {
+  const { removeNode, onEdgesChange } = useWorkflowStore((state) => ({
+    removeNode: state.removeNode,
+    onEdgesChange: state.onEdgesChange,
+  }));
+
+  const handleDelete = () => {
+    console.log(`[ContextMenu] Deleting ${type} with id: ${id}`);
+    if (type === "node") {
+      removeNode(id);
+    } else if (type === "edge") {
+      // Trigger edge removal via onEdgesChange, standard React Flow way
+      onEdgesChange([{ type: "remove", id }]);
+    }
+    onClose();
+  };
+
+  return (
+    <div
+      style={{ top, left }}
+      className="absolute z-50 bg-white rounded shadow-md border border-gray-200"
+      // onClick={(e) => e.stopPropagation()} // Prevent closing when clicking inside menu
+    >
+      <button
+        onClick={handleDelete}
+        className="block w-full text-left px-4 py-2 text-sm text-red-600 hover:bg-red-50"
+      >
+        Delete {type === "node" ? "Node" : "Edge"}
+      </button>
+      {/* Add other context menu items here if needed */}
+    </div>
+  );
+};
+// --- End Context Menu Component Definition --- //
 
 function App() {
   return (
