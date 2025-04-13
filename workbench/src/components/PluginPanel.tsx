@@ -27,22 +27,22 @@ export const PluginPanel: React.FC<PluginPanelProps> = ({
   // Get unique plugin types
   const pluginTypes = [...new Set(plugins.map((plugin) => plugin.type))];
 
-  // Filter plugins based on search term AND smart builder logic
+  // Filter plugins based on combined logic
   const filteredPlugins = useMemo(() => {
-    let availablePlugins = plugins;
+    let currentPlugins = plugins; // Start with all plugins
 
     // 1. Apply Smart Builder Filter (if active)
     if (isSmartBuilderActive) {
       if (!selectedNode) {
-        // If smart builder is on and nothing is selected, show only Source nodes
-        availablePlugins = plugins.filter(
+        // Show only Source nodes
+        currentPlugins = currentPlugins.filter(
           (plugin) => plugin.type === NodeType.Source
         );
       } else {
-        // If smart builder is on and a node IS selected, filter based on compatibility
+        // Filter based on compatibility with selected node
         const selectedNodeOutputs = selectedNode.data.outputTypes;
         if (selectedNodeOutputs && selectedNodeOutputs.length > 0) {
-          availablePlugins = plugins.filter((plugin) =>
+          currentPlugins = currentPlugins.filter((plugin) =>
             plugin.inputTypes.some((input) =>
               selectedNodeOutputs.some((output) =>
                 canConnectTypes(output, input)
@@ -50,25 +50,48 @@ export const PluginPanel: React.FC<PluginPanelProps> = ({
             )
           );
         } else {
-          // If selected node has no outputs, technically nothing can connect
-          availablePlugins = [];
+          // Selected node has no outputs
+          currentPlugins = [];
         }
       }
     }
+    // NOTE: We no longer use an 'else' block here.
+    // Manual filters are applied *after* Smart Builder (if active).
 
-    // 2. Apply Search Term Filter (to the already smart-filtered list)
-    if (!searchTerm) {
-      return availablePlugins; // Return smart-filtered list if no search term
+    // 2. Apply Manual Type Filter (if selected) - applies to the current list
+    if (selectedPluginType !== null) {
+      currentPlugins = currentPlugins.filter(
+        (plugin) => plugin.type === selectedPluginType
+      );
     }
 
-    const lowerCaseSearchTerm = searchTerm.toLowerCase();
-    return availablePlugins.filter(
-      (plugin) =>
-        plugin.name.toLowerCase().includes(lowerCaseSearchTerm) ||
-        plugin.description.toLowerCase().includes(lowerCaseSearchTerm) ||
-        plugin.category.toLowerCase().includes(lowerCaseSearchTerm)
-    );
-  }, [plugins, searchTerm, isSmartBuilderActive, selectedNode]); // Dependencies for memoization
+    // 3. Apply Manual Category Filter (if selected) - applies to the current list
+    if (selectedCategory !== null) {
+      currentPlugins = currentPlugins.filter(
+        (plugin) => plugin.category === selectedCategory
+      );
+    }
+
+    // 4. Apply Search Term Filter (to the result of previous steps)
+    if (searchTerm) {
+      const lowerCaseSearchTerm = searchTerm.toLowerCase();
+      currentPlugins = currentPlugins.filter(
+        (plugin) =>
+          plugin.name.toLowerCase().includes(lowerCaseSearchTerm) ||
+          plugin.description.toLowerCase().includes(lowerCaseSearchTerm) ||
+          plugin.category?.toLowerCase().includes(lowerCaseSearchTerm) // Optional chaining for category
+      );
+    }
+
+    return currentPlugins;
+  }, [
+    plugins,
+    searchTerm,
+    isSmartBuilderActive,
+    selectedNode,
+    selectedPluginType,
+    selectedCategory,
+  ]);
 
   // Group plugins by category
   const pluginsByCategory = filteredPlugins.reduce((acc, plugin) => {
@@ -348,3 +371,4 @@ export const PluginPanel: React.FC<PluginPanelProps> = ({
     </div>
   );
 };
+
