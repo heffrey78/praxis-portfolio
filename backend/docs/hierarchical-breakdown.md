@@ -1,423 +1,595 @@
-1. **Strategy**: Explaining **how** we will organize the codebase description from a very high-level “50,000-foot” explanation down to deep technical detail. This outlines *why* we structure the information the way we do.
-
-2. **Information Structure**: A **hierarchical** set of explanations, each suitable for a different level of understanding (from “grade schooler” to “PhD”), mapping to major files and concepts in the code.
-
----
-
-# 1. The Strategy
-
-We want to present the **Praxis codebase** and **DAG-based pipeline** from an “outside in” perspective, gradually revealing detail. This is somewhat like “progressive disclosure”: each level of detail builds on the simpler explanations.
-
-**Key Tactics**:
-
-1. **Start with the Big Idea** (like explaining it to a grade schooler):  
-   - Use metaphors or everyday language (e.g., “We have a factory that processes videos and text. Each step in the factory is a small machine. Some machines wait for others to finish.”).
-
-2. **Add More Nuance** (high school level):  
-   - Introduce real terms like “pipeline,” “plugin,” “task,” “dependency.”
-
-3. **Technical Depth** (college student):  
-   - Show how these terms reflect actual code structures: “We have Python classes, a DAG executor, YAML pipeline definitions, etc.”
-
-4. **Academic/Advanced** (professor, PhD):  
-   - Discuss design patterns, concurrency, software architecture decisions.  
-   - Reference specifics: concurrency patterns, plugin discovery, artifact management, references to test coverage, patterns used, tradeoffs made, etc.
-
-5. **File/Module References**:  
-   - At each level, mention **relevant code files** or directories (like `src/core/dag_executor.py`, `src/plugins/transform/`, etc.) that implement the concepts.  
-   - A grade schooler won’t *read* them, but listing them helps create mental anchors for older audiences.
-
-**Outcome**: By the final “PhD” level, we have a thorough, in-depth map of the code, referencing specific lines or advanced concurrency details—**without** overwhelming novices at earlier stages.
-
----
-
-# 2. Information Structure (Multi-Level Explanation)
-
-Below is an outline that starts from a simple view for a **grade schooler** and moves to the **PhD** perspective. Each “level” references the same system but with increasing detail.
-
----
-
-## A. 50,000-Foot View (Grade Schooler)
+# A. 50,000-Foot View
 
 1. **What Is It?**  
-   - “We have a *big machine* that takes in videos and other stuff (like text from the web) and does *magic steps* to transform them—like writing down the words people say or making little summaries.”  
+   - We have a system that takes in videos and other content (like text from websites) and does helpful steps to transform them. For example, it can write down what people say in videos or make short summaries of long content.
 
 2. **Why Is It Cool?**  
-   - “Because it can do lots of different tasks, and sometimes it does them all at once, like a bunch of workers helping each other.”
+   - It can do many different tasks, and sometimes it does them all at once, like a team of helpers working together on different parts of the same job.
 
-3. **Key Metaphor**  
-   - “Imagine a big lemonade stand: one friend squeezes lemons, another adds sugar, another stirs, and so on. Each friend must wait for the right time or the right ingredients. That’s like a pipeline of steps!”
+3. **The Big Idea**  
+   - Think about a big lemonade stand: one person squeezes lemons, another adds sugar, another stirs, and so on. Each person must wait for their turn or for the right ingredients. That's like our pipeline of steps!
 
-4. **Code Aspect**  
-   - No direct references to `pyproject.toml` or `src/core/dag_executor.py` yet—just the concept that “We wrote instructions in files so these steps can happen in order.”  
+4. **How It Works**  
+   - We wrote instructions in files so these steps can happen in the right order. Some steps can work at the same time if they don't need to wait for each other.
 
 ---
 
-## B. High School Explanation
+## B. 10,000-Foot View
 
 1. **Basic Terms**  
-   - **Pipeline**: “A list of steps for processing content (like videos). We define them in a special file (`.yaml`) that says what goes first, what depends on what.”  
-   - **Plugins**: “Think of them like *apps* that do a single job—download a video, transcribe audio, summarize text, etc.”
+   - **Pipeline**: A list of steps for processing content (like videos). We define them in YAML files that specify what goes first and what depends on what.
+   - **Plugins**: Think of them like mini-apps that do a single job—download a video, transcribe audio, summarize text, etc.
 
 2. **Parallel Steps**  
-   - “If two steps don’t need each other’s output, they can run at the same time.”  
+   - If two steps don't need each other's output, they can run at the same time.  
 
 3. **Core Files**  
    - `src/pipelines/*.yaml` hold the instructions (like a recipe) for each pipeline.  
    - `src/plugins/` has Python code that does each task (like `audio_extract.py`, `video_download.py`).  
 
 4. **Dependency Container**  
-   - “We have a *container* that keeps track of important objects, so the code can get them without rummaging everywhere.” (File reference: `src/core/dependency_container.py`)
+   - We have a *container* that keeps track of important services like the task manager and artifact manager, so the code can get them whenever needed. (File reference: `src/core/dependency_container.py`)
 
 5. **How It Runs**  
-   - “When you run `praxis pipeline youtube_basic`, the system reads that pipeline file, sees which steps are needed, checks the order, then runs them in the best order.”
+   - When you run `praxis pipeline run youtube_basic`, the system reads that pipeline file, checks which steps are needed, determines the order, then runs them in the most efficient way.
+
+6. **Dynamic Pipelines**
+   - You can also create pipelines on-the-fly with `praxis dynamic generate` which automatically builds a pipeline based on what input type you have and what output types you want.
 
 ---
 
-## C. College Computer Science Explanation
+## C. 1000-Foot View
 
 1. **Architecture**  
-   - The system uses a **DAG Executor** (`src/core/dag_executor.py`) to parse each step’s dependencies, build a graph, and execute them in topological order.  
+   - The system uses a **DAG Executor** (`src/core/dag_executor.py`) to parse each step's dependencies, build a graph, and execute them in topological order.  
    - Each *plugin* extends a base class `PluginBase` (in `src/plugins/plugin_base.py`) and implements a `run(context)` method.  
 
 2. **Workflow**  
-   - **CLI** (`src/cli.py`) → **reads pipeline** (`src/pipelines/*`) → **PipelineOrchestrator** (`src/core/orchestrator.py`) → **DAGExecutor** → runs each step’s plugin.  
-   - **Context** (`src/core/context.py`) is shared so steps can pass data around.
+   - **CLI** (`src/cli/main.py`) → **Pipeline Commands** (`src/cli/pipeline.py`) → **PipelineExecutor** → **PipelineOrchestrator** (`src/core/orchestrator.py`) → **DAGExecutor** → runs each step's plugin.  
+   - **Context** (`src/core/context.py`) is shared so steps can pass data between plugins.
 
 3. **Key Modules**  
    - **`dag_executor.py`**: Contains concurrency logic, parallel scheduling, progress callbacks.  
-   - **`artifact_manager.py`**: Saves files (like transcripts or downloaded video) in a structured folder.  
+   - **`artifact_manager.py`**: Saves files (like transcripts or downloaded videos) in a structured folder.  
    - **`task_manager.py`**: Creates unique task IDs, so each pipeline run is separate.
+   - **`service_registry.py`**: Manages AI service providers (OpenAI, Azure, etc.).
 
 4. **Parallelism**  
-   - The DAG executor typically uses `asyncio` or a concurrency model to run independent steps simultaneously, respecting dependencies.  
+   - The DAG executor uses `asyncio` to run independent steps simultaneously, respecting dependencies with a semaphore to control concurrency.  
 
 5. **Error Handling**  
    - Steps can be critical or non-critical. If a critical step fails, the pipeline aborts. If non-critical, it logs an error and continues.
 
+6. **CLI Structure**
+   - The CLI is built with **Typer** and has several command groups:
+     - `pipeline`: Manage and run content processing pipelines
+     - `dynamic`: Generate dynamic pipelines based on input/output types
+     - `plugin`: Manage and execute individual plugins
+     - `task_history`: Manage task history
+
+7. **Pipeline Execution**
+   - `PipelineExecutor` in `src/cli/pipeline.py` provides a synchronous wrapper around asynchronous pipeline execution, bridging the CLI (synchronous) with pipeline execution (asynchronous).
+
 ---
 
-## D. Professor-Level Explanation
+## D. 100-Foot View
 
 1. **Design Patterns**  
    - **Dependency Injection** via the `DependencyContainer` fosters modular design.  
    - **Factory / Plugin Registry** pattern: each plugin is discovered or registered in `step_registry.py`.
+   - **Command Pattern**: Each plugin is effectively a "command" that gets executed by the orchestrator.
 
 2. **Configuration-as-Code**  
-   - YAML files let non-devs define pipelines. Each step includes `plugin`, `depends_on`, and `params`.  
+   - YAML files let non-devs define pipelines. Each step includes `plugin`, `depends_on`, and optionally `config` for configuration.
    - Decouples business logic from the orchestrator.
 
 3. **Progress Reporting & Hooks**  
-   - The `DAGExecutor` uses **progress callbacks** to notify about step states (`pending`, `running`, `completed`, `failed`). This is crucial for CLI updates (`print_step_progress` in `cli.py`).  
+   - The `DAGExecutor` uses **progress callbacks** to notify about step states (`pending`, `running`, `completed`, `failed`). This is crucial for CLI updates (`print_step_progress` in `src/cli/pipeline.py`).  
 
 4. **Artifact Management Strategy**  
-   - Each pipeline run (task) has a unique directory: `artifacts/<task_id>`.  
+   - Each pipeline run (task) has a unique directory: `artifacts/<task_id>/`.  
    - **File**: `artifact_manager.py` is responsible for reading/writing artifacts with thread safety.
 
-5. **Automated Testing**  
-   - Under `src/tests/`, we have unit tests (e.g., `test_artifact_manager.py`, `test_cli.py`) and integration tests (e.g., `test_full_pipeline.py`). This ensures each plugin and the entire pipeline can be tested in isolation.
+5. **Pipeline Generation**
+   - The `PipelineBuilder` in `src/core/pipeline_builder.py` can automatically construct a pipeline by connecting compatible plugins from an input type to desired output types.
+   - This uses a type system where plugins declare their input and output types, enabling automatic discovery of compatible plugin chains.
 
-6. **Trade-offs**  
+6. **Provider Management**
+   - The `ServiceRegistry` manages AI service providers, allowing the system to switch between providers (e.g., OpenAI, Azure) without code changes.
+   - Providers can be configured via YAML and selected at runtime.
+
+7. **Task History**
+   - The system keeps track of all pipeline runs, their parameters, and results.
+   - The `task_history` command group provides ways to view, export, and manage this history.
+
+8. **Automated Testing**  
+   - Under `tests/`, we have unit tests (e.g., `test_artifact_manager.py`, `test_cli.py`) and integration tests (e.g., `test_full_pipeline.py`). This ensures each plugin and the entire pipeline can be tested in isolation.
+
+9. **Trade-offs**  
    - Using a custom DAG executor vs. adopting a library like Airflow. The custom approach is simpler for a smaller codebase, but might have fewer advanced scheduling features.  
    - Concurrency approach is `asyncio`-based, which is efficient for IO-bound tasks (like calling external APIs, file downloads).
 
 ---
 
-## E. PhD/Research-Level Explanation
+## E. Ground-Level Explanation
 
 1. **Detailed Concurrency Model**  
-   - The DAG executor’s concurrency is built around Python’s `asyncio`. A **Semaphore** or a `max_workers` limit can be used to avoid saturating resources. See `dag_executor.py` for how tasks are created (`asyncio.create_task(...)`) and awaited in `asyncio.wait(...)`.
+   - The DAG executor's concurrency is built around Python's `asyncio`. A **Semaphore** limits concurrent tasks to avoid resource exhaustion. See `dag_executor.py` for how tasks are created (`asyncio.create_task(...)`) and awaited with `asyncio.wait(...)`.
+   - The `PipelineExecutor` in `pipeline.py` bridges synchronous CLI calls with asynchronous execution by using a ThreadPoolExecutor and event loop management.
 
 2. **Formal DAG Representation**  
-   - Under the hood, we can see each `StepConfig` (in `src/core/pipeline_definition.py`) references `depends_on` to build adjacency lists. The system checks for cycles with a DFS to ensure the pipeline is indeed acyclic.  
+   - Under the hood, `StepConfig` objects (in `src/core/step_config.py`) reference `depends_on` to build adjacency lists. The system checks for cycles with a DFS to ensure the pipeline is indeed acyclic.
+   - Loop constructs are supported via `LoopConfig`, enabling iteration over collections or condition-based loops.
 
-3. **PluginBase Inheritance**  
-   - Each plugin is effectively a “**command**” in the Command Pattern, but also part of a **parallel** or **map-reduce** flow if steps are repeated (like multi-item processes). Reflection-based plugin discovery is done in `plugin_discovery.py`.
+3. **Plugin System Architecture**  
+   - Each plugin is effectively a "**command**" in the Command Pattern, but also part of a **parallel** or **map-reduce** flow if steps are repeated.
+   - Reflection-based plugin discovery in `plugin_discovery.py` enables adding new plugins without modifying central registry code.
+   - Plugins declare input and output types, enabling automatic pipeline generation through type matching.
 
-4. **Potential Scalability**  
-   - If we want to scale to distributed systems, we’d adapt the `dag_executor` to schedule tasks on remote workers. This is currently not done, but the design is modular enough to allow hooking in a queue-based approach.
+4. **AI Provider Abstraction**  
+   - The `ServiceRegistry` and the provider system enable a plugin-specific abstraction for AI services.
+   - Providers can be configured with different models, API keys, and endpoints, supporting a range of AI services.
+   - The `context.set_provider()` method allows plugins to use the configured provider without direct dependency.
 
-5. **Observability**  
+5. **Error Handling and Resilience**  
+   - The DAG executor handles failures with configurable retry logic and supports non-critical steps.
+   - Fine-grained error reporting is captured in task history and step progress.
+   - Graceful shutdown is implemented through signal handlers to ensure clean termination.
+
+6. **Potential Scalability**  
+   - If we want to scale to distributed systems, we'd adapt the `dag_executor` to schedule tasks on remote workers. This would likely involve a message queue and worker processes.
+   - The current design is modular enough to allow hooking in a queue-based approach without major refactoring.
+
+7. **Observability and Metrics**  
    - The system logs step times in `_report_progress(...)`. Future expansions might store metrics in a database or push them to a real-time UI.  
-   - The “**test_full_pipeline.py**” integration test is an example of how to replicate real user runs in an automated environment.
+   - Task history provides a foundation for pipeline execution analytics and performance tracking.
+   - The "parallel groups" concept in DAG executor enables tracking related steps that can run concurrently.
+
+8. **Advanced Plugin Patterns**
+   - Plugins can implement advanced patterns like:
+     - **Composite pattern**: A plugin that orchestrates multiple sub-plugins
+     - **Template method pattern**: Base plugin classes that implement common behavior with hooks for specialization
+     - **Chain of responsibility**: Plugins that can delegate to other plugins based on content type
+   - These patterns enable building more complex processing with reusable components.
 
 ---
 
-## Concluding Summary
+## Adding a New Plugin (Modern Guide)
 
-- **Grade School**: Big machine with steps.  
-- **High School**: Pipelines, plugins, parallel tasks.  
-- **College**: DAG executor, plugin classes, concurrency, file references.  
-- **Professor**: Patterns, configuration-as-code, error handling, test coverage.  
-- **PhD**: In-depth concurrency model, cycle detection, distribution potential, advanced logging & metrics.
+The modern approach to creating plugins uses a declarative style with Pydantic models for input/output definitions and validation. Here's how to create a new plugin following the current pattern:
 
-
-
-
-----
-
-# v2 
-
-====
-
-Below is an **updated multi‐level explanation** of the Praxis codebase, **incorporating** the specific improvements requested:
-
-1. **Short, practical examples** (toy pipeline snippets, code references)  
-2. **A brief narrative** from CLI to final output  
-3. **Error handling & debugging** expansions  
-4. **A how-to guide** for adding a new plugin  
-5. **Design pattern references** (DAG scheduling, plugin discovery, concurrency)  
-6. **Day One Setup** notes for new developers  
-
-Each level (grade school → high school → college → professor → PhD) builds on the previous, culminating in a robust explanation of the system’s architecture and usage. 
-
----
-
-## Day One Developer Setup
-
-Before jumping into the multi-level explanation, here’s a quick orientation for **new developers**:
-
-
-**Sample Pipeline Run**  
+1. **Create a plugin package** in the appropriate directory:
    ```bash
-   # Example pipeline from src/pipelines
-   praxis pipeline youtube_basic --video_url="https://youtube.com/watch?v=EXAMPLE"
+   mkdir -p src/plugins/transform/my_translator/
    ```
-   - Artifacts will appear in `artifacts/<task_id>/`.
 
-That’s enough for new devs to see the code in action on their first day.
-
----
-
-## A. Grade School Explanation (Big Picture)
-
-1. **What the App Does**  
-   - It’s like a **big factory** that takes in things like videos or web pages and breaks them down (transcribes them, summarizes them, etc.). Each station in the factory does its little job.
-
-2. **Why We Use Steps**  
-   - Each station (or “step”) can’t start until the previous station is finished. Sometimes, stations can work **at the same time** if they don’t need each other’s stuff.
-
-3. **Where We Write the Instructions**  
-   - We have **recipes** in files that say which station goes first, second, or can work together.
-
-**Key Metaphor**: 
-- “Think of making lemonade in a group. One friend squeezes lemons, another stirs sugar. They all follow a plan, so no one gets in each other’s way!”
-
----
-
-## B. High School Explanation
-
-1. **Pipelines & Plugins**  
-   - **Pipelines** are sets of **steps** described in YAML files (e.g., `youtube_basic.yaml`).  
-   - A **step** references a *plugin* that does the real work (like “download a video,” “extract audio,” etc.).
-
-2. **Parallel or Sequential**  
-   - If a step doesn’t need another step’s output, it runs **in parallel**. If it *does* depend, it waits until that step is done.
-
-3. **Example Mini YAML**  
-   ```yaml
-   id: toy_pipeline
-   name: "Toy Pipeline"
-   description: "A small example"
-
-   steps:
-     - name: step1
-       plugin: greet
-       depends_on: []
-       fail_on_error: true
-
-     - name: step2
-       plugin: echo_time
-       depends_on: [step1]
-       fail_on_error: false
-   ```
-   - This “toy_pipeline” says: 
-     1. **step1** (“greet”) runs first.  
-     2. **step2** (“echo_time”) waits for step1.  
-
-4. **Key Folders**  
-   - `src/pipelines/` → Where `.yaml` pipeline definitions live  
-   - `src/plugins/` → Where each plugin’s Python code is
-
-5. **Narrative**: Running `praxis pipeline toy_pipeline` reads that YAML, sees the steps, runs “greet” first, then “echo_time.”
-
----
-
-## C. College-Level CS Explanation
-
-1. **Architecture**  
-   - We have a **DAG Executor** that automatically orders steps (like a topological sort) to respect dependencies.  
-   - Each plugin implements `run(context)`.
-
-2. **Toy Example: Code Snippet**
-
-   **DAG Execution** (pseudo-simplified from `dag_executor.py`):
+2. **Create a `types.py` file** to define internal dataclasses:
    ```python
-   # Pseudocode
-   done = set()
-   while not all steps done:
-       ready_steps = [s for s in steps if all deps in done and s not started]
-       for step in ready_steps:
-           # async run step with plugin
-           executor.start_task(step)
-       # wait for any task to finish
-       completed = executor.wait_for_one()
-       done.add(completed.step_name)
+   from dataclasses import dataclass
+   from typing import Optional, List, Dict, Any
+   from pathlib import Path
+
+   @dataclass
+   class TranslateConfig:
+       """Configuration for translation processing."""
+       content: str
+       target_language: str
+       source_language: Optional[str] = None
+       preserve_formatting: bool = True
+       max_length: Optional[int] = None
+       output_dir: Optional[Path] = None
+   
+   @dataclass
+   class TranslateResult:
+       """Results of translation processing."""
+       translated_text: str
+       source_language: str
+       target_language: str
+       translation_path: Path
+       metadata: Dict[str, Any]
    ```
-   - The system keeps picking steps that are “ready” (their dependencies are done), starts them in parallel if possible, and tracks which have completed.
 
-3. **Example Command**  
-   - `praxis pipeline youtube_basic --video_url="https://youtu.be/xyz"`: 
-     1. The CLI (`src/cli.py`) loads `youtube_basic.yaml`  
-     2. The **PipelineOrchestrator** (`src/core/orchestrator.py`) checks the steps  
-     3. The **DAG Executor** (`src/core/dag_executor.py`) runs them in the correct order
+3. **Create a `models.py` file** with Pydantic models that define the plugin interface:
+   ```python
+   from pydantic import BaseModel, Field
+   from typing import Optional, List, Dict, Any
+   
+   class TranslatorInput(BaseModel):
+       """Input interface for translator plugin.
+       
+       This defines what the plugin requires to operate.
+       """
+       content: str = Field(..., description="Text to translate")
+       source_language: Optional[str] = Field(None, description="Source language code (auto-detect if None)")
+       
+       # Define input types - these are used for pipeline connections
+       class Config:
+           input_types = ["transcript", "article_text", "content", "summary"]
+           input_descriptions = {
+               "transcript": "Transcript of audio or video content",
+               "article_text": "Text from an article or webpage",
+               "content": "Generic content that can be translated",
+               "summary": "Summary text to translate"
+           }
+   
+   class TranslatorConfig(BaseModel):
+       """Configuration for translator plugin.
+       
+       This defines how the plugin should operate.
+       """
+       target_language: str = Field("es", description="Target language code (e.g., 'es' for Spanish)")
+       preserve_formatting: bool = Field(True, description="Whether to preserve formatting")
+       max_length: Optional[int] = Field(None, description="Maximum length of translated text")
+   
+   class TranslatorOutput(BaseModel):
+       """Output interface for translator plugin.
+       
+       This defines what the plugin produces.
+       """
+       translated_text: str = Field(..., description="Translated text")
+       source_language: str = Field(..., description="Detected or specified source language")
+       target_language: str = Field(..., description="Target language")
+       metadata: Dict[str, Any] = Field(default_factory=dict, description="Additional metadata about the translation")
+       
+       # Define output types - these are used for pipeline connections
+       class Config:
+           output_types = ["translated_text"]
+           output_descriptions = {
+               "translated_text": "Text translated to the target language"
+           }
+   ```
 
-4. **Day-One Debugging**  
-   - Check the `artifacts/<task_id>/` folder for logs, partial transcripts, and final outputs if something fails.  
-   - Look at `task_history.json` for the pipeline’s status.
+4. **Create a `plugin.py` file** that implements the plugin logic:
+   ```python
+   from typing import Dict, Any, Optional
+   import json
+   import logging
+   import asyncio
+   from pathlib import Path
 
----
+   from src.plugins.plugin_base import PluginBase
+   from src.core.context import PipelineContext
+   from src.core.artifact_manager import ArtifactManager
+   
+   from .models import TranslatorInput, TranslatorOutput, TranslatorConfig
+   from .types import TranslateConfig, TranslateResult
 
-## D. Professor-Level Explanation
+   logger = logging.getLogger(__name__)
 
-1. **Key Patterns**  
-   - **Dependency Injection**: Using `DependencyContainer` (`src/core/dependency_container.py`) for orchestrator, artifact manager, step registry.  
-   - **Configuration as Code**: YAML pipeline definitions in `src/pipelines/*.yaml`.  
-   - **Command Pattern**: Each plugin is effectively a “command” invoked by the orchestrator.
+   class TranslatorPlugin(PluginBase):
+       """Plugin for translating text to different languages."""
+       
+       # Use declarative models to define the plugin interface
+       input = TranslatorInput
+       output = TranslatorOutput
+       config = TranslatorConfig
+       
+       # Plugin metadata
+       NAME = "content_translator"
+       VERSION = "0.1.0"
+       DESCRIPTION = "Translates text from one language to another"
+       
+       def __init__(
+           self,
+           artifact_manager: Optional[ArtifactManager] = None,
+           config: Optional[Dict[str, Any]] = None,
+           provider_manager: Optional[Any] = None
+       ) -> None:
+           super().__init__(artifact_manager, config, provider_manager)
+           
+       async def run(self, context: PipelineContext) -> TranslatorOutput:
+           """Run the translation plugin."""
+           logger.info("Running translator plugin")
+           
+           # Validate that required inputs are in the context
+           self.validate_requirements(context)
+           
+           # Get content from context based on available keys from input model
+           content = self._get_content(context)
+           if not content:
+               raise ValueError("No content found in context to translate")
+               
+           # Get configuration with defaults from plugin config
+           target_language = getattr(self.cfg, "target_language", "es")
+           preserve_formatting = getattr(self.cfg, "preserve_formatting", True)
+           max_length = getattr(self.cfg, "max_length", None)
+           
+           # Create configuration object
+           config = TranslateConfig(
+               content=content,
+               target_language=target_language,
+               preserve_formatting=preserve_formatting,
+               max_length=max_length,
+               output_dir=context.artifacts_dir
+           )
+           
+           try:
+               logger.info(f"Translating text to {config.target_language}")
+               
+               # Get AI provider from context
+               provider = context.get_provider()
+               
+               # Perform translation (possibly in a background thread)
+               result = await self._translate_content(config, provider)
+               
+               # Create output model
+               output = TranslatorOutput(
+                   translated_text=result.translated_text,
+                   source_language=result.source_language,
+                   target_language=result.target_language,
+                   metadata=result.metadata
+               )
+               
+               # Update context
+               context["translated_text"] = result.translated_text
+               context["translation_source_lang"] = result.source_language
+               context["translation_target_lang"] = result.target_language
+                   
+               # Save as artifact
+               await context.save_artifact(
+                   f"translation_{config.target_language}.txt", 
+                   result.translated_text
+               )
+               
+               # Save metadata
+               await context.save_artifact(
+                   f"translation_metadata.json",
+                   json.dumps(result.metadata, indent=2)
+               )
+                   
+               logger.info(f"Translation completed: {result.translation_path}")
+               return output
+               
+           except Exception as e:
+               logger.error(f"Failed to translate content: {str(e)}")
+               raise
+       
+       def _get_content(self, context: PipelineContext) -> Optional[str]:
+           """Get content from context based on input types."""
+           input_types = self.input.Config.input_types
+           for key in input_types:
+               if key in context and context[key]:
+                   return context[key]
+           return None
+           
+       async def _translate_content(self, config: TranslateConfig, provider: Any) -> TranslateResult:
+           """Translate content using the provider."""
+           try:
+               # This might be a long-running operation, consider using asyncio.to_thread
+               # if the translation is CPU-intensive or blocking
+               logger.info(f"Translating content to {config.target_language}")
+               
+               # Call the provider to translate
+               translation = await provider.translate(
+                   config.content,
+                   target_language=config.target_language,
+                   source_language=config.source_language
+               )
+               
+               # Extract results from provider response
+               translated_text = translation.get("translated_text", "")
+               source_language = translation.get("detected_language", config.source_language or "unknown")
+               
+               # Create metadata
+               metadata = {
+                   "source_language": source_language,
+                   "target_language": config.target_language,
+                   "provider": provider.__class__.__name__,
+                   "preserve_formatting": config.preserve_formatting,
+                   "original_length": len(config.content),
+                   "translated_length": len(translated_text)
+               }
+               
+               # Create output path
+               output_dir = config.output_dir or Path(".")
+               translation_path = output_dir / f"translation_{config.target_language}.txt"
+               
+               return TranslateResult(
+                   translated_text=translated_text,
+                   source_language=source_language,
+                   target_language=config.target_language,
+                   translation_path=translation_path,
+                   metadata=metadata
+               )
+               
+           except Exception as e:
+               logger.error(f"Translation error: {str(e)}")
+               raise
+   ```
 
-2. **Error Handling**  
-   - Steps can be *critical* or *non-critical*. If **critical** fails, the pipeline halts. If non-critical, it logs an error and moves on.  
-   - If the system sees a plugin throw an exception, `_report_progress` marks the step as “failed,” optionally halting execution.
+5. **Create an `__init__.py` file** to expose the plugin:
+   ```python
+   """Translator plugin for converting text between languages."""
+   
+   from .plugin import TranslatorPlugin
 
-3. **Narrative of Execution**  
-   - **Download** step: might produce a file in `artifacts/<task_id>/video.mp4`.  
-   - **Extract** step: reads from `video.mp4`, produces `audio.mp3`.  
-   - **Transcribe**: reads `audio.mp3`, updates `context["transcript"]`.  
-   - Meanwhile, the DAG Executor monitors which steps can run in parallel, e.g., “summarize,” “chapters,” “qa,” all reading from `transcript`.
+   __all__ = ["TranslatorPlugin"]
+   ```
 
-4. **Debugging a Failure**  
-   - If “transcribe” fails with a network error, you see logs in CLI. The pipeline stops if it’s critical. Check `task_history.json` for the error message, or look in the generated logs in `artifacts/<task_id>/transcribe.log` (if you store logs per step).
+6. **Use the plugin in a pipeline**:
+   ```yaml
+   steps:
+     - name: translate_to_spanish
+       plugin: content_translator
+       depends_on: [transcribe]
+       config:
+         target_language: "es"
+         preserve_formatting: true
+   ```
 
-5. **Toy Pipeline Example Revisited**  
-   - Suppose we have a pipeline that:  
-     1. **Scrape** a webpage  
-     2. **Summarize** the text  
-   - Each step is a plugin. The orchestrator ensures “scrape” runs first, “summarize” second. They might be in `src/plugins/source/web_scrape.py` and `src/plugins/transform/content_summarize.py`.
+### Key Improvements in the Modern Plugin System
 
----
+1. **Declarative Models**:
+   - Plugins define their interfaces using class attributes: `input`, `output`, and `config`
+   - This replaces the older approach of defining constants like `INPUT_TYPES` and `OUTPUT_TYPES`
+   - Interface is now fully type-checked and validated
 
-## E. PhD/Research-Level Explanation
+2. **Type System in Models**:
+   - Input types and output types are defined in the model's `Config` class
+   - This provides better code organization and allows IDE tools to properly show type information
+   - Types include descriptions for better documentation
 
-1. **Concurrency & Scheduler Internals**  
-   - The DAG Executor uses an **async approach** with `asyncio`.  
-   - Steps that are “ready” are spawned via `asyncio.create_task(...)`. The system does an `asyncio.wait(...)` for any to complete, then updates the set of completed steps.
+3. **Validation and Type Checking**:
+   - Pydantic models automatically validate data at runtime
+   - Field definitions include types, default values, and descriptions
+   - Plugin framework can use these models to validate pipeline connections
 
-2. **Topological Sort & Cycle Detection**  
-   - The code in `dag_executor.py` or in `pipeline_definition.py` checks for cycles using a DFS (no step can depend on itself, obviously). If a cycle is found, it raises an error.  
-   - This ensures the pipeline is a *directed acyclic graph*.
+4. **Consistent Plugin Initialization**:
+   - Standard constructor signature across all plugins
+   - Support for artifact manager, configuration, and provider manager
+   - Configuration is accessible via `self.cfg` property
 
-3. **Plugin Discovery**  
-   - The system either uses a static registry in `step_registry.py` or dynamic import-based discovery in `plugin_discovery.py`.  
-   - This approach is reminiscent of a **reflection-based** plugin pattern, letting new modules be recognized automatically.
+5. **Structured Error Handling**:
+   - Clear validation of requirements using models
+   - Detailed error messages with proper context
+   - Consistent logging patterns across all plugins
 
-4. **Performance & Scalability**  
-   - For large tasks or multiple tasks, the code can apply a concurrency limit (`max_workers`). This is documented in `dag_executor.py` (the `_semaphore` usage).  
-   - Scaling horizontally (multiple machines) might require distributing tasks or hooking into an external queue system (not currently in the default code).
+6. **Methods with Type Annotations**:
+   - Return type annotations provide better documentation and type checking
+   - Parameter types clarify expectations
+   - Internal methods have clear signatures
 
-5. **Detailed Example**  
-   - If you wanted to implement a “map-reduce” style pipeline (like processing multiple videos in parallel, then merging transcripts), you would:  
-     1. Define each “map” step as a plugin (transcribe one video).  
-     2. Then a “reduce” step merges partial transcripts.  
-   - The DAG would handle concurrency automatically, as soon as all “map” steps are complete, it triggers the “reduce” step.
+7. **Modern Python Features**:
+   - Full use of type hints
+   - Async/await for concurrency
+   - Dataclasses for data structures
+   - Pydantic for validation
 
----
+8. **Separation of Concerns**:
+   - Models (`models.py`) define the plugin interface and validation
+   - Types (`types.py`) define internal data structures
+   - Plugin implementation is focused on business logic
 
-## Adding a New Plugin (Practical Guide)
+## Adding a New Plugin (Deprecated Guide)
 
-**Most common developer task**: You want to add a new step type, e.g., “translate” the transcript into Spanish.
+**Note: This approach is deprecated. Please use the Modern Guide above for new plugins.**
 
 1. **Create a Python File** in `src/plugins/transform/translate.py` (for instance).
 2. **Inherit from** `PluginBase`:
    ```python
-   from ..plugin_base import PluginBase
+   from src.plugins.plugin_base import PluginBase
 
    class TranslatePlugin(PluginBase):
-       requirements = ["transcript"]
-       outputs = ["translated_text"]
+       INPUT_TYPES = ["transcript"]
+       OUTPUT_TYPES = ["translated_text"]
+       TYPE_DESCRIPTIONS = {
+           "translated_text": "Text translated to another language"
+       }
 
        async def run(self, context):
            # read original text
            original = context["transcript"]
            # call some translation API
-           result = external_translate_api(original, "es")
+           provider = context.get_provider()
+           result = await provider.translate(original, target_language="es")
            context["translated_text"] = result
-   ```
-3. **Register** the plugin in `step_registry.py` or rely on `plugin_discovery.py`:
-   ```python
-   from .transform.translate import TranslatePlugin
 
-   PLUGINS["translate"] = TranslatePlugin
+           # Save as artifact
+           artifact_manager = context.artifact_manager
+           artifact_manager.write_text("translation.txt", result)
    ```
-4. **Add Step in YAML**:
+3. **Register** the plugin in `step_registry.py` or rely on `plugin_discovery.py` for automatic discovery.
+
+4. **Add Step in a Pipeline YAML**:
    ```yaml
    steps:
      - name: translate_to_spanish
        plugin: translate
        depends_on: [transcribe]
+       config:
+         target_language: "es"
    ```
    - Now your pipeline can do transcription, then translation.
+
+5. **Test Your Plugin**:
+   ```bash
+   # Test the plugin in isolation
+   praxis plugin run translate --param transcript=@input.txt
+   
+   # Test it in a pipeline
+   praxis pipeline run my_pipeline_with_translate
+   ```
 
 ---
 
 ## Error Handling & Debugging in Depth
 
-1. **Critical Steps**: Failing means the pipeline halts. E.g., “download” might be critical—no point continuing if you can’t get the video.  
-2. **Non-Critical Steps**: Might fail or produce partial results but not block others. E.g., “qa” step might fail, but “summarize” can still proceed.  
+1. **Critical Steps**: Failing means the pipeline halts. E.g., "download" might be critical—no point continuing if you can't get the video.  
+2. **Non-Critical Steps**: Might fail or produce partial results but not block others. E.g., "qa" step might fail, but "summarize" can still proceed.  
 3. **Logs**: By default, each step logs start/end. `_report_progress` in `dag_executor.py` captures these states.  
-4. **Finding Issues**: If the pipeline stops unexpectedly, check `console logs`, `task_history.json`, or the specific artifacts folder for error messages.
+4. **Finding Issues**: 
+   - Check the console output for errors
+   - Use `praxis task_history show <task_id>` to see detailed step execution history
+   - Examine files in `artifacts/<task_id>/` for logs and partial outputs
+   - Enable debug logging with `--debug` for more detailed information
 
 ---
 
-## Extended Example: “Narrative Run-Through”
+## Extended Example: "Narrative Run-Through"
 
 **Command**:
 ```bash
-praxis pipeline youtube_basic --video_url="https://youtube.com/watch?v=ABC123"
+praxis pipeline run youtube_basic --video_url="https://youtube.com/watch?v=ABC123"
 ```
 
 **What Happens**:
 
-1. **CLI** (`src/cli.py`) sees you want to run pipeline “youtube_basic”.  
-2. **PipelineOrchestrator** loads `youtube_basic.yaml` from `src/pipelines`.  
-   - The YAML might define steps: “download,” “extract_audio,” “transcribe,” “summarize,” etc.  
-3. **TaskManager** creates a new task ID (`5035dacd-32f4-4fbf-90d9-befaa9b6e8c4`), sets up a folder `artifacts/5035dacd-...`.  
-4. **DAGExecutor**:  
-   - Finds that “download” has no dependencies, so it runs **download** first.  
-   - Once “download” is done, “extract_audio” and “transcribe” can proceed in order. Eventually “summarize,” “overview,” “chapters,” etc. run (some steps can run in parallel).  
-5. **Artifacts**:  
+1. **CLI** (`src/cli/main.py`) processes the command and forwards it to the pipeline runner.
+2. **PipelineExecutor** (`src/cli/pipeline.py`) loads `youtube_basic.yaml` from `src/pipelines`.
+   - The YAML defines steps: "download," "extract_audio," "transcribe," "summarize," etc.  
+3. **TaskManager** creates a new task ID (e.g., `5035dacd-32f4-4fbf-90d9-befaa9b6e8c4`), sets up a folder `artifacts/5035dacd-...`.  
+4. **PipelineExecutor** creates a new thread to run the asynchronous pipeline execution.
+5. **DAGExecutor**:  
+   - Finds that "download" has no dependencies, so it runs **download** first.  
+   - Once "download" is done, "extract_audio" can run.
+   - After "extract_audio", "transcribe" runs.
+   - Finally, steps like "summarize," "overview," "chapters," etc. run in parallel (because they all only depend on "transcribe").  
+6. **Artifacts**:  
    - Each plugin writes outputs (e.g., `video.mp4`, `audio.mp3`, `transcript.txt`, `summary.txt`) into that `artifacts/<task_id>/` folder.  
-6. **Completion**: The pipeline “youtube_basic” is done. The logs or CLI show “Pipeline completed successfully!”
-
-**Why**: This story helps new devs see how all the pieces fit together.
+7. **Completion**: The pipeline "youtube_basic" is done. The CLI shows "Pipeline completed successfully!"
+8. **Task History**: The task and its results are recorded in the task history for future reference.
 
 ---
 
-## Conclusion
+## Day One Developer Setup
 
-By layering the explanation from **Grade School** to **PhD**:
+**Quick Start for New Developers**:
 
-1. We **teach novices** the big idea with simple metaphors.  
-2. We **give high schoolers** an overview of pipelines, steps, parallel vs. sequential logic.  
-3. We **tell college-level devs** about the DAG executor, concurrency, YAML definitions.  
-4. We **show professors** the deeper design patterns, error handling, day-one debugging.  
-5. We **reveal to PhD** students the concurrency internals, topological sorting, plugin reflection, potential advanced scale-out approaches.  
+1. **Clone the repo and install dependencies**:
+   ```bash
+   git clone <repo-url>
+   cd praxis/backend
+   pip install -e .
+   ```
 
-**Combined** with:
+2. **Run your first pipeline**:
+   ```bash
+   # Example pipeline from src/pipelines
+   praxis pipeline run youtube_basic --video_url="https://youtube.com/watch?v=EXAMPLE"
+   ```
 
-- **Day-one setup** instructions  
-- **Toy pipeline** examples  
-- **Narrative run-through**  
-- **Adding a new plugin** guide  
-- **Deeper references to concurrency and pattern**  
+3. **Check the results**:
+   ```bash
+   # List all completed tasks
+   praxis task_history list
+   
+   # Show details for a specific task
+   praxis task_history show <task_id>
+   ```
 
-…we get a **comprehensive** introduction that helps developers **gradually** master the Praxis codebase and pipeline system.
+4. **Try plugin isolation**:
+   ```bash
+   # List available plugins
+   praxis plugin list
+   
+   # Run a single plugin
+   praxis plugin run content_summarize --param transcript=@input.txt
+   ```
+
+5. **Generate a dynamic pipeline**:
+   ```bash
+   # Interactive dynamic pipeline creation
+   praxis dynamic --interactive
+   ```
+
+That's enough for new devs to see the code in action on their first day.

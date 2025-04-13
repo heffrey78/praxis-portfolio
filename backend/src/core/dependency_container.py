@@ -10,6 +10,7 @@ from src.core.pipeline_definition import PipelineDefinition, ParamDefinition
 from src.core.step_config import StepConfig, LoopConfig
 from src.core.orchestrator import PipelineOrchestrator
 from src.core.providers import ServiceRegistry
+from src.core.plugin_discovery import PluginDiscovery
 
 class PipelineRegistry:
     """Registry for pipeline definitions."""
@@ -228,6 +229,20 @@ class DependencyContainer(ContainerBase):
     def get_pipeline_registry(self) -> PipelineRegistry:
         """Get the pipeline registry instance."""
         return self._instances[PipelineRegistry]
+        
+    def get_plugin_service(self):
+        """Get or create the plugin service instance."""
+        # Import here to avoid circular imports
+        from src.services.plugin_service import PluginService
+        
+        if PluginService not in self._instances:
+            plugin_discovery = PluginDiscovery(self._get_plugins_dir())
+            self._instances[PluginService] = PluginService(plugin_discovery)
+        return self._instances[PluginService]
+        
+    def _get_plugins_dir(self) -> Path:
+        """Get the plugins directory path."""
+        return Path(os.getcwd()) / "src" / "plugins"
         
     def register_instance(self, cls: Type, instance: Any) -> None:
         """Register a custom instance for a type."""

@@ -1,4 +1,4 @@
-Below is a Product Requirements Document (PRD) FOR (Praxis) codebase into a more flexible, parallelizable, DAG-driven pipeline architecture. This PRD is broken down into **incremental, testable steps** so a developer can follow it methodically.
+Below is a Product Requirements Document (PRD) for the Praxis codebase's flexible, parallelizable, DAG-driven pipeline architecture. This document reflects the current implementation and is organized to provide a comprehensive overview of the system.
 
 ---
 
@@ -12,49 +12,98 @@ Praxis processes audio-video inputs (e.g., from YouTube links) and other content
 2. Multiple content types (videos, web pages, PDFs)
 3. Declarative pipeline definitions in YAML
 4. Task-based execution with artifact management
-5. Plugin-based extensibility
+5. Plugin-based extensibility with declarative interfaces
+6. Dynamic pipeline generation based on input/output types
+7. Multiple AI provider integration
 
 **Goal**: Provide a robust pipeline orchestration system that supports both sequential dependencies (like "download → extract → transcribe") and parallel tasks (like summary, overview, QA), with proper artifact management and progress tracking.
 
 ## 2. Core Components
 
-### 2.1 Dependency Container
+### 2.1 CLI Structure
+
+The CLI is built with Typer and organizes commands into logical groups:
+
+```python
+class CLI:
+    def main():
+        # Create the main application
+        app = typer.Typer(help="Praxis - Tools")
+        
+        # Add subcommands
+        app.add_typer(pipeline.app, name="pipeline")
+        app.add_typer(dynamic.app, name="dynamic")
+        app.add_typer(plugin.app, name="plugin")
+        app.add_typer(task_history.app, name="task_history")
+```
+
+Main command groups:
+- **pipeline**: Manage and run content processing pipelines
+  - **list**: List all available pipelines
+  - **show**: Show details for a specific pipeline
+  - **run**: Execute a pipeline with parameters
+  - **history**: Show recent task history
+  - **export**: Export task artifacts
+- **dynamic**: Generate dynamic pipelines
+  - **generate**: Build a pipeline that connects input to output types
+  - **show_capabilities**: Display plugin capabilities
+- **plugin**: Manage individual plugins
+  - **list**: List available plugins
+  - **info**: Show plugin details
+  - **run**: Execute a single plugin with parameters
+- **task_history**: Manage task execution history
+  - **list**: Show execution history
+  - **show**: Show details for a specific task
+  - **clear**: Clear task history
+
+### 2.2 Dependency Container
 
 The `DependencyContainer` provides a central registry for all system components:
 
 ```python
 class DependencyContainer:
-    def __init__(self, config: Dict[str, Any]):
-        self._config = config
+    def __init__(self, config: Optional[Dict[str, Any]] = None):
+        self._config = config or {}
         self._instances = {}
     
     def get_pipeline_registry(self) -> PipelineRegistry
     def get_step_registry(self) -> StepRegistry
     def get_task_manager(self) -> TaskManager
     def get_artifact_manager(self) -> ArtifactManager
+    def get_service_registry(self) -> ServiceRegistry
+    def get_orchestrator(self) -> PipelineOrchestrator
+    def register_instance(self, cls: Type, instance: Any) -> None
+    def get_instance(self, cls: Type) -> Any
 ```
 
 Key responsibilities:
 - Managing component lifecycles
 - Providing access to registries and managers
 - Configuring system-wide settings
+- Loading pipeline definitions from YAML files
+- Loading provider configurations
 
-### 2.2 Task Management
+### 2.3 Task Management
 
 Tasks are atomic pipeline executions with:
 - Unique task ID (UUID)
 - Dedicated artifact directory
 - Parameter tracking for reproducibility
 - Status tracking (created, running, completed, failed)
+- Step progress tracking
 
 ```python
 class TaskManager:
     def create_task(self, pipeline_id: str, params: Dict[str, Any]) -> str
     def get_task_dir(self, task_id: str) -> Path
     def find_task_by_params(self, pipeline_id: str, param_name: str, param_value: str) -> Optional[str]
+    def get_task_history(self) -> List[Dict]
+    def get_task_details(self, task_id: str) -> Optional[Dict]
+    def update_step_progress(self, task_id: str, step_name: str, status: str, error: Optional[str] = None, start_time: Optional[float] = None, end_time: Optional[float] = None, plugin: Optional[str] = None) -> None
+    def clear_history(self) -> int
 ```
 
-### 2.3 Artifact Management
+### 2.4 Artifact Management
 
 Artifacts are organized by task:
 ```
@@ -72,13 +121,24 @@ The `ArtifactManager` provides:
 - Artifact saving/loading
 - Content type handling (text, JSON, binary)
 
-### 2.4 Pipeline Definition
+```python
+class ArtifactManager:
+    def save_artifact(self, task_id: str, filename: str, content: Any, subdir: Optional[str] = None) -> Path
+    def read_artifact(self, task_id: str, filename: str) -> Any
+    def artifact_exists(self, task_id: str, filename: str) -> bool
+    def get_task_dir(self, task_id: str) -> Path
+    def write_text(self, task_id: str, filename: str, content: str) -> Path
+    def write_binary(self, task_id: str, filename: str, content: bytes) -> Path
+```
+
+### 2.5 Pipeline Definition
 
 Pipelines are defined in YAML with:
 - Required parameters
 - Step dependencies
 - Plugin configurations
 - Error handling policies
+- Loop constructs
 
 Example:
 ```yaml
@@ -90,86 +150,278 @@ params:
     type: string
     required: true
     description: YouTube video URL
+  - name: provider
+    type: string
+    required: false
+    description: AI provider to use
+    default: openai
 steps:
   - name: download
     plugin: video_download
     depends_on: []
-    critical: true
+    fail_on_error: true
   - name: extract_audio
     plugin: audio_extract
     depends_on: [download]
-    critical: true
+    fail_on_error: true
   - name: transcribe
     plugin: audio_transcribe
     depends_on: [extract_audio]
-    critical: true
+    fail_on_error: true
+    config:
+      model: whisper-1
+  - name: process_articles
+    plugin: content_process
+    depends_on: [transcribe]
+    loop_config:
+      collection: articles
+      item_name: article
+      index_name: index
+      body:
+        - name: summarize_article
+          plugin: content_summarize
+          depends_on: []
 ```
 
-### 2.5 Plugin System
+The loop_config enables iteration over collections or conditional loops, with:
+- Collection-based iteration over items in context
+- Count-based iteration for fixed repetitions
+- Condition-based iteration until a condition is met
+- Body steps that execute for each iteration
 
-Plugins are discovered and loaded automatically:
-- Source plugins (video_download, web_scrape)
-- Transform plugins (audio_extract, transcribe)
-- Analysis plugins (summarize, qa, chapters)
+### 2.6 Service Registry and Providers
 
-Each plugin:
-- Inherits from `PluginBase`
-- Implements `async run(context: PipelineContext)`
-- Can access task artifacts through context
-- Reports progress and handles errors
+The system supports multiple AI service providers through a provider abstraction:
 
-### 2.6 Progress Reporting
+```python
+class ServiceRegistry:
+    def register_provider(self, provider_id: str, provider_class: Type) -> None
+    def get_chat_provider(self, provider_id: Optional[str] = None) -> ChatProvider
+    def load_config(self, config_path: Path) -> None
+```
+
+Supported providers:
+- **OpenAI**: For GPT-based completions and embeddings
+- **Azure OpenAI**: For Azure-hosted models
+- Other providers can be added via plugins
+
+Provider interfaces:
+```python
+class ChatProvider:
+    supported_models: List[str]
+    async def chat(self, messages: List[Dict], model: Optional[str] = None) -> Dict
+    async def complete(self, prompt: str, model: Optional[str] = None) -> str
+    async def embed(self, text: str, model: Optional[str] = None) -> List[float]
+```
+
+### 2.7 Plugin System
+
+The system supports two plugin approaches:
+
+#### Modern Declarative Plugin Pattern
+
+Uses Pydantic models for input/output/config definitions:
+
+```python
+class MyPlugin(PluginBase):
+    # Declarative model definitions
+    input = MyPluginInput    # Pydantic model defining inputs
+    output = MyPluginOutput  # Pydantic model defining outputs
+    config = MyPluginConfig  # Pydantic model defining configuration
+    
+    NAME = "my_plugin"
+    VERSION = "1.0.0"
+    DESCRIPTION = "This plugin does something amazing"
+    
+    async def run(self, context: PipelineContext) -> MyPluginOutput:
+        # Implementation
+        pass
+```
+
+Input/Output models define available types:
+```python
+class MyPluginInput(BaseModel):
+    content: str = Field(..., description="Content to process")
+    
+    class Config:
+        input_types = ["transcript", "text"]  # What this plugin accepts
+        input_descriptions = {
+            "transcript": "Transcript of audio content",
+            "text": "Generic text content"
+        }
+
+class MyPluginOutput(BaseModel):
+    processed_content: str = Field(..., description="Processed content")
+    
+    class Config:
+        output_types = ["processed_text"]  # What this plugin produces
+        output_descriptions = {
+            "processed_text": "Processed text output"
+        }
+```
+
+#### Legacy Plugin Pattern (Deprecated)
+
+Uses class attributes for type definitions:
+
+```python
+class LegacyPlugin(PluginBase):
+    INPUT_TYPES = ["transcript", "text"]
+    OUTPUT_TYPES = ["processed_text"]
+    TYPE_DESCRIPTIONS = {
+        "transcript": "Transcript of audio content",
+        "text": "Generic text content",
+        "processed_text": "Processed text output"
+    }
+    
+    async def run(self, context: PipelineContext) -> None:
+        # Implementation
+        pass
+```
+
+### 2.8 Dynamic Pipeline Generation
+
+The system can automatically generate pipelines based on input and output types:
+
+```python
+class PipelineBuilder:
+    def register_plugin(self, name: str, plugin_class: Type) -> None
+    def build_plugin_graph(self, input_type: str, output_types: Set[str]) -> Dict
+    def get_all_output_types(self) -> Set[str]
+```
+
+Example usage:
+```python
+# Build a pipeline that converts a video_url to a summary and chapters
+builder = PipelineBuilder()
+graph = builder.build_plugin_graph("video_url", {"summary", "chapters"})
+pipeline = {
+    "id": "dynamic_video_to_summary_chapters",
+    "name": "Dynamic Video Pipeline",
+    "steps": [...]  # Steps generated from the graph
+}
+```
+
+### 2.9 Context Management
+
+The `PipelineContext` provides a shared state for plugins:
+
+```python
+class PipelineContext:
+    def __init__(self, task_id: str, artifact_manager: ArtifactManager) -> None
+        self.task_id = task_id
+        self.artifact_manager = artifact_manager
+        self._data = {}
+        
+    def __getitem__(self, key: str) -> Any
+    def __setitem__(self, key: str, value: Any) -> None
+    def update(self, values: Dict) -> None
+    def copy(self) -> PipelineContext
+    def get_artifact_path(self, filename: str) -> Path
+    def save_artifact(self, filename: str, content: Any) -> Path
+    def set_provider(self, provider: ChatProvider, model: Optional[str] = None) -> None
+    def get_provider(self) -> ChatProvider
+    def set_current_step(self, step_name: str) -> None
+    def set_container(self, container: DependencyContainer) -> None
+```
+
+### 2.10 Pipeline Execution
+
+Pipeline execution is managed by `PipelineExecutor` and `DAGExecutor`:
+
+```python
+class PipelineExecutor:
+    def __init__(self, container: DependencyContainer) -> None
+    def execute(self, pipeline: PipelineDefinition, params: Dict, quiet: bool = False, verbose: bool = False) -> Tuple[bool, str]
+    def close(self) -> None
+    
+    async def _execute_async(self, pipeline: PipelineDefinition, params: Dict, quiet: bool, verbose: bool) -> None
+```
+
+```python
+class DAGExecutor:
+    def __init__(self, container: Union[DependencyContainer, StepRegistry], max_workers: Optional[int] = None) -> None
+    def set_progress_callback(self, callback: Callable) -> None
+    
+    async def executeDAG(self, context: PipelineContext, steps: List[StepConfig]) -> None
+    async def _execute_loop(self, context: PipelineContext, step: StepConfig) -> None
+    async def _run_with_retries(self, plugin: PluginBase, context: PipelineContext, step: StepConfig) -> None
+    def _get_ready_steps(self, steps: List[StepConfig]) -> List[StepConfig]
+    def _report_progress(self, step_name: str, status: str, error: Optional[Exception] = None) -> None
+```
+
+### 2.11 Progress Reporting
 
 The system provides real-time progress updates:
 ```python
+@dataclass
 class StepProgress:
     step_name: str
-    status: str  # pending, running, completed, failed
-    error: Optional[str]
-    retries: int
+    status: StepStatus  # "pending", "running", "completed", "failed" 
+    error: Optional[Exception] = None
+    start_time: Optional[float] = None
+    end_time: Optional[float] = None
+    step_number: Optional[int] = None
+    total_steps: Optional[int] = None
+    group_name: Optional[str] = None
 ```
 
 Progress callbacks enable:
 - CLI progress display
+- Task history updates
 - Status monitoring
 - Error reporting
-- Retry tracking
 
 ## 3. Execution Flow
 
 1. **CLI Command**:
    ```bash
-   praxis pipeline youtube_basic --video_url="https://..."
+   praxis pipeline run youtube_basic --video_url="https://..." --provider="openai"
    ```
 
 2. **Task Creation**:
-   - Generate task ID
-   - Create task directory
-   - Record parameters
+   - `PipelineExecutor` loads the pipeline definition
+   - `TaskManager` generates a task ID
+   - `ArtifactManager` creates a task directory
 
-3. **Pipeline Loading**:
-   - Load pipeline definition
-   - Validate parameters
-   - Initialize plugins
+3. **Context Setup**:
+   - `PipelineContext` is created with task ID and artifact manager
+   - Input parameters are added to context
+   - AI provider is configured if specified
 
 4. **DAG Execution**:
-   - Build dependency graph
-   - Execute steps in parallel when possible
-   - Track progress
-   - Handle failures
+   - `DAGExecutor` builds a dependency graph
+   - Ready steps (no unsatisfied dependencies) are executed
+   - As steps complete, new steps become ready
+   - Progress is reported via callback
 
-5. **Artifact Management**:
-   - Save outputs in task directory
-   - Record task completion
-   - Clean up temporary files
+5. **Step Execution**:
+   - Plugin is loaded from `StepRegistry`
+   - `context.set_current_step()` updates current step
+   - Plugin's `run(context)` method is called
+   - Results are stored in context
+   - Artifacts are saved to task directory
+
+6. **Loop Handling**:
+   - If a step has a `loop_config`, the loop is processed
+   - For collection loops, body steps run for each item
+   - For count loops, body steps run a fixed number of times
+   - For condition loops, body steps run until condition is met
+
+7. **Task Completion**:
+   - All steps are marked as completed or failed
+   - Final status is recorded in task history
+   - CLI reports successful completion
 
 ## 4. Error Handling
 
 The system provides robust error handling:
-- Step-level retry logic
-- Critical vs non-critical failures
-- Detailed error reporting
-- Clean failure states
+- Step-level retry logic with configurable attempts
+- Critical vs non-critical failures (`fail_on_error`)
+- Detailed error recording in task history
+- Progress reporting with error messages
+- Loop `fail_fast` option for early termination
+- Graceful shutdown with signal handling
 
 ## 5. Testing Strategy
 
@@ -179,15 +431,182 @@ Tests cover:
 - Mock plugins for testing
 - Artifact cleanup in tests
 - Progress reporting verification
+- Provider mocking for AI services
 
-## 6. Future Enhancements
+## 6. UML System Architecture Diagram
 
-Planned improvements:
-- Pipeline templating
-- Custom retry policies
-- Resource management
-- Pipeline visualization
-- Task result caching
+```mermaid
+classDiagram
+    direction TB
+    
+    %% CLI Components
+    class CLI {
+        +main()
+    }
+
+    class TyerApp {
+        +add_typer(command: Typer)
+    }
+
+    class PipelineCommands {
+        +list_pipelines()
+        +show_pipeline()
+        +run_pipeline()
+        +history()
+        +export_task()
+    }
+
+    class PipelineExecutor {
+        +execute(pipeline: PipelineDefinition, params: Dict) : Tuple[bool, str]
+        -_execute_async(pipeline: PipelineDefinition, params: Dict) : None
+        +close() : None
+    }
+    
+    %% Core Components
+    class DependencyContainer {
+        -_config: Dict
+        -_instances: Dict
+        +get_pipeline_registry(): PipelineRegistry
+        +get_step_registry(): StepRegistry
+        +get_task_manager(): TaskManager
+        +get_artifact_manager(): ArtifactManager
+        +get_service_registry(): ServiceRegistry
+        +get_orchestrator(): PipelineOrchestrator
+    }
+
+    class TaskManager {
+        +create_task(pipeline_id: str, params: Dict): str
+        +get_task_dir(task_id: str): Path
+        +get_task_history(): List[Dict]
+        +update_step_progress(task_id: str, step_name: str, status: str): void
+    }
+
+    class ArtifactManager {
+        -base_dir: Path
+        +save_artifact(task_id: str, name: str, content: Any): Path
+        +get_artifact_path(task_id: str, name: str): Path
+        +get_task_dir(task_id: str): Path
+    }
+
+    class ServiceRegistry {
+        +register_provider(provider_id: str, provider_class: Type): void
+        +get_chat_provider(provider_id: Optional[str]): ChatProvider
+    }
+
+    class ChatProvider {
+        +supported_models: List[str]
+        +async chat(messages: List[Dict], model: Optional[str]): Dict
+        +async complete(prompt: str, model: Optional[str]): str
+        +async embed(text: str, model: Optional[str]): List[float]
+    }
+
+    class PipelineOrchestrator {
+        +run_pipeline(pipeline_id: str, context: PipelineContext): void
+        +set_progress_callback(callback: Callable): void
+    }
+
+    class PipelineDefinition {
+        +id: str
+        +name: str
+        +description: str
+        +params: List[ParamDefinition]
+        +steps: List[StepConfig]
+    }
+
+    class StepConfig {
+        +name: str
+        +plugin: str
+        +depends_on: List[str]
+        +fail_on_error: bool
+        +config: Dict
+        +loop_config: Optional[LoopConfig]
+    }
+
+    class LoopConfig {
+        +body: List[StepConfig]
+        +collection: Optional[str]
+        +count: Optional[int]
+        +condition: Optional[str]
+    }
+
+    class PluginBase {
+        +input: Type[BaseModel]
+        +output: Type[BaseModel]
+        +config: Type[BaseModel]
+        +async run(context: PipelineContext): Any
+    }
+
+    class PipelineContext {
+        +task_id: str
+        +artifact_manager: ArtifactManager
+        +__getitem__(key: str): Any
+        +__setitem__(key: str, value: Any): void
+        +save_artifact(name: str, content: Any): Path
+        +get_provider(): ChatProvider
+    }
+
+    class DAGExecutor {
+        +executeDAG(context: PipelineContext, steps: List[StepConfig]): void
+        +_get_ready_steps(): List[StepConfig]
+        +_report_progress(step: str, status: StepStatus, error: Optional[str]): void
+    }
+
+    class StepRegistry {
+        +register(name: str, plugin_class: Type[PluginBase]): void
+        +getPlugin(name: str): PluginBase
+    }
+
+    class PipelineRegistry {
+        +register(pipeline: PipelineDefinition): void
+        +get(id: str): PipelineDefinition
+        +get_all(): Dict[str, PipelineDefinition]
+    }
+
+    class PipelineBuilder {
+        +build_plugin_graph(input_type: str, output_types: Set[str]): Dict
+    }
+
+    %% Relationships
+    CLI --> TyerApp : creates
+    TyerApp --> PipelineCommands : registers
+    PipelineCommands --> PipelineExecutor : uses
+    PipelineExecutor --> PipelineOrchestrator : calls
+
+    DependencyContainer --> PipelineRegistry : provides
+    DependencyContainer --> StepRegistry : provides
+    DependencyContainer --> TaskManager : provides
+    DependencyContainer --> ArtifactManager : provides
+    DependencyContainer --> ServiceRegistry : provides
+    DependencyContainer --> PipelineOrchestrator : provides
+
+    PipelineOrchestrator --> DependencyContainer : uses
+    PipelineOrchestrator --> DAGExecutor : delegates execution
+    PipelineDefinition --> StepConfig : contains
+    StepConfig --> LoopConfig : may have
+
+    DAGExecutor --> StepRegistry : gets plugins
+    DAGExecutor --> PluginBase : executes
+    PluginBase ..> PipelineContext : reads/writes
+    PipelineContext --> ArtifactManager : uses
+    PipelineContext --> ChatProvider : accesses
+    TaskManager --> ArtifactManager : uses
+    ServiceRegistry --> ChatProvider : provides
+
+    PipelineBuilder --> StepRegistry : uses plugins from
+```
+
+## 7. Future Enhancements
+
+Planned or potential improvements:
+- Distributed execution across machines
+- Enhanced pipeline visualization tools
+- Resource management for heavy compute tasks
+- Improved caching and task deduplication
+- Extended provider abstractions for more AI services
+- Web interface for pipeline management
+- Live step output streaming
+- More sophisticated retry and error policies
+- Integration with existing workflow systems
 
 ---
 
@@ -214,162 +633,3 @@ Planned improvements:
 - YouTube input (video → audio → transcript → parallel tasks)
 - Possibly other inputs (e.g., PDF, blog post)
 - And easily add or remove new processing steps by editing the pipeline config.
-
----
-
-## 3. Scope and Non-Scope
-
-- **In-Scope**:
-  - Introducing a DAG-based orchestrator.
-  - Defining a plugin interface.
-  - Splitting existing code into discrete plugins.
-  - Adding or refactoring tests to confirm correct parallelization and ordering.
-
-- **Non-Scope**:
-  - Full UI changes are not required; only the backend architecture and pipeline logic are changing.
-  - Not implementing a large distributed pub/sub system. We focus on an in-process DAG approach.
-
----
-
-## 4. Proposed Architecture
-
-### 4.1. High-Level Flow
-
-1. **Load Pipeline Definition**: A YAML or JSON config specifying step order and dependencies.
-2. **Build DAG**: The orchestrator constructs a directed acyclic graph of steps (e.g., "download_video → extract_audio → transcribe_audio → {summary, overview, chapters, QA} → finalize").
-3. **Schedule Execution**:
-   - Each step is a plugin that has `run(context)` and states its `depends_on`.
-   - Once a step's dependencies are done, that step is free to run (in parallel if concurrency is available).
-4. **Update Shared Context**:
-   - Steps read and write from a shared `PipelineContext` or dictionary (files, transcripts, intermediate artifacts).
-5. **Final Step** (optional aggregator) merges results or signals completion.
-
-### 4.2. UML System Architecture Diagram (Mermaid)
-
-```mermaid
----
-title: Praxis Pipeline Architecture
----
-classDiagram
-    direction TB
-
-    class DependencyContainer {
-        -_config: Dict
-        -_instances: Dict
-        +get_pipeline_registry(): PipelineRegistry
-        +get_step_registry(): StepRegistry
-        +get_task_manager(): TaskManager
-        +get_artifact_manager(): ArtifactManager
-    }
-
-    class TaskManager {
-        +create_task(pipeline_id: str, params: Dict): str
-        +get_task_dir(task_id: str): Path
-        +find_task_by_params(pipeline_id: str, param: str, value: str): Optional[str]
-    }
-
-    class ArtifactManager {
-        -base_dir: Path
-        +save_artifact(task_id: str, name: str, content: Any)
-        +get_artifact_path(task_id: str, name: str): Path
-        +get_task_dir(task_id: str): Path
-    }
-
-    class PipelineOrchestrator {
-        +runPipeline(task_id: str, params: Dict): void
-        -_load_pipeline_definitions(): void
-        -_validate_params(pipeline: PipelineDefinition, params: Dict): void
-    }
-
-    class PipelineDefinition {
-        +id: str
-        +name: str
-        +description: str
-        +params: List~ParamDefinition~
-        +steps: List~StepConfig~
-    }
-
-    class ParamDefinition {
-        +name: str
-        +type: str
-        +required: bool
-        +description: str
-    }
-
-    class StepConfig {
-        +name: str
-        +plugin: str
-        +depends_on: List~str~
-        +critical: bool
-    }
-
-    class PluginBase {
-        +async run(context: PipelineContext): void
-        +requirements: List~str~
-        +outputs: List~str~
-    }
-
-    class PipelineContext {
-        +task_id: str
-        +artifact_manager: ArtifactManager
-        +save_artifact(name: str, content: Any): void
-        +get_artifact_path(name: str): Path
-    }
-
-    class DAGExecutor {
-        +executeDAG(context: PipelineContext, steps: List~StepConfig~, progress_callback: Callable): void
-        -_report_progress(step: str, status: StepStatus, error: Optional[str]): void
-    }
-
-    class StepRegistry {
-        +register(name: str, plugin_class: Type[PluginBase]): void
-        +get_plugin(name: str): PluginBase
-    }
-
-    class PipelineRegistry {
-        +register(pipeline: PipelineDefinition): void
-        +get_pipeline(id: str): PipelineDefinition
-        +get_all(): List~PipelineDefinition~
-    }
-
-    DependencyContainer --> PipelineRegistry : creates
-    DependencyContainer --> StepRegistry : creates
-    DependencyContainer --> TaskManager : creates
-    DependencyContainer --> ArtifactManager : creates
-    PipelineOrchestrator --> DependencyContainer : uses
-    PipelineOrchestrator --> DAGExecutor : delegates execution
-    PipelineDefinition --> ParamDefinition : contains
-    PipelineDefinition --> StepConfig : contains
-    DAGExecutor --> StepRegistry : gets plugins
-    DAGExecutor --> PluginBase : executes
-    PluginBase ..> PipelineContext : reads/writes
-    PipelineContext --> ArtifactManager : uses
-    TaskManager --> ArtifactManager : uses
-```
-
-### 4.3 Key Changes from Original Architecture
-
-1. **Dependency Management**
-   - Added `DependencyContainer` as central component manager
-   - All core services are accessed through container
-
-2. **Task & Artifact Management**
-   - Added `TaskManager` for task lifecycle management
-   - Added `ArtifactManager` for consistent artifact handling
-   - Modified `PipelineContext` to work with task-specific paths
-
-3. **Pipeline Configuration**
-   - Added `ParamDefinition` for parameter validation
-   - Enhanced `PipelineDefinition` with metadata
-   - Added critical flag to `StepConfig`
-
-4. **Progress Reporting**
-   - Added progress callback to `DAGExecutor`
-   - Added status reporting to step execution
-
-5. **Registry Improvements**
-   - Split registries for pipelines and plugins
-   - Added registration methods
-   - Added pipeline lookup capabilities
-
----

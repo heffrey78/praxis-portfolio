@@ -41,3 +41,26 @@ I would like you to create a code_review.md file in the backend docs folder
 /src/backend/docs
 
 After each analysis, I would like you to add your findings related to potential regressions and concerns and what needs to be further inspected or evaluated. Be sure to identify specific files and details so we can go back and iterate on each of these findings at a later time. 
+
+---
+
+## prompting tip to make Cursor's new MAX mode significantly more effective and reliable:
+
+Make sure thinking is turned on.
+
+1. Start by clearly stating your goal. End your prompt with: 
+
+>"**But before we start, I want you to fully explore and understand the existing codebase. Don't write code yet—just deeply understand what's currently happening.**"
+
+This ensures the model fully understands the context first.
+
+2. After it's done with this understanding step, prompt it with: 
+
+>"**Now, spend at least 10 minutes deeply reasoning about how a world-class engineer would approach solving this. Generate ideas, critique them, refine your thinking, and then propose an excellent final plan. I'll approve or request changes.**"
+
+3. Once you're satisfied with the proposed plan, instruct:
+> "**Implement this perfectly.**"
+
+Why does this work?
+
+Cursor's 3.7 Sonnet model performs reasoning at the start of a turn, before grabbing context by default. By prompting it separately to first understand the context fully, and then reason deeply in the next step, the model will reason over the codebase, which can produce significantly better and more reliable results.
