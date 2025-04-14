@@ -6,12 +6,16 @@ interface PluginPanelProps {
   plugins: Plugin[];
   isSmartBuilderActive: boolean;
   selectedNode: PluginNode | null | undefined;
+  isLoading?: boolean;
+  error?: string | null;
 }
 
 export const PluginPanel: React.FC<PluginPanelProps> = ({
   plugins,
   isSmartBuilderActive,
   selectedNode,
+  isLoading,
+  error,
 }) => {
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
@@ -313,53 +317,102 @@ export const PluginPanel: React.FC<PluginPanelProps> = ({
 
       {/* Plugin list content */}
       <div className="flex-grow overflow-y-auto">
-        {Object.entries(pluginsByCategory).map(([category, plugins]) => (
-          <div key={category} className="p-3 border-b border-gray-100">
-            <div className="flex items-center gap-1 mb-2">
-              <h3 className="text-sm font-medium text-gray-700">{category}</h3>
-              <span className="ml-auto text-xs rounded-full px-2 py-0.5 bg-gray-100">
-                {plugins.length}
-              </span>
+        {/* Loading State */}
+        {isLoading && (
+          <div className="flex items-center justify-center h-full p-4">
+            <div className="text-center text-gray-500">
+              <svg
+                className="w-8 h-8 mx-auto mb-2 text-gray-400 animate-spin"
+                xmlns="http://www.w3.org/2000/svg"
+                fill="none"
+                viewBox="0 0 24 24"
+              >
+                <circle
+                  className="opacity-25"
+                  cx="12"
+                  cy="12"
+                  r="10"
+                  stroke="currentColor"
+                  strokeWidth="4"
+                ></circle>
+                <path
+                  className="opacity-75"
+                  fill="currentColor"
+                  d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
+                ></path>
+              </svg>
+              Loading Plugins...
             </div>
-
-            <div className="space-y-2">{plugins.map(renderPluginCard)}</div>
-          </div>
-        ))}
-
-        {Object.keys(pluginsByCategory).length === 0 && (
-          <div className="flex flex-col items-center justify-center h-32 p-6 text-center text-gray-500">
-            <svg
-              className="w-8 h-8 mb-2 text-gray-300"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={1.5}
-                d="M9.172 16.172a4 4 0 015.656 0M9 10h.01M15 10h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-              />
-            </svg>
-            {searchTerm || selectedCategory || selectedPluginType ? (
-              <>
-                <div className="text-sm">No plugins match your filters</div>
-                <button
-                  onClick={() => {
-                    setSearchTerm("");
-                    setSelectedCategory(null);
-                    setSelectedPluginType(null);
-                  }}
-                  className="mt-1 text-xs text-blue-500 hover:underline"
-                >
-                  Clear all filters
-                </button>
-              </>
-            ) : (
-              <div className="text-sm">No plugins available</div>
-            )}
           </div>
         )}
+
+        {/* Error State */}
+        {!isLoading && error && (
+          <div className="p-4 m-4 text-sm text-red-700 bg-red-100 border border-red-400 rounded">
+            <p className="font-semibold">Error loading plugins:</p>
+            <p>{error}</p>
+          </div>
+        )}
+
+        {/* Plugin List (when not loading and no error) */}
+        {!isLoading &&
+          !error &&
+          Object.entries(pluginsByCategory).length > 0 &&
+          Object.entries(pluginsByCategory).map(
+            ([category, pluginsInCategory]) => (
+              <div key={category} className="p-3 border-b border-gray-100">
+                <div className="flex items-center gap-1 mb-2">
+                  <h3 className="text-sm font-medium text-gray-700">
+                    {category}
+                  </h3>
+                  <span className="ml-auto text-xs rounded-full px-2 py-0.5 bg-gray-100">
+                    {pluginsInCategory.length}
+                  </span>
+                </div>
+                <div className="space-y-2">
+                  {pluginsInCategory.map(renderPluginCard)}
+                </div>
+              </div>
+            )
+          )}
+
+        {/* Empty State (when not loading, no error, and no matching plugins) */}
+        {!isLoading &&
+          !error &&
+          Object.keys(pluginsByCategory).length === 0 && (
+            <div className="flex flex-col items-center justify-center h-32 p-6 text-center text-gray-500">
+              <svg
+                className="w-8 h-8 mb-2 text-gray-300"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={1.5}
+                  d="M9.172 16.172a4 4 0 015.656 0M9 10h.01M15 10h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
+                />
+              </svg>
+              {searchTerm || selectedCategory || selectedPluginType ? (
+                <>
+                  <div className="text-sm">No plugins match your filters</div>
+                  <button
+                    onClick={() => {
+                      setSearchTerm("");
+                      setSelectedCategory(null);
+                      setSelectedPluginType(null);
+                    }}
+                    className="mt-1 text-xs text-blue-500 hover:underline"
+                  >
+                    Clear all filters
+                  </button>
+                </>
+              ) : (
+                <div className="text-sm">No plugins available</div>
+              )}
+            </div>
+          )}
       </div>
 
       {/* Footer */}

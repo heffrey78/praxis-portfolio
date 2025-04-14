@@ -1,4 +1,10 @@
-import React, { useCallback, useRef, useState, useMemo } from "react";
+import React, {
+  useCallback,
+  useRef,
+  useState,
+  useMemo,
+  useEffect,
+} from "react";
 import ReactFlow, {
   Background,
   Controls,
@@ -28,6 +34,8 @@ import { useWorkflowStore } from "./store/workflowStore";
 import { convertReactFlowToYaml } from "./utils/workflowConverter";
 import { saveYamlFile } from "./utils/fileUtils";
 import { canConnectTypes } from "./utils/compatibilityUtils";
+import { fetchPluginsFromGraphQL } from "./utils/pluginFetcher";
+import { hardcodedPluginData } from "./data/hardcodedPlugins";
 
 // Define node types for the flow
 const nodeTypes = {
@@ -48,886 +56,11 @@ const defaultEdgeOptions: DefaultEdgeOptions = {
   labelStyle: { fill: "#333", fontSize: 10 },
 };
 
-// Plugin definitions from the YAML files to support all workflows
-const pluginData = {
-  plugins: [
-    {
-      type: "transform" as NodeType,
-      name: "audio_extract",
-      description: "Extracts audio from video file",
-      inputTypes: [
-        {
-          name: "video_path",
-          description: "Path to video file",
-          type: "string",
-          jsonSchema: null,
-        },
-      ],
-      outputTypes: [
-        {
-          name: "metadata",
-          description: "Additional metadata about the extraction",
-          type: "string",
-          jsonSchema: null,
-        },
-        {
-          name: "audio_path",
-          description: "Path to extracted audio file",
-          type: "string",
-          jsonSchema: null,
-        },
-      ],
-      configFields: [],
-      category: "Media",
-    },
-    {
-      type: "source" as NodeType,
-      name: "audio_open",
-      description: "Loads audio from local file",
-      inputTypes: [
-        {
-          name: "file_path",
-          description: "Path to local audio file",
-          type: "string",
-          jsonSchema: null,
-        },
-      ],
-      outputTypes: [
-        {
-          name: "audio_metadata",
-          description: "Metadata about the audio file",
-          type: "string",
-          jsonSchema: null,
-        },
-        {
-          name: "audio_file",
-          description: "Single audio file to process",
-          type: "string",
-          jsonSchema: null,
-        },
-      ],
-      configFields: [],
-      category: "Media",
-    },
-    {
-      type: "transform" as NodeType,
-      name: "audio_transcribe",
-      description: "Transcribes audio to text",
-      inputTypes: [
-        {
-          name: "audio_path",
-          description: "Path to audio file",
-          type: "string",
-          jsonSchema: null,
-        },
-      ],
-      outputTypes: [
-        {
-          name: "transcript",
-          description: "Plain transcribed text without timestamps",
-          type: "string",
-          jsonSchema: null,
-        },
-        {
-          name: "timestamped_text",
-          description: "Transcribed text with timestamps",
-          type: "string",
-          jsonSchema: null,
-        },
-        {
-          name: "segments",
-          description: "List of timed segments",
-          type: "array",
-          jsonSchema: null,
-        },
-        {
-          name: "transcript_path",
-          description: "Path to the transcript file",
-          type: "string",
-          jsonSchema: null,
-        },
-        {
-          name: "segments_path",
-          description: "Path to the segments JSON file",
-          type: "string",
-          jsonSchema: null,
-        },
-        {
-          name: "metadata",
-          description: "Additional metadata about the transcription",
-          type: "object",
-          jsonSchema: null,
-        },
-      ],
-      configFields: [],
-      category: "Media",
-    },
-    {
-      type: "transform" as NodeType,
-      name: "chapter_detect",
-      description: "Detects chapters in text",
-      inputTypes: [
-        {
-          name: "transcript",
-          description: "Single text transcript to analyze",
-          type: "string",
-          jsonSchema: null,
-        },
-      ],
-      outputTypes: [
-        {
-          name: "chapters",
-          description: "Detected chapter segments with titles and timestamps",
-          type: "array",
-          jsonSchema: null,
-        },
-      ],
-      configFields: [],
-      category: "Text Analysis",
-    },
-    {
-      type: "transform" as NodeType,
-      name: "code_structure",
-      description: "Analyzes code structure",
-      inputTypes: [
-        {
-          name: "root_dir",
-          description: "Root directory to analyze",
-          type: "string",
-          jsonSchema: null,
-        },
-        {
-          name: "output_dir",
-          description: "Directory to save output files",
-          type: "string",
-          jsonSchema: null,
-        },
-      ],
-      outputTypes: [
-        {
-          name: "uml_file",
-          description: "Path to the generated PlantUML file",
-          type: "string",
-          jsonSchema: null,
-        },
-        {
-          name: "json_file",
-          description: "Path to the generated JSON structure file",
-          type: "string",
-          jsonSchema: null,
-        },
-      ],
-      configFields: [],
-      category: "Development",
-    },
-    {
-      type: "interaction" as NodeType,
-      name: "commit_confirmation",
-      description: "Confirms and executes git commit",
-      inputTypes: [
-        {
-          name: "commit_message",
-          description: "The commit message to use for the git commit",
-          type: "string",
-          jsonSchema: null,
-        },
-      ],
-      outputTypes: [
-        {
-          name: "confirmation",
-          description:
-            "Boolean indicating whether the commit was confirmed by user",
-          type: "boolean",
-          jsonSchema: null,
-        },
-        {
-          name: "result",
-          description: "Result message from the git commit operation",
-          type: "string",
-          jsonSchema: null,
-        },
-      ],
-      configFields: [],
-      category: "Version Control",
-    },
-    {
-      type: "transform" as NodeType,
-      name: "commit_message_generation",
-      description: "Generates git commit message from diff",
-      inputTypes: [
-        {
-          name: "git_diff",
-          description: "The diff of the staged changes in the git repository.",
-          type: "string",
-          jsonSchema: null,
-        },
-      ],
-      outputTypes: [
-        {
-          name: "commit_message",
-          description: "The generated commit message based on the git diff.",
-          type: "string",
-          jsonSchema: null,
-        },
-      ],
-      configFields: [],
-      category: "Version Control",
-    },
-    {
-      type: "transform" as NodeType,
-      name: "content_overview",
-      description: "Generates overview, key points, and questions from text",
-      inputTypes: [
-        {
-          name: "transcript",
-          description: "Single text transcript to analyze",
-          type: "string",
-          jsonSchema: null,
-        },
-      ],
-      outputTypes: [
-        {
-          name: "overview",
-          description: "High-level overview of the content",
-          type: "string",
-          jsonSchema: null,
-        },
-        {
-          name: "key_questions",
-          description: "Important questions raised in the content",
-          type: "string",
-          jsonSchema: null,
-        },
-        {
-          name: "key_points",
-          description: "Main points and takeaways from the content",
-          type: "string",
-          jsonSchema: null,
-        },
-      ],
-      configFields: [],
-      category: "Text Analysis",
-    },
-    {
-      type: "transform" as NodeType,
-      name: "content_qa",
-      description: "Generates Q&A pairs from text",
-      inputTypes: [
-        {
-          name: "transcript",
-          description: "Single text transcript to analyze",
-          type: "string",
-          jsonSchema: null,
-        },
-        {
-          name: "chapters",
-          description: "Chapter segments to structure Q&A around",
-          type: "array",
-          jsonSchema: null,
-        },
-      ],
-      outputTypes: [
-        {
-          name: "qa_pairs",
-          description: "Generated question-answer pairs from the content",
-          type: "array",
-          jsonSchema: null,
-        },
-      ],
-      configFields: [],
-      category: "Text Analysis",
-    },
-    {
-      type: "transform" as NodeType,
-      name: "content_summarize",
-      description: "Generates summary, key points, and themes from text",
-      inputTypes: [
-        {
-          name: "text",
-          description: "Text content to summarize",
-          type: "string",
-          jsonSchema: null,
-        },
-      ],
-      outputTypes: [
-        {
-          name: "summary",
-          description: "High-level summary of the content",
-          type: "string",
-          jsonSchema: null,
-        },
-        {
-          name: "key_points",
-          description: "List of key points from the content",
-          type: "array",
-          jsonSchema: null,
-        },
-        {
-          name: "themes",
-          description: "List of identified themes",
-          type: "array",
-          jsonSchema: null,
-        },
-        {
-          name: "metadata",
-          description: "Additional metadata about the summarization",
-          type: "object",
-          jsonSchema: null,
-        },
-      ],
-      configFields: [],
-      category: "Text Analysis",
-    },
-    {
-      type: "interaction" as NodeType,
-      name: "display_message",
-      description: "Displays a message to the user",
-      inputTypes: [
-        {
-          name: "message",
-          description: "Message to display",
-          type: "string",
-          jsonSchema: null,
-        },
-      ],
-      outputTypes: [],
-      configFields: [],
-      category: "User Interaction",
-    },
-    {
-      type: "transform" as NodeType,
-      name: "documentation_updater",
-      description: "Updates documentation based on git diff",
-      inputTypes: [
-        {
-          name: "git_diff",
-          description: "The git diff showing staged changes",
-          type: "string",
-          jsonSchema: null,
-        },
-      ],
-      outputTypes: [
-        {
-          name: "confirmation",
-          description:
-            "Boolean indicating whether the documentation was updated",
-          type: "boolean",
-          jsonSchema: null,
-        },
-      ],
-      configFields: [],
-      category: "Development",
-    },
-    {
-      type: "source" as NodeType,
-      name: "git_diff_handling",
-      description: "Gets the current git diff",
-      inputTypes: [],
-      outputTypes: [
-        {
-          name: "git_diff",
-          description: "The diff of the staged changes in the git repository.",
-          type: "string",
-          jsonSchema: null,
-        },
-      ],
-      configFields: [],
-      category: "Version Control",
-    },
-    {
-      type: "interaction" as NodeType,
-      name: "interactive_prompt",
-      description: "Prompts the user for input",
-      inputTypes: [
-        {
-          name: "prompt",
-          description: "Prompt message to display",
-          type: "string",
-          jsonSchema: null,
-        },
-      ],
-      outputTypes: [
-        {
-          name: "response",
-          description: "User response to the prompt",
-          type: "string",
-          jsonSchema: null,
-        },
-      ],
-      configFields: [],
-      category: "User Interaction",
-    },
-    {
-      type: "source" as NodeType,
-      name: "load_transcript",
-      description: "Loads a transcript from a file",
-      inputTypes: [
-        {
-          name: "file_path",
-          description: "Transcript file to load",
-          type: "string",
-          jsonSchema: null,
-        },
-      ],
-      outputTypes: [
-        {
-          name: "transcript",
-          description: "Full text transcript",
-          type: "string",
-          jsonSchema: null,
-        },
-      ],
-      configFields: [],
-      category: "Text",
-    },
-    {
-      type: "flow-loop" as NodeType,
-      name: "loop_controller",
-      description: "Controls looping over items",
-      inputTypes: [
-        {
-          name: "items",
-          description: "Items to loop over",
-          type: "array",
-          jsonSchema: null,
-        },
-      ],
-      outputTypes: [
-        {
-          name: "loop_body",
-          description: "Executes for each item",
-          type: "unknown",
-          jsonSchema: null,
-        },
-        {
-          name: "loop_exit",
-          description: "Executes after loop finishes",
-          type: "unknown",
-          jsonSchema: null,
-        },
-      ],
-      configFields: [],
-      category: "Flow Control",
-    },
-    {
-      type: "transform" as NodeType,
-      name: "madlibs_generator",
-      description: "Generates Mad Libs template",
-      inputTypes: [
-        {
-          name: "topic",
-          description: "Topic for Mad Libs",
-          type: "string",
-          jsonSchema: null,
-        },
-      ],
-      outputTypes: [
-        {
-          name: "template",
-          description: "Mad Libs template text",
-          type: "string",
-          jsonSchema: null,
-        },
-      ],
-      configFields: [],
-      category: "Fun",
-    },
-    {
-      type: "transform" as NodeType,
-      name: "madlibs_processor",
-      description: "Fills Mad Libs template",
-      inputTypes: [
-        {
-          name: "template",
-          description: "Mad Libs template",
-          type: "string",
-          jsonSchema: null,
-        },
-        {
-          name: "answers",
-          description: "User answers for blanks",
-          type: "object",
-          jsonSchema: null,
-        },
-      ],
-      outputTypes: [
-        {
-          name: "filled_story",
-          description: "Completed Mad Libs story",
-          type: "string",
-          jsonSchema: null,
-        },
-      ],
-      configFields: [],
-      category: "Fun",
-    },
-    {
-      type: "transform" as NodeType,
-      name: "multi_audio_extract",
-      description: "Extracts audio from multiple videos",
-      inputTypes: [
-        {
-          name: "video_files",
-          description: "List of video files to process",
-          type: "array",
-          jsonSchema: null,
-        },
-      ],
-      outputTypes: [
-        {
-          name: "audio_files",
-          description: "List of extracted audio files",
-          type: "array",
-          jsonSchema: null,
-        },
-        {
-          name: "audio_metadata",
-          description: "Metadata about the extracted audio files",
-          type: "array",
-          jsonSchema: null,
-        },
-      ],
-      configFields: [],
-      category: "Media",
-    },
-    {
-      type: "transform" as NodeType,
-      name: "multi_audio_transcribe",
-      description: "Transcribes multiple audio files",
-      inputTypes: [
-        {
-          name: "audio_files",
-          description: "List of audio files to transcribe",
-          type: "array",
-          jsonSchema: null,
-        },
-      ],
-      outputTypes: [
-        {
-          name: "transcripts",
-          description: "List of transcription results",
-          type: "array",
-          jsonSchema: null,
-        },
-        {
-          name: "metadata",
-          description: "Additional metadata about the transcription process",
-          type: "array",
-          jsonSchema: null,
-        },
-      ],
-      configFields: [],
-      category: "Media",
-    },
-    {
-      type: "source" as NodeType,
-      name: "multi_feed_reader",
-      description: "Reads multiple RSS feeds",
-      inputTypes: [
-        {
-          name: "feed_urls",
-          description: "List of RSS feed URLs to process",
-          type: "array",
-          jsonSchema: null,
-        },
-      ],
-      outputTypes: [
-        {
-          name: "feed_items",
-          description: "List of processed feed items",
-          type: "array",
-          jsonSchema: null,
-        },
-        {
-          name: "text",
-          description: "Combined feed content in text format",
-          type: "string",
-          jsonSchema: null,
-        },
-        {
-          name: "feed_metadata",
-          description: "Metadata about the feed processing",
-          type: "array",
-          jsonSchema: null,
-        },
-      ],
-      configFields: [],
-      category: "Web",
-    },
-    {
-      type: "source" as NodeType,
-      name: "multi_video_download",
-      description: "Downloads multiple videos from URLs",
-      inputTypes: [
-        {
-          name: "urls",
-          description: "List of video URLs to download",
-          type: "array",
-          jsonSchema: null,
-        },
-      ],
-      outputTypes: [
-        {
-          name: "video_files",
-          description: "List of downloaded video files",
-          type: "array",
-          jsonSchema: null,
-        },
-        {
-          name: "video_metadata",
-          description: "Metadata about the downloaded videos",
-          type: "array",
-          jsonSchema: null,
-        },
-      ],
-      configFields: [],
-      category: "Media",
-    },
-    {
-      type: "interaction" as NodeType,
-      name: "nano_editor",
-      description: "Opens text in nano editor",
-      inputTypes: [
-        {
-          name: "text",
-          description: "Text content to edit in nano editor",
-          type: "string",
-          jsonSchema: null,
-        },
-      ],
-      outputTypes: [
-        {
-          name: "edited_text",
-          description: "Edited text content",
-          type: "string",
-          jsonSchema: null,
-        },
-      ],
-      configFields: [],
-      category: "User Interaction",
-    },
-    {
-      type: "transform" as NodeType,
-      name: "pdf_to_markdown",
-      description: "Converts PDF to Markdown",
-      inputTypes: [
-        {
-          name: "file_path",
-          description: "Path to PDF file",
-          type: "string",
-          jsonSchema: null,
-        },
-      ],
-      outputTypes: [
-        {
-          name: "markdown_text",
-          description: "Extracted text in Markdown format",
-          type: "string",
-          jsonSchema: null,
-        },
-        {
-          name: "document_metadata",
-          description: "Metadata about the PDF document",
-          type: "object",
-          jsonSchema: null,
-        },
-      ],
-      configFields: [
-        {
-          name: "preserve_tables",
-          description: "Attempt to preserve tables",
-          type: "boolean",
-          required: false,
-          default: true,
-        },
-      ],
-      category: "Document",
-    },
-    {
-      type: "transform" as NodeType,
-      name: "text_categorizer",
-      description: "Categorizes text content",
-      inputTypes: [
-        {
-          name: "text",
-          description: "Text content to categorize",
-          type: "string",
-          jsonSchema: null,
-        },
-      ],
-      outputTypes: [
-        {
-          name: "categories",
-          description: "List of identified categories",
-          type: "array",
-          jsonSchema: null,
-        },
-        {
-          name: "confidence_scores",
-          description: "Dictionary mapping categories to confidence scores",
-          type: "object",
-          jsonSchema: null,
-        },
-      ],
-      configFields: [],
-      category: "Text Analysis",
-    },
-    {
-      type: "transform" as NodeType,
-      name: "transcripts_merge",
-      description: "Merges multiple transcripts",
-      inputTypes: [
-        {
-          name: "transcripts",
-          description: "List of transcripts to merge",
-          type: "array",
-          jsonSchema: null,
-        },
-      ],
-      outputTypes: [
-        {
-          name: "merge_metadata",
-          description: "Information about the merge operation",
-          type: "object",
-          jsonSchema: null,
-        },
-        {
-          name: "transcript",
-          description: "Combined transcript text",
-          type: "string",
-          jsonSchema: null,
-        },
-      ],
-      configFields: [],
-      category: "Text",
-    },
-    {
-      type: "transform" as NodeType,
-      name: "vector_store",
-      description: "Stores text in vector database",
-      inputTypes: [
-        {
-          name: "text_content",
-          description: "Text content to vectorize",
-          type: "string",
-          jsonSchema: null,
-        },
-      ],
-      outputTypes: [
-        {
-          name: "collection_reference",
-          description: "Reference to the vector store collection",
-          type: "string",
-          jsonSchema: null,
-        },
-        {
-          name: "metadata",
-          description:
-            "Metadata about the vectorization process (counts, etc.)",
-          type: "object",
-          jsonSchema: null,
-        },
-      ],
-      configFields: [
-        {
-          name: "chunk_size",
-          description: "Size of text chunks",
-          type: "number",
-          required: false,
-          default: 512,
-        },
-      ],
-      category: "Data",
-    },
-    {
-      type: "source" as NodeType,
-      name: "video_download",
-      description: "Downloads a video from URL",
-      inputTypes: [
-        {
-          name: "video_url",
-          description: "Single video URL to process",
-          type: "string",
-          jsonSchema: null,
-        },
-      ],
-      outputTypes: [
-        {
-          name: "video_path",
-          description: "Path to downloaded video file",
-          type: "string",
-          jsonSchema: null,
-        },
-        {
-          name: "video_metadata",
-          description: "Metadata about the downloaded video",
-          type: "object",
-          jsonSchema: null,
-        },
-      ],
-      configFields: [],
-      category: "Media",
-    },
-    {
-      type: "source" as NodeType,
-      name: "video_open",
-      description: "Loads video from local file",
-      inputTypes: [
-        {
-          name: "file_path",
-          description: "Path to local video file",
-          type: "string",
-          jsonSchema: null,
-        },
-      ],
-      outputTypes: [
-        {
-          name: "video_path",
-          description: "Path to the video file",
-          type: "string",
-          jsonSchema: null,
-        },
-        {
-          name: "video_metadata",
-          description: "Metadata about the video file",
-          type: "object",
-          jsonSchema: null,
-        },
-      ],
-      configFields: [],
-      category: "Media",
-    },
-    {
-      type: "source" as NodeType,
-      name: "web_scrape",
-      description: "Scrapes content from a web page",
-      inputTypes: [
-        {
-          name: "url",
-          description: "URL of a webpage to process",
-          type: "string",
-          jsonSchema: null,
-        },
-      ],
-      outputTypes: [
-        {
-          name: "metadata",
-          description: "Metadata about the scraped webpage",
-          type: "object",
-          jsonSchema: null,
-        },
-        {
-          name: "content",
-          description: "Processed text content extracted from the webpage",
-          type: "string",
-          jsonSchema: null,
-        },
-      ],
-      configFields: [],
-      category: "Web",
-    },
-  ] as Plugin[],
-};
+// Control whether to fetch from GraphQL or use hardcoded data
+// Read from Vite environment variable, default to true if not set or invalid
+const USE_GRAPHQL_DATA = import.meta.env.VITE_USE_GRAPHQL_DATA
+  ? import.meta.env.VITE_USE_GRAPHQL_DATA.toLowerCase() === "true"
+  : true;
 
 function WorkflowBuilder() {
   const { project, fitView } = useReactFlow();
@@ -958,6 +91,61 @@ function WorkflowBuilder() {
   const { workflowName } = useWorkflowStore((state) => ({
     workflowName: state.workflowName,
   }));
+
+  // --- State for Plugin Data --- //
+  const [availablePlugins, setAvailablePlugins] = useState<Plugin[]>([]);
+  const [isLoadingPlugins, setIsLoadingPlugins] = useState<boolean>(true);
+  const [pluginFetchError, setPluginFetchError] = useState<string | null>(null);
+  // --- End Plugin Data State --- //
+
+  // --- Fetch Plugin Data --- //
+  useEffect(() => {
+    const loadPlugins = async () => {
+      setIsLoadingPlugins(true);
+      setPluginFetchError(null);
+      let plugins: Plugin[] = [];
+
+      if (USE_GRAPHQL_DATA) {
+        try {
+          plugins = await fetchPluginsFromGraphQL();
+          if (plugins.length === 0) {
+            // Fallback if fetch returns empty (e.g., server error handled in fetcher)
+            console.warn(
+              "[WorkflowBuilder] GraphQL fetch returned no plugins, falling back to hardcoded data."
+            );
+            plugins = hardcodedPluginData.plugins;
+            setPluginFetchError(
+              "Failed to fetch plugins from server, using fallback data."
+            );
+          } else {
+            console.log(
+              "[WorkflowBuilder] Successfully fetched plugins from GraphQL."
+            );
+          }
+        } catch (error) {
+          console.error(
+            "[WorkflowBuilder] Error fetching plugins from GraphQL:",
+            error
+          );
+          plugins = hardcodedPluginData.plugins; // Fallback on error
+          setPluginFetchError(
+            `Error fetching plugins: ${
+              error instanceof Error ? error.message : String(error)
+            }. Using fallback data.`
+          );
+        }
+      } else {
+        console.log("[WorkflowBuilder] Using hardcoded plugin data.");
+        plugins = hardcodedPluginData.plugins;
+      }
+
+      setAvailablePlugins(plugins);
+      setIsLoadingPlugins(false);
+    };
+
+    loadPlugins();
+  }, []); // Empty dependency array ensures this runs only once on mount
+  // --- End Fetch Plugin Data --- //
 
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>(
     ConnectionStatus.Valid
@@ -1293,9 +481,11 @@ function WorkflowBuilder() {
   return (
     <div className="flex h-screen bg-slate-50">
       <PluginPanel
-        plugins={pluginData.plugins}
+        plugins={availablePlugins}
         isSmartBuilderActive={isSmartBuilderActive}
         selectedNode={nodes.find((node) => node.id === selectedNodeId)}
+        isLoading={isLoadingPlugins}
+        error={pluginFetchError}
       />
       <div
         ref={reactFlowWrapper}
@@ -1488,7 +678,7 @@ function WorkflowBuilder() {
         <ImportModal
           isOpen={isImportModalOpen}
           onClose={() => setIsImportModalOpen(false)}
-          availablePlugins={pluginData.plugins}
+          availablePlugins={availablePlugins}
         />
       )}
       {/* --- End Import Modal Component --- */}
