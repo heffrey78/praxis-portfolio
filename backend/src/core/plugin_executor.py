@@ -1,14 +1,15 @@
-from typing import Dict, Any, Optional, Type
+from typing import Dict, Any, Optional, Type, Set
 import logging
 import json
 from pathlib import Path
 import asyncio
+from pydantic import BaseModel
 
 from .context import PipelineContext
 from .artifact_manager import ArtifactManager
 from .plugin_discovery import PluginDiscovery
 from .providers.base import ServiceRegistry
-from ..plugins.plugin_base import PluginBase
+from ..plugins.plugin_base import PluginBase, get_model_fields
 
 logger = logging.getLogger(__name__)
 
@@ -87,89 +88,78 @@ class PluginExecutor:
             raise ValueError(f"Failed to read file {file_path}: {e}")
     
     def _process_parameters(self, plugin_class: Type[PluginBase], params: Dict[str, Any]) -> Dict[str, Any]:
-        """Process and validate input parameters for the plugin."""
+        """Process and validate input parameters for the plugin.
+
+        Checks Pydantic input model for required fields instead of only plugin_class.requirements.
+        """
         processed = {}
-        
-        # Handle plugins with alternative input requirements
-        self._handle_alternative_requirements(plugin_class, params)
-        
-        # Check all required parameters are present
-        for req in plugin_class.requirements:
+        input_model: Optional[Type[BaseModel]] = getattr(plugin_class, 'input', None)
+
+        # Use Pydantic model fields for requirement checking if available
+        required_params = set()
+        all_input_fields = set()
+        if input_model and hasattr(input_model, 'model_fields'): # Pydantic v2
+            all_input_fields = set(input_model.model_fields.keys())
+            required_params = { 
+                k for k, v in input_model.model_fields.items() 
+                if v.is_required()
+            }
+        elif input_model and hasattr(input_model, '__fields__'): # Pydantic v1
+            all_input_fields = set(input_model.__fields__.keys())
+            required_params = { 
+                k for k, v in input_model.__fields__.items() 
+                if v.required
+            }
+        else: 
+            # Fallback to legacy requirements if no Pydantic input model
+            all_input_fields = set(getattr(plugin_class, 'requirements', []))
+            required_params = all_input_fields # Assume all legacy requirements are mandatory
+
+        # Handle plugins with alternative input requirements (map aliases)
+        self._handle_alternative_requirements(plugin_class, params, all_input_fields)
+
+        # Check all *truly required* parameters are present in the input params
+        for req in required_params:
             if req not in params:
-                raise ValueError(f"Missing required parameter: {req}")
-            
-            value = params[req]
-            
+                raise ValueError(f"Missing required parameter defined in input model: {req}")
+
+        # Process all parameters provided, whether required or optional
+        for param_name, value in params.items():
+            if param_name not in all_input_fields:
+                logger.warning(f"Parameter '{param_name}' provided but not defined in plugin input model/requirements. Skipping.")
+                continue
+
             # Handle file loading for text-based inputs
             if isinstance(value, str):
                 if value.startswith('@'):
-                    file_path = value[1:]  # Remove @ prefix
-                    if req in ('text', 'transcript', 'content'):  # Common text inputs
-                        processed[req] = self._load_file_content(file_path)
+                    file_path = value[1:]
+                    if param_name in ('text', 'transcript', 'content', 'file_content'): 
+                        processed[param_name] = self._load_file_content(file_path)
                     else:
-                        # Convert file paths to Path objects
-                        processed[req] = Path(file_path)
-                elif req.endswith('_path') or req.endswith('_dir'):
-                    # Convert any parameter ending with _path or _dir to Path objects
-                    processed[req] = Path(value)
+                        processed[param_name] = Path(file_path)
+                elif param_name.endswith('_path') or param_name.endswith('_dir'):
+                    processed[param_name] = Path(value)
                 else:
-                    processed[req] = value
+                    processed[param_name] = value
             else:
-                processed[req] = value
-        
+                processed[param_name] = value
+
         return processed
     
-    def _handle_alternative_requirements(self, plugin_class: Type[PluginBase], params: Dict[str, Any]) -> None:
-        """Handle plugins that accept alternative input parameter names.
-        
-        This checks if a plugin has defined alternative input parameters through:
-        1. A get_requirements() class method that returns all acceptable input fields
-        2. An _accepted_inputs class attribute listing acceptable input fields
-        
-        If a match is found in the params that isn't in the primary requirements,
-        it will be mapped to the primary requirement.
-        
-        Args:
-            plugin_class: The plugin class to check
-            params: Dictionary of input parameters
+    def _handle_alternative_requirements(
+        self, 
+        plugin_class: Type[PluginBase], 
+        params: Dict[str, Any],
+        all_input_fields: Set[str]
+    ) -> None:
+        """(Simplified) Handle plugins that accept alternative input parameter names.
+
+        Currently a placeholder as PluginBase does not define get_requirements or _accepted_inputs.
+        The primary input fields from the Pydantic model are prioritized.
         """
-        # Skip if all requirements are already present
-        if all(req in params for req in plugin_class.requirements):
-            return
-            
-        # Get alternative requirements through the get_requirements method
-        if hasattr(plugin_class, 'get_requirements') and callable(getattr(plugin_class, 'get_requirements')):
-            all_possible_reqs = set(plugin_class.get_requirements())
-            primary_reqs = set(plugin_class.requirements)
-            
-            # Find parameters that match alternative requirements but not primary ones
-            alt_params = all_possible_reqs.intersection(set(params.keys())) - primary_reqs
-            
-            # If we found alternative parameters, map them to primary requirements
-            if alt_params:
-                for primary_req in plugin_class.requirements:
-                    if primary_req not in params:  # Only map if primary requirement is missing
-                        alt_param = list(alt_params)[0]
-                        params[primary_req] = params[alt_param]
-                        logger.debug(f"Mapped alternative parameter '{alt_param}' to '{primary_req}'")
-                        break
-                        
-        # Try checking _accepted_inputs attribute as fallback
-        elif hasattr(plugin_class, '_accepted_inputs'):
-            all_possible_reqs = set(plugin_class._accepted_inputs)
-            primary_reqs = set(plugin_class.requirements)
-            
-            # Find parameters that match alternative requirements but not primary ones
-            alt_params = all_possible_reqs.intersection(set(params.keys())) - primary_reqs
-            
-            # If we found alternative parameters, map them to primary requirements
-            if alt_params:
-                for primary_req in plugin_class.requirements:
-                    if primary_req not in params:  # Only map if primary requirement is missing
-                        alt_param = list(alt_params)[0]
-                        params[primary_req] = params[alt_param]
-                        logger.debug(f"Mapped alternative parameter '{alt_param}' to '{primary_req}'")
-                        break
+        # logger.debug("Skipping alternative requirement handling (methods not defined on PluginBase).")
+        # Existing logic removed as it relied on non-existent attributes/methods
+        pass # Does nothing for now
     
     async def execute_plugin(
         self,
