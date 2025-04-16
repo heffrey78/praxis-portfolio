@@ -664,9 +664,12 @@ class DAGExecutor:
                          
                     # Instantiate the plugin with step-specific config
                     try:
+                        # Get step-specific configuration (assuming it's stored in 'parameters')
+                        step_config_params = getattr(step, 'parameters', {}) or {}
+                        
                         plugin_instance = plugin_class(
                             artifact_manager=context.artifact_manager,
-                            config=step.config,
+                            config=step_config_params, # Pass the extracted parameters
                             provider_manager=self._container.get_service_registry() if self._container else None 
                         )
                     except Exception as init_error:

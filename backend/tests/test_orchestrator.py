@@ -8,6 +8,7 @@ from src.core.step_config import StepConfig
 from src.core.dependency_container import DependencyContainer
 import tempfile
 from src.plugins.plugin_base import PluginBase
+from src.core.dag_executor import DAGExecutionError
 
 class MockVideoDownloadPlugin(VideoDownloadPlugin):
     def __init__(self):
@@ -113,9 +114,9 @@ async def test_orchestrator_missing_plugin(dependency_container):
         ]
     )
     
-    with pytest.raises(ValueError) as exc_info:
+    with pytest.raises(DAGExecutionError) as exc_info:
         await orchestrator.runPipeline(context, pipeline_def)
-    assert "unknown plugin" in str(exc_info.value).lower()
+    assert "Plugin class 'nonexistent' not found" in str(exc_info.value.error)
 
 @pytest.mark.asyncio
 async def test_orchestrator_max_workers(dependency_container):

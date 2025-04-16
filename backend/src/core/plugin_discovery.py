@@ -65,14 +65,14 @@ class PluginDiscovery:
         # Check for InputModel/OutputModel (PascalCase)
         if hasattr(plugin_class, 'InputModel') and plugin_class.InputModel:
             input_model = plugin_class.InputModel
-        # Check for input/output (lowercase)
-        elif hasattr(plugin_class, 'input') and plugin_class.input:
-            input_model = plugin_class.input
+        # Check for input/output (lowercase) - using getattr to avoid type checking errors
+        elif hasattr(plugin_class, 'input'):
+            input_model = getattr(plugin_class, 'input')
             
         if hasattr(plugin_class, 'OutputModel') and plugin_class.OutputModel:
             output_model = plugin_class.OutputModel
-        elif hasattr(plugin_class, 'output') and plugin_class.output:
-            output_model = plugin_class.output
+        elif hasattr(plugin_class, 'output'):
+            output_model = getattr(plugin_class, 'output')
             
         # Process models if found and requirements/outputs not already defined
         if input_model and not has_requirements:

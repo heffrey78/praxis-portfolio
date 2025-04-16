@@ -108,7 +108,6 @@ class PluginExecutor:
             all_input_fields = set(input_model.__fields__.keys())
             required_params = { 
                 k for k, v in input_model.__fields__.items() 
-                if v.required
             }
         else: 
             # Fallback to legacy requirements if no Pydantic input model
