@@ -1,7 +1,7 @@
 import logging
 from typing import Any, Dict, List, Literal, Optional, Union
 
-from pydantic import BaseModel, Field, validator, root_validator
+from pydantic import BaseModel, Field, validator, model_validator, ConfigDict
 
 logger = logging.getLogger(__name__)
 
@@ -35,8 +35,11 @@ class ConditionItem(BaseModel):
         description="The value to compare against. Not required for unary operators like 'exists' or 'is_empty'."
     )
 
-    @root_validator(pre=True)
+    @model_validator(mode='before')
     def check_comparison_value_needed(cls, values):
+        if not isinstance(values, dict):
+            # If values is not a dict (e.g., during partial validation), skip
+            return values
         operator = values.get('operator')
         comparison_value = values.get('comparison_value')
         unary_ops = {"exists", "does_not_exist", "is_empty", "is_not_empty"}
@@ -55,7 +58,7 @@ class ConditionItem(BaseModel):
 class ConditionIfConfig(BaseModel):
     """Configuration for the Conditional If plugin."""
     conditions: List[ConditionItem] = Field(
-        ..., description="A list of conditions to evaluate.", min_items=1
+        ..., description="A list of conditions to evaluate.", min_length=1
     )
     combine_with: Literal["AND", "OR"] = Field(
         "AND", description="How to combine multiple conditions (AND requires all true, OR requires any true)."
@@ -70,20 +73,24 @@ class ConditionIfInput(BaseModel):
     # This field allows passing arbitrary data structures via `plugin run -p test_data='{...}'`
     test_data: Optional[Dict[str, Any]] = Field(None, description="Used for passing test context data via CLI run.")
 
-    class Config:
-        # Add test_data to input_types if needed, though it's mainly for CLI use
-        input_types = ["test_data"]
-        input_descriptions = {
-             "test_data": "Arbitrary data for testing conditions via CLI."
+    model_config = ConfigDict(
+        json_schema_extra={
+            "input_types": ["test_data"],
+            "input_descriptions": {
+                 "test_data": "Arbitrary data for testing conditions via CLI."
+            }
         }
+    )
 
 class ConditionIfOutput(BaseModel):
     """Output model for the Conditional If plugin."""
     condition_result: bool = Field(..., description="The final boolean result of evaluating the conditions.")
     
-    class Config:
-        # Define output types - primarily the boolean result
-        output_types = ["condition_result"]
-        output_descriptions = {
-            "condition_result": "Boolean result of the conditional evaluation."
-        } 
+    model_config = ConfigDict(
+        json_schema_extra={
+            "output_types": ["condition_result"],
+            "output_descriptions": {
+                "condition_result": "Boolean result of the conditional evaluation."
+            }
+        }
+    ) 

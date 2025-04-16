@@ -3,7 +3,7 @@ import logging
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set
 
-from pydantic import BaseModel, Field, validator
+from pydantic import BaseModel, Field, validator, field_validator, ConfigDict
 
 logger = logging.getLogger(__name__)
 
@@ -15,13 +15,16 @@ class DataExtractorInput(BaseModel):
     transcript: Optional[str] = Field(None, description="Transcript text for extraction")
     article_text: Optional[str] = Field(None, description="Article text for extraction")
 
-    class Config:
-        input_types = ["content", "transcript", "article_text"]
-        input_descriptions = {
-            "content": "Generic text content",
-            "transcript": "Transcript from audio or video",
-            "article_text": "Text scraped from an article",
+    model_config = ConfigDict(
+        json_schema_extra={
+            "input_types": ["content", "transcript", "article_text"],
+            "input_descriptions": {
+                "content": "Generic text content",
+                "transcript": "Transcript from audio or video",
+                "article_text": "Text scraped from an article",
+            }
         }
+    )
 
 
 class DataExtractorConfig(BaseModel):
@@ -48,7 +51,7 @@ class DataExtractorConfig(BaseModel):
     )
     mock_mode: bool = Field(False, description="If True, returns mock data without calling the AI provider.")
 
-    @validator("extraction_schema")
+    @field_validator("extraction_schema")
     def validate_extraction_schema(cls, v):
         # Basic validation: ensure it's a dictionary and has 'type': 'object'
         if not isinstance(v, dict):

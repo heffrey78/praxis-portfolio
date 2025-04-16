@@ -138,42 +138,76 @@ class PipelineExecutor:
     def close(self):
         """Close the executor and clean up resources, including provider cleanup."""
         if PipelineExecutor._is_shutting_down:
+            logger.debug("Executor close called during shutdown, skipping.")
             return
 
         logger.debug("PipelineExecutor.close() called")
-
-        # --- Perform Async Cleanup FIRST using asyncio.run --- 
+        
+        # --- Perform Async Provider Cleanup --- 
         try:
-            logger.debug("Attempting PluginBase.cleanup_all_providers() using asyncio.run()")
-            # Import PluginBase here to avoid potential circular imports at module level
+            logger.debug("Attempting async provider cleanup")
             from src.plugins.plugin_base import PluginBase
-            # asyncio.run() will manage its own event loop if needed
-            asyncio.run(PluginBase.cleanup_all_providers())
-            logger.debug("Finished PluginBase.cleanup_all_providers()")
-        except RuntimeError as e:
-            # Catch potential "cannot run event loop while another loop is running" 
-            # if called from within an already running loop (less likely in atexit)
-            # Or "Event loop is closed" if something else closed it.
-            logger.warning(f"Could not run async provider cleanup (likely loop issue): {e}")
+            
+            # Get or create an event loop for cleanup
+            try:
+                loop = asyncio.get_running_loop()
+                logger.debug("Using existing running loop for cleanup.")
+            except RuntimeError: # No running loop
+                logger.debug("No running loop, creating new one for cleanup.")
+                loop = asyncio.new_event_loop()
+                asyncio.set_event_loop(loop)
+            
+            if loop.is_running():
+                # If loop is running (e.g., in tests), create task and run
+                logger.debug("Loop is running, creating cleanup task.")
+                # Use ensure_future or create_task depending on context
+                # loop.run_until_complete is generally safer if we own the loop call
+                # Let's try run_until_complete here assuming this close is blocking
+                loop.run_until_complete(PluginBase.cleanup_all_providers())
+            else:
+                # If loop is not running (e.g., atexit), run until complete
+                logger.debug("Loop is not running, using run_until_complete.")
+                loop.run_until_complete(PluginBase.cleanup_all_providers())
+            
+            logger.debug("Finished async provider cleanup.")
+            
         except Exception as e:
+            # Catch potential errors during cleanup
             logger.error(f"Error during async provider cleanup: {e}", exc_info=True)
+        finally:
+            # If we created a new loop, close it
+            if 'loop' in locals() and not loop.is_running() and loop is not asyncio.get_event_loop_policy().get_event_loop():
+                 try:
+                     if not loop.is_closed():
+                         loop.close()
+                         logger.debug("Closed newly created cleanup loop.")
+                 except Exception as e:
+                     logger.error(f"Error closing cleanup loop: {e}")
 
         # --- Cancel Pending Pipeline Tasks --- 
         cancelled_tasks = []
-        for task in self._tasks:
-            if not task.done():
-                task.cancel()
-                cancelled_tasks.append(task)
-        if cancelled_tasks:
-            logger.debug(f"Cancelled {len(cancelled_tasks)} pending pipeline tasks.")
-            
-        self._tasks.clear()
+        # Ensure self._tasks exists and is iterable
+        if hasattr(self, '_tasks') and self._tasks is not None:
+            for task in self._tasks:
+                if task and not task.done(): # Check if task is not None
+                    task.cancel()
+                    cancelled_tasks.append(task)
+            if cancelled_tasks:
+                logger.debug(f"Cancelled {len(cancelled_tasks)} pending pipeline tasks.")
+            self._tasks.clear()
+        else:
+            logger.debug("No pending pipeline tasks found or _tasks attribute missing.")
 
         # --- Shutdown Thread Pool Executor --- 
         if hasattr(self, '_executor'):
             logger.debug("Shutting down ThreadPoolExecutor.")
-            self._executor.shutdown(wait=True) 
-            logger.debug("ThreadPoolExecutor shut down.")
+            try:
+                self._executor.shutdown(wait=True) 
+                logger.debug("ThreadPoolExecutor shut down.")
+            except Exception as e:
+                 logger.error(f"Error shutting down ThreadPoolExecutor: {e}")
+        else:
+            logger.debug("ThreadPoolExecutor not found or already shut down.")
 
         logger.debug("Executor cleanup finished.")
 
