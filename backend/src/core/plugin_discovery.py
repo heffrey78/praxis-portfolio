@@ -7,8 +7,6 @@ from typing import Dict, Type, List, Any, Optional, Set, get_type_hints, Tuple
 from src.plugins.plugin_base import PluginBase, get_model_fields, get_field_description, get_schema_extra
 
 logger = logging.getLogger(__name__)
-# Set logging level to debug
-logger.setLevel(logging.DEBUG)
 
 class PluginDiscovery:
     def __init__(self, plugin_root: Path) -> None:

@@ -1,0 +1,67 @@
+id: conditional_ticket_routing
+name: Conditional Ticket Routing Example
+description: Demonstrates extracting data (priority) from text and routing based on a condition.
+
+params:
+  - name: ticket_description
+    type: string
+    required: true
+    description: "The text description of the support ticket or task."
+
+steps:
+  - name: extract_details
+    plugin: data_extractor
+    depends_on: []
+    fail_on_error: true
+    critical: true
+    config:
+      # Tell the extractor to read directly from the pipeline parameter
+      input_context_key: "ticket_description" 
+      # Define the schema for extraction
+      extraction_schema:
+        type: object
+        properties:
+          priority:
+            type: string
+            description: "Priority level (High, Medium, Low)"
+            enum: ["High", "Medium", "Low"]
+          assignee:
+            type: string
+            description: "Name of the person assigned, if any"
+        required:
+          - priority
+      # Where to put the extracted dict in context
+      output_context_key: "ticket_data" 
+      output_artifact_filename: "ticket_data.json"
+      # Specify model for extraction
+      provider_config: 
+        model: "gpt-4o"
+
+  - name: check_priority
+    plugin: condition_if
+    depends_on: [extract_details]
+    fail_on_error: true
+    critical: true
+    config:
+      combine_with: "AND" # Only one condition here, so AND/OR doesn't matter
+      conditions:
+        - input_value_path: "ticket_data.priority" # Check the extracted priority
+          operator: "equals"
+          comparison_value: "High"
+
+  - name: alert_high_priority
+    plugin: display_message # Simple plugin to print to console
+    depends_on: [check_priority.true] # Runs only if check_priority is TRUE
+    fail_on_error: false
+    config:
+      # Example of using extracted data in the message
+      message: "ALERT: High priority ticket! Assignee: {{ticket_data.assignee | default('unassigned')}}"
+      level: "ERROR" # Use ERROR level for visibility
+
+  - name: notify_standard_priority
+    plugin: display_message
+    depends_on: [check_priority.false] # Runs only if check_priority is FALSE
+    fail_on_error: false
+    config:
+      message: "Standard priority ticket received. Priority: {{ticket_data.priority}}. Assignee: {{ticket_data.assignee | default('unassigned')}}"
+      level: "INFO" 

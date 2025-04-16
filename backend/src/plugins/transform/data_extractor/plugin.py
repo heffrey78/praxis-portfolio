@@ -81,6 +81,9 @@ class DataExtractorPlugin(PluginBase):
         # 5. Build the prompt
         prompt = self._build_extraction_prompt(input_text, cfg.extraction_schema)
 
+        # Initialize chat_params before try block to avoid UnboundLocalError in exception handler
+        chat_params: Dict[str, Any] = {}
+
         # 6. Call AI provider
         try:
             logger.info("Calling AI provider for data extraction...")
@@ -104,7 +107,7 @@ class DataExtractorPlugin(PluginBase):
                          "or the selected provider must have a default model configured."
                      )
 
-            chat_params = {"model": model_to_use}
+            chat_params["model"] = model_to_use
             
             # Add other provider_config params (e.g., temperature) excluding model
             other_params = {k: v for k, v in provider_config.items() if k != 'model'}
@@ -142,7 +145,7 @@ class DataExtractorPlugin(PluginBase):
 
         except Exception as e:
             logger.error(f"Error calling AI provider: {e}", exc_info=True)
-            # Log the specific params attempted
+            # Log the specific params attempted (now chat_params is guaranteed to exist)
             logger.error(f"Provider call failed with params: {chat_params}")
             raise RuntimeError(f"Failed to get response from AI provider: {e}") from e
 

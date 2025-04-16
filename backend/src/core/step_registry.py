@@ -64,6 +64,12 @@ class StepRegistry:
         """Backward compatibility method to check if a plugin exists."""
         return name in self._plugins
 
+    def get_plugin_class(self, name: str) -> Type[PluginBase]:
+        """Get the plugin CLASS by name without instantiating it."""
+        if name not in self._plugins:
+            raise ValueError(f"Plugin class '{name}' not found")
+        return self._plugins[name]
+
     def register_or_override_plugin(self, name: str, plugin_class: Type[PluginBase]) -> None:
         """Register a plugin, overriding any existing registration. Used for testing."""
         if not issubclass(plugin_class, PluginBase):

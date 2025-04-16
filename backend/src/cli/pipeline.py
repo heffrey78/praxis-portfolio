@@ -136,22 +136,46 @@ class PipelineExecutor:
         atexit.register(cleanup_handler)
 
     def close(self):
-        """Close the executor and clean up resources."""
+        """Close the executor and clean up resources, including provider cleanup."""
         if PipelineExecutor._is_shutting_down:
             return
 
-        # Cancel all pending tasks
+        logger.debug("PipelineExecutor.close() called")
+
+        # --- Perform Async Cleanup FIRST using asyncio.run --- 
+        try:
+            logger.debug("Attempting PluginBase.cleanup_all_providers() using asyncio.run()")
+            # Import PluginBase here to avoid potential circular imports at module level
+            from src.plugins.plugin_base import PluginBase
+            # asyncio.run() will manage its own event loop if needed
+            asyncio.run(PluginBase.cleanup_all_providers())
+            logger.debug("Finished PluginBase.cleanup_all_providers()")
+        except RuntimeError as e:
+            # Catch potential "cannot run event loop while another loop is running" 
+            # if called from within an already running loop (less likely in atexit)
+            # Or "Event loop is closed" if something else closed it.
+            logger.warning(f"Could not run async provider cleanup (likely loop issue): {e}")
+        except Exception as e:
+            logger.error(f"Error during async provider cleanup: {e}", exc_info=True)
+
+        # --- Cancel Pending Pipeline Tasks --- 
+        cancelled_tasks = []
         for task in self._tasks:
             if not task.done():
                 task.cancel()
+                cancelled_tasks.append(task)
+        if cancelled_tasks:
+            logger.debug(f"Cancelled {len(cancelled_tasks)} pending pipeline tasks.")
+            
+        self._tasks.clear()
 
-        # Wait for tasks to complete
-        if self._tasks and self._loop and self._loop.is_running():
-            self._loop.run_until_complete(asyncio.gather(*self._tasks, return_exceptions=True))
-
-        # Shutdown executor
+        # --- Shutdown Thread Pool Executor --- 
         if hasattr(self, '_executor'):
-            self._executor.shutdown(wait=True)
+            logger.debug("Shutting down ThreadPoolExecutor.")
+            self._executor.shutdown(wait=True) 
+            logger.debug("ThreadPoolExecutor shut down.")
+
+        logger.debug("Executor cleanup finished.")
 
         # Remove this instance from tracking
         with PipelineExecutor._cleanup_lock:
@@ -170,7 +194,7 @@ class PipelineExecutor:
                 logger.debug(f"Pipeline execution failed in run_async: {type(e).__name__}: {str(e)}")
                 return False, f"{type(e).__name__}: {str(e)}"
             finally:
-                self._loop.close()
+                pass
         
         try:
             logger.debug("Starting pipeline execution in execute")
@@ -705,13 +729,11 @@ def run_pipeline(
     # Create executor and run pipeline
     executor = PipelineExecutor(container)
     try:
-        if not quiet:
-            console.print("\n[bold]Running Pipeline:[/bold]")
         success, error = executor.execute(pipeline, params, quiet, verbose)
         if not success:
             console.print(f"[red]Error:[/red] {error}")
             raise typer.Exit(1)
-        if not quiet:
+        if not quiet: 
             console.print("\n[green]Pipeline completed successfully![/green]")
     except Exception as e:
         console.print(f"[red]Error:[/red] {str(e)}")

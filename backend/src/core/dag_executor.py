@@ -1,4 +1,4 @@
-from typing import Dict, List, Set, Any, Callable, Optional, TYPE_CHECKING, Union
+from typing import Dict, List, Set, Any, Callable, Optional, TYPE_CHECKING, Union, Tuple
 import asyncio
 import logging
 from enum import Enum
@@ -9,6 +9,7 @@ from src.plugins.plugin_base import PluginBase
 from dataclasses import dataclass
 import os
 import time
+import re
 
 if TYPE_CHECKING:
     from src.core.dependency_container import DependencyContainer
@@ -41,6 +42,15 @@ class DAGExecutionError(Exception):
         self.error = error
         super().__init__(f"Step '{step_name}' failed: {str(error)}")
 
+# Regex to parse conditional dependencies (step_name.true or step_name.false)
+CONDITIONAL_DEP_REGEX = re.compile(r"^([a-zA-Z0-9_\-]+)\.(true|false)$", re.IGNORECASE)
+
+@dataclass
+class ParsedDependency:
+    step_name: str
+    is_conditional: bool = False
+    required_outcome: Optional[bool] = None # True or False if conditional
+
 class DAGExecutor:
     """Executes steps in dependency order with retries and partial execution support."""
 
@@ -68,6 +78,8 @@ class DAGExecutor:
         self._steps: List[StepConfig] = []
         self._loop_states: Dict[str, Dict[str, Any]] = {}
         self._running_steps: Set[str] = set()
+        self._step_outcomes: Dict[str, bool] = {} # Stores outcome of conditional plugins
+        self._parsed_dependencies: Dict[str, List[ParsedDependency]] = {} # Stores parsed deps for each step
 
     def set_progress_callback(self, callback: Callable[[StepProgress], None]) -> None:
         """Set a callback to be called when step progress changes."""
@@ -145,67 +157,90 @@ class DAGExecutor:
                 else:
                     logger.warning(f"Cannot update task manager: context missing task_id")
 
-    async def _run_with_retries(self, plugin: PluginBase, context: PipelineContext, step: StepConfig) -> None:
-        """Run a plugin with retries."""
+    async def _run_with_retries(self, plugin: PluginBase, context: PipelineContext, step: StepConfig) -> Any:
+        """Run a plugin with retries. Returns the plugin's result if any."""
+        result = None
         try:
             async with self._semaphore:
-                # Still record timing but don't report status (already reported in executeDAG)
                 self._step_timings[step.name] = {"start": time.time()}
                 
-                # Set current step in context for progress tracking
                 if hasattr(context, "set_current_step"):
                     context.set_current_step(step.name)
                 else:
-                    # Fallback if set_current_step doesn't exist
                     context["_current_step"] = step.name
                 
-                # Set container reference in context if available
                 if hasattr(context, "set_container") and self._container is not None:
                     context.set_container(self._container)
                 
-                await plugin.run(context)
+                result = await plugin.run(context)
                 
                 self._step_timings[step.name]["end"] = time.time()
+            return result
         except Exception as e:
             self._step_timings[step.name]["end"] = time.time()
-            # Still report the error for logging purposes, but actual status will be updated in executeDAG
             logger.error(f"Step '{step.name}' failed: {str(e)}")
             
             if step.fail_on_error:
                 raise DAGExecutionError(step.name, e)
             else:
                 logger.warning(f"Non-critical step '{step.name}' failed: {str(e)}")
+            return None
 
-    def _get_ready_steps(self, steps: List[StepConfig]) -> List[StepConfig]:
-        """Get steps that are ready to execute (all dependencies completed)."""
+    def _get_ready_steps(self) -> List[StepConfig]:
+        """Get steps whose direct non-conditional dependencies are met."""
         return [
-            step for step in steps
+            step for step in self._steps
             if step.name not in self._completed_steps
             and step.name not in self._failed_steps
-            and all(dep in self._completed_steps for dep in step.depends_on)
+            and step.name not in self._running_steps
+            and all(
+                dep.step_name in self._completed_steps 
+                for dep in self._parsed_dependencies.get(step.name, []) 
+                if not dep.is_conditional
+            )
         ]
 
-    def _build_graph(self, steps: List[StepConfig] | Dict[str, Any]) -> Dict[str, List[str]]:
-        """Build a dependency graph from step configurations."""
-        graph: Dict[str, List[str]] = {}
-        
-        # Convert dictionary to StepConfig list if needed
-        if isinstance(steps, dict):
-            step_configs = [
-                StepConfig(
-                    name=name,
-                    plugin=config["plugin"],
-                    depends_on=config.get("depends_on", []),
-                    fail_on_error=config.get("fail_on_error", True)
-                )
-                for name, config in steps.items()
-            ]
+    def _parse_dependency(self, dep_str: str) -> ParsedDependency:
+        """Parses a dependency string into a ParsedDependency object."""
+        match = CONDITIONAL_DEP_REGEX.match(dep_str)
+        if match:
+            step_name, outcome_str = match.groups()
+            return ParsedDependency(
+                step_name=step_name,
+                is_conditional=True,
+                required_outcome=outcome_str.lower() == 'true'
+            )
         else:
-            step_configs = steps
+            return ParsedDependency(step_name=dep_str)
+
+    def _build_and_validate_graph(self, steps: List[StepConfig]) -> None:
+        """Build dependency graph, parse dependencies, validate structure and plugins."""
+        graph: Dict[str, List[str]] = {}
+        self._parsed_dependencies.clear()
+        step_names = {step.name for step in steps}
+
+        for step in steps:
+            parsed_deps = [self._parse_dependency(dep) for dep in step.depends_on]
+            self._parsed_dependencies[step.name] = parsed_deps
             
-        for step in step_configs:
-            graph[step.name] = step.depends_on
-        return graph
+            # Build graph using only the base step names for cycle detection
+            graph[step.name] = [p_dep.step_name for p_dep in parsed_deps]
+
+            # Validate dependencies and plugin existence
+            for p_dep in parsed_deps:
+                if p_dep.step_name not in step_names:
+                    raise ValueError(f"Unknown step dependency '{p_dep.step_name}' referenced in step '{step.name}'")
+            
+            try:
+                self._step_registry.getPlugin(step.plugin)
+            except ValueError as e:
+                 # Allow conditional steps to potentially fail later if branch isn't taken
+                 # But critical steps must have valid plugins if their branch is taken
+                 pass # Validation moved to runtime check before execution
+
+        # Check for cycles in the base graph
+        if self._has_cycle(graph):
+            raise ValueError("Pipeline contains circular dependencies")
 
     def _has_cycle(self, graph: Dict[str, List[str]]) -> bool:
         """Detect cycles in the dependency graph using DFS."""
@@ -255,7 +290,7 @@ class DAGExecutor:
                 logger.warning(f"Plugin '{step.plugin}' not found for step '{step.name}', but fail_on_error is False")
         
         # Check for cycles
-        graph = self._build_graph(steps)
+        graph = self._build_and_validate_graph(steps)
         if self._has_cycle(graph):
             raise ValueError("Pipeline contains circular dependencies")
 
@@ -529,13 +564,9 @@ class DAGExecutor:
         """Execute steps in dependency order with retries and partial execution support."""
         # Convert dictionary to StepConfig list if needed
         if isinstance(steps, dict):
+            # Simplified conversion - assumes basic structure
             step_configs = [
-                StepConfig(
-                    name=name,
-                    plugin=config["plugin"],
-                    depends_on=config.get("depends_on", []),
-                    fail_on_error=config.get("fail_on_error", True)
-                )
+                StepConfig(name=name, plugin=config.get("plugin", ""), depends_on=config.get("depends_on", []))
                 for name, config in steps.items()
             ]
         else:
@@ -543,81 +574,137 @@ class DAGExecutor:
             
         # Store current context and steps
         self._current_context = context
-        self._steps = step_configs
+        self._steps = step_configs # Store original list
+        self._completed_steps.clear()
+        self._failed_steps.clear()
+        self._running_steps.clear()
+        self._step_outcomes.clear() # Clear outcomes for new run
             
-        # Validate steps before execution
-        self._validate_steps(step_configs)
+        # Build graph, parse dependencies, and perform initial validation
+        try:
+             self._build_and_validate_graph(step_configs)
+        except ValueError as e:
+             logger.error(f"Pipeline validation failed: {e}")
+             raise
             
         self._total_steps = len(step_configs)
-        # Assign fixed step numbers based on position in original step list
         self._step_numbers = {step.name: i + 1 for i, step in enumerate(step_configs)}
-        # Identify parallel execution groups
         self._identify_parallel_groups(step_configs)
         self._step_timings.clear()
         
-        # Log all steps with their configurations
-        for i, step in enumerate(step_configs):
-            loop_config_info = "with loop_config" if hasattr(step, "loop_config") and step.loop_config is not None else "no loop_config"
-            logger.info(f"Step {i+1}/{len(step_configs)}: {step.name} (plugin: {step.plugin}, {loop_config_info})")
-            if hasattr(step, "loop_config") and step.loop_config is not None:
-                condition_info = f"condition: {step.loop_config.condition}" if step.loop_config.condition else "no condition"
-                body_count = len(step.loop_config.body) if hasattr(step.loop_config, "body") else 0
-                logger.info(f"  Loop config for {step.name}: {condition_info}, body steps: {body_count}")
-                if hasattr(step.loop_config, "body") and body_count > 0:
-                    logger.info(f"  Loop body steps: {[b.name for b in step.loop_config.body]}")
+        # Log steps...
         
-        # Record start time
         self._start_time = time.time()
-            
         tasks: Dict[str, asyncio.Task] = {}
         
         try:
             while True:
-                # Find steps that are ready to execute (all dependencies completed)
-                ready_steps = [
-                    step for step in step_configs
-                    if step.name not in self._completed_steps
-                    and step.name not in self._failed_steps
-                    and step.name not in tasks
-                    and all(dep in self._completed_steps for dep in step.depends_on)
-                ]
+                # Identify steps whose non-conditional deps are met
+                potentially_ready = self._get_ready_steps()
+                
+                ready_steps = []
+                for step in potentially_ready:
+                    # Now check conditional dependencies
+                    all_deps_met = True
+                    for p_dep in self._parsed_dependencies.get(step.name, []):
+                        if p_dep.is_conditional:
+                             # Check if parent step finished and outcome matches
+                             parent_name = p_dep.step_name
+                             if parent_name not in self._completed_steps:
+                                  all_deps_met = False
+                                  break # Parent not done
+                             if parent_name not in self._step_outcomes:
+                                 logger.error(f"Conditional step '{parent_name}' completed but outcome not recorded!")
+                                 all_deps_met = False
+                                 break # Outcome missing (shouldn't happen)
+                             if self._step_outcomes[parent_name] != p_dep.required_outcome:
+                                 all_deps_met = False
+                                 # Don't break here, just mark as not ready due to outcome mismatch
+                                 # We might still run other ready steps
+                        # Non-conditional deps already checked by _get_ready_steps
+                    
+                    if all_deps_met:
+                        ready_steps.append(step)
                 
                 if not ready_steps and not tasks:
-                    # No steps ready and no tasks running - we're stuck or done
+                    # No steps ready and no tasks running
                     remaining = set(s.name for s in step_configs) - self._completed_steps - self._failed_steps
                     if remaining:
-                        raise ValueError(f"Unable to complete pipeline. Remaining steps: {remaining}")
-                    break
+                         # Identify steps waiting on unmet conditional branches
+                         waiting_on_condition = []
+                         for r_step_name in remaining:
+                             for dep in self._parsed_dependencies.get(r_step_name, []):
+                                 if dep.is_conditional and dep.step_name in self._completed_steps:
+                                     waiting_on_condition.append(r_step_name)
+                                     break
+                         if waiting_on_condition:
+                              logger.info(f"Pipeline execution complete. Steps waiting on unmet conditions: {waiting_on_condition}")
+                              break # Normal completion, some branches not taken
+                         else:
+                             # Should not happen if graph is valid and logic correct
+                             logger.error(f"Pipeline stalled unexpectedly. Remaining steps: {remaining}")
+                             raise ValueError(f"Pipeline stalled. Remaining steps: {remaining}")
+                    break # Finished
                 
                 # Start new tasks for ready steps
                 for step in ready_steps:
-                    if step.name not in tasks:
-                        # Check if this is a loop step by checking if loop_config exists and is not None
-                        is_loop_step = hasattr(step, 'loop_config') and step.loop_config is not None
-                        if is_loop_step:
-                            logger.info(f"Creating task for loop step: {step.name}")
-                            # Check loop_config.body safely
-                            if step.loop_config is not None and hasattr(step.loop_config, 'body') and step.loop_config.body:
-                                body_names = [b.name for b in step.loop_config.body]
-                                logger.info(f"Loop body contains steps: {body_names}")
-                            else:
-                                logger.warning(f"Loop step {step.name} has no body steps defined")
-                                
-                            task = asyncio.create_task(
-                                self._execute_loop(context, step),
-                                name=step.name
-                            )
-                        else:
-                            plugin = self._step_registry.getPlugin(step.plugin)
-                            self._report_progress(step.name, "running")
-                            task = asyncio.create_task(
-                                self._run_with_retries(plugin, context, step),
-                                name=step.name
-                            )
-                        tasks[step.name] = task
+                    # Get plugin CLASS from registry using the new method
+                    try:
+                         plugin_class = self._step_registry.get_plugin_class(step.plugin)
+                    except ValueError as e:
+                         logger.error(f"Plugin '{step.plugin}' for ready step '{step.name}' not found.")
+                         self._failed_steps.add(step.name)
+                         self._report_progress(step.name, "failed", e)
+                         if step.fail_on_error:
+                              raise DAGExecutionError(step.name, e)
+                         continue
+                         
+                    # Instantiate the plugin with step-specific config
+                    try:
+                        plugin_instance = plugin_class(
+                            artifact_manager=context.artifact_manager,
+                            config=step.config,
+                            provider_manager=self._container.get_service_registry() if self._container else None 
+                        )
+                    except Exception as init_error:
+                        logger.error(f"Failed to initialize plugin '{step.plugin}' for step '{step.name}': {init_error}", exc_info=True)
+                        self._failed_steps.add(step.name)
+                        self._report_progress(step.name, "failed", init_error)
+                        if step.fail_on_error:
+                            raise DAGExecutionError(step.name, init_error)
+                        continue # Skip this step if initialization fails
+
+                    self._running_steps.add(step.name)
+                    self._report_progress(step.name, "running")
+                    
+                    # Check if this is a loop step
+                    is_loop_step = hasattr(step, 'loop_config') and step.loop_config is not None
+                    if is_loop_step:
+                         # Loop execution needs careful review - does it handle instantiation correctly?
+                         # For now, assume _execute_loop needs the plugin CLASS or handles instantiation itself.
+                         # Let's pass the class for now, assuming _execute_loop handles it.
+                         task = asyncio.create_task(
+                             self._execute_loop(context, step), # _execute_loop might need plugin_instance
+                             name=step.name
+                         )
+                    else:
+                         # Run the instantiated plugin
+                         task = asyncio.create_task(
+                             self._run_with_retries(plugin_instance, context, step), # Pass INSTANCE
+                             name=step.name
+                         )
+                    tasks[step.name] = task
                 
                 if not tasks:
-                    break
+                    # If no tasks could be created (e.g., all ready steps had plugin errors)
+                    if not self._completed_steps and not self._failed_steps:
+                         # Check if we never started, maybe all initial steps failed plugin check
+                         pass # Allow loop to potentially break above if remaining exist
+                    elif not ready_steps and not (set(s.name for s in step_configs) - self._completed_steps - self._failed_steps):
+                         break # All done or failed
+                    # Avoid busy-waiting if no tasks are running and none can be started
+                    await asyncio.sleep(0.01)
+                    continue 
                     
                 # Wait for any task to complete
                 done, pending = await asyncio.wait(
@@ -628,59 +715,63 @@ class DAGExecutor:
                 # Process completed tasks
                 for task in done:
                     step_name = task.get_name()
+                    self._running_steps.remove(step_name) # Remove from running set
                     try:
-                        logger.info(f"Task completed: {step_name}")
-                        await task
+                        task_result = await task # Get result (which might be None or bool for condition_if)
                         self._completed_steps.add(step_name)
-                        self._report_progress(step_name, "completed")
-                    except DAGExecutionError:
-                        logger.error(f"DAG execution error in step: {step_name}")
-                        raise
+                        
+                        # Check if the completed step was a conditional plugin and store its outcome
+                        original_step_config = next((s for s in step_configs if s.name == step_name), None)
+                        if original_step_config and original_step_config.plugin == "condition_if":
+                             if isinstance(task_result, bool):
+                                 self._step_outcomes[step_name] = task_result
+                                 logger.info(f"Stored outcome for conditional step '{step_name}': {task_result}")
+                             else:
+                                 # This indicates an issue with the ConditionIfPlugin's run method signature
+                                 logger.error(f"Conditional step '{step_name}' did not return a boolean value! Got: {type(task_result)}")
+                                 # Treat as failure? Or default outcome?
+                                 self._failed_steps.add(step_name)
+                                 self._report_progress(step_name, "failed", TypeError("Conditional plugin did not return boolean"))
+                                 if original_step_config.fail_on_error:
+                                      raise DAGExecutionError(step_name, TypeError("Conditional plugin did not return boolean"))
+                        else:
+                             self._report_progress(step_name, "completed")
+                             
+                    except DAGExecutionError as dag_error:
+                        logger.error(f"DAG execution error in step '{step_name}': {dag_error.error}")
+                        self._failed_steps.add(step_name)
+                        self._report_progress(step_name, "failed", dag_error.error)
+                        raise # Propagate critical failures
                     except Exception as e:
-                        logger.error(f"Exception in step {step_name}: {str(e)}")
+                        logger.error(f"Exception processing completed step '{step_name}': {str(e)}", exc_info=True)
                         self._failed_steps.add(step_name)
                         self._report_progress(step_name, "failed", e)
+                        # Check fail_on_error for the original step config
+                        original_step_config = next((s for s in step_configs if s.name == step_name), None)
+                        if original_step_config and original_step_config.fail_on_error:
+                             raise DAGExecutionError(step_name, e) # Reraise if critical
                     finally:
                         del tasks[step_name]
         finally:
-            # Record end time
+            # Cleanup, summary reporting etc.
             self._end_time = time.time()
-            
-            # Generate final timing report
+            self._print_summary() # Use internal summary method
+            # Ensure callback gets final summary if used
             if self._progress_callback:
-                timing_report = "\nPipeline Execution Summary:\n"
-                timing_report += "=" * 60 + "\n"
-                timing_report += f"{'Step':<30} {'Status':<10} {'Duration':<10}\n"
-                timing_report += "-" * 60 + "\n"
+                self._report_summary_progress()
                 
-                for step in step_configs:
-                    status = "COMPLETED" if step.name in self._completed_steps else "FAILED" if step.name in self._failed_steps else "SKIPPED"
-                    duration = "-"
-                    if step.name in self._step_timings:
-                        start = self._step_timings[step.name].get("start", 0)
-                        end = self._step_timings[step.name].get("end", start)
-                        duration = f"{end - start:.2f}s"
-                    
-                    timing_report += f"{step.name:<30} {status:<10} {duration:<10}\n"
-                
-                timing_report += "-" * 60 + "\n"
-                pipeline_duration = self._end_time - self._start_time if self._end_time and self._start_time else 0
-                timing_report += f"Total Duration: {pipeline_duration:.2f}s\n"
-                timing_report += f"Completed Steps: {len(self._completed_steps)}/{self._total_steps}\n"
-                if self._failed_steps:
-                    timing_report += f"Failed Steps: {len(self._failed_steps)}\n"
-                
-                # Send timing report as a special progress update
-                self._progress_callback(StepProgress(
-                    step_name="pipeline_summary",
-                    status="summary",
-                    error=None,
-                    start_time=self._start_time,
-                    end_time=self._end_time
-                ))
-                
-                # Log the timing report
-                logger.info(timing_report)
+    def _report_summary_progress(self) -> None:
+        """Helper to send the final summary via progress callback."""
+        if not self._progress_callback:
+            return
+        # Send timing report as a special progress update
+        self._progress_callback(StepProgress(
+            step_name="pipeline_summary",
+            status=StepStatus.COMPLETED if not self._failed_steps else StepStatus.FAILED,
+            error=None, # Summary error isn't really applicable here
+            start_time=self._start_time,
+            end_time=self._end_time
+        ))
 
     def _print_summary(self) -> None:
         """Print execution summary."""

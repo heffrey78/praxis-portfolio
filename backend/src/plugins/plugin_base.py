@@ -157,7 +157,10 @@ class PluginBase(ABC):
             try:
                 self.cfg = self.__class__.ConfigModel(**self._config)
             except Exception as e:
-                self.logger.warning(f"Failed to parse config with {self.__class__.ConfigModel.__name__}: {e}")
+                # Log as DEBUG because this might happen during initial discovery 
+                # with an empty config, which isn't a true error in that phase.
+                # The real validation happens when the DAGExecutor instantiates.
+                self.logger.debug(f"Failed to parse config with {self.__class__.ConfigModel.__name__}: {e}")
                 self.cfg = self._config
         else:
             self.cfg = self._config
@@ -241,26 +244,30 @@ class PluginBase(ABC):
 
     def _register_cleanup(self) -> None:
         """Register cleanup handlers for interpreter shutdown."""
-        import atexit
+        # import atexit # No longer needed here
         
-        def cleanup():
-            # Set shutdown flag
-            PluginBase._is_shutting_down = True
-            
-            # Cancel any pending tasks
-            for task in self._provider_tasks:
-                if not task.done():
-                    task.cancel()
-            
-            # Clean up provider if active
-            if self._active_provider:
-                try:
-                    # Remove from registry
-                    PluginBase._providers.discard(self._active_provider)
-                except Exception as e:
-                    logger.error(f"Error cleaning up provider: {e}")
-        
-        atexit.register(cleanup)
+        # Cleanup is now triggered by PipelineExecutor.close()
+        pass
+
+        # Original atexit logic:
+        # def cleanup():
+        #     # Set shutdown flag
+        #     PluginBase._is_shutting_down = True
+        #     
+        #     # Cancel any pending tasks
+        #     for task in self._provider_tasks:
+        #         if not task.done():
+        #             task.cancel()
+        #     
+        #     # Clean up provider if active
+        #     if self._active_provider:
+        #         try:
+        #             # Remove from registry
+        #             PluginBase._providers.discard(self._active_provider)
+        #         except Exception as e:
+        #             logger.error(f"Error cleaning up provider: {e}")
+        # 
+        # atexit.register(cleanup)
 
     @classmethod
     async def cleanup_all_providers(cls) -> None:

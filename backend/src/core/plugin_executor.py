@@ -129,20 +129,37 @@ class PluginExecutor:
                 logger.warning(f"Parameter '{param_name}' provided but not defined in plugin input model/requirements. Skipping.")
                 continue
 
-            # Handle file loading for text-based inputs
+            processed_value = value # Start with original value
+
+            # Handle file loading or JSON parsing
             if isinstance(value, str):
                 if value.startswith('@'):
                     file_path = value[1:]
                     if param_name in ('text', 'transcript', 'content', 'file_content'): 
-                        processed[param_name] = self._load_file_content(file_path)
+                        processed_value = self._load_file_content(file_path)
                     else:
-                        processed[param_name] = Path(file_path)
+                        processed_value = Path(file_path)
                 elif param_name.endswith('_path') or param_name.endswith('_dir'):
-                    processed[param_name] = Path(value)
+                    processed_value = Path(value)
+                # Attempt to parse as JSON if it looks like an object or array
+                elif value.strip().startswith(('{', '[')):
+                     try:
+                         maybe_json = json.loads(value)
+                         # If parsing succeeds, use the parsed object/list
+                         processed_value = maybe_json
+                         logger.debug(f"Parsed parameter '{param_name}' as JSON.")
+                     except json.JSONDecodeError:
+                         # Not valid JSON, treat as a regular string
+                         logger.debug(f"Parameter '{param_name}' looked like JSON but failed to parse. Treating as string.")
+                         processed_value = value 
                 else:
-                    processed[param_name] = value
+                     # Regular string value
+                     processed_value = value 
             else:
-                processed[param_name] = value
+                 # Non-string value (e.g., already parsed by Typer/CLI framework)
+                 processed_value = value 
+
+            processed[param_name] = processed_value
 
         return processed
     

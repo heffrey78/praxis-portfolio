@@ -1,0 +1,15 @@
+{
+  "conditions": [
+    {
+      "input_value_path": "person.age",
+      "operator": "greater_than",
+      "comparison_value": 25
+    },
+    {
+      "input_value_path": "person.city",
+      "operator": "equals",
+      "comparison_value": "New York"
+    }
+  ],
+  "combine_with": "AND"
+}
