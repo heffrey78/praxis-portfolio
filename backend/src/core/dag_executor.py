@@ -34,6 +34,9 @@ class StepProgress:
     step_number: Optional[int] = None
     total_steps: Optional[int] = None
     group_name: Optional[str] = None  # Name of the parallel execution group
+    # Add fields for final summary reporting via callback
+    artifact_dir_path: Optional[str] = None 
+    artifact_list: Optional[List[str]] = None
 
 class DAGExecutionError(Exception):
     """Error raised when a critical step fails."""
@@ -764,17 +767,52 @@ class DAGExecutor:
         """Helper to send the final summary via progress callback."""
         if not self._progress_callback:
             return
+            
+        final_status = StepStatus.COMPLETED if not self._failed_steps else StepStatus.FAILED
+        artifact_dir_path = None
+        artifact_list = None
+
+        # Attempt to get artifact details only on success
+        if final_status == StepStatus.COMPLETED:
+            if self._current_context and self._container:
+                try:
+                    task_id = self._current_context.task_id
+                    artifact_manager = self._container.get_artifact_manager()
+                    task_manager = self._container.get_task_manager()
+
+                    # Get artifact directory path
+                    artifact_dir = artifact_manager.get_task_dir(task_id)
+                    artifact_dir_path = str(artifact_dir.resolve())
+
+                    # Get list of generated artifacts
+                    task_details = task_manager.get_task_details(task_id)
+                    if task_details:
+                        artifacts_dict = task_details.get("artifacts")
+                        if artifacts_dict:
+                            artifact_list = sorted(artifacts_dict.keys())
+                        else:
+                            artifact_list = [] # Explicitly empty list if no artifacts key/dict
+                    else:
+                        logger.warning(f"Could not retrieve task details for task ID {task_id} to list artifacts for summary.")
+                        
+                except Exception as e:
+                    logger.warning(f"Failed to retrieve artifact details for summary report: {e}", exc_info=True)
+            else:
+                 logger.warning("Could not retrieve artifact details for summary: Context or Container not available.")
+
         # Send timing report as a special progress update
         self._progress_callback(StepProgress(
             step_name="pipeline_summary",
-            status=StepStatus.COMPLETED if not self._failed_steps else StepStatus.FAILED,
+            status=final_status, 
             error=None, # Summary error isn't really applicable here
             start_time=self._start_time,
-            end_time=self._end_time
+            end_time=self._end_time,
+            artifact_dir_path=artifact_dir_path, # Include artifact path
+            artifact_list=artifact_list          # Include artifact list
         ))
 
     def _print_summary(self) -> None:
-        """Print execution summary."""
+        """Print execution summary (to debug log)."""
         if not self._steps:
             return
 
@@ -802,3 +840,5 @@ class DAGExecutor:
 
         # Only log at debug level
         logger.debug(summary)
+        
+        # NOTE: Artifact details logging removed from here, now handled by _report_summary_progress callback

@@ -22,7 +22,7 @@ from src.core.providers import ServiceRegistry, ChatProvider
 from src.core.dependency_container import DependencyContainer
 from src.core.context import PipelineContext
 from src.core.pipeline_definition import PipelineDefinition
-from src.core.dag_executor import StepProgress
+from src.core.dag_executor import StepProgress, StepStatus
 from src.core.logging import setup_logging
 from src.cli.utils import add_debug_option, logger
 
@@ -276,6 +276,24 @@ class PipelineExecutor:
 
 def print_step_progress(pipeline_id: str, progress: StepProgress) -> None:
     """Print step progress in a user-friendly format."""
+    
+    # Handle final pipeline summary event
+    if progress.step_name == "pipeline_summary":
+        if progress.status == StepStatus.COMPLETED:
+            # Print artifact details if available
+            if progress.artifact_dir_path:
+                console.print(f"\n[bold blue]Artifact directory:[/bold blue] {progress.artifact_dir_path}")
+            if progress.artifact_list is not None: # Check for None to distinguish from empty list
+                if progress.artifact_list:
+                    console.print(f"[bold blue]Generated artifacts ({len(progress.artifact_list)}):[/bold blue]")
+                    for filename in progress.artifact_list:
+                        console.print(f"  - {filename}")
+                else:
+                    console.print("[bold blue]Generated artifacts:[/bold blue] None")
+            # The final "Pipeline completed successfully!" is printed outside this callback
+        # Do not print anything else for the summary event (no step progress needed)
+        return
+
     status_colors = {
         "pending": "grey",
         "running": "yellow",
