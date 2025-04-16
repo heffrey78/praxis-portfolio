@@ -721,7 +721,12 @@ class DAGExecutor:
                 # Process completed tasks
                 for task in done:
                     step_name = task.get_name()
-                    self._running_steps.remove(step_name) # Remove from running set
+                    # Check if the step is in the running set before removing
+                    if step_name in self._running_steps:
+                        self._running_steps.remove(step_name) # Remove from running set
+                    else:
+                        # Log a warning if the step was expected but not found, might indicate an issue
+                        logger.warning(f"Attempted to remove step '{step_name}' from running steps, but it was not found.")
                     try:
                         task_result = await task # Get result (which might be None or bool for condition_if)
                         self._completed_steps.add(step_name)

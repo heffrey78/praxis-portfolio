@@ -214,11 +214,22 @@ class DataExtractorPlugin(PluginBase):
         if not input_key_to_use:
             # Search based on input types if specific key not provided or not found
             context_keys = set(context._data.keys()) # Accessing internal _data
+            # Access input_types using Pydantic v2 syntax, with checks for existence
+            input_types = []
+            if self.input and hasattr(self.input, 'model_config'):
+                model_config = self.input.model_config # Get the attribute
+                # Check not None *and* is dict before using .get()
+                if model_config is not None and isinstance(model_config, dict):
+                     # Directly chain .get() calls after the checks
+                     json_extra = model_config.get('json_schema_extra', {})
+                     if isinstance(json_extra, dict): # Add inner check for robustness/linter
+                          input_types = json_extra.get('input_types', [])
+            
             available_keys = find_available_input_keys(
-                context_keys, self.input.Config.input_types
+                context_keys, input_types
             )
             if not available_keys:
-                logger.error(f"No suitable input keys found in context. Available: {list(context_keys)}. Expected: {self.input.Config.input_types}")
+                logger.error(f"No suitable input keys found in context. Available: {list(context_keys)}. Expected: {input_types}")
                 return None
             input_key_to_use = available_keys[0]
             logger.info(f"Using input text from discovered context key: '{input_key_to_use}'")

@@ -228,5 +228,6 @@ class PluginExecutor:
             return outputs
             
         except Exception as e:
-            logger.error(f"Failed to execute plugin {plugin_name}: {e}")
+            # Add exc_info=True to log the full traceback
+            logger.error(f"Failed to execute plugin {plugin_name}: {e}", exc_info=True)
             raise 

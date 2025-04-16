@@ -157,10 +157,11 @@ class PluginBase(ABC):
             try:
                 self.cfg = self.__class__.ConfigModel(**self._config)
             except Exception as e:
-                # Log as DEBUG because this might happen during initial discovery 
+                # Log as DEBUG because this might happen during initial discovery
                 # with an empty config, which isn't a true error in that phase.
                 # The real validation happens when the DAGExecutor instantiates.
-                self.logger.debug(f"Failed to parse config with {self.__class__.ConfigModel.__name__}: {e}")
+                # Add exc_info=True to log the full traceback
+                self.logger.debug(f"Failed to parse config with {self.__class__.ConfigModel.__name__}: {e}", exc_info=True)
                 self.cfg = self._config
         else:
             self.cfg = self._config
