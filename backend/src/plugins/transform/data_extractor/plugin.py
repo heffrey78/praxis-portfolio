@@ -9,6 +9,7 @@ try:
     from jsonschema import ValidationError
 except ImportError:
     raise ImportError("Please install jsonschema: pip install jsonschema")
+from pydantic import ValidationError as PydanticValidationError # Alias to avoid clash
 
 # Local imports
 from src.core.context import PipelineContext
@@ -41,19 +42,37 @@ class DataExtractorPlugin(PluginBase):
         config: Optional[Dict[str, Any]] = None,
         provider_manager: Optional[Any] = None,
     ) -> None:
+        # Initialize base class first (may use raw config)
         super().__init__(artifact_manager, config, provider_manager)
-        # Configuration is automatically parsed into self.cfg by PluginBase Pydantic handling
+
+        config_dict = config or {}
+
+        # Ensure ConfigModel is defined
+        if not hasattr(self, "ConfigModel") or self.ConfigModel is None:
+             raise AttributeError(f"Plugin {self.NAME} requires a 'ConfigModel' attribute defined.")
+
+        try:
+            # Attempt to parse the provided config dict into the specific ConfigModel
+            # This directly validates and creates the correct type or raises PydanticValidationError
+            parsed_config = self.ConfigModel(**config_dict)
+            # Assign the correctly typed config object to self.cfg
+            self.cfg = parsed_config
+
+        except PydanticValidationError as e:
+            logger.error(f"Configuration validation failed for {self.NAME}: {e}", exc_info=True)
+            # Raise a specific error indicating invalid configuration was provided
+            raise ValueError(f"Invalid configuration for {self.NAME}: {e}") from e
+        except Exception as e:
+            # Catch any other unexpected errors during instantiation
+            logger.error(f"Unexpected error initializing config for {self.NAME}: {e}", exc_info=True)
+            raise RuntimeError(f"Failed to initialize configuration for {self.NAME}") from e
 
     async def run(self, context: PipelineContext) -> DataExtractorOutput:
         """Runs the data extraction process."""
         logger.info(f"Running {self.NAME} plugin v{self.VERSION}")
 
-        # 1. Get and validate config type
-        if not isinstance(self.cfg, DataExtractorConfig):
-             # This case should ideally be prevented by PluginBase initialization
-             raise TypeError(
-                 f"Plugin configuration is not of type DataExtractorConfig, got {type(self.cfg)}"
-             )
+        # Now self.cfg is guaranteed to be DataExtractorConfig if __init__ succeeded
+        # We can confidently use the type hint without runtime checks here.
         cfg: DataExtractorConfig = self.cfg
 
         # 2. Handle Mock Mode
@@ -191,6 +210,33 @@ class DataExtractorPlugin(PluginBase):
         context[cfg.output_context_key] = extracted_data # Store the Python dict
         context["extracted_data"] = extracted_data
 
+        # --- Enhancement: Extract direct list if schema suggests it ---
+        # Check if the schema is an object with one required property which is an array.
+        # If so, assume the user wants the list itself in the output context key.
+        schema_props = cfg.extraction_schema.get("properties", {})
+        schema_required = cfg.extraction_schema.get("required", [])
+        if (
+            cfg.extraction_schema.get("type") == "object"
+            and len(schema_required) == 1
+            and len(schema_props) == 1
+            and schema_required[0] in schema_props
+            and schema_props[schema_required[0]].get("type") == "array"
+            and schema_required[0] in extracted_data # Make sure the key exists in the result
+        ):
+            list_key = schema_required[0]
+            direct_list = extracted_data.get(list_key)
+            if isinstance(direct_list, list):
+                logger.info(
+                    f"Schema indicates direct list output. Updating '{cfg.output_context_key}' "
+                    f"with the list from key '{list_key}'."
+                )
+                context[cfg.output_context_key] = direct_list # Overwrite with the list itself
+            else:
+                logger.warning(
+                    f"Schema suggested direct list output from key '{list_key}', "
+                    f"but the extracted data was not a list: {type(direct_list)}"
+                )
+        # --- End Enhancement ---
 
         # 9. Return output
         return DataExtractorOutput(
@@ -251,10 +297,42 @@ class DataExtractorPlugin(PluginBase):
         """Constructs the prompt for the LLM."""
         schema_str = json.dumps(schema, indent=2) # Pretty print for LLM readability
 
-        # Note: Prompt structure might need tuning based on the specific LLM provider/model
-        prompt = f"""
-Extract structured information from the following text based *exactly* on the provided JSON schema.
-Output ONLY a single, valid JSON object conforming to the schema. Do not include any explanatory text, markdown formatting, or anything else outside the JSON object.
+        # Adding a simple few-shot example
+        example_input = "Assign the login failure ticket (medium priority) to Charles."
+        example_schema_for_prompt = {
+            "type": "object",
+            "properties": {
+                "priority": {"type": "string", "enum": ["High", "Medium", "Low"]},
+                "assignee": {"type": "string"},
+                "summary": {"type": "string"} # Example schema simplified for prompt clarity
+            },
+            "required": ["priority", "summary"]
+        }
+        example_output = json.dumps({ # Output as a JSON string within the prompt
+            "priority": "Medium",
+            "assignee": "Charles",
+            "summary": "login failure ticket"
+        })
+
+
+        prompt = f"""Extract structured information from the text below based *exactly* on the provided JSON schema.
+Your output MUST be ONLY a single, valid JSON object conforming to the schema.
+Do not include any explanatory text, markdown formatting, or anything else outside the JSON object.
+
+If an optional field (not listed in the schema's 'required' array) cannot be found in the text, omit it from the JSON object.
+If a required field cannot be confidently determined from the text, make a best guess or use a placeholder like "unknown" if appropriate for the field type, but ensure the field is present to satisfy the schema.
+
+Example:
+Input Text: "{example_input}"
+Schema:
+```json
+{json.dumps(example_schema_for_prompt, indent=2)}
+```
+Output JSON:
+{example_output}
+
+---
+Now, perform the extraction for the following:
 
 JSON Schema:
 ```json

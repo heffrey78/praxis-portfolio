@@ -38,6 +38,7 @@ class PipelineContext:
         self._model = None
         self._container = None  # DependencyContainer
         self._current_step = None  # Current step name
+        self._loop_iteration_index: Optional[int] = None # Index for loop artifact naming
 
     @property
     def artifacts_dir(self) -> Path:
@@ -106,6 +107,7 @@ class PipelineContext:
             new_context._model = self._model
             new_context._container = self._container
             new_context._current_step = self._current_step
+            new_context._loop_iteration_index = self._loop_iteration_index
             return new_context
     
     def set_current_step(self, step_name: str) -> None:
@@ -207,12 +209,26 @@ class PipelineContext:
             else:
                 content_type = 'other'
                 
+        # --- Enhancement: Modify filename if in loop context ---    
+        effective_filename = filename # Default
+        loop_index = getattr(self, '_loop_iteration_index', None)
+        if loop_index is not None:
+            try:
+                import os # Import os here, only needed for loop case
+                base, ext = os.path.splitext(filename)
+                effective_filename = f"{base}_{loop_index}{ext}"
+                logger.debug(f"Loop context detected (index {loop_index}). Mangling artifact name from '{filename}' to '{effective_filename}'")
+            except Exception as e:
+                logger.warning(f"Failed to mangle filename '{filename}' for loop index {loop_index}: {e}. Using original filename.")
+                # Fallback to original filename if splitext or formatting fails
+        # --- End Enhancement ---
+                
         # Get content type for storage
         storage_type = self.artifact_manager._get_content_type(content)
                 
         return await self.artifact_manager.save_artifact(
             self.task_id,
-            filename,
+            effective_filename, # Use potentially modified filename
             content,
             subdir=content_type,
             metadata={"content_type": content_type, "storage_type": storage_type}

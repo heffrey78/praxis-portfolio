@@ -298,7 +298,7 @@ class DAGExecutor:
             raise ValueError("Pipeline contains circular dependencies")
 
     async def _execute_loop(self, context: PipelineContext, step: StepConfig) -> None:
-        """Execute a loop step."""
+        """Run a loop step."""
         logger.info(f"Entering _execute_loop for step: {step.name}")
         try:
             # Clone the context for isolation
@@ -351,23 +351,42 @@ class DAGExecutor:
                 for i, item in enumerate(items):
                     logger.info(f"Starting loop iteration {i+1}/{len(items)} for step {step.name}")
                     
-                    # Set the current item in the loop context
+                    # --- Corrected Context Handling for Iteration ---
+                    # Create a copy of the loop context for this specific iteration
+                    iteration_context = loop_context.copy()
+                    
+                    # Set the current item in the iteration context
                     if loop_config.item_name:
-                        logger.info(f"Setting item '{loop_config.item_name}' to: {item}")
-                        loop_context[loop_config.item_name] = item
+                        logger.info(f"Setting item '{loop_config.item_name}' to: {item} in iteration context")
+                        iteration_context[loop_config.item_name] = item
                         
                     # Set the current iteration index if needed
                     if loop_config.index_name:
-                        logger.info(f"Setting index '{loop_config.index_name}' to: {i}")
-                        loop_context[loop_config.index_name] = i
+                        logger.info(f"Setting index '{loop_config.index_name}' to: {i} in iteration context")
+                        iteration_context[loop_config.index_name] = i
                         
-                    # Create a new executor for each iteration
-                    local_executor = DAGExecutor(self._step_registry)
-                    local_executor.set_progress_callback(self._progress_callback)
-                    
+                    # Set the internal loop index for artifact naming
+                    iteration_context._loop_iteration_index = i
+                    # --- End Corrected Context Handling ---
+                        
                     try:
                         logger.info(f"Executing body steps for iteration {i+1} of {step.name}")
-                        await local_executor.executeDAG(loop_context, loop_config.body)
+                        # Create a new executor for each iteration
+                        # --- Refactor: Use a separate executor for loop body ---
+                        # Pass the registry or container reference from the parent
+                        executor_arg = self._step_registry if self._step_registry else self._container
+                        if executor_arg is None:
+                            # This case should ideally not happen if parent is initialized correctly
+                            raise RuntimeError("DAGExecutor has no registry or container reference to pass to loop body executor")
+                        
+                        body_executor = DAGExecutor(executor_arg, self.max_workers) # Use parent's max_workers
+                        # Propagate the progress callback to the body executor
+                        if self._progress_callback:
+                             body_executor.set_progress_callback(self._progress_callback)
+                        # --- End Refactor ---
+                        
+                        # Execute body using the NEW executor and iteration-specific context
+                        await body_executor.executeDAG(iteration_context, loop_config.body)
                         logger.info(f"Completed iteration {i+1} of {step.name}")
                     except Exception as e:
                         logger.error(f"Error in loop iteration {i+1} for {step.name}: {str(e)}")
@@ -395,10 +414,12 @@ class DAGExecutor:
             else:
                 logger.info(f"All iterations completed successfully for {step.name}")
                 self._report_progress(step.name, "completed")
+                self._completed_steps.add(step.name) # Mark loop step as completed in main executor state
                 
         except Exception as e:
             logger.error(f"Error executing loop step {step.name}: {str(e)}")
             self._report_progress(step.name, "failed", e)
+            self._failed_steps.add(step.name) # Mark loop step as failed in main executor state
             raise
         finally:
             # Remove from running steps list
@@ -408,161 +429,56 @@ class DAGExecutor:
         self, 
         parent_context: PipelineContext,
         step: StepConfig, 
-        loop_context: PipelineContext, 
+        loop_context: PipelineContext,
         loop_config: LoopConfig
     ) -> None:
-        """Execute a loop that's based on a condition.
-        
-        Args:
-            parent_context: The parent pipeline context
-            step: The step configuration
-            loop_context: A copy of the context for loop iterations
-            loop_config: The loop configuration
-        """
-        logger.info(f"Executing condition-based loop for step {step.name} with condition: {loop_config.condition}")
-        
-        # Set current step in context
-        if hasattr(loop_context, "set_current_step"):
-            loop_context.set_current_step(step.name)
-        else:
-            # Fallback if set_current_step doesn't exist
-            loop_context["_current_step"] = step.name
-            
-        # Set up condition evaluation
-        iterations = 0
+        """Handles loops driven by a condition."""
+        loop_counter = 0
         max_iterations = loop_config.max_iterations
-        any_iteration_failed = False
+        loop_results = {} # Store results if result_name is specified
         
-        # Initialize loop state in the context
-        loop_context["loop_state"] = {
-            "iterations": iterations,
-            "variables": {}
-        }
-        
-        # Check if we need a loop_controller plugin to evaluate the condition
-        # The loop_controller plugin is used when the step's plugin is "loop_controller"
-        use_loop_controller = step.plugin == "loop_controller"
-        loop_controller = None
-        
-        if use_loop_controller:
-            # Get the loop_controller plugin from the registry
-            try:
-                loop_controller = self._step_registry.getPlugin("loop_controller")
-            except Exception as e:
-                logger.error(f"Error getting loop_controller plugin: {str(e)}")
-                raise ValueError(f"Loop condition '{loop_config.condition}' specified but loop_controller plugin not found")
-        
-        # Track loop completion status
-        loop_completed = False
-        
-        # Execute the loop until the condition is met or max iterations reached
-        while iterations < max_iterations and not loop_completed:
-            iterations += 1
-            loop_context["loop_state"]["iterations"] = iterations
+        while loop_counter < max_iterations:
+            logger.info(f"Starting condition-based loop iteration {loop_counter + 1}/{max_iterations} for step {step.name}")
             
-            logger.info(f"Starting loop iteration {iterations} for conditional loop {step.name}")
-            
-            # Evaluate completion condition if condition is defined
-            if use_loop_controller and loop_controller is not None:
-                # Let the loop_controller plugin evaluate the condition
-                try:
-                    logger.info(f"Running loop_controller to evaluate condition")
-                    # Make sure the loop controller has the condition
-                    if hasattr(loop_controller, 'cfg') and loop_config.condition is not None:
-                        # Setting the condition on the plugin's config if possible
-                        # This is done safely with checks to avoid type errors
-                        try:
-                            if hasattr(loop_controller.cfg, 'condition'):
-                                loop_controller.cfg.condition = loop_config.condition  # type: ignore
-                        except (AttributeError, TypeError):
-                            # If we can't set it directly, log and continue
-                            logger.warning(f"Could not set condition on loop_controller.cfg, continuing with existing condition")
-                    
-                    # Run the loop controller
-                    await loop_controller.run(loop_context)
-                    
-                    # Get the result
-                    loop_completed = loop_context.get("loop_completed", False)
-                    logger.info(f"Loop controller evaluated condition: loop_completed={loop_completed}")
-                except Exception as e:
-                    logger.error(f"Error executing loop_controller: {str(e)}")
-                    raise
-            else:
-                # Evaluate built-in conditions - we only support a few basic conditions for now
-                if loop_config.condition == "count":
-                    # Count-based loop completes after a fixed number of iterations
-                    loop_completed = iterations >= loop_config.count if loop_config.count else True
-                    logger.info(f"Evaluated 'count' condition: loop_completed={loop_completed}")
-                elif loop_config.condition is None:
-                    # Count-based loop with count of 1
-                    loop_completed = True
-                    logger.info("No condition specified, running single iteration")
-                else:
-                    # Unknown condition - we log a warning but continue with one iteration
-                    logger.warning(f"Unknown loop condition: {loop_config.condition}")
-                    loop_completed = True
-            
-            # Break if the condition is already met
-            if loop_completed:
-                logger.info(f"Loop condition evaluated to completed=True, stopping loop after {iterations} iterations")
+            # Re-evaluate the condition using the *current* loop_context
+            condition_value = loop_context.get(loop_config.condition)
+            if not condition_value:
+                logger.info(f"Condition '{loop_config.condition}' is false. Exiting loop.")
                 break
-                
-            # Execute the loop body
-            try:
-                # Create a new executor for this iteration
-                local_executor = DAGExecutor(self._step_registry)
-                local_executor.set_progress_callback(self._progress_callback)
-                
-                # Execute the loop body steps
-                logger.info(f"Executing body steps for iteration {iterations} of {step.name}")
-                await local_executor.executeDAG(loop_context, loop_config.body)
-                logger.info(f"Completed body steps for iteration {iterations} of {step.name}")
-                
-                # Propagate essential context variables back to parent context after each iteration
-                if "answers" in loop_context:
-                    logger.info(f"Propagating answers from loop to parent context: {loop_context['answers']}")
-                    parent_context["answers"] = loop_context["answers"]
-            except Exception as e:
-                logger.error(f"Error in loop iteration {iterations} for {step.name}: {str(e)}")
-                any_iteration_failed = True
-                if loop_config.fail_fast:
-                    logger.warning(f"Fail-fast enabled, stopping loop execution for {step.name}")
-                    raise
-            
-            # Optional delay between iterations
-            if loop_config.delay:
-                logger.info(f"Delaying {loop_config.delay}ms before next iteration")
-                await asyncio.sleep(loop_config.delay / 1000)
-        
-        # Check if we hit the max iterations limit
-        if iterations >= max_iterations and not loop_completed:
-            logger.warning(f"Loop {step.name} reached max iterations ({max_iterations}) without completing")
-        
-        # Update the parent context with loop results if needed
-        if loop_config.result_name:
-            logger.info(f"Setting loop results to: {loop_config.result_name}")
-            results = loop_context.get(loop_config.result_name)
-            parent_context[loop_config.result_name] = results
-            
-        # Make sure variables from the last iteration are propagated back to the parent context
-        parent_context.update({
-            "loop_state": loop_context.get("loop_state", {}),
-            "loop_completed": loop_context.get("loop_completed", True),
-            "loop_iterations": iterations,
-            "_dag_executed_loop": True  # Flag to indicate the loop was executed by the DAG executor
-        })
-        
-        # Ensure critical context variables are copied from loop to parent context
-        for key in ["answers", "template", "remaining_questions", "total_questions"]:
-            if key in loop_context and key not in parent_context:
-                logger.info(f"Copying {key} from loop context to parent context")
-                parent_context[key] = loop_context[key]
-            elif key in loop_context:
-                logger.info(f"Updating {key} in parent context from loop context")
-                parent_context[key] = loop_context[key]
-        
-        # Any iteration failures are handled by the calling method
 
+            # Prepare context for *this specific iteration*
+            iteration_context = loop_context.copy() 
+            # --- Add loop index to context for artifact naming ---
+            iteration_context._loop_iteration_index = loop_counter
+            # --- End Add ---
+            
+            try:
+                # Execute body steps with the iteration-specific context
+                await self.executeDAG(iteration_context, loop_config.body)
+                
+                # Update the main loop_context with results from the iteration context
+                # This allows the condition to be re-evaluated based on body step outputs
+                # Be selective to avoid unintended side effects? For now, update all.
+                loop_context.update(iteration_context._data) 
+                
+            except Exception as e:
+                logger.error(f"Error in condition-based loop iteration {loop_counter + 1} for {step.name}: {e}", exc_info=True)
+                if loop_config.fail_fast:
+                    raise
+                # Otherwise, log and continue (or maybe break? depends on desired behavior)
+                # For now, we continue to potentially meet the exit condition later
+                # but mark the overall loop step as failed eventually.
+                self._failed_steps.add(step.name) # Mark the parent loop step as failed
+            
+            loop_counter += 1
+
+        if loop_counter >= max_iterations:
+            logger.warning(f"Loop '{step.name}' reached max iterations ({max_iterations}).")
+
+        # Store collected results if configured
+        if loop_config.result_name:
+            parent_context[loop_config.result_name] = loop_results
+            
     async def executeDAG(self, context: PipelineContext, steps: List[StepConfig] | Dict[str, Any]) -> None:
         """Execute steps in dependency order with retries and partial execution support."""
         # Convert dictionary to StepConfig list if needed
@@ -635,6 +551,30 @@ class DAGExecutor:
                     if remaining:
                          # Identify steps waiting on unmet conditional branches
                          waiting_on_condition = []
+                         
+                         # --- Filter completed steps to only top-level steps for stall check ---
+                         # This is necessary because recursive calls for loop bodies currently
+                         # modify the parent executor's state sets.
+                         # TODO: Refactor loop execution to avoid state pollution.
+                         top_level_step_names = {s.name for s in step_configs}
+                         filtered_completed = self._completed_steps.intersection(top_level_step_names)
+                         # Recalculate remaining based on filtered completed set
+                         # Also filter failed steps to top-level ones for accuracy here
+                         filtered_failed = self._failed_steps.intersection(top_level_step_names)
+                         remaining = top_level_step_names - filtered_completed - filtered_failed 
+                         # --- End Filter ---
+                         
+                         # Re-check if remaining is now empty after filtering
+                         if not remaining:
+                              logger.info("Pipeline execution complete (remaining check after filtering).")
+                              break # Finished
+                              
+                         # Restore original remaining calculation - filtering should no longer be needed
+                         remaining = top_level_step_names - self._completed_steps - self._failed_steps
+                         if not remaining:
+                              logger.info("Pipeline execution complete (remaining check).")
+                              break # Finished
+                             
                          for r_step_name in remaining:
                              for dep in self._parsed_dependencies.get(r_step_name, []):
                                  if dep.is_conditional and dep.step_name in self._completed_steps:
@@ -645,6 +585,7 @@ class DAGExecutor:
                               break # Normal completion, some branches not taken
                          else:
                              # Should not happen if graph is valid and logic correct
+                             logger.error(f"Stall Check: Completed={self._completed_steps}, Failed={self._failed_steps}, Remaining={remaining}")
                              logger.error(f"Pipeline stalled unexpectedly. Remaining steps: {remaining}")
                              raise ValueError(f"Pipeline stalled. Remaining steps: {remaining}")
                     break # Finished
@@ -664,13 +605,13 @@ class DAGExecutor:
                          
                     # Instantiate the plugin with step-specific config
                     try:
-                        # Get step-specific configuration (assuming it's stored in 'parameters')
-                        step_config_params = getattr(step, 'parameters', {}) or {}
-                        
+                        # Get step-specific configuration from the correct attribute
+                        step_config_params = step.config or {} # Use step.config instead of step.parameters
+
                         plugin_instance = plugin_class(
                             artifact_manager=context.artifact_manager,
-                            config=step_config_params, # Pass the extracted parameters
-                            provider_manager=self._container.get_service_registry() if self._container else None 
+                            config=step_config_params, # Pass the correct config dict
+                            provider_manager=self._container.get_service_registry() if self._container else None
                         )
                     except Exception as init_error:
                         logger.error(f"Failed to initialize plugin '{step.plugin}' for step '{step.name}': {init_error}", exc_info=True)
@@ -686,11 +627,9 @@ class DAGExecutor:
                     # Check if this is a loop step
                     is_loop_step = hasattr(step, 'loop_config') and step.loop_config is not None
                     if is_loop_step:
-                         # Loop execution needs careful review - does it handle instantiation correctly?
-                         # For now, assume _execute_loop needs the plugin CLASS or handles instantiation itself.
-                         # Let's pass the class for now, assuming _execute_loop handles it.
+                         # _execute_loop handles the logic based on the step config, doesn't need the plugin instance directly passed here
                          task = asyncio.create_task(
-                             self._execute_loop(context, step), # _execute_loop might need plugin_instance
+                             self._execute_loop(context, step),
                              name=step.name
                          )
                     else:

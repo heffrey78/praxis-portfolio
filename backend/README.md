@@ -231,7 +231,20 @@ These plugins modify or analyze content already in the pipeline context.
     *   **Description**: Extracts structured data from text using an AI provider based on a JSON schema.
     *   **Requirements**: `content` OR `transcript` OR `article_text`
     *   **Outputs**: `extracted_data`, `artifact_path`
-    *   **CLI Example**: `pdm run praxis plugin run data_extractor -p content=@input.txt -c config.json` (where `config.json` contains the `extraction_schema`)
+    *   **CLI Examples**:
+        *   Using a config file:
+            ```bash
+            pdm run praxis plugin run data_extractor -p content=@input.txt -c config.json
+            ```
+            (where `config.json` contains the `extraction_schema`)
+        *   Extracting ticket details with inline config:
+            ```bash
+            pdm run praxis plugin run data_extractor -p content="The ticket is high priority and assigned to Alice." -c '{"extraction_schema": {"type": "object", "properties": {"priority": {"type": "string", "enum": ["High", "Medium", "Low"]}, "assignee": {"type": "string"}}, "required": ["priority"]}, "provider_config": {"model": "gpt-4o"}, "output_context_key": "extracted_data"}'
+            ```
+        *   Extracting event details with inline config (note escaped quotes):
+            ```bash
+            pdm run praxis plugin run data_extractor -p content="Join us for the Annual Tech Summit on July 25th, 2024 at the Grand Conference Center. Keynote by Dr. Evelyn Reed. Get tickets at events.example.com." -c "{\"extraction_schema\": {\"type\": \"object\", \"properties\": {\"event_name\": {\"type\": \"string\", \"description\": \"The official name of the event\"}, \"event_date\": {\"type\": \"string\", \"description\": \"The date of the event (e.g., 'July 25th, 2024')\"}, \"location\": {\"type\": \"string\", \"description\": \"The venue or location of the event\"}, \"keynote_speaker\": {\"type\": \"string\", \"description\": \"The name of the keynote speaker (if mentioned)\"}, \"registration_url\": {\"type\": \"string\", \"format\": \"uri\", \"description\": \"The URL for event registration or tickets\"}}, \"required\": [\"event_name\", \"event_date\", \"location\"]}, \"provider_config\": {\"model\": \"gpt-4o\"}, \"output_context_key\": \"event_details\"}"
+            ```
 
 *   **`text_categorizer`**:
     *   **Description**: [Description needed - Categorizes text content]
