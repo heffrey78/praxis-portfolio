@@ -1,0 +1,94 @@
+# Applying Directive(s): 2.1 Start Simple, 5. Review Standards
+id: url_processor
+name: "URL Extractor and Processor"
+description: "Extracts URLs from input text, scrapes each URL, and summarizes the content."
+
+params:
+  - name: "text_input"
+    required: true
+    description: "A block of text containing one or more URLs to process."
+    type: string
+  - name: "provider"
+    required: false
+    description: "AI provider to use for extraction and summarization (e.g., openai)"
+    type: string
+    default: "openai" # Or your preferred default
+
+steps:
+  - name: "extract_urls_from_text"
+    plugin: "data_extractor"
+    depends_on: []
+    fail_on_error: true
+    config:
+      extraction_schema:
+        type: object
+        properties:
+          url_list:
+            type: array
+            items:
+              type: string
+              format: uri
+              description: "A URL found in the text"
+            description: "List of URLs extracted from the input text"
+        required: ["url_list"]
+      input_context_key: "text_input"
+      output_context_key: "url_list"
+      provider_config:
+        model: "gpt-4o"
+
+  - name: "process_each_url"
+    plugin: "loop_controller"
+    depends_on: ["extract_urls_from_text"]
+    fail_on_error: false
+    loop_config:
+      collection: "url_list"
+      item_name: "current_url"
+      max_iterations: 100
+      fail_fast: false
+      body:
+        - name: "check_url_format"
+          plugin: "condition_if"
+          depends_on: []
+          fail_on_error: false
+          config:
+            combine_with: "OR"
+            conditions:
+              - input_value_path: "current_url"
+                operator: "starts_with"
+                comparison_value: "http://"
+              - input_value_path: "current_url"
+                operator: "starts_with"
+                comparison_value: "https://"
+
+        - name: "scrape_web_content"
+          plugin: "web_scrape"
+          depends_on: ["check_url_format.true"]
+          fail_on_error: false
+
+        - name: "check_content_exists"
+          plugin: "condition_if"
+          depends_on: ["scrape_web_content"]
+          fail_on_error: false
+          config:
+            conditions:
+              - input_value_path: "transcript"
+                operator: "exists"
+              - input_value_path: "transcript"
+                operator: "is_not_empty"
+            combine_with: "AND"
+
+        - name: "summarize_scraped_content"
+          plugin: "content_summarize"
+          depends_on: ["check_content_exists.true"]
+          fail_on_error: false
+          connections:
+            inputs:
+              text: ${scrape_web_content.transcript}
+
+# Example command to run this pipeline:
+# pdm run praxis pipeline run url_processor --param 'text_input="Check out https://example.com and also http://anotherexample.org for more info."'
+
+# Potential future step: Aggregate all summaries after the loop finishes.
+# - name: "aggregate_summaries"
+#   plugin: "some_aggregator_plugin" # Requires a plugin to collect results
+#   depends_on: ["process_each_url"] 
