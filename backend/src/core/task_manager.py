@@ -200,7 +200,8 @@ class TaskManager:
             "status": task.get("status", "unknown"),
             "error": task.get("error"),
             "steps": steps,
-            "artifacts": task.get("artifacts", {})  # Include all artifacts at task level
+            "artifacts": task.get("artifacts", {}),  # Include all artifacts at task level
+            "step_progress": task.get("step_progress", {}) # Include the raw step progress data
         }
         
     def _read_task_history(self) -> Optional[Dict[str, Dict[str, Any]]]:

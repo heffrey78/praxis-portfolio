@@ -385,7 +385,8 @@ class TestRunPipeline(BaseApiTest):
             
             # Verify params were passed correctly
             task_params = task_details["params"]
-            assert task_params["base_pipeline"] == pipeline_id
+            assert "video_url" in task_params
+            assert task_params["video_url"] == "https://www.youtube.com/watch?v=example"
     
     @pytest.mark.asyncio
     async def test_run_pipeline_missing_required_param(self, test_client, container, test_pipeline_definition):
@@ -421,12 +422,17 @@ class TestRunPipeline(BaseApiTest):
         
         # Find the validation error for the missing parameter
         found_error = False
-        for error in error_data["detail"]:
-            if "url" in str(error):
-                found_error = True
-                break
-                
-        assert found_error, "Validation error should mention the missing parameter"
+        # The error message should now be about missing params
+        error_detail = error_data["detail"]
+        if isinstance(error_detail, str) and "Missing required parameters" in error_detail and "video_url" in error_detail:
+             found_error = True
+        # Handle potential list format from FastAPI validation
+        elif isinstance(error_detail, list) and error_detail:
+             if "Missing required parameters" in str(error_detail[0]) and "video_url" in str(error_detail[0]):
+                  found_error = True
+
+    
+        assert found_error, f"Validation error should mention missing 'video_url'. Got: {error_detail}"
     
     @pytest.mark.asyncio
     async def test_run_nonexistent_pipeline(self, test_client, mock_pipeline_registry):

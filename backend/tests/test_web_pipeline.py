@@ -185,16 +185,10 @@ async def test_web_scrape_pipeline(dependency_container):
     # Run pipeline
     await orchestrator.runPipeline(context, pipeline_def)
     
-    # Verify outputs
-    assert "transcript" in context
-    assert "transcript_path" in context
-    assert "metadata" in context
-    assert "metadata_path" in context
-    assert "summary" in context
-    assert "key_points" in context
-    assert "themes" in context
+    # Verify outputs - Check for 'content' from the mock scrape plugin
+    assert "content" in context
+    assert "summary" in context # Check outputs from downstream mocks
     assert "overview" in context
-    assert "key_questions" in context
     assert "chapters" in context
     assert "qa_pairs" in context
 

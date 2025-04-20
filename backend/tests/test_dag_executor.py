@@ -8,6 +8,18 @@ from src.core.step_config import StepConfig
 from src.plugins.plugin_base import PluginBase
 from src.core.dependency_container import DependencyContainer
 import asyncio
+import logging
+
+logger = logging.getLogger(__name__)
+
+@pytest.fixture
+def dependency_container(tmp_path):
+    """Provides a DependencyContainer for tests in this module."""
+    # Use tmp_path provided by pytest for a unique temp dir per test
+    container = DependencyContainer({
+        'artifacts_dir': str(tmp_path)
+    })
+    return container
 
 class MockVideoDownloadPlugin(VideoDownloadPlugin):
     def __init__(self):
@@ -18,29 +30,41 @@ class MockAudioExtractPlugin(AudioExtractPlugin):
         super().__init__(mock_mode=True)
 
 @pytest.mark.asyncio
-async def test_dag_executor_single_step(cleanup_tasks):
-    container = DependencyContainer()
-    registry = container.get_step_registry()
+async def test_dag_executor_single_step(dependency_container, caplog):
+    # Set log level for this test
+    caplog.set_level(logging.INFO)
+    
+    registry = dependency_container.get_step_registry()
     
     class TestPlugin(PluginBase):
         requirements = []
-        outputs = ["test"]
-        TYPE_DESCRIPTIONS = {"test": "Test output"}
         
         async def run(self, context):
+            logger.info(f"[Mock TestPlugin] Running. Modifying context[{id(context)}].")
             context["test"] = "done"
+            logger.info(f"[Mock TestPlugin] Context modified: {context._data}")
             
     registry.register_plugin("test", TestPlugin)
     
-    context = PipelineContext(task_id="test_task", artifact_manager=container.get_artifact_manager())
-    executor = DAGExecutor(container)
+    context = PipelineContext(task_id="test_task", artifact_manager=dependency_container.get_artifact_manager())
+    logger.info(f"[Test Setup] Context ID before executeDAG: {id(context)}")
+    executor = DAGExecutor(dependency_container)
     
     steps = [
         StepConfig(name="test_step", plugin="test", depends_on=[])
     ]
     
     await executor.executeDAG(context, steps)
-    assert context["test"] == "done"
+    logger.info(f"[Test Assert] Context ID after executeDAG: {id(context)}")
+    logger.info(f"[Test Assert] Context data before assert: {context._data}")
+    # Add a log capturing the state right before assertion
+    log_output_before_assert = caplog.text
+    try:
+        assert context["test"] == "done"
+    except KeyError as e:
+        logger.error(f"Assertion failed! Context data: {context._data}")
+        logger.error(f"Full logs before assert:\n{log_output_before_assert}")
+        raise e
 
 @pytest.mark.asyncio
 async def test_dag_executor_multi_step(cleanup_tasks):

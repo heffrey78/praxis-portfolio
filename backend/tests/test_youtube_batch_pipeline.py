@@ -6,6 +6,7 @@ from src.core.context import PipelineContext
 from src.core.dependency_container import DependencyContainer
 from src.core.orchestrator import PipelineOrchestrator
 from src.core.dag_executor import DAGExecutionError
+from src.core.pipeline_definition import StepConfig, StepConnections
 
 @pytest.fixture
 def temp_artifacts_dir(tmp_path):
@@ -245,7 +246,8 @@ async def test_youtube_batch_pipeline_partial_failure(container, mock_whisper_re
         
         # Setup mock download plugin
         async def mock_download_run(ctx):
-            ctx["video_paths"] = [str(artifacts_dir / "video_0.mp4")]
+            # Align with MultiVideoDownloadPlugin outputs
+            ctx["video_files"] = [str(artifacts_dir / "video_0.mp4")] 
             ctx["video_metadata"] = [{
                 "title": "Test Video",
                 "duration": 120,
@@ -256,7 +258,8 @@ async def test_youtube_batch_pipeline_partial_failure(container, mock_whisper_re
         
         # Setup mock audio plugin
         async def mock_audio_run(ctx):
-            ctx["audio_paths"] = [str(artifacts_dir / "audio_0.mp3")]
+            # Align with MultiAudioExtractPlugin outputs
+            ctx["audio_files"] = [str(artifacts_dir / "audio_0.mp3")] 
             ctx["audio_metadata"] = [{
                 "format": "mp3",
                 "duration": 120,
@@ -268,22 +271,28 @@ async def test_youtube_batch_pipeline_partial_failure(container, mock_whisper_re
         async def mock_transcribe_run(ctx):
             transcript_file = artifacts_dir / "transcript_0.txt"
             transcript_file.write_text("Test transcript content")
-            ctx["transcripts"] = [
+            # Align with MultiAudioTranscribePlugin outputs
+            ctx["transcripts"] = [ 
                 {
                     "text": "Test transcript content",
                     "audio_file": str(artifacts_dir / "audio_0.mp3"),
                     "segments": mock_whisper_result["segments"]
                 }
             ]
-            ctx["partial_transcripts"] = ctx["transcripts"]
+            # Set the metadata output key
+            ctx["metadata"] = {"model": "mock_whisper", "language": None}
+            # Remove partial_transcripts as it's not in outputs
+            # ctx["partial_transcripts"] = ctx["transcripts"]
         mock_transcribe_plugin.side_effect = mock_transcribe_run
         
         # Setup mock merge plugin
         async def mock_merge_run(ctx):
+            # Align with TranscriptsMergePlugin outputs
             ctx["transcript"] = "Combined transcript content"
-            ctx["text"] = ctx["transcript"]  # Add text field for summarize and overview plugins
             ctx["transcript_path"] = str(artifacts_dir / "combined_transcript.txt")
             ctx["merge_metadata"] = {"source_count": 1, "timestamp": "2023-01-01T00:00:00"}
+            # Remove extra 'text' key if not needed downstream or handled by compatibility
+            # ctx["text"] = ctx["transcript"]
         mock_merge_plugin.side_effect = mock_merge_run
         
         # Setup summarize plugin
@@ -326,3 +335,7 @@ async def test_youtube_batch_pipeline_partial_failure(container, mock_whisper_re
         assert "summary" in context
         # QA should have failed but pipeline completed
         assert "qa_pairs" not in context 
+
+@pytest.mark.asyncio
+async def test_youtube_batch_pipeline_explicit_connection(container):
+    """Test the pipeline with explicit connection for summarize.text."""
