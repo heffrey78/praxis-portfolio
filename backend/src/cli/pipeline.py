@@ -1224,5 +1224,109 @@ def rerun_pipeline_step(
         logger.exception("Unexpected error during pipeline step rerun.")
         raise typer.Exit(1)
 
+@app.command(name="migrate-connections")
+def migrate_connections(
+    pipeline_name: Optional[str] = typer.Argument(
+        None,
+        help="Name of the pipeline to migrate. If not provided, shows an interactive selection menu."
+    ),
+    output: Optional[Path] = typer.Option(
+        None,
+        "--output", "-o",
+        help="Output file path. If not provided, will create a file next to the original with a suffix."
+    ),
+    force: bool = typer.Option(
+        False,
+        "--force", "-f",
+        help="Overwrite existing output file"
+    )
+):
+    """Migrate a pipeline to use explicit connections.
+    
+    This command analyzes a pipeline and adds explicit connections between steps
+    based on automatic compatibility detection. The modified pipeline definition
+    is saved to a new file, preserving the original.
+    
+    Examples:
+    
+    Migrate a pipeline with interactive selection:
+        $ praxis pipeline migrate-connections
+        
+    Migrate a specific pipeline:
+        $ praxis pipeline migrate-connections youtube_analysis
+        
+    Specify output file:
+        $ praxis pipeline migrate-connections web_scrape --output web_scrape_with_connections.yaml
+    """
+    # Get container
+    container = DependencyContainer()
+    registry = container.get_pipeline_registry()
+    step_registry = container.get_step_registry()
+    
+    # If no pipeline name provided, show interactive selection
+    if not pipeline_name:
+        pipeline_name = select_pipeline(container)
+        if not pipeline_name:
+            console.print("[red]No pipeline selected[/red]")
+            raise typer.Exit(1)
+    
+    # Get pipeline definition
+    pipelines = registry.get_all()
+    if pipeline_name not in pipelines:
+        console.print(f"[red]Error: Pipeline '{pipeline_name}' not found[/red]")
+        available = "\n  - " + "\n  - ".join(pipelines.keys())
+        console.print(f"\nAvailable pipelines:{available}")
+        raise typer.Exit(1)
+    
+    pipeline = pipelines[pipeline_name]
+    
+    # Import connection resolver
+    from src.core.connections import suggest_connections
+    
+    # Analyze and suggest connections
+    console.print(f"\n[bold]Analyzing pipeline '{pipeline_name}'...[/bold]")
+    updated_pipeline = suggest_connections(step_registry, pipeline)
+    
+    # Define output file path
+    if not output:
+        # Get pipeline registry path
+        try:
+            # Try to determine the original file location by checking registry internals
+            # This approach depends on how the registry loads files, adapt as needed
+            registry_paths = getattr(registry, "_pipeline_files", {})
+            original_path = registry_paths.get(pipeline_name)
+            
+            if not original_path:
+                # Fallback: create a file in the default pipeline directory
+                pipeline_dir = Path("pipelines")
+                if not pipeline_dir.exists():
+                    pipeline_dir.mkdir(parents=True, exist_ok=True)
+                original_path = pipeline_dir / f"{pipeline_name}.yaml"
+                console.print(f"[yellow]Warning: Could not determine original file path, using: {original_path}[/yellow]")
+            
+            # Create output path with suffix
+            output = Path(f"{original_path}.connections.yaml")
+        except Exception as e:
+            # Fallback path if we can't access registry internals
+            output = Path(f"pipelines/{pipeline_name}.connections.yaml")
+            console.print(f"[yellow]Warning: Using default output path: {output}[/yellow]")
+    
+    # Check if output file exists
+    if output.exists() and not force:
+        console.print(f"[red]Error: Output file '{output}' already exists. Use --force to overwrite.[/red]")
+        raise typer.Exit(1)
+    
+    # Save updated pipeline to output file
+    try:
+        # Convert to dict and save as YAML
+        with open(output, "w") as f:
+            yaml.dump(updated_pipeline.to_dict(), f, default_flow_style=False)
+        
+        console.print(f"[green]Successfully migrated pipeline to: {output}[/green]")
+        console.print("\nReview the file and use it to replace your original pipeline definition if desired.")
+    except Exception as e:
+        console.print(f"[red]Error saving file: {str(e)}[/red]")
+        raise typer.Exit(1)
+
 if __name__ == "__main__":
     app()

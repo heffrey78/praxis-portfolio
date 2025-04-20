@@ -27,6 +27,8 @@ async def test_orchestrator_single_step(dependency_container):
     registry = dependency_container.get_step_registry()
     
     class TestPlugin(PluginBase):
+        # Declare output for adapter
+        outputs = ["test"]
         async def run(self, context):
             context["test"] = "done"
             
@@ -114,15 +116,19 @@ async def test_orchestrator_missing_plugin(dependency_container):
         ]
     )
     
-    with pytest.raises(DAGExecutionError) as exc_info:
-        await orchestrator.runPipeline(context, pipeline_def)
-    assert "Plugin class 'nonexistent' not found" in str(exc_info.value.error)
+    with pytest.raises(ValueError) as exc_info:
+        orchestrator.validate_pipeline(pipeline_def)
+        
+    # Update expected error message based on StepRegistry.hasPlugin check
+    assert f"Unknown plugin 'nonexistent' referenced in step 'step1'" in str(exc_info.value)
 
 @pytest.mark.asyncio
 async def test_orchestrator_max_workers(dependency_container):
     registry = dependency_container.get_step_registry()
     
     class TestPlugin(PluginBase):
+        # Declare output for adapter
+        outputs = ["test"]
         async def run(self, context):
             context["test"] = "done"
             

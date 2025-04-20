@@ -2,6 +2,7 @@ import pytest
 from src.core.step_registry import StepRegistry
 from src.plugins.plugin_base import PluginBase
 from src.core.dependency_container import DependencyContainer
+from src.core.legacy_plugin_adapter import LegacyPluginAdapter
 
 def test_registry_registration():
     container = DependencyContainer()
@@ -39,7 +40,7 @@ def test_registry_duplicate_registration():
         
 @pytest.mark.asyncio
 async def test_video_downloader_plugin():
-    """Test video downloader plugin registration."""
+    """Test video downloader plugin registration and adapter wrapping."""
     container = DependencyContainer()
     registry = StepRegistry(container)
     
@@ -49,7 +50,12 @@ async def test_video_downloader_plugin():
             
     registry.register_plugin("test", TestPlugin)
     plugin = registry.getPlugin("test")
-    assert isinstance(plugin, TestPlugin)
+    
+    # Assert that the returned plugin is the adapter
+    assert isinstance(plugin, LegacyPluginAdapter)
+    # Check the wrapped instance type (satisfies linter)
+    if isinstance(plugin, LegacyPluginAdapter):
+        assert isinstance(plugin._legacy_plugin, TestPlugin)
 
 @pytest.mark.asyncio
 async def test_video_downloader_missing_requirements():

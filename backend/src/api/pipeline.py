@@ -104,19 +104,7 @@ class PipelineRunOptions(BaseModel):
             # If video_url is provided but url isn't, also set url for backward compatibility
             elif self.video_url is not None and self.url is None:
                 self.url = self.video_url
-            # If neither is provided, raise validation error
-            elif self.video_url is None and self.url is None:
-                raise ValueError("Either 'url' or 'video_url' must be provided for YouTube pipelines")
-
-        # Special case for test_async pipeline - URL is not actually required
-        elif pipeline_id == 'test_async':
-            # Default URL if not provided
-            if self.url is None:
-                self.url = "https://example.com"
-        
-        # Generic validation for all other pipelines
-        elif self.url is None:
-            raise ValueError(f"URL parameter is required for pipeline: {pipeline_id}")
+    
             
         return self
 
@@ -206,75 +194,71 @@ class RerunStepResponse(BaseModel):
     task_id: str = Field(..., description="The task ID for which the step was rerun.")
     step_name: str = Field(..., description="The name of the step that was rerun.")
 
-async def _run_pipeline_in_background(task_id: str, options: Dict[str, Any]) -> None:
-    """Execute pipeline in background.
-    
-    Args:
-        task_id: The unique identifier for this pipeline run
-        options: Pipeline configuration options
-    """
-    container = DependencyContainer()
+async def _run_pipeline_in_background(
+    task_id: str, 
+    pipeline_id: str, 
+    pipeline_params: Dict[str, Any],
+    container: DependencyContainer 
+) -> None:
+    """Execute pipeline in background (Assumes params are already validated)."""
+    # Container is already passed in
+    # container = DependencyContainer()
     pipeline_registry = container.get_pipeline_registry()
     orchestrator = container.get_orchestrator()
     task_manager = container.get_task_manager()
 
     try:
-        # Get pipeline definition
-        pipeline = pipeline_registry.get(options["base_pipeline"])
-        if not pipeline:
-            task_manager.set_task_error(task_id, "Pipeline not found")
-            task_manager.update_task_status(task_id, "failed")
-            return
+        # Pipeline should already exist (validated in endpoint)
+        pipeline = pipeline_registry.get(pipeline_id)
+        if not pipeline: # Should not happen if validated before
+            raise ValueError(f"Pipeline {pipeline_id} not found despite prior check.")
 
-        # Set up a progress callback to update step statuses
-        def progress_callback(pipeline_id: str, progress: 'StepProgress') -> None:
-            logger.info(f"Progress update for pipeline {pipeline_id}, task {task_id}: {progress.step_name} - {progress.status}")
+        # Callback setup
+        def progress_callback(pid: str, progress: StepProgress) -> None:
             task_manager.update_step_progress(
                 task_id=task_id,
                 step_name=progress.step_name,
-                status=progress.status,
+                status=progress.status.value, # Use value
                 error=str(progress.error) if progress.error else None,
                 start_time=progress.start_time,
-                end_time=progress.end_time
+                end_time=progress.end_time,
+                # plugin=progress.plugin_name # Assuming StepProgress has plugin name
             )
-        
-        # Register the progress callback
         orchestrator.set_progress_callback(progress_callback)
 
-        # Map parameters to pipeline-specific names
-        pipeline_params = {
-            # Use normalized video_url parameter for youtube pipelines
-            "video_url": options.get("video_url") or options.get("url"),
-            "structured_overview": options["structuredOverview"],
-            "sections": options["sections"],
-            "qa_generation": options["qaGeneration"],
-            "content_summary": options["contentSummary"],
-            "section_summaries": options["sectionSummaries"],
-            "overwrite_existing": options["overwriteExisting"],
-            "whisper_model": options["whisperModel"],
-            "language_model": options["languageModel"]
-        }
-
-        # Create context with task ID and mapped parameters
+        # Create context - uses validated params
         context = PipelineContext(
             task_id=task_id,
             artifact_manager=container.get_artifact_manager()
         )
-        context.update(pipeline_params)
+        context.update(pipeline_params) # Update with validated params
+        
+        # Add provider/model if present in params (passed through validation)
+        provider_id = pipeline_params.get("provider")
+        model_id = pipeline_params.get("language_model")
+        service_registry = container.get_service_registry()
+        try:
+            provider = service_registry.get_chat_provider(provider_id)
+            context.set_provider(provider, model_id)
+        except Exception as e:
+             logger.warning(f"Could not set provider '{provider_id}' / model '{model_id}' during background run: {e}")
+             # Optionally set default provider
 
         # Update task status to running
         task_manager.update_task_status(task_id, "running")
 
         # Run pipeline
         await orchestrator.run_pipeline(pipeline.id, context)
-
-        # Update task status to completed
         task_manager.update_task_status(task_id, "completed")
+        
     except Exception as e:
-        error_msg = str(e)
-        task_manager.set_task_error(task_id, error_msg)
+        logger.error(f"Background pipeline run failed for task {task_id}: {e}", exc_info=True)
+        # Ensure error message is properly recorded
+        error_message = f"{type(e).__name__}: {str(e)}"
+        task_manager.set_task_error(task_id, error_message) 
         task_manager.update_task_status(task_id, "failed")
-        # Don't re-raise the exception since this is running in the background
+    finally:
+        orchestrator.set_progress_callback(None) # Clear callback
 
 @router.post("/v1/pipelines/run", 
     response_model=PipelineRunResponse,
@@ -302,34 +286,87 @@ async def run_dynamic_pipeline(
     Raises:
         HTTPException: If the base pipeline is not found
     """
-    # Get container and services
     container = DependencyContainer()
     pipeline_registry = container.get_pipeline_registry()
     task_manager = container.get_task_manager()
+    orchestrator = container.get_orchestrator() # Get orchestrator for validation
 
     # Validate pipeline exists
-    if not pipeline_registry.get(opts.base_pipeline):
+    pipeline = pipeline_registry.get(opts.base_pipeline)
+    if not pipeline:
         raise HTTPException(
             status_code=404,
             detail=f"Pipeline '{opts.base_pipeline}' not found"
         )
+        
+    # --- Moved Parameter Mapping & Validation --- 
+    try:
+        # Map API options to pipeline parameters
+        # This logic might need refinement based on how pipelines expect params
+        options = opts.model_dump()
+        pipeline_params = {
+            "video_url": options.get("video_url") or options.get("url"),
+            "structured_overview": options["structuredOverview"],
+            "sections": options["sections"],
+            "qa_generation": options["qaGeneration"],
+            "content_summary": options["contentSummary"],
+            "section_summaries": options["sectionSummaries"],
+            "overwrite_existing": options["overwriteExisting"],
+            "whisper_model": options["whisperModel"],
+            "language_model": options["languageModel"]
+        }
+        if pipeline.id.startswith("local_") and options.get("url"):
+            url = options["url"]
+            file_path = url.replace("file://", "") if url.startswith("file://") else url
+            pipeline_params["file_path"] = file_path
+            
+        if "params" in options and isinstance(options["params"], dict):
+            pipeline_params.update(options["params"])
 
-    # Create task
+        # Create a *temporary* context just for validation
+        validation_context = PipelineContext(task_id="_validation_", artifact_manager=container.get_artifact_manager())
+        validation_context.update(pipeline_params)
+        
+        # Validate parameters using orchestrator's method
+        orchestrator.validate_params(validation_context, pipeline)
+        logger.info(f"Parameters validated successfully for pipeline {pipeline.id}")
+        
+    except ValueError as e:
+        # If validation fails, raise HTTPException
+        logger.error(f"Parameter validation failed for pipeline {pipeline.id}: {e}")
+        raise HTTPException(
+            status_code=422, 
+            detail=f"Parameter validation failed: {str(e)}"
+        )
+    except Exception as e:
+        # Catch other potential errors during param mapping/validation
+        logger.error(f"Unexpected error during pre-run validation for pipeline {pipeline.id}: {e}", exc_info=True)
+        raise HTTPException(
+            status_code=500,
+            detail=f"Internal server error during validation: {str(e)}"
+        )
+    # --- End Moved Validation --- 
+
+    # Create task *after* validation
     task_id = task_manager.create_task(
         pipeline_id=opts.base_pipeline,
-        params=opts.model_dump()
+        params=pipeline_params # Pass the validated & mapped params
     )
 
-    # Schedule background execution
+    # Schedule background execution with validated params
     background_tasks.add_task(
         _run_pipeline_in_background,
         task_id,
-        opts.model_dump()
+        pipeline.id, # Pass pipeline_id
+        pipeline_params, # Pass validated params
+        container # Pass container instance
     )
 
     # Get initial task details
     details = task_manager.get_task_details(task_id)
     if not details:
+        # This case should be rare if task creation succeeded
+        logger.error(f"Failed to retrieve task details immediately after creation for task {task_id}")
         raise HTTPException(
             status_code=500,
             detail="Failed to get task details after creation"
@@ -590,13 +627,31 @@ async def list_pipelines():
     pipeline_registry = container.get_pipeline_registry()
     pipelines = pipeline_registry.get_all()
     
+    # Helper function to convert StepConfig to dict
+    def step_config_to_dict(step):
+        return {
+            "name": step.name,
+            "plugin": step.plugin,
+            "depends_on": step.depends_on,
+            "fail_on_error": step.fail_on_error if step.fail_on_error is not None else True
+        }
+    
+    # Helper function to convert ParamDefinition to dict
+    def param_to_dict(param):
+        return {
+            "name": param.name, 
+            "required": param.required,
+            "description": param.description,
+            "type": param.type
+        }
+    
     return [
         PipelineDefinitionResponse(
             id=pipeline.id,
             name=pipeline.name,
             description=pipeline.description,
-            params=[ParamDefinitionResponse(**param.to_dict()) for param in pipeline.params],
-            steps=[StepConfigResponse(**step.to_dict()) for step in pipeline.steps]
+            params=[ParamDefinitionResponse(**param_to_dict(param)) for param in pipeline.params],
+            steps=[StepConfigResponse(**step_config_to_dict(step)) for step in pipeline.steps]
         )
         for pipeline in pipelines.values()
     ]
@@ -621,12 +676,30 @@ async def get_pipeline_definition(pipeline_id: str):
             detail=f"Pipeline '{pipeline_id}' not found"
         )
     
+    # Helper function to convert StepConfig to dict
+    def step_config_to_dict(step):
+        return {
+            "name": step.name,
+            "plugin": step.plugin,
+            "depends_on": step.depends_on,
+            "fail_on_error": step.fail_on_error if step.fail_on_error is not None else True
+        }
+    
+    # Helper function to convert ParamDefinition to dict
+    def param_to_dict(param):
+        return {
+            "name": param.name, 
+            "required": param.required,
+            "description": param.description,
+            "type": param.type
+        }
+    
     return PipelineDefinitionResponse(
         id=pipeline.id,
         name=pipeline.name,
         description=pipeline.description,
-        params=[ParamDefinitionResponse(**param.to_dict()) for param in pipeline.params],
-        steps=[StepConfigResponse(**step.to_dict()) for step in pipeline.steps]
+        params=[ParamDefinitionResponse(**param_to_dict(param)) for param in pipeline.params],
+        steps=[StepConfigResponse(**step_config_to_dict(step)) for step in pipeline.steps]
     )
 
 @router.post("/v1/pipelines/rerun-step",

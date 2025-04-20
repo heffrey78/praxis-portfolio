@@ -20,7 +20,7 @@ async def reconstruct_context(
     task_id: str,
     step_name: str,
     container: DependencyContainer
-) -> Tuple[Optional[PipelineContext], Optional[PluginBase], Optional["StepConfig"], str]:
+) -> Tuple[Optional[PipelineContext], Optional[PluginBase], Optional[StepConfig], str]:
     """
     Reconstruct the PipelineContext required to run a specific step from a past task.
 
@@ -32,7 +32,7 @@ async def reconstruct_context(
     Returns:
         A tuple containing:
         - The reconstructed PipelineContext (or None on error).
-        - The instantiated PluginBase for the step (or None on error).
+        - The instantiated PluginBase (potentially adapted) for the step (or None on error).
         - The StepConfig for the step (or None on error).
         - An error message string (empty on success).
     """
@@ -62,17 +62,24 @@ async def reconstruct_context(
     if not target_step_config:
         return None, None, None, f"Step '{step_name}' not found in pipeline '{pipeline_id}'."
 
-    # 4. Get the plugin class
+    # 4. Get the plugin INSTANCE (potentially adapted) using the registry
     plugin_name = target_step_config.plugin
-    plugin_class = step_registry.get_plugin_class(plugin_name)
-    if not plugin_class:
-        return None, None, None, f"Plugin '{plugin_name}' for step '{step_name}' not found."
+    plugin_config = target_step_config.config or {}
+    try:
+        plugin_instance = step_registry.get_plugin(plugin_name, plugin_config)
+    except ValueError as e:
+        return None, None, None, str(e) # Plugin not found
+        
+    # 5. Get the input model from the instance (could be dynamic for legacy)
+    input_model = getattr(plugin_instance, 'input', None)
+    if not input_model or not issubclass(input_model, BaseModel):
+         # This check might be redundant now if registry guarantees a model, but keep for safety?
+         # Or rely on StepRegistry to always provide a model for legacy?
+         # Let's assume registry handles it and remove this check or log a warning if None.
+         logger.warning(f"Plugin instance for '{plugin_name}' does not have expected 'input' model attribute.")
+         # We can proceed if input_model is None (step has no declared inputs)
 
-    # Check if it's a modern plugin with an input model
-    if not hasattr(plugin_class, 'input') or not issubclass(getattr(plugin_class, 'input', None), BaseModel):
-        return None, None, None, f"Plugin '{plugin_name}' does not use the modern declarative input model required for rerun."
-
-    # 5. Determine prerequisite artifacts
+    # 6. Determine prerequisite artifacts
     prerequisite_artifacts: Dict[str, Dict[str, Any]] = {}
     if target_step_config.depends_on:
         step_progress_history = task_details.get("step_progress", {})
@@ -83,7 +90,7 @@ async def reconstruct_context(
             # Merge artifacts from this dependency
             prerequisite_artifacts.update(dep_progress.get("artifacts", {}))
 
-    # 6. Reconstruct Context
+    # 7. Reconstruct Context
     context = PipelineContext(task_id=task_details["task_id"], artifact_manager=artifact_manager)
 
     # Add original parameters
@@ -105,91 +112,80 @@ async def reconstruct_context(
             logger.error(f"Could not set default provider for rerun: {e_default}")
             return None, None, None, f"Failed to configure AI provider: {e_default}"
 
-    # Load required inputs from artifacts
-    input_model = getattr(plugin_class, 'input')
-    for field_name, field_info in input_model.model_fields.items():
-        # Heuristic mapping: field_name -> artifact name
-        # Add specific check for text/transcript common mismatch
-        artifact_names_to_try = [field_name]
-        if field_name == "text":
-            artifact_names_to_try.append("transcript")
+    # 8. Load required inputs from artifacts based on the resolved input model
+    if input_model:
+        for field_name, field_info in input_model.model_fields.items():
+            # Heuristic mapping: field_name -> artifact name
+            # Add specific check for text/transcript common mismatch
+            artifact_names_to_try = [field_name]
+            if field_name == "text":
+                artifact_names_to_try.append("transcript")
 
-        found_artifact = False
-        for artifact_name_to_try in artifact_names_to_try:
-            if artifact_name_to_try not in prerequisite_artifacts:
-                continue
+            found_artifact = False
+            for artifact_name_to_try in artifact_names_to_try:
+                if artifact_name_to_try not in prerequisite_artifacts:
+                    continue
 
-            artifact_info = prerequisite_artifacts[artifact_name_to_try]
-            artifact_path_str = artifact_info.get("path")
-            if artifact_path_str:
-                try:
-                    # Attempt 1: Read using the path from history
+                artifact_info = prerequisite_artifacts[artifact_name_to_try]
+                artifact_path_str = artifact_info.get("path")
+                if artifact_path_str:
                     try:
-                        loaded_data = artifact_manager.read_artifact(task_details["task_id"], artifact_path_str)
-                    except FileNotFoundError:
-                        logger.warning(f"Artifact not found at path from history: {artifact_path_str}. Trying default subdirs.")
-                        # Attempt 2: Try default subdirectories based on type
-                        assumed_subdir = None
-                        if artifact_path_str.endswith(".txt") or artifact_path_str.endswith(".md"):
-                            assumed_subdir = "text"
-                        elif artifact_path_str.endswith(".json"):
-                            assumed_subdir = "json"
+                        # Attempt 1: Read using the path from history
+                        try:
+                            loaded_data = artifact_manager.read_artifact(task_details["task_id"], artifact_path_str)
+                        except FileNotFoundError:
+                            logger.warning(f"Artifact not found at path from history: {artifact_path_str}. Trying default subdirs.")
+                            # Attempt 2: Try default subdirectories based on type
+                            assumed_subdir = None
+                            if artifact_path_str.endswith(".txt") or artifact_path_str.endswith(".md"):
+                                assumed_subdir = "text"
+                            elif artifact_path_str.endswith(".json"):
+                                assumed_subdir = "json"
 
-                        if assumed_subdir:
-                            try:
-                                # Pass filename only, let read_artifact use subdir
-                                filename_only = Path(artifact_path_str).name
-                                loaded_data = artifact_manager.read_artifact(task_details["task_id"], filename_only, subdir=assumed_subdir)
-                            except FileNotFoundError:
-                                logger.error(f"Artifact also not found in assumed subdir: {assumed_subdir}/{filename_only}")
-                                # If both attempts fail, re-raise the initial FileNotFoundError
-                                raise FileNotFoundError(f"Artifact file '{artifact_path_str}' (or equivalent in subdir) for input '{field_name}' not found.") from None
-                            except Exception as e_subdir:
-                                raise RuntimeError(f"Error loading artifact '{filename_only}' from subdir '{assumed_subdir}': {e_subdir}") from e_subdir
-                        else:
-                             # If no assumed subdir, re-raise the original FileNotFoundError
-                             raise FileNotFoundError(f"Artifact file '{artifact_path_str}' for input '{field_name}' not found and no default subdir applicable.") from None
+                            if assumed_subdir:
+                                try:
+                                    # Pass filename only, let read_artifact use subdir
+                                    filename_only = Path(artifact_path_str).name
+                                    loaded_data = artifact_manager.read_artifact(task_details["task_id"], filename_only, subdir=assumed_subdir)
+                                except FileNotFoundError:
+                                    logger.error(f"Artifact also not found in assumed subdir: {assumed_subdir}/{filename_only}")
+                                    # If both attempts fail, re-raise the initial FileNotFoundError
+                                    raise FileNotFoundError(f"Artifact file '{artifact_path_str}' (or equivalent in subdir) for input '{field_name}' not found.") from None
+                                except Exception as e_subdir:
+                                    raise RuntimeError(f"Error loading artifact '{filename_only}' from subdir '{assumed_subdir}': {e_subdir}") from e_subdir
+                            else:
+                                 # If no assumed subdir, re-raise the original FileNotFoundError
+                                 raise FileNotFoundError(f"Artifact file '{artifact_path_str}' for input '{field_name}' not found and no default subdir applicable.") from None
 
-                    # Basic type check/coercion (can be expanded)
-                    # Pydantic handles coercion later, but good to check basic types
-                    expected_type = field_info.annotation
-                    # Simple check for now, Pydantic will do heavy lifting
-                    # Add more complex checks if needed (e.g., List[Dict])
+                        # Basic type check/coercion (can be expanded)
+                        # Pydantic handles coercion later, but good to check basic types
+                        expected_type = field_info.annotation
+                        # Simple check for now, Pydantic will do heavy lifting
+                        # Add more complex checks if needed (e.g., List[Dict])
 
-                    # Store the loaded data under the key the plugin *expects*
-                    context[field_name] = loaded_data
-                    found_artifact = True
-                    logger.debug(f"Loaded artifact '{artifact_path_str}' for context key '{field_name}'")
-                    break # Found artifact for this field, move to next field
-                except FileNotFoundError as e:
-                    # Error already logged, propagate specific message
-                    return None, None, None, str(e)
-                except Exception as e:
-                    return None, None, None, f"Error loading artifact '{artifact_path_str}' for input '{field_name}': {e}"
+                        # Store the loaded data under the key the plugin *expects*
+                        context[field_name] = loaded_data
+                        found_artifact = True
+                        logger.debug(f"Loaded artifact '{artifact_path_str}' for context key '{field_name}'")
+                        break # Found artifact for this field, move to next field
+                    except FileNotFoundError as e:
+                        # Error already logged, propagate specific message
+                        return None, None, None, str(e)
+                    except Exception as e:
+                        return None, None, None, f"Error loading artifact '{artifact_path_str}' for input '{field_name}': {e}"
 
-        if not found_artifact and field_info.is_required():
-            # Check if the required field might be in the original params instead of artifacts
-            if field_name in original_params:
-                logger.debug(f"Using original parameter '{field_name}' for context.")
-                # Context already updated with original params
-                pass
-            else:
-                 return None, None, None, f"Required input '{field_name}' for step '{step_name}' could not be found in prerequisite artifacts or original parameters."
+            if not found_artifact and field_info.is_required():
+                # Check if the required field might be in the original params instead of artifacts
+                if field_name in original_params:
+                    logger.debug(f"Using original parameter '{field_name}' for context.")
+                    # Context already updated with original params
+                    pass
+                else:
+                     return None, None, None, f"Required input '{field_name}' for step '{step_name}' could not be found in prerequisite artifacts or original parameters."
+    else:
+         logger.info(f"Step '{step_name}' has no declared inputs according to its resolved model.")
 
-    # 7. Instantiate the plugin with its config from the step
-    # The StepConfig dataclass doesn't have 'config'. We should fetch this from original params if needed,
-    # or assume it's handled internally by the plugin based on context params.
-    # Passing {} for now.
-    plugin_config = {}
-    try:
-        plugin_instance = plugin_class(
-            artifact_manager=artifact_manager,
-            config=plugin_config,
-            provider_manager=service_registry # Pass service registry if needed by constructor
-        )
-    except Exception as e:
-        return None, None, None, f"Failed to instantiate plugin '{plugin_name}': {e}"
-
+    # --- Return the INSTANTIATED plugin --- 
     return context, plugin_instance, target_step_config, ""
 
 
@@ -210,7 +206,7 @@ async def execute_step_rerun(task_id: str, step_name: str, container: Dependency
     logger.info(f"Executing rerun for step '{step_name}' in task '{task_id}'")
     task_manager = container.get_task_manager()
 
-    # Reconstruct context and get plugin instance
+    # Reconstruct context and get plugin INSTANCE
     context, plugin_instance, step_config, error = await reconstruct_context(task_id, step_name, container)
 
     if error:
@@ -237,14 +233,14 @@ async def execute_step_rerun(task_id: str, step_name: str, container: Dependency
          logger.warning(f"Could not update initial running status for {task_id}/{step_name}: {e}")
          # Don't stop execution here, reconstruct_context will fail if task truly gone
 
-    # Execute the step
+    # Execute the step using the already instantiated plugin
     status = StepStatus.FAILED.value # Default to failed
     error_msg = None
     try:
-        # Safely access NAME attribute
         plugin_name = getattr(plugin_instance, 'NAME', 'UnknownPlugin')
         logger.info(f"Running plugin {plugin_name} for step '{step_name}'")
-        await plugin_instance.run(context)
+        # Run the plugin instance obtained from reconstruct_context
+        await plugin_instance.run(context) 
         status = StepStatus.COMPLETED.value
         logger.info(f"Step '{step_name}' completed successfully.")
         return True, "" # Success

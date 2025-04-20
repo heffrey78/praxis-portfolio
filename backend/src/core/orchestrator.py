@@ -101,9 +101,14 @@ class PipelineOrchestrator:
         invalid_types = []
         
         for param in definition.params:
-            if param.required and param.name not in context:
+            # --- Check missing required FIRST (and treat None as missing) --- 
+            # Check if param name is not in context OR if its value is None
+            if param.required and (param.name not in context or context.get(param.name) is None):
                 missing_params.append(param.name)
-            elif param.name in context:
+                continue # Don't check type if missing
+            # --- End Check --- 
+            
+            elif param.name in context: # Now only check type if present and not None
                 value = context[param.name]
                 # Basic type validation
                 if param.type == "string" and not isinstance(value, str):

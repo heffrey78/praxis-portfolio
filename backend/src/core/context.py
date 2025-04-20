@@ -79,15 +79,41 @@ class PipelineContext:
             from src.core.type_registry import get_type_registry
             registry = get_type_registry()
             
+            # Add debug logging
+            logger.debug(f"Looking for compatible value for key '{key}'")
+            logger.debug(f"Available fields: {list(self._data.keys())}")
+            
             # Look for any compatible field name in the context
+            # Add explicit type check for text/content/transcript fields
+            if key in ("text", "content", "transcript"):
+                # First priority: check for the expected source field
+                if "transcript" in self._data and isinstance(self._data["transcript"], str):
+                    logger.debug(f"Found direct compatible field 'transcript' for '{key}'")
+                    return self._data["transcript"]
+                
+                # Second priority: check for other text fields
+                for text_field in ("text", "content", "transcript", "timestamped_text"):
+                    if text_field in self._data and isinstance(self._data[text_field], str):
+                        logger.debug(f"Found str-type compatible field '{text_field}' for '{key}'")
+                        return self._data[text_field]
+            
+            # Fall back to standard registry compatibility 
             for field, value in self._data.items():
                 if registry.are_compatible(field, key):
-                    # Found compatible field
+                    logger.debug(f"Registry says field '{field}' is compatible with '{key}'")
+                    
+                    # Extra check for text fields - they must be strings
+                    if key in ("text", "content", "transcript") and not isinstance(value, str):
+                        logger.warning(f"Field '{field}' matched as compatible with '{key}', but value is not a string. Type: {type(value)}")
+                        continue  # Skip non-string values for text fields
+                        
                     return value
         except ImportError:
             # Type registry not available, fall back to standard behavior
             pass
-                
+        except Exception as e:
+            logger.error(f"Error finding compatible value for '{key}': {e}")
+            
         return None
 
     def get(self, key: str, default: Any = None) -> Any:

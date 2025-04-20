@@ -10,6 +10,9 @@ from dataclasses import dataclass
 import os
 import time
 import re
+from src.core.connections import ConnectionResolver, EnhancedContext
+from src.core.pipeline_definition import PipelineDefinition
+from pydantic import BaseModel # Import BaseModel
 
 if TYPE_CHECKING:
     from src.core.dependency_container import DependencyContainer
@@ -57,7 +60,7 @@ class ParsedDependency:
 class DAGExecutor:
     """Executes steps in dependency order with retries and partial execution support."""
 
-    def __init__(self, container: Union["DependencyContainer", StepRegistry], max_workers: Optional[int] = None) -> None:
+    def __init__(self, container: Union["DependencyContainer", StepRegistry], max_workers: Optional[int] = None, use_connections: bool = True) -> None:
         """Initialize the DAG executor."""
         if isinstance(container, StepRegistry):
             self._step_registry = container
@@ -83,6 +86,8 @@ class DAGExecutor:
         self._running_steps: Set[str] = set()
         self._step_outcomes: Dict[str, bool] = {} # Stores outcome of conditional plugins
         self._parsed_dependencies: Dict[str, List[ParsedDependency]] = {} # Stores parsed deps for each step
+        self._use_connections: bool = use_connections
+        self._connection_resolver = ConnectionResolver(self._step_registry) if use_connections else None
 
     def set_progress_callback(self, callback: Callable[[StepProgress], None]) -> None:
         """Set a callback to be called when step progress changes."""
@@ -161,8 +166,9 @@ class DAGExecutor:
                     logger.warning(f"Cannot update task manager: context missing task_id")
 
     async def _run_with_retries(self, plugin: PluginBase, context: PipelineContext, step: StepConfig) -> Any:
-        """Run a plugin with retries. Returns the plugin's result if any."""
+        """Run a plugin with retries. Handles context update from returned model."""
         result = None
+        plugin_output_model_instance: Optional[BaseModel] = None # To store the returned model
         try:
             async with self._semaphore:
                 self._step_timings[step.name] = {"start": time.time()}
@@ -175,10 +181,42 @@ class DAGExecutor:
                 if hasattr(context, "set_container") and self._container is not None:
                     context.set_container(self._container)
                 
-                result = await plugin.run(context)
+                # Prepare step inputs (EnhancedContext handles this)
+                if isinstance(context, EnhancedContext):
+                    _ = context.get_step_input(step.name) # Ensure inputs are pulled
+                
+                # Run the plugin - it might modify context OR return a model
+                plugin_output = await plugin.run(context)
+                
+                # --- Merge returned Pydantic model back into context --- 
+                if isinstance(plugin_output, BaseModel):
+                    # This now handles models returned by modern plugins AND the adapter
+                    logger.debug(f"Plugin '{step.plugin}' returned a Pydantic model. Merging into context.")
+                    try:
+                        output_data = plugin_output.model_dump(exclude_unset=True)
+                        logger.debug(f"Merging data from model: {output_data}")
+                        if output_data:
+                            context.update(output_data)
+                            logger.debug(f"Context after merge: {context._data}")
+                        else:
+                            logger.debug("Returned model dump was empty, skipping context update.")
+                    except Exception as merge_err:
+                        logger.error(f"Failed to merge Pydantic output model into context for step '{step.name}': {merge_err}", exc_info=True)
+                elif plugin_output is not None:
+                     # Log if a non-None, non-BaseModel value was returned (unexpected)
+                     logger.warning(f"Plugin '{step.plugin}' returned a non-BaseModel object: {type(plugin_output)}. Not merging.")
+                # --- End Merge Logic --- 
+                
+                # Store step outputs if using enhanced context
+                # The context now contains merged data from model + direct mutations
+                if isinstance(context, EnhancedContext):
+                    context.set_step_output(step.name, context._data)
                 
                 self._step_timings[step.name]["end"] = time.time()
-            return result
+                
+            # Return the original Pydantic model instance if one was returned,
+            # otherwise return None (legacy plugins might not return anything meaningful)
+            return plugin_output_model_instance 
         except Exception as e:
             self._step_timings[step.name]["end"] = time.time()
             logger.error(f"Step '{step.name}' failed: {str(e)}")
@@ -187,7 +225,7 @@ class DAGExecutor:
                 raise DAGExecutionError(step.name, e)
             else:
                 logger.warning(f"Non-critical step '{step.name}' failed: {str(e)}")
-            return None
+            return None # Return None on failure
 
     def _get_ready_steps(self) -> List[StepConfig]:
         """Get steps whose direct non-conditional dependencies are met."""
@@ -374,12 +412,16 @@ class DAGExecutor:
                         # Create a new executor for each iteration
                         # --- Refactor: Use a separate executor for loop body ---
                         # Pass the registry or container reference from the parent
-                        executor_arg = self._step_registry if self._step_registry else self._container
-                        if executor_arg is None:
-                            # This case should ideally not happen if parent is initialized correctly
-                            raise RuntimeError("DAGExecutor has no registry or container reference to pass to loop body executor")
+                        executor_arg: Union["DependencyContainer", StepRegistry]
+                        if self._container:
+                             executor_arg = self._container
+                        elif self._step_registry:
+                             executor_arg = self._step_registry
+                        else:
+                             # This case should ideally not happen if parent is initialized correctly
+                             raise RuntimeError("DAGExecutor has no registry or container reference to pass to loop body executor")
                         
-                        body_executor = DAGExecutor(executor_arg, self.max_workers) # Use parent's max_workers
+                        body_executor = DAGExecutor(executor_arg, self.max_workers, use_connections=self._use_connections) # Use parent settings
                         # Propagate the progress callback to the body executor
                         if self._progress_callback:
                              body_executor.set_progress_callback(self._progress_callback)
@@ -406,6 +448,18 @@ class DAGExecutor:
                     results = loop_context.get(loop_config.result_name)
                     context[loop_config.result_name] = results
                 
+            # --- Add: Merge final loop_context state back to parent context ---
+            # This ensures mutations made within the loop (like updating 'answers') 
+            # are reflected in the context seen by subsequent steps.
+            # We merge carefully, only updating keys that were present in loop_context.
+            # Avoid overwriting parent context keys not touched by the loop.
+            # This assumes loop_context holds the final state after all iterations.
+            # Note: This merges the *entire* loop_context state. If finer control is needed,
+            # the loop logic would need to explicitly return only the intended outputs.
+            logger.debug(f"Merging final loop context state back into parent context for loop '{step.name}'")
+            context.update(loop_context._data)
+            # --- End Add ---
+
             # Mark the step as completed or failed based on iterations
             if any_iteration_failed:
                 logger.warning(f"Some iterations failed in loop step {step.name}")
@@ -435,7 +489,7 @@ class DAGExecutor:
         """Handles loops driven by a condition."""
         loop_counter = 0
         max_iterations = loop_config.max_iterations
-        loop_results = {} # Store results if result_name is specified
+        # loop_results = {} # Removed - results are accumulated directly in loop_context
         
         while loop_counter < max_iterations:
             logger.info(f"Starting condition-based loop iteration {loop_counter + 1}/{max_iterations} for step {step.name}")
@@ -453,12 +507,25 @@ class DAGExecutor:
             # --- End Add ---
             
             try:
-                # Execute body steps with the iteration-specific context
-                await self.executeDAG(iteration_context, loop_config.body)
+                # --- Refactor: Use separate executor for loop body --- 
+                executor_arg: Union["DependencyContainer", StepRegistry]
+                if self._container:
+                     executor_arg = self._container
+                elif self._step_registry:
+                     executor_arg = self._step_registry
+                else:
+                     raise RuntimeError("DAGExecutor has no registry or container reference to pass to loop body executor")
+                
+                body_executor = DAGExecutor(executor_arg, self.max_workers, use_connections=self._use_connections) # Use parent settings
+                if self._progress_callback:
+                     body_executor.set_progress_callback(self._progress_callback)
+                # --- End Refactor ---
+                
+                # Execute body steps with the iteration-specific context using the NEW executor
+                await body_executor.executeDAG(iteration_context, loop_config.body)
                 
                 # Update the main loop_context with results from the iteration context
                 # This allows the condition to be re-evaluated based on body step outputs
-                # Be selective to avoid unintended side effects? For now, update all.
                 loop_context.update(iteration_context._data) 
                 
             except Exception as e:
@@ -477,8 +544,24 @@ class DAGExecutor:
 
         # Store collected results if configured
         if loop_config.result_name:
-            parent_context[loop_config.result_name] = loop_results
+            # parent_context[loop_config.result_name] = loop_results # Removed
+            # The parent context update now happens in _execute_loop after this returns
+            # Ensure the result is actually in loop_context if needed
+            if loop_config.result_name not in loop_context:
+                 logger.warning(f"Loop '{step.name}' specified result_name '{loop_config.result_name}' but it was not found in the final loop context.")
+            # The update in _execute_loop will handle transferring it.
+            pass # Handled by merge in _execute_loop
             
+    def _build_pipeline_definition(self, steps: List[StepConfig]) -> PipelineDefinition:
+        """Build a PipelineDefinition object from a list of StepConfig objects."""
+        return PipelineDefinition(
+            id="temporary-pipeline",
+            name="Temporary Pipeline",
+            description="Temporary pipeline for connection resolution",
+            params=[],
+            steps=steps
+        )
+
     async def executeDAG(self, context: PipelineContext, steps: List[StepConfig] | Dict[str, Any]) -> None:
         """Execute steps in dependency order with retries and partial execution support."""
         # Convert dictionary to StepConfig list if needed
@@ -498,7 +581,54 @@ class DAGExecutor:
         self._failed_steps.clear()
         self._running_steps.clear()
         self._step_outcomes.clear() # Clear outcomes for new run
-            
+        
+        # Resolve connections if enabled
+        if self._use_connections and self._connection_resolver:
+            try:
+                # Build pipeline definition from steps for resolver
+                pipeline_def = self._build_pipeline_definition(step_configs)
+                connection_map = self._connection_resolver.resolve_connections(pipeline_def)
+                
+                # Group connections by target step
+                step_connections: Dict[str, Dict[str, Tuple[str, str]]] = {}
+                for (target_step, target_field), (source_step, source_field) in connection_map.items():
+                    if target_step not in step_connections:
+                        step_connections[target_step] = {}
+                    step_connections[target_step][target_field] = (source_step, source_field)
+                
+                # Create enhanced context with connection map if needed
+                if not isinstance(context, EnhancedContext):
+                    # Get artifact_manager from the original context
+                    artifact_manager = getattr(context, "artifact_manager", None)
+                    if artifact_manager is None:
+                        # This shouldn't happen if context is properly initialized
+                        raise ValueError("Original PipelineContext is missing artifact_manager")
+                    
+                    enhanced_context = EnhancedContext(
+                        task_id=getattr(context, "task_id", "unknown"), # Get task_id correctly
+                        connection_map=step_connections,
+                        artifact_manager=artifact_manager 
+                    )
+                    # Copy existing context data to enhanced context
+                    for key in list(context._data.keys()):
+                        enhanced_context[key] = context._data[key]
+                    
+                    # Replace the context with the enhanced version
+                    # --- Problem: This replaces the reference locally, caller doesn't see changes --- 
+                    # context = enhanced_context 
+                    # Store the enhanced context internally if needed, but run plugins with original context
+                    self._current_context = enhanced_context 
+                    logger.info("Created EnhancedContext with connection map, stored internally.")
+                else:
+                    # If it's already an EnhancedContext, ensure self._current_context points to it
+                    self._current_context = context 
+
+            except Exception as e:
+                logger.error(f"Connection resolution failed: {e}")
+                logger.exception(e)
+                # Re-raise the exception to halt execution
+                raise ValueError(f"Pipeline connection resolution failed: {e}") from e
+        
         # Build graph, parse dependencies, and perform initial validation
         try:
              self._build_and_validate_graph(step_configs)
@@ -552,28 +682,18 @@ class DAGExecutor:
                          # Identify steps waiting on unmet conditional branches
                          waiting_on_condition = []
                          
-                         # --- Filter completed steps to only top-level steps for stall check ---
-                         # This is necessary because recursive calls for loop bodies currently
-                         # modify the parent executor's state sets.
-                         # TODO: Refactor loop execution to avoid state pollution.
-                         top_level_step_names = {s.name for s in step_configs}
-                         filtered_completed = self._completed_steps.intersection(top_level_step_names)
-                         # Recalculate remaining based on filtered completed set
-                         # Also filter failed steps to top-level ones for accuracy here
-                         filtered_failed = self._failed_steps.intersection(top_level_step_names)
-                         remaining = top_level_step_names - filtered_completed - filtered_failed 
-                         # --- End Filter ---
+                         # --- Reverted: Removed Filtering Logic --- 
+                         # top_level_step_names = {s.name for s in step_configs}
+                         # filtered_completed = self._completed_steps.intersection(top_level_step_names)
+                         # filtered_failed = self._failed_steps.intersection(top_level_step_names)
+                         # remaining = top_level_step_names - filtered_completed - filtered_failed 
+                         # logger.debug(f"Stall Check - ... ") # Removed logs
+                         # --- End Reverted ---
                          
-                         # Re-check if remaining is now empty after filtering
+                         # Check if remaining is empty
                          if not remaining:
-                              logger.info("Pipeline execution complete (remaining check after filtering).")
-                              break # Finished
-                              
-                         # Restore original remaining calculation - filtering should no longer be needed
-                         remaining = top_level_step_names - self._completed_steps - self._failed_steps
-                         if not remaining:
-                              logger.info("Pipeline execution complete (remaining check).")
-                              break # Finished
+                             logger.info("Pipeline execution complete (stall check).")
+                             break # Finished
                              
                          for r_step_name in remaining:
                              for dep in self._parsed_dependencies.get(r_step_name, []):
@@ -584,60 +704,71 @@ class DAGExecutor:
                               logger.info(f"Pipeline execution complete. Steps waiting on unmet conditions: {waiting_on_condition}")
                               break # Normal completion, some branches not taken
                          else:
-                             # Should not happen if graph is valid and logic correct
+                             # Pipeline stalled - Use original remaining set for error message
                              logger.error(f"Stall Check: Completed={self._completed_steps}, Failed={self._failed_steps}, Remaining={remaining}")
                              logger.error(f"Pipeline stalled unexpectedly. Remaining steps: {remaining}")
-                             raise ValueError(f"Pipeline stalled. Remaining steps: {remaining}")
+                             raise ValueError(f"Pipeline stalled. Remaining steps: {remaining}") 
+                    else: # No remaining steps
+                         logger.info("Pipeline execution complete (no remaining steps).")
                     break # Finished
                 
                 # Start new tasks for ready steps
                 for step in ready_steps:
                     # Get plugin CLASS from registry using the new method
-                    try:
-                         plugin_class = self._step_registry.get_plugin_class(step.plugin)
-                    except ValueError as e:
-                         logger.error(f"Plugin '{step.plugin}' for ready step '{step.name}' not found.")
-                         self._failed_steps.add(step.name)
-                         self._report_progress(step.name, "failed", e)
-                         if step.fail_on_error:
-                              raise DAGExecutionError(step.name, e)
-                         continue
+                    # ... (try/except block for get_plugin_class removed as instantiation handles errors)
                          
-                    # Instantiate the plugin with step-specific config
+                    # Instantiate the plugin using the registry method, which handles adapters
                     try:
                         # Get step-specific configuration from the correct attribute
-                        step_config_params = step.config or {} # Use step.config instead of step.parameters
+                        step_config_params = step.config or {} # Use step.config
 
-                        plugin_instance = plugin_class(
-                            artifact_manager=context.artifact_manager,
-                            config=step_config_params, # Pass the correct config dict
-                            provider_manager=self._container.get_service_registry() if self._container else None
+                        # Use the registry's get_plugin method
+                        # NOTE: For loop steps, the instance is primarily needed inside _execute_loop
+                        # to potentially get requirements/outputs, but the core loop logic controls execution.
+                        # Instantiating here ensures validation but might be slightly redundant if _execute_loop re-fetches.
+                        # Let's keep instantiation here for consistency for now.
+                        plugin_instance = self._step_registry.get_plugin(
+                            name=step.plugin, 
+                            config=step_config_params
                         )
+                        
                     except Exception as init_error:
-                        logger.error(f"Failed to initialize plugin '{step.plugin}' for step '{step.name}': {init_error}", exc_info=True)
+                        logger.error(f"Failed to get or initialize plugin '{step.plugin}' for step '{step.name}': {init_error}", exc_info=True)
                         self._failed_steps.add(step.name)
                         self._report_progress(step.name, "failed", init_error)
                         if step.fail_on_error:
                             raise DAGExecutionError(step.name, init_error)
                         continue # Skip this step if initialization fails
 
+                    # Remove the old task_data structure
+                    # task_data = {
+                    #     "plugin": plugin_instance,
+                    #     "step": step,
+                    #     "context": context,  # Pass the main context
+                    #     "result": None,
+                    #     "task_id": current_task_id # Add task_id if available
+                    # }
+
                     self._running_steps.add(step.name)
                     self._report_progress(step.name, "running")
                     
-                    # Check if this is a loop step
+                    # --- Restored Loop Handling ---
                     is_loop_step = hasattr(step, 'loop_config') and step.loop_config is not None
                     if is_loop_step:
-                         # _execute_loop handles the logic based on the step config, doesn't need the plugin instance directly passed here
+                         # Call the dedicated loop execution method
+                         logger.info(f"Step '{step.name}' is a loop step. Executing with _execute_loop.")
                          task = asyncio.create_task(
                              self._execute_loop(context, step),
-                             name=step.name
+                             name=step.name # Use step.name for task name consistency
                          )
                     else:
-                         # Run the instantiated plugin
+                         # Create asyncio task to run the regular plugin step
+                         logger.info(f"Step '{step.name}' is a regular step. Executing with _run_with_retries.")
                          task = asyncio.create_task(
-                             self._run_with_retries(plugin_instance, context, step), # Pass INSTANCE
-                             name=step.name
+                             self._run_with_retries(plugin_instance, context, step),
+                             name=step.name # Use step.name for task name consistency
                          )
+                    # --- End Restored Loop Handling ---
                     tasks[step.name] = task
                 
                 if not tasks:
@@ -703,6 +834,12 @@ class DAGExecutor:
                     finally:
                         del tasks[step_name]
         finally:
+            # Validate connections were properly used
+            if isinstance(context, EnhancedContext):
+                warnings = context.validate_all_connections_used()
+                for warning in warnings:
+                    logger.warning(warning)
+            
             # Cleanup, summary reporting etc.
             self._end_time = time.time()
             self._print_summary() # Use internal summary method

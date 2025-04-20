@@ -593,3 +593,20 @@ praxis pipeline run youtube_basic --video_url="https://youtube.com/watch?v=ABC12
    ```
 
 That's enough for new devs to see the code in action on their first day.
+
+## Connection Resolution Layer
+
+Between the Pipeline Definition and Execution layers sits the Connection Resolution layer:
+
+1. **Pipeline Definition**: Defines steps and their dependencies
+2. **Connection Resolution**: Maps outputs to inputs between steps
+3. **DAG Execution**: Runs steps in dependency order
+
+The Connection Resolution layer:
+- Analyzes plugin input/output models
+- Validates type compatibility
+- Resolves implicit connections when possible
+- Enforces explicit connections when needed
+- Creates a connection map for the DAG executor
+
+This ensures type-safe data flow between pipeline steps while minimizing configuration overhead.
