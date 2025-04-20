@@ -12,7 +12,7 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class MergeConfig:
-    partial_transcripts: List[Dict[str, Any]]
+    transcripts: List[Dict[str, Any]]
     output_dir: str
     separator: str = "\n\n---\n\n"  # Separator between transcripts
 
@@ -34,7 +34,7 @@ def merge_transcripts(config: MergeConfig) -> MergeResult:
     """Merge multiple transcripts into a single document."""
     # Sort transcripts by index to maintain order
     sorted_transcripts = sorted(
-        config.partial_transcripts,
+        config.transcripts,
         key=lambda t: t.get("index", 0)
     )
     
@@ -97,7 +97,7 @@ class TranscriptsMergePlugin(PluginBase):
     """Plugin for merging multiple transcripts into a single document.
     
     Requirements:
-        - partial_transcripts: List of transcript dictionaries or file paths, each containing:
+        - transcripts: List of transcript dictionaries or file paths, each containing:
             - text: The transcript text
             - index: (optional) Order index
             - audio_file: (optional) Source audio file path
@@ -112,7 +112,7 @@ class TranscriptsMergePlugin(PluginBase):
         - separator: Text to use between transcript sections (default: "\n\n---\n\n")
     """
     
-    requirements = ["partial_transcripts"]
+    requirements = ["transcripts"]
     outputs = ["transcript", "transcript_path", "merge_metadata"]
     
     # Data types for dynamic pipeline generation
@@ -150,40 +150,41 @@ class TranscriptsMergePlugin(PluginBase):
         self.validate_requirements(context)
         
         # Handle both file paths and transcript dictionaries
-        partial_transcripts = context["partial_transcripts"]
-        if isinstance(partial_transcripts, (str, Path)):
+        input_transcripts = context["transcripts"]
+        if isinstance(input_transcripts, (str, Path)):
             # Single file path
-            partial_transcripts = [Path(partial_transcripts)]
-        elif isinstance(partial_transcripts, list):
+            input_transcripts = [Path(input_transcripts)]
+        elif isinstance(input_transcripts, list):
             # List of paths or dictionaries
-            partial_transcripts = [
+            input_transcripts = [
                 Path(t) if isinstance(t, (str, Path)) else t
-                for t in partial_transcripts
+                for t in input_transcripts
             ]
         else:
-            raise ValueError("partial_transcripts must be a file path or list of file paths/transcript dictionaries")
+            raise ValueError("Input 'transcripts' must be a file path or list of file paths/transcript dictionaries")
             
         # Check if transcript list is empty after processing
-        if not partial_transcripts:
-            raise ValueError("No partial transcripts provided")
+        if not input_transcripts:
+            raise ValueError("No transcripts provided")
 
         # Add additional transcripts from config
         for path in self.cfg.additional_transcripts:
-            partial_transcripts.append(Path(path))
+            input_transcripts.append(Path(path))
 
         # Convert file paths to transcript dictionaries
-        transcripts = []
-        for i, t in enumerate(partial_transcripts):
+        processed_transcripts = []
+        for i, t in enumerate(input_transcripts):
             if isinstance(t, Path):
-                transcripts.append(self._load_transcript_from_path(t, i))
+                processed_transcripts.append(self._load_transcript_from_path(t, i))
             else:
-                transcripts.append(t)
+                # Assume it's already a dict
+                processed_transcripts.append(t)
         
         try:
-            logger.info(f"Starting merge of {len(transcripts)} transcripts")
+            logger.info(f"Starting merge of {len(processed_transcripts)} transcripts")
             
             config = MergeConfig(
-                partial_transcripts=transcripts,
+                transcripts=processed_transcripts,
                 output_dir=context.artifacts_dir,
                 separator=self.cfg.separator
             )

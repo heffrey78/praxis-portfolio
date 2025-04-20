@@ -1,0 +1,37 @@
+{
+  "extraction_schema": {
+    "type": "object",
+    "properties": {
+      "people": {
+        "type": "array",
+        "description": "List of people mentioned in the text",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "Person's full name"
+            },
+            "age": {
+              "type": "integer",
+              "description": "Person's age"
+            },
+            "city": {
+              "type": "string",
+              "description": "City of residence"
+            }
+          },
+          "required": ["name", "age", "city"]
+        }
+      }
+    },
+    "required": ["people"]
+  },
+  "mock_mode": false,
+  "input_context_key": "content",
+  "output_context_key": "extracted_data",
+  "output_artifact_filename": "extracted_live_entities.json",
+  "provider_config": {
+    "model": "gpt-4o"
+  }
+}

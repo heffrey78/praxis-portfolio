@@ -16,21 +16,25 @@ except ImportError:
     logger.warning("openai not installed. Install with: pip install openai")
     OPENAI_AVAILABLE = False
 
-# Optional import for semantic chunking
-try:
-    # Import chonkie package for semantic chunking
-    from chonkie import Chunkie
-    CHUNKIE_AVAILABLE = True
-    logger.info("Chonkie package found, semantic chunking available")
-except ImportError:
-    logger.warning("chonkie not installed. Install with: pip install chonkie")
-    CHUNKIE_AVAILABLE = False
-    # Create a placeholder Chunkie class to avoid type errors
-    class Chunkie:
-        """Placeholder for when the real Chunkie is not available."""
-        def chunk_text(self, *args, **kwargs):
-            raise ImportError("chonkie is required for semantic chunking")
+# Define placeholder class
+class _ChunkiePlaceholder:
+    """Placeholder for when the real Chunkie is not available."""
+    def chunk_text(self, *args, **kwargs):
+        raise ImportError("chonkie is required for semantic chunking")
 
+# Attempt to import the real Chunkie
+_RealChunkie = None
+CHUNKIE_AVAILABLE = False
+try:
+    from chonkie import Chunkie as ImportedChunkie
+    _RealChunkie = ImportedChunkie
+    CHUNKIE_AVAILABLE = True
+    logger.info("Chonkie package found, semantic chunking available.")
+except ImportError:
+    logger.debug("chonkie optional dependency not installed. Using basic chunking.")
+
+# Assign either the real class or the placeholder to the name 'Chunkie' used later
+Chunkie = _RealChunkie if CHUNKIE_AVAILABLE else _ChunkiePlaceholder
 
 async def create_embeddings(
     chunks: List[str],
@@ -130,12 +134,9 @@ async def semantic_chunking(
         
     logger.info(f"Performing semantic chunking with similarity threshold {similarity_threshold}")
     
-    # Create and configure the chunker
-    chunker = Chunkie()
-    
     # Use asyncio.to_thread to run blocking operation in a thread
     chunks = await asyncio.to_thread(
-        chunker.chunk_text,
+        Chunkie.chunk_text,
         text=text,
         max_chunk_size=chunk_size, 
         similarity_threshold=similarity_threshold
