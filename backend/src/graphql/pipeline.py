@@ -10,11 +10,6 @@ from pathlib import Path
 from dataclasses import dataclass, field
 from datetime import datetime
 import logging
-from src.core.pipeline_definition import PipelineDefinition as CorePipelineDefinition, ParamDefinition as CoreParamDefinition, StepConfig as CoreStepConfig
-from src.core.task_manager import TaskManager
-from src.core.pipeline_operations import execute_step_rerun
-from .context import GraphQLContext
-from src.api.pipeline import PipelineStatusResponse as CorePipelineStatusResponse, StepStatusResponse as CoreStepStatusResponse, ArtifactInfo as CoreArtifactInfo # Import API models
 
 logger = logging.getLogger(__name__)
 
@@ -243,13 +238,6 @@ class Mutation:
                 success=False,
                 message=f"Error deleting task: {str(e)}"
             )
-
-    @strawberry.mutation
-    async def rerun_pipeline_step(self, task_id: str, step_name: str, info: Info) -> "RerunStepResponse":
-        """Rerun a specific step of a previously executed pipeline."""
-        # Import resolver locally to avoid circular dependency issues if needed
-        from .pipeline import rerun_pipeline_step_resolver 
-        return await rerun_pipeline_step_resolver(task_id, step_name, info)
 
 async def _run_pipeline_in_background(task_id: str, options: dict, container: DependencyContainer, info: Info) -> None:
     """Execute pipeline in background.
@@ -606,32 +594,3 @@ class Query:
                 for step in pipeline.steps
             ]
         ) 
-
-@strawberry.type
-class RerunStepResponse:
-    """Response for the rerunPipelineStep mutation."""
-    success: bool = strawberry.field(description="Indicates whether the step rerun was successfully initiated and completed.")
-    message: Optional[str] = strawberry.field(description="An optional message providing details about the success or failure.")
-    # Optional: Return the updated PipelineStatus if needed
-    # status: Optional[PipelineStatus] = strawberry.field(description="The updated status of the pipeline after the rerun.")
-
-async def rerun_pipeline_step_resolver(task_id: str, step_name: str, info: strawberry.Info) -> RerunStepResponse:
-    """Resolver for the rerunPipelineStep mutation."""
-    context: GraphQLContext = info.context
-    container: DependencyContainer = context.container
-    
-    logger.info(f"[GraphQL] Received rerun request for task {task_id}, step {step_name}")
-    
-    try:
-        success, error_message = await execute_step_rerun(task_id, step_name, container)
-        
-        if success:
-            logger.info(f"[GraphQL] Rerun successful for task {task_id}, step {step_name}")
-            return RerunStepResponse(success=True, message=f"Step '{step_name}' completed successfully.")
-        else:
-            logger.error(f"[GraphQL] Rerun failed for task {task_id}, step {step_name}: {error_message}")
-            return RerunStepResponse(success=False, message=error_message)
-            
-    except Exception as e:
-        logger.exception(f"[GraphQL] Unexpected error during rerun for task {task_id}, step {step_name}")
-        return RerunStepResponse(success=False, message=f"An unexpected error occurred: {str(e)}") 

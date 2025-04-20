@@ -12,14 +12,23 @@ def artifact_manager(tmp_path):
 
 @pytest.fixture
 def context(artifact_manager):
-    """Provides a PipelineContext with basic transcript data."""
-    ctx = PipelineContext("test_task", artifact_manager=artifact_manager)
-    # Use the new key 'transcripts'
-    ctx["transcripts"] = [
-        {"text": "First transcript.", "index": 0, "audio_file": "a.mp3"},
-        {"text": "Second transcript.", "index": 1, "audio_file": "b.mp3"}
+    """Create a test context with partial transcripts."""
+    context = PipelineContext("test_task", artifact_manager=artifact_manager)
+    context["partial_transcripts"] = [
+        {
+            "text": "This is part one.",
+            "audio_file": "/path/to/audio1.mp3",
+            "index": 0,
+            "transcript_path": "/path/to/transcript1.txt"
+        },
+        {
+            "text": "This is part two.",
+            "audio_file": "/path/to/audio2.mp3",
+            "index": 1,
+            "transcript_path": "/path/to/transcript2.txt"
+        }
     ]
-    return ctx
+    return context
 
 @pytest.mark.asyncio
 async def test_transcripts_merge_basic(artifact_manager, context):
@@ -34,8 +43,8 @@ async def test_transcripts_merge_basic(artifact_manager, context):
     # Check combined transcript content
     assert "[Part 1]" in context["transcript"]
     assert "[Part 2]" in context["transcript"]
-    assert "First transcript." in context["transcript"]
-    assert "Second transcript." in context["transcript"]
+    assert "This is part one." in context["transcript"]
+    assert "This is part two." in context["transcript"]
     
     # Verify file was created
     assert Path(context["transcript_path"]).exists()
@@ -47,47 +56,44 @@ async def test_transcripts_merge_basic(artifact_manager, context):
 @pytest.mark.asyncio
 async def test_transcripts_merge_single_transcript(artifact_manager, context):
     """Test merging a single transcript."""
-    # Use the new key 'transcripts'
-    context["transcripts"] = [{"text": "Single part.", "index": 0}]
+    context["partial_transcripts"] = [context["partial_transcripts"][0]]
     plugin = TranscriptsMergePlugin(artifact_manager=artifact_manager)
     await plugin.run(context)
     
     assert "transcript" in context
     assert "[Part 1]" in context["transcript"]
-    assert "Single part." in context["transcript"]
+    assert "This is part one." in context["transcript"]
     assert context["merge_metadata"]["num_transcripts"] == 1
 
 @pytest.mark.asyncio
 async def test_transcripts_merge_custom_separator(artifact_manager, context):
-    """Test merging with a custom separator."""
+    """Test merging with custom separator."""
+    custom_separator = "\n=====\n"
     plugin = TranscriptsMergePlugin(
         artifact_manager=artifact_manager,
-        config={"separator": " *** "}
+        config={"separator": custom_separator}
     )
     await plugin.run(context)
     
-    assert " *** " in context["transcript"]
-    assert context["transcript"].count(" *** ") == 1
+    assert custom_separator in context["transcript"]
+    assert context["transcript"].count(custom_separator) == 1
 
 @pytest.mark.asyncio
 async def test_transcripts_merge_missing_transcripts(artifact_manager):
-    """Test handling missing transcripts input."""
+    """Test handling missing partial_transcripts in context."""
     context = PipelineContext("test_task", artifact_manager=artifact_manager)
     plugin = TranscriptsMergePlugin(artifact_manager=artifact_manager)
     
-    # Expect error about missing 'transcripts'
-    with pytest.raises(ValueError, match="Missing required inputs: \\['transcripts'\\]"):
+    with pytest.raises(ValueError, match="Missing required inputs: \\['partial_transcripts'\\]"):
         await plugin.run(context)
 
 @pytest.mark.asyncio
 async def test_transcripts_merge_empty_transcripts(artifact_manager, context):
-    """Test handling empty transcripts list."""
-    # Use the new key 'transcripts'
-    context["transcripts"] = []
+    """Test handling empty partial_transcripts list."""
+    context["partial_transcripts"] = []
     plugin = TranscriptsMergePlugin(artifact_manager=artifact_manager)
     
-    # Expect error about no transcripts provided after processing
-    with pytest.raises(ValueError, match="No transcripts provided"):
+    with pytest.raises(ValueError, match="No partial transcripts provided"):
         await plugin.run(context)
 
 @pytest.mark.asyncio
@@ -112,13 +118,13 @@ async def test_transcripts_merge_metadata_file(artifact_manager, context):
     
     assert "num_transcripts" in metadata
     assert "sources" in metadata
-    assert len(metadata["sources"]) == len(context["transcripts"])
+    assert len(metadata["sources"]) == len(context["partial_transcripts"])
 
 @pytest.mark.asyncio
 async def test_transcripts_merge_out_of_order(artifact_manager, context):
     """Test merging transcripts that are out of order."""
-    # Use the new key 'transcripts'
-    context["transcripts"].reverse()
+    # Reverse the order of transcripts
+    context["partial_transcripts"].reverse()
     
     plugin = TranscriptsMergePlugin(artifact_manager=artifact_manager)
     await plugin.run(context)
@@ -126,14 +132,13 @@ async def test_transcripts_merge_out_of_order(artifact_manager, context):
     # Should still be in correct order based on index
     lines = context["transcript"].split("\n")
     assert "[Part 1]" in lines[0]
-    assert "First transcript." in context["transcript"].split("[Part 2]")[0]
+    assert "This is part one." in context["transcript"].split("[Part 2]")[0]
 
 @pytest.mark.asyncio
 async def test_transcripts_merge_missing_optional_fields(artifact_manager):
     """Test merging transcripts with missing optional fields."""
     context = PipelineContext("test_task", artifact_manager=artifact_manager)
-    # Use the new key 'transcripts'
-    context["transcripts"] = [
+    context["partial_transcripts"] = [
         {"text": "First part."},
         {"text": "Second part."}
     ]

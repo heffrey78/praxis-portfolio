@@ -11,7 +11,7 @@ class MadlibsGeneratorPlugin(PluginBase):
     """Plugin that generates the final Madlibs story."""
     
     name = "madlibs_generator"
-    requirements = ["template"]
+    requirements = ["template", "answers"]
     outputs = ["story_text", "story_path"]
     
     def __init__(

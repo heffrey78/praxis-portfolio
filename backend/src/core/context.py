@@ -38,7 +38,6 @@ class PipelineContext:
         self._model = None
         self._container = None  # DependencyContainer
         self._current_step = None  # Current step name
-        self._loop_iteration_index: Optional[int] = None # Index for loop artifact naming
 
     @property
     def artifacts_dir(self) -> Path:
@@ -79,41 +78,15 @@ class PipelineContext:
             from src.core.type_registry import get_type_registry
             registry = get_type_registry()
             
-            # Add debug logging
-            logger.debug(f"Looking for compatible value for key '{key}'")
-            logger.debug(f"Available fields: {list(self._data.keys())}")
-            
             # Look for any compatible field name in the context
-            # Add explicit type check for text/content/transcript fields
-            if key in ("text", "content", "transcript"):
-                # First priority: check for the expected source field
-                if "transcript" in self._data and isinstance(self._data["transcript"], str):
-                    logger.debug(f"Found direct compatible field 'transcript' for '{key}'")
-                    return self._data["transcript"]
-                
-                # Second priority: check for other text fields
-                for text_field in ("text", "content", "transcript", "timestamped_text"):
-                    if text_field in self._data and isinstance(self._data[text_field], str):
-                        logger.debug(f"Found str-type compatible field '{text_field}' for '{key}'")
-                        return self._data[text_field]
-            
-            # Fall back to standard registry compatibility 
             for field, value in self._data.items():
                 if registry.are_compatible(field, key):
-                    logger.debug(f"Registry says field '{field}' is compatible with '{key}'")
-                    
-                    # Extra check for text fields - they must be strings
-                    if key in ("text", "content", "transcript") and not isinstance(value, str):
-                        logger.warning(f"Field '{field}' matched as compatible with '{key}', but value is not a string. Type: {type(value)}")
-                        continue  # Skip non-string values for text fields
-                        
+                    # Found compatible field
                     return value
         except ImportError:
             # Type registry not available, fall back to standard behavior
             pass
-        except Exception as e:
-            logger.error(f"Error finding compatible value for '{key}': {e}")
-            
+                
         return None
 
     def get(self, key: str, default: Any = None) -> Any:
@@ -133,7 +106,6 @@ class PipelineContext:
             new_context._model = self._model
             new_context._container = self._container
             new_context._current_step = self._current_step
-            new_context._loop_iteration_index = self._loop_iteration_index
             return new_context
     
     def set_current_step(self, step_name: str) -> None:
@@ -235,26 +207,12 @@ class PipelineContext:
             else:
                 content_type = 'other'
                 
-        # --- Enhancement: Modify filename if in loop context ---    
-        effective_filename = filename # Default
-        loop_index = getattr(self, '_loop_iteration_index', None)
-        if loop_index is not None:
-            try:
-                import os # Import os here, only needed for loop case
-                base, ext = os.path.splitext(filename)
-                effective_filename = f"{base}_{loop_index}{ext}"
-                logger.debug(f"Loop context detected (index {loop_index}). Mangling artifact name from '{filename}' to '{effective_filename}'")
-            except Exception as e:
-                logger.warning(f"Failed to mangle filename '{filename}' for loop index {loop_index}: {e}. Using original filename.")
-                # Fallback to original filename if splitext or formatting fails
-        # --- End Enhancement ---
-                
         # Get content type for storage
         storage_type = self.artifact_manager._get_content_type(content)
                 
         return await self.artifact_manager.save_artifact(
             self.task_id,
-            effective_filename, # Use potentially modified filename
+            filename,
             content,
             subdir=content_type,
             metadata={"content_type": content_type, "storage_type": storage_type}

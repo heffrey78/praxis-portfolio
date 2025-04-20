@@ -63,8 +63,7 @@ dependencies = [
     "pydantic-ai>=0.0.24,<1.0.0",
     "reportlab>=4.3.1",
     "pymilvus>=2.5.6",
-    "chonkie>=0.5.1",
-    "jsonschema>=4.23.0"
+    "chonkie>=0.5.1"
 ]
 
 [project.optional-dependencies]
@@ -92,7 +91,6 @@ src-layout = true
 
 [tool.pdm.scripts]
 dev = "uvicorn src.main:app --host 0.0.0.0 --port 8080 --reload"
-dev-debug = "python -m debugpy --listen 0.0.0.0:5678 --wait-for-client -m uvicorn src.main:app --host 0.0.0.0 --port 8080 --reload"
 praxis = {cmd = "python -c \"import sys; sys.path.insert(0, '.'); from src.cli import app; app()\"", env = {"PYTHONPATH" = "."}}
 
 [tool.pdm.build]

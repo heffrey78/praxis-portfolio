@@ -34,7 +34,4 @@ steps:
   - name: "generate_story"
     plugin: "madlibs_generator"
     depends_on: ["question_loop"]
-    fail_on_error: true
-    connections:
-      inputs:
-        template: ${initialize_madlibs.template}
+    fail_on_error: true 

@@ -89,7 +89,7 @@ async def extract_multiple_audio(config: MultiExtractConfig) -> MultiExtractResu
 def update_context(result: MultiExtractResult) -> Dict[str, Any]:
     """Create context updates from process result."""
     return {
-        "audio_files": result.audio_paths,
+        "audio_paths": result.audio_paths,
         "audio_metadata": result.metadata
     }
 
@@ -105,7 +105,7 @@ class MultiAudioExtractPlugin(PluginBase):
         - video_paths: List of paths to video files to extract audio from
         
     Outputs:
-        - audio_files: List of paths to the extracted audio files
+        - audio_paths: List of paths to the extracted audio files
         - audio_metadata: Dictionary containing metadata for all processed files
         
     Config Options:
@@ -114,7 +114,7 @@ class MultiAudioExtractPlugin(PluginBase):
     """
     
     requirements = ["video_paths"]
-    outputs = ["audio_files", "audio_metadata"]
+    outputs = ["audio_paths", "audio_metadata"]
     
     # Data types for dynamic pipeline generation
     INPUT_TYPES = {"video_files"}  # List of video files to process
@@ -123,7 +123,7 @@ class MultiAudioExtractPlugin(PluginBase):
     # Type descriptions
     TYPE_DESCRIPTIONS = {
         "video_files": "List of video files to process",
-        "audio_files": "List of extracted audio file paths",
+        "audio_files": "List of extracted audio files",
         "audio_metadata": "Metadata about the extracted audio files"
     }
 
@@ -156,8 +156,7 @@ class MultiAudioExtractPlugin(PluginBase):
             config = MultiExtractConfig(
                 video_paths=video_paths,
                 output_dir=str(context.artifacts_dir),
-                format=self.cfg.format,
-                mock_mode=self.cfg.mock_mode
+                format=self.cfg.format
             )
             result = await extract_multiple_audio(config)
             

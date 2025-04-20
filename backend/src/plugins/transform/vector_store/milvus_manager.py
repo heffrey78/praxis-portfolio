@@ -60,8 +60,7 @@ try:
     
     CHUNKIE_AVAILABLE = True
 except ImportError as e:
-    # Log as debug, as it's an optional dependency
-    logger.debug(f"chonkie not installed or has incompatible API: {e}") 
+    logger.warning(f"chonkie not installed or has incompatible API: {e}")
     CHUNKIE_AVAILABLE = False
     # Use the placeholder
     Chunkie = ChunkiePlaceholder

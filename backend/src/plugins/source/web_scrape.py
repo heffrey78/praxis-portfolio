@@ -129,32 +129,9 @@ class WebScrapePlugin(PluginBase):
 
     async def run(self, context: PipelineContext) -> None:
         """Run the web scraping plugin."""
-        # --- Enhancement: Find URL input flexibly ---
-        url_to_use = None
-        error_message = "Missing required URL input. Looked for context keys 'url' or 'current_url'."
-
-        if "url" in context:
-            url_to_use = context["url"]
-            logger.debug("Using URL from context['url']")
-        elif "current_url" in context:
-            url_to_use = context["current_url"]
-            logger.debug("Using URL from context['current_url']")
+        self.validate_requirements(context)
         
-        if url_to_use is None:
-             # Maybe log available keys for easier debugging?
-             # logger.error(f"Could not find URL. Available context keys: {list(context.keys())}") 
-             # Access internal data dictionary for keys if direct .keys() is not available
-             context_keys = list(context._data.keys()) if hasattr(context, '_data') else []
-             logger.error(f"Could not find URL. Available context keys: {context_keys}") 
-             raise ValueError(error_message)
-        
-        if not isinstance(url_to_use, str) or not url_to_use.strip():
-            raise ValueError(f"Invalid URL provided: '{url_to_use}'")
-        # --- End Enhancement ---
-
-        # self.validate_requirements(context) # Comment out or remove, validation done above
-        
-        # url = context["url"] # Use the determined url_to_use instead
+        url = context["url"]
         output_dir = context.artifacts_dir
         os.makedirs(output_dir, exist_ok=True)
         
@@ -163,7 +140,7 @@ class WebScrapePlugin(PluginBase):
             
             # Pure function call
             scrape_config = ScrapeConfig(
-                url=url_to_use, # Use the determined url_to_use
+                url=url,
                 base_url=self.cfg.base_url,
                 mock_mode=self.cfg.mock_mode
             )
