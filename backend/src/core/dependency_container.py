@@ -105,8 +105,8 @@ class DependencyContainer(ContainerBase):
             import asyncio
             # If we're in an event loop, run the async version
             if asyncio.get_event_loop().is_running():
-                # Use the sync version even inside an event loop to ensure loading completes
-                self._load_pipeline_definitions_sync()
+                # Create and run a task but don't block
+                asyncio.create_task(self._load_pipeline_definitions_async())
             else:
                 # Create a new event loop for this operation
                 loop = asyncio.new_event_loop()
@@ -128,14 +128,10 @@ class DependencyContainer(ContainerBase):
         if not pipelines_dir.exists():
             logger.warning(f"Pipelines directory not found: {pipelines_dir}")
             return
-        
-        logger.info(f"Loading pipeline definitions from {pipelines_dir}")
-        pipeline_count = 0
             
         registry = self.get_pipeline_registry()
         for yaml_file in pipelines_dir.glob("*.yaml"):
             try:
-                logger.debug(f"Processing pipeline file: {yaml_file}")
                 with open(yaml_file, "r") as f:
                     # Use safe_load which is less prone to arbitrary code execution
                     data = yaml.safe_load(f)
@@ -204,15 +200,14 @@ class DependencyContainer(ContainerBase):
                     condition=loop_data.get("condition")
                 )
                 
-            # Create StepConfig with optional loop_config and connections
+            # Create StepConfig with optional loop_config
             step_config = StepConfig(
                 name=step["name"],
                 plugin=step["plugin"],
                 depends_on=step.get("depends_on", []),
                 fail_on_error=step.get("fail_on_error", True),
                 loop_config=loop_config,
-                config=step.get("config", {}),
-                connections=step.get("connections")
+                config=step.get("config", {})
             )
             
             steps.append(step_config)

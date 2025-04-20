@@ -1,5 +1,5 @@
 from dataclasses import dataclass, field
-from typing import List, Dict, Any, Optional, Union
+from typing import List, Dict, Any, Optional
 
 @dataclass
 class LoopConfig:
@@ -32,39 +32,6 @@ class LoopConfig:
         )
 
 @dataclass
-class ConnectionInput:
-    """Definition of an input connection."""
-    source_step: str
-    source_field: str
-
-@dataclass
-class StepConnections:
-    """Configuration for step connections."""
-    inputs: Dict[str, Union[str, ConnectionInput]] = field(default_factory=dict)
-    
-    def __post_init__(self):
-        # Convert string connections to ConnectionInput objects
-        processed_inputs = {}
-        for target_field, source in self.inputs.items():
-            if isinstance(source, str):
-                # Parse ${step.field} format
-                if source.startswith("${") and source.endswith("}"):
-                    ref = source[2:-1].split(".")
-                    if len(ref) == 2:
-                        processed_inputs[target_field] = ConnectionInput(
-                            source_step=ref[0],
-                            source_field=ref[1]
-                        )
-                    else:
-                        raise ValueError(f"Invalid connection format: {source}. Expected format: ${{step_name.field_name}}")
-                else:
-                    raise ValueError(f"Invalid connection format: {source}. Expected format: ${{step_name.field_name}}")
-            else:
-                processed_inputs[target_field] = source
-        
-        self.inputs = processed_inputs
-
-@dataclass
 class StepConfig:
     name: str
     plugin: str
@@ -73,7 +40,6 @@ class StepConfig:
     fail_on_error: Optional[bool] = None
     loop_config: Optional[LoopConfig] = None
     config: Dict[str, Any] = field(default_factory=dict)
-    connections: Optional[StepConnections] = None
 
     def __post_init__(self):
         if self.depends_on is None:
@@ -86,9 +52,3 @@ class StepConfig:
                 self.loop_config = LoopConfig(**self.loop_config)
             else:
                 raise TypeError("loop_config must be a LoopConfig instance or dict")
-        if self.connections is not None and not isinstance(self.connections, StepConnections):
-            # Convert dict to StepConnections if needed
-            if isinstance(self.connections, dict):
-                self.connections = StepConnections(**self.connections)
-            else:
-                raise TypeError("connections must be a StepConnections instance or dict")

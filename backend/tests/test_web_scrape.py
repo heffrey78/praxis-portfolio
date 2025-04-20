@@ -48,18 +48,4 @@ async def test_web_scrape_missing_url(temp_artifacts_dir):
     
     with pytest.raises(ValueError) as exc_info:
         await plugin.run(context)
-        
-    # Update assertion to match the actual error message from WebScrapePlugin
-    assert "Missing required URL input" in str(exc_info.value)
-
-@pytest.mark.asyncio
-async def test_web_scrape_with_url(temp_artifacts_dir):
-    pass # Add pass statement for valid syntax
-
-@pytest.mark.asyncio
-async def test_web_scrape_saves_artifact(temp_artifacts_dir):
-    pass # Add pass statement for valid syntax
-
-@pytest.mark.asyncio
-async def test_web_scrape_invalid_url(temp_artifacts_dir):
-    pass # Add pass statement for valid syntax 
+    assert "Missing required inputs: ['url']" in str(exc_info.value) 

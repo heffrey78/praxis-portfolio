@@ -67,16 +67,13 @@ async def test_multi_audio_extract_single_video(artifact_manager, context, mock_
                new=AsyncMock(return_value=mock_extract_result)):
         await plugin.run(context)
     
-    # Assert that the output context contains the expected keys
-    assert "audio_files" in context
-    assert "audio_metadata" in context
-    
-    # Assert the number of extracted audio files
-    assert len(context["audio_files"]) == 1
-    
-    # Assert specific metadata (optional)
-    assert context["audio_metadata"]["total_videos"] == 1
-    assert context["audio_metadata"]["successful_extractions"] == 1
+        assert "audio_paths" in context
+        assert len(context["audio_paths"]) == 1
+        assert Path(context["audio_paths"][0]).exists()
+        
+        assert "audio_metadata" in context
+        assert context["audio_metadata"]["successful_extractions"] == 1
+        assert context["audio_metadata"]["total_videos"] == 1
 
 @pytest.mark.asyncio
 async def test_multi_audio_extract_multiple_videos(artifact_manager, context, mock_extract_result):
@@ -91,16 +88,14 @@ async def test_multi_audio_extract_multiple_videos(artifact_manager, context, mo
                new=AsyncMock(return_value=mock_extract_result)):
         await plugin.run(context)
     
-    # Assert that the output context contains the expected keys
-    assert "audio_files" in context
-    assert "audio_metadata" in context
-    
-    # Assert the number of extracted audio files
-    assert len(context["audio_files"]) == 2
-    
-    # Assert specific metadata (optional)
-    assert context["audio_metadata"]["total_videos"] == 2
-    assert context["audio_metadata"]["successful_extractions"] == 2
+        assert "audio_paths" in context
+        assert len(context["audio_paths"]) == 2
+        for path in context["audio_paths"]:
+            assert Path(path).exists()
+        
+        assert "audio_metadata" in context
+        assert context["audio_metadata"]["successful_extractions"] == 2
+        assert context["audio_metadata"]["total_videos"] == 2
 
 @pytest.mark.asyncio
 async def test_multi_audio_extract_missing_videos(artifact_manager):
@@ -151,15 +146,9 @@ async def test_multi_audio_extract_custom_format(artifact_manager, context, mock
                new=AsyncMock(return_value=mock_extract_result)):
         await plugin.run(context)
     
-    # Assert that the output context contains the expected keys
-    assert "audio_files" in context
-    assert "audio_metadata" in context
-    
-    # Assert the number of extracted audio files
-    assert len(context["audio_files"]) == 2
-    
-    # Assert file extension matches custom format
-    assert all(Path(f).suffix == ".wav" for f in context["audio_files"])
+        assert "audio_paths" in context
+        assert len(context["audio_paths"]) == 2
+        assert all(path.endswith(".wav") for path in context["audio_paths"])
 
 @pytest.mark.asyncio
 async def test_multi_audio_extract_metadata_file(artifact_manager, context, mock_extract_result):

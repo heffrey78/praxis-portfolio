@@ -1,6 +1,5 @@
 from dataclasses import dataclass, field
 from typing import List, Dict, Any, Optional
-from src.core.step_config import StepConfig, StepConnections, ConnectionInput
 
 @dataclass
 class ParamDefinition:
@@ -29,31 +28,22 @@ class ParamDefinition:
             "default": self.default
         }
 
-# Add to_dict method for StepConfig
-def step_config_to_dict(step: StepConfig) -> Dict[str, Any]:
-    """Convert StepConfig to dictionary for JSON serialization."""
-    result = {
-        "name": step.name,
-        "plugin": step.plugin,
-        "depends_on": step.depends_on,
-        "fail_on_error": step.fail_on_error
-    }
-    
-    # Add connections if present
-    if step.connections:
-        connections_dict = {"inputs": {}}
-        for target_field, connection in step.connections.inputs.items():
-            if isinstance(connection, ConnectionInput):
-                connections_dict["inputs"][target_field] = f"${{{connection.source_step}.{connection.source_field}}}"
-            else:
-                connections_dict["inputs"][target_field] = connection
-        result["connections"] = connections_dict
-    
-    # Add other fields if present
-    if step.config:
-        result["config"] = step.config
-    
-    return result
+@dataclass
+class StepConfig:
+    """Configuration for a pipeline step."""
+    name: str
+    plugin: str
+    depends_on: List[str] = field(default_factory=list)
+    fail_on_error: bool = True
+
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        return {
+            "name": self.name,
+            "plugin": self.plugin,
+            "depends_on": self.depends_on,
+            "fail_on_error": self.fail_on_error
+        }
 
 @dataclass
 class PipelineDefinition:
@@ -79,5 +69,5 @@ class PipelineDefinition:
             "name": self.name,
             "description": self.description,
             "params": [p.to_dict() for p in self.params],
-            "steps": [step_config_to_dict(s) for s in self.steps]
+            "steps": [s.to_dict() for s in self.steps]
         }

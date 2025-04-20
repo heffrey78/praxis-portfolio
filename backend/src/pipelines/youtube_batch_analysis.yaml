@@ -35,9 +35,6 @@ steps:
     plugin: "content_summarize"
     depends_on: ["merge_transcripts"]
     fail_on_error: false
-    connections:
-      inputs:
-        text: "${merge_transcripts.transcript}"
 
   - name: "overview"
     plugin: "content_overview"

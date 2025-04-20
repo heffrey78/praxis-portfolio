@@ -12,8 +12,8 @@ class MadlibsProcessorPlugin(PluginBase):
     """Plugin that processes Madlibs templates and user responses."""
     
     name = "madlibs_processor"
-    requirements = []
-    outputs = ["template", "remaining_questions", "current_question", "answers", "question_index", "total_questions"]
+    requirements = ["template_path"]
+    outputs = ["remaining_questions", "current_question", "answers", "question_index", "total_questions"]
     
     def __init__(
         self,
@@ -100,11 +100,6 @@ class MadlibsProcessorPlugin(PluginBase):
                 "question_index": output_model.question_index,
                 "total_questions": output_model.total_questions
             })
-            
-            # --- Add: Explicitly set the loop condition key ---
-            context["has_more_questions"] = output_model.remaining_questions > 0
-            logger.info(f"Set context['has_more_questions'] = {context['has_more_questions']}")
-            # --- End Add ---
             
         except Exception as e:
             logger.error(f"Error in Madlibs processor: {str(e)}", exc_info=True)

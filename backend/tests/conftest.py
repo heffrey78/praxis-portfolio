@@ -11,8 +11,6 @@ from src.plugins.plugin_base import PluginBase
 from src.main import app
 import os
 import warnings
-import asyncio
-from unittest.mock import MagicMock, patch
 
 # Configure pytest to filter common warnings - NOTE: These are now in the root conftest.py and pytest.ini
 def pytest_configure(config):
@@ -138,13 +136,3 @@ async def test_client():
     """Create a FastAPI test client."""
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://localhost") as client:
         yield client 
-
-@pytest.fixture(autouse=True)
-def reset_plugin_base_shutdown_flag():
-    """Ensure the PluginBase shutdown flag is reset before each test."""
-    if hasattr(PluginBase, '_is_shutting_down'):
-        PluginBase._is_shutting_down = False
-    yield
-    # Optional: Reset again after test if needed, though usually not necessary
-    if hasattr(PluginBase, '_is_shutting_down'):
-        PluginBase._is_shutting_down = False 
