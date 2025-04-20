@@ -13,6 +13,7 @@ from src.core.context import PipelineContext
 from src.utils.pipeline_logger import log_pipeline_status, log_artifact_creation
 from src.logger import get_logger
 from src.core.dag_executor import StepProgress
+from src.core.pipeline_operations import execute_step_rerun
 
 router = APIRouter()
 
@@ -192,6 +193,18 @@ class PipelineDefinitionResponse(BaseModel):
     description: str = Field(..., description="Description of what the pipeline does")
     params: List[ParamDefinitionResponse] = Field(default_factory=list, description="List of parameter definitions")
     steps: List[StepConfigResponse] = Field(default_factory=list, description="List of step configurations")
+
+class RerunStepRequest(BaseModel):
+    """Request model for rerunning a pipeline step."""
+    task_id: str = Field(..., description="Full Task ID of the original pipeline run.")
+    step_name: str = Field(..., description="Name of the step to rerun.")
+
+class RerunStepResponse(BaseModel):
+    """Response model for the rerun step endpoint."""
+    success: bool = Field(..., description="Indicates if the rerun command was accepted and started execution.")
+    message: str = Field(..., description="Status message.")
+    task_id: str = Field(..., description="The task ID for which the step was rerun.")
+    step_name: str = Field(..., description="The name of the step that was rerun.")
 
 async def _run_pipeline_in_background(task_id: str, options: Dict[str, Any]) -> None:
     """Execute pipeline in background.
@@ -614,4 +627,37 @@ async def get_pipeline_definition(pipeline_id: str):
         description=pipeline.description,
         params=[ParamDefinitionResponse(**param.to_dict()) for param in pipeline.params],
         steps=[StepConfigResponse(**step.to_dict()) for step in pipeline.steps]
+    )
+
+@router.post("/v1/pipelines/rerun-step",
+    response_model=RerunStepResponse,
+    summary="Rerun a specific step of a pipeline",
+    description="""
+    Triggers the rerun of a specific step from a previously completed pipeline run.
+    This uses existing artifacts from prerequisite steps and overwrites the artifacts
+    of the target step. The execution happens asynchronously.
+    """
+)
+async def rerun_pipeline_step_api(
+    request: RerunStepRequest,
+    background_tasks: BackgroundTasks
+):
+    """API endpoint to trigger a pipeline step rerun."""
+    logger.info(f"[API] Received rerun request for task {request.task_id}, step {request.step_name}")
+    container = DependencyContainer()
+
+    # Basic validation (more detailed validation happens in execute_step_rerun)
+    task_manager = container.get_task_manager()
+    task_details = task_manager.get_task_details(request.task_id)
+    if not task_details:
+        raise HTTPException(status_code=404, detail=f"Task '{request.task_id}' not found.")
+
+    # Schedule the actual rerun logic in the background
+    background_tasks.add_task(execute_step_rerun, request.task_id, request.step_name, container)
+
+    return RerunStepResponse(
+        success=True,
+        message=f"Rerun requested for step '{request.step_name}' in task '{request.task_id}'. Check status endpoint for progress.",
+        task_id=request.task_id,
+        step_name=request.step_name
     ) 

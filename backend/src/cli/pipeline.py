@@ -16,15 +16,19 @@ import signal
 import atexit
 from datetime import datetime
 import pytz
+from pydantic import BaseModel
 
 from src.core.providers import ServiceRegistry, ChatProvider
 
 from src.core.dependency_container import DependencyContainer
 from src.core.context import PipelineContext
 from src.core.pipeline_definition import PipelineDefinition
+from src.core.pipeline_definition import StepConfig
 from src.core.dag_executor import StepProgress, StepStatus
 from src.core.logging import setup_logging
 from src.cli.utils import add_debug_option, logger
+from src.plugins.plugin_base import PluginBase
+from src.core.pipeline_operations import execute_step_rerun
 
 app = typer.Typer(help="Pipeline management commands")
 console = Console()
@@ -146,7 +150,6 @@ class PipelineExecutor:
         # --- Perform Async Provider Cleanup --- 
         try:
             logger.debug("Attempting async provider cleanup")
-            from src.plugins.plugin_base import PluginBase
             
             # Get or create an event loop for cleanup
             try:
@@ -1006,6 +1009,219 @@ def export_task(
         raise typer.Exit(1)
     except Exception as e:
         console.print(f"[red]Error: {str(e)}[/red]")
+        raise typer.Exit(1)
+
+async def reconstruct_context(
+    task_id: str,
+    step_name: str,
+    container: DependencyContainer
+) -> Tuple[Optional[PipelineContext], Optional[PluginBase], Optional["StepConfig"], str]:
+    """
+    Reconstruct the PipelineContext required to run a specific step from a past task.
+
+    Args:
+        task_id: The ID of the task to reconstruct from.
+        step_name: The name of the step to reconstruct the context for.
+        container: The dependency container.
+
+    Returns:
+        A tuple containing:
+        - The reconstructed PipelineContext (or None on error).
+        - The instantiated PluginBase for the step (or None on error).
+        - The StepConfig for the step (or None on error).
+        - An error message string (empty on success).
+    """
+    task_manager = container.get_task_manager()
+    pipeline_registry = container.get_pipeline_registry()
+    step_registry = container.get_step_registry()
+    artifact_manager = container.get_artifact_manager()
+    service_registry = container.get_service_registry()
+
+    # 1. Get task details
+    task_details = task_manager.get_task_details(task_id)
+    if not task_details:
+        return None, None, None, f"Task '{task_id}' not found."
+
+    # 2. Get pipeline definition
+    pipeline_id = task_details["pipeline_id"]
+    pipeline = pipeline_registry.get(pipeline_id)
+    if not pipeline:
+        return None, None, None, f"Pipeline '{pipeline_id}' not found."
+
+    # 3. Find the target step config
+    target_step_config = next((s for s in pipeline.steps if s.name == step_name), None)
+    if not target_step_config:
+        return None, None, None, f"Step '{step_name}' not found in pipeline '{pipeline_id}'."
+
+    # 4. Get the plugin class
+    plugin_name = target_step_config.plugin
+    plugin_class = step_registry.get_plugin_class(plugin_name)
+    if not plugin_class:
+        return None, None, None, f"Plugin '{plugin_name}' for step '{step_name}' not found."
+
+    # Check if it's a modern plugin with an input model
+    if not hasattr(plugin_class, 'input') or not issubclass(getattr(plugin_class, 'input', None), BaseModel):
+        return None, None, None, f"Plugin '{plugin_name}' does not use the modern declarative input model required for rerun."
+
+    # 5. Determine prerequisite artifacts
+    prerequisite_artifacts: Dict[str, Dict[str, Any]] = {}
+    if target_step_config.depends_on:
+        if "step_progress" not in task_details:
+            return None, None, None, f"Task '{task_id}' has no step progress history, cannot determine prerequisite state."
+
+        for dep_name in target_step_config.depends_on:
+            dep_progress = task_details["step_progress"].get(dep_name)
+            if not dep_progress or dep_progress.get("status") != "completed":
+                return None, None, None, f"Dependency step '{dep_name}' did not complete successfully in the original run."
+            # Merge artifacts from this dependency
+            # The 'artifacts' dict in step_progress maps artifact *names* to ArtifactInfo
+            prerequisite_artifacts.update(dep_progress.get("artifacts", {}))
+
+    # 6. Reconstruct Context
+    context = PipelineContext(task_id=task_details["task_id"], artifact_manager=artifact_manager)
+
+    # Add original parameters
+    original_params = task_details.get("params", {})
+    context.update(original_params)
+
+    # Configure AI Provider
+    provider_id = original_params.get("provider") # Check if provider was specified
+    language_model = original_params.get("language_model") # Check specific model
+    try:
+        provider = service_registry.get_chat_provider(provider_id)
+        context.set_provider(provider, language_model)
+    except Exception as e:
+        logger.warning(f"Could not set original provider '{provider_id}' for rerun: {e}. Using default.")
+        # Attempt to set default provider
+        try:
+            default_provider = service_registry.get_chat_provider(None)
+            context.set_provider(default_provider, language_model)
+        except Exception as e_default:
+            logger.error(f"Could not set default provider for rerun: {e_default}")
+            # Proceed without a provider if default fails? Or error out? Let's error for now.
+            return None, None, None, f"Failed to configure AI provider: {e_default}"
+
+    # Load required inputs from artifacts
+    input_model = getattr(plugin_class, 'input')
+    for field_name, field_info in input_model.model_fields.items():
+        # Heuristic mapping: field_name -> artifact name
+        # Add specific check for text/transcript common mismatch
+        artifact_names_to_try = [field_name]
+        if field_name == "text":
+            artifact_names_to_try.append("transcript")
+
+        found_artifact = False
+        for artifact_name_to_try in artifact_names_to_try:
+            if artifact_name_to_try not in prerequisite_artifacts:
+                continue
+
+            artifact_info = prerequisite_artifacts[artifact_name_to_try]
+            artifact_path_str = artifact_info.get("path")
+            if artifact_path_str:
+                try:
+                    # Attempt 1: Read using the path from history
+                    try:
+                        loaded_data = artifact_manager.read_artifact(task_details["task_id"], artifact_path_str)
+                    except FileNotFoundError:
+                        logger.warning(f"Artifact not found at path from history: {artifact_path_str}. Trying default subdirs.")
+                        # Attempt 2: Try default subdirectories based on type
+                        assumed_subdir = None
+                        if artifact_path_str.endswith(".txt") or artifact_path_str.endswith(".md"):
+                            assumed_subdir = "text"
+                        elif artifact_path_str.endswith(".json"):
+                            assumed_subdir = "json"
+
+                        if assumed_subdir:
+                            try:
+                                # Pass filename only, let read_artifact use subdir
+                                filename_only = Path(artifact_path_str).name
+                                loaded_data = artifact_manager.read_artifact(task_details["task_id"], filename_only, subdir=assumed_subdir)
+                            except FileNotFoundError:
+                                logger.error(f"Artifact also not found in assumed subdir: {assumed_subdir}/{filename_only}")
+                                # If both attempts fail, re-raise the initial FileNotFoundError
+                                raise FileNotFoundError(f"Artifact file '{artifact_path_str}' (or equivalent in subdir) for input '{field_name}' not found.") from None
+                            except Exception as e_subdir:
+                                raise RuntimeError(f"Error loading artifact '{filename_only}' from subdir '{assumed_subdir}': {e_subdir}") from e_subdir
+                        else:
+                             # If no assumed subdir, re-raise the original FileNotFoundError
+                             raise FileNotFoundError(f"Artifact file '{artifact_path_str}' for input '{field_name}' not found and no default subdir applicable.") from None
+
+                    # Basic type check/coercion (can be expanded)
+                    # Pydantic handles coercion later, but good to check basic types
+                    expected_type = field_info.annotation
+                    # Simple check for now, Pydantic will do heavy lifting
+                    # Add more complex checks if needed (e.g., List[Dict])
+
+                    # Store the loaded data under the key the plugin *expects*
+                    context[field_name] = loaded_data
+                    found_artifact = True
+                    logger.debug(f"Loaded artifact '{artifact_path_str}' for context key '{field_name}'")
+                    break # Found artifact for this field, move to next field
+                except FileNotFoundError as e:
+                    # Error already logged, propagate specific message
+                    return None, None, None, str(e)
+                except Exception as e:
+                    return None, None, None, f"Error loading artifact '{artifact_path_str}' for input '{field_name}': {e}"
+
+        if not found_artifact and field_info.is_required():
+            # Check if the required field might be in the original params instead of artifacts
+            if field_name in original_params:
+                logger.debug(f"Using original parameter '{field_name}' for context.")
+                # Context already updated with original params
+                pass
+            else:
+                 return None, None, None, f"Required input '{field_name}' for step '{step_name}' could not be found in prerequisite artifacts or original parameters."
+
+    # 7. Instantiate the plugin with its config from the step
+    # The StepConfig dataclass doesn't have 'config'. We should fetch this from original params if needed,
+    # or assume it's handled internally by the plugin based on context params.
+    # Passing {} for now.
+    plugin_config = {}
+    try:
+        # Pass necessary managers/clients if plugin constructor expects them
+        # Modern plugins might take them via DependencyContainer later, but some might still expect them here.
+        # This part might need refinement based on plugin patterns.
+        plugin_instance = plugin_class(
+            artifact_manager=artifact_manager,
+            config=plugin_config,
+            provider_manager=service_registry # Pass service registry if needed by constructor
+        )
+    except Exception as e:
+        return None, None, None, f"Failed to instantiate plugin '{plugin_name}': {e}"
+
+    return context, plugin_instance, target_step_config, ""
+
+@app.command(name="rerun")
+def rerun_pipeline_step(
+    task_id: str = typer.Option(..., "--task-id", "-t", help="Full Task ID of the pipeline run to modify."),
+    step_name: str = typer.Option(..., "--step", "-s", help="Name of the step to rerun."),
+    debug: bool = typer.Option(False, "--debug", help="Enable debug logging.")
+):
+    """Rerun a specific step of a previously executed pipeline."""
+    setup_logging(debug)
+    logger.info(f"Attempting to rerun step '{step_name}' for task '{task_id}'")
+
+    try:
+        container = DependencyContainer()
+        task_manager = container.get_task_manager()
+
+        # Use the refactored core logic function
+        success, error = asyncio.run(execute_step_rerun(task_id, step_name, container))
+
+        if error:
+            console.print(f"[red]Error preparing rerun:[/red] {error}")
+            raise typer.Exit(1)
+
+        if not success:
+            console.print(f"[red]Internal error: Failed to get necessary components for rerun.[/red]")
+            raise typer.Exit(1)
+
+        # Report result
+        console.print(f"[green]Step '{step_name}' completed successfully.[/green]")
+
+    except Exception as e:
+        console.print(f"[red]An unexpected error occurred:[/red] {str(e)}")
+        logger.exception("Unexpected error during pipeline step rerun.")
         raise typer.Exit(1)
 
 if __name__ == "__main__":
