@@ -370,10 +370,11 @@ class TaskManager:
         with open(self.history_file, "w", encoding="utf-8") as f:
             json.dump({"tasks": tasks}, f, indent=2)
 
-    def update_step_progress(self, task_id: str, step_name: str, status: str, error: Optional[str] = None, 
+    def update_step_progress(self, task_id: str, step_name: str, status: str, error: Optional[str] = None,
                            start_time: Optional[float] = None, end_time: Optional[float] = None,
                            progress: Optional[float] = None, message: Optional[str] = None,
-                           plugin: Optional[str] = None) -> None:
+                           plugin: Optional[str] = None,
+                           artifacts: Optional[List[Dict[str, Any]]] = None) -> None:
         """Update the progress of a specific step.
         
         Args:
@@ -386,6 +387,7 @@ class TaskManager:
             progress: Optional progress percentage (0-100)
             message: Optional status message
             plugin: Optional plugin name used for this step
+            artifacts: Optional list of artifact dictionaries ({name, path, type, size})
         """
         tasks = self._read_task_history()
         if not tasks or task_id not in tasks:
@@ -398,30 +400,6 @@ class TaskManager:
         # Get task directory
         task_dir = self.get_task_dir(task_id)
         
-        # Collect artifacts for this step
-        artifacts = {}
-        
-        # Helper function to collect artifacts
-        def collect_artifacts(directory: Path, file_type: str) -> None:
-            if directory.exists():
-                for file in directory.glob(f"*.{file_type}"):
-                    name = file.stem
-                    artifacts[name] = {
-                        "path": str(file.relative_to(task_dir)),
-                        "type": file_type,
-                        "size": file.stat().st_size
-                    }
-        
-        # Check for artifacts in json, text, and root directories
-        json_dir = task_dir / "json"
-        text_dir = task_dir / "text"
-        
-        # Collect artifacts
-        collect_artifacts(json_dir, "json")
-        collect_artifacts(text_dir, "txt")
-        for ext in ["json", "txt"]:
-            collect_artifacts(task_dir, ext)
-            
         # Check if step progress already exists
         step_data = tasks[task_id]["step_progress"].get(step_name, {})
         
@@ -438,7 +416,7 @@ class TaskManager:
         step_data.update({
             "status": status,
             "error": error,
-            "artifacts": artifacts
+            "artifacts": {a['name']: a for a in artifacts} if artifacts else step_data.get("artifacts", {})
         })
         
         # Add plugin if provided

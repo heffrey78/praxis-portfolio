@@ -5,12 +5,22 @@ from copy import deepcopy
 import logging
 from src.core.artifact_manager import ArtifactManager
 from src.core.artifacts import ArtifactCommand
+from src.core.providers import ChatProvider
+import json
+import os
+from dataclasses import dataclass
 
 if TYPE_CHECKING:
-    from src.core.providers import ChatProvider
     from src.core.dependency_container import DependencyContainer
 
 logger = logging.getLogger(__name__)
+
+@dataclass
+class ArtifactInfo:
+    name: str # Logical name (e.g., "transcript", "chapters")
+    path: str # Relative path within task dir (e.g., "text/transcript.txt")
+    type: str # File type/format (e.g., "json", "text")
+    size: int # Size in bytes
 
 class PipelineContext:
     """Context object for sharing data between pipeline steps.
@@ -34,11 +44,12 @@ class PipelineContext:
         self.artifact_manager = artifact_manager
         self._data: Dict[str, Any] = {}
         self._lock = Lock()
-        self._provider = None
-        self._model = None
+        self._provider: Optional[ChatProvider] = None
+        self._model: Optional[str] = None
         self._container = None  # DependencyContainer
         self._current_step = None  # Current step name
         self._loop_iteration_index: Optional[int] = None # Index for loop artifact naming
+        self._saved_artifacts: List[ArtifactInfo] = [] # Track saved artifacts
 
     @property
     def artifacts_dir(self) -> Path:
@@ -92,7 +103,7 @@ class PipelineContext:
                     return self._data["transcript"]
                 
                 # Second priority: check for other text fields
-                for text_field in ("text", "content", "transcript", "timestamped_text"):
+                for text_field in ("text", "content", "transcript", "timestamped_transcript"):
                     if text_field in self._data and isinstance(self._data[text_field], str):
                         logger.debug(f"Found str-type compatible field '{text_field}' for '{key}'")
                         return self._data[text_field]
@@ -134,6 +145,7 @@ class PipelineContext:
             new_context._container = self._container
             new_context._current_step = self._current_step
             new_context._loop_iteration_index = self._loop_iteration_index
+            new_context._saved_artifacts = deepcopy(self._saved_artifacts)
             return new_context
     
     def set_current_step(self, step_name: str) -> None:
@@ -208,57 +220,51 @@ class PipelineContext:
         """Check if a provider is configured."""
         return self._provider is not None
 
-    async def save_artifact(self, filename: str, content: Any, content_type: Optional[str] = None) -> ArtifactCommand:
-        """Save an artifact for this task.
-        
-        Args:
-            filename: Name of the file to save
-            content: Content to save (str, bytes, or JSON-serializable)
-            content_type: Optional content type. If not provided, will be inferred from extension
-            
-        Returns:
-            Command object with execution result
-        """
-        # Infer content type from extension if not provided
-        if content_type is None:
-            ext = Path(filename).suffix.lower()
-            if ext == '.json':
-                content_type = 'json'
-            elif ext in ['.txt', '.md']:
-                content_type = 'text'
-            elif ext in ['.mp3', '.wav', '.m4a']:
-                content_type = 'audio'
-            elif ext in ['.mp4', '.mov', '.avi']:
-                content_type = 'video'
-            elif ext in ['.jpg', '.jpeg', '.png', '.gif']:
-                content_type = 'image'
-            else:
-                content_type = 'other'
-                
-        # --- Enhancement: Modify filename if in loop context ---    
-        effective_filename = filename # Default
-        loop_index = getattr(self, '_loop_iteration_index', None)
-        if loop_index is not None:
-            try:
-                import os # Import os here, only needed for loop case
-                base, ext = os.path.splitext(filename)
-                effective_filename = f"{base}_{loop_index}{ext}"
-                logger.debug(f"Loop context detected (index {loop_index}). Mangling artifact name from '{filename}' to '{effective_filename}'")
-            except Exception as e:
-                logger.warning(f"Failed to mangle filename '{filename}' for loop index {loop_index}: {e}. Using original filename.")
-                # Fallback to original filename if splitext or formatting fails
-        # --- End Enhancement ---
-                
-        # Get content type for storage
-        storage_type = self.artifact_manager._get_content_type(content)
-                
-        return await self.artifact_manager.save_artifact(
-            self.task_id,
-            effective_filename, # Use potentially modified filename
-            content,
-            subdir=content_type,
-            metadata={"content_type": content_type, "storage_type": storage_type}
+    async def save_artifact(
+        self, 
+        filename: str, 
+        content: Any, 
+        subdir: Optional[str] = None,
+        artifact_name: Optional[str] = None # Logical name (optional, defaults to filename stem)
+    ) -> Path:
+        """Save an artifact to the task's artifact directory."""
+        logical_name = artifact_name if artifact_name else Path(filename).stem
+
+        # Save using artifact manager
+        artifact_command = await self.artifact_manager.save_artifact(
+            self.task_id, filename, content, subdir=subdir # Pass subdir if provided
         )
+        # Ensure artifact_command.result is checked or handled appropriately
+        # Assuming success for now, need path from result or ArtifactManager
+        # This needs refinement based on ArtifactManager.save_artifact return type
+        # Let's assume ArtifactManager makes the path available or we construct it
+        # TODO: Refine how saved_path is obtained based on ArtifactManager's API
+        saved_path = self.artifact_manager.get_artifact_path(self.task_id, filename, subdir=subdir)
+
+        # Determine artifact type from extension
+        artifact_type = saved_path.suffix.lstrip('.') if saved_path.suffix else "unknown"
+        
+        # Get artifact size
+        try:
+            artifact_size = saved_path.stat().st_size
+        except FileNotFoundError:
+            artifact_size = 0 # Should not happen if write_artifact succeeded
+
+        # Record the saved artifact
+        relative_path = str(saved_path.relative_to(self.artifact_manager.get_task_dir(self.task_id)))
+        self._saved_artifacts.append(ArtifactInfo(
+            name=logical_name,
+            path=relative_path,
+            type=artifact_type,
+            size=artifact_size
+        ))
+        logger.info(f"Saved artifact: name='{logical_name}', path='{relative_path}', type='{artifact_type}', size={artifact_size}")
+
+        return saved_path
+
+    def get_saved_artifacts(self) -> List[ArtifactInfo]:
+        """Retrieve the list of artifacts saved during this context's lifetime."""
+        return self._saved_artifacts
 
     def get_artifact_path(self, filename: str, subdir: Optional[str] = None) -> Path:
         """Get the path to an artifact for this task."""

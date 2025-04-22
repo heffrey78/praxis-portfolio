@@ -189,7 +189,8 @@ async def save_artifacts(context: PipelineContext, result: SummarizeResult) -> N
                 } for theme in result.themes
             ],
             "metadata": result.metadata
-        }, indent=2)
+        }, indent=2),
+        subdir="json"
     )
     
     # Save readable text summary
@@ -206,7 +207,8 @@ async def save_artifacts(context: PipelineContext, result: SummarizeResult) -> N
     ]
     await context.save_artifact(
         "summary.txt",
-        "\n".join(text_content)
+        "\n".join(text_content),
+        subdir="text"
     )
 
 def update_context(result: SummarizeResult) -> Dict[str, Any]:

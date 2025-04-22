@@ -18,7 +18,7 @@ class Segment:
 @dataclass
 class TranscribeResult:
     text: str  # Plain text without timestamps
-    timestamped_text: str  # Text with timestamps
+    timestamped_transcript: str  # Text with timestamps
     segments: List[Dict[str, Any]]
     transcript_path: str
     segments_path: str

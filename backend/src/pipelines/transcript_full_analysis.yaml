@@ -20,18 +20,31 @@ steps:
     plugin: "content_summarize"
     depends_on: ["load_transcript"]
     fail_on_error: false
+    connections:
+      inputs:
+        text: "${load_transcript.transcript}"
 
   - name: "overview"
     plugin: "content_overview"
     depends_on: ["load_transcript"]
     fail_on_error: false
+    connections:
+      inputs:
+        text: "${load_transcript.transcript}"
 
   - name: "chapter_detect"
     plugin: "chapter_detect"
     depends_on: ["load_transcript"]
     fail_on_error: false
+    connections:
+      inputs:
+        transcript: "${load_transcript.transcript}"
 
   - name: "qa"
     plugin: "content_qa"
-    depends_on: ["load_transcript"] 
+    depends_on: ["load_transcript", "chapter_detect"]
     fail_on_error: false
+    connections:
+      inputs:
+        transcript: "${load_transcript.transcript}"
+        chapters: "${chapter_detect.chapters}"

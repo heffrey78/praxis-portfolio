@@ -2,19 +2,39 @@
 
 import asyncio
 import logging
-from typing import Dict, Any, Optional, Tuple
+from typing import Dict, Any, Optional, Tuple, List
 from pathlib import Path
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from datetime import datetime
 import pytz
 
 from .dependency_container import DependencyContainer
-from .context import PipelineContext
+from .context import PipelineContext, ArtifactInfo
 from .pipeline_definition import PipelineDefinition, StepConfig
 from .dag_executor import StepStatus
 from ..plugins.plugin_base import PluginBase
 
 logger = logging.getLogger(__name__)
+
+# Define custom exceptions for rerun errors
+class RerunError(Exception):
+    """Base class for rerun-specific errors."""
+    pass
+
+class RerunArtifactFormatMismatchError(RerunError):
+    """Raised when the requested artifact format hint doesn't match available artifacts."""
+    def __init__(self, step_name: str, field_name: str, expected_format: str, available_formats: List[str]):
+        message = (f"Rerun error for step '{step_name}': Input '{field_name}' requires format "
+                   f"'{expected_format}', but only found artifacts with formats: {available_formats}")
+        super().__init__(message)
+
+class RerunAmbiguityError(RerunError):
+    """Raised when multiple artifacts match by name and no format hint is provided."""
+    def __init__(self, step_name: str, field_name: str, available_formats: List[str]):
+        message = (f"Rerun error for step '{step_name}': Multiple artifacts found for input '{field_name}' "
+                   f"(formats: {available_formats}). Add 'rerun_artifact_format' hint to the "
+                   f"input model field in '{step_name}' plugin to resolve ambiguity.")
+        super().__init__(message)
 
 async def reconstruct_context(
     task_id: str,
@@ -80,15 +100,16 @@ async def reconstruct_context(
          # We can proceed if input_model is None (step has no declared inputs)
 
     # 6. Determine prerequisite artifacts
-    prerequisite_artifacts: Dict[str, Dict[str, Any]] = {}
+    # This will now hold a dict like: { step_name: { artifact_name: {path, type, size} } }
+    prerequisite_artifacts_by_step: Dict[str, Dict[str, Dict[str, Any]]] = {}
     if target_step_config.depends_on:
         step_progress_history = task_details.get("step_progress", {})
         for dep_name in target_step_config.depends_on:
             dep_progress = step_progress_history.get(dep_name)
             if not dep_progress or dep_progress.get("status") != "completed":
                 return None, None, None, f"Dependency step '{dep_name}' did not complete successfully in the original run."
-            # Merge artifacts from this dependency
-            prerequisite_artifacts.update(dep_progress.get("artifacts", {}))
+            # Store artifacts from this dependency, keyed by artifact name
+            prerequisite_artifacts_by_step[dep_name] = dep_progress.get("artifacts", {})
 
     # 7. Reconstruct Context
     context = PipelineContext(task_id=task_details["task_id"], artifact_manager=artifact_manager)
@@ -115,19 +136,69 @@ async def reconstruct_context(
     # 8. Load required inputs from artifacts based on the resolved input model
     if input_model:
         for field_name, field_info in input_model.model_fields.items():
+            # Check if the field is already populated (e.g., from original_params)
+            if field_name in context:
+                logger.debug(f"Context field '{field_name}' already populated (likely from params). Skipping artifact load.")
+                continue
+
             # Heuristic mapping: field_name -> artifact name
-            # Add specific check for text/transcript common mismatch
             artifact_names_to_try = [field_name]
             if field_name == "text":
                 artifact_names_to_try.append("transcript")
 
-            found_artifact = False
-            for artifact_name_to_try in artifact_names_to_try:
-                if artifact_name_to_try not in prerequisite_artifacts:
-                    continue
+            # Get the rerun format hint from the field's metadata
+            rerun_format_hint = field_info.json_schema_extra.get("rerun_artifact_format") if hasattr(field_info, 'json_schema_extra') and isinstance(field_info.json_schema_extra, dict) else None
 
-                artifact_info = prerequisite_artifacts[artifact_name_to_try]
-                artifact_path_str = artifact_info.get("path")
+            found_artifact_info = None
+            candidate_artifacts = []
+
+            # Search across all dependency steps for matching artifacts
+            for dep_name in prerequisite_artifacts_by_step:
+                dep_artifacts = prerequisite_artifacts_by_step.get(dep_name, {})
+                for logical_name_to_try in artifact_names_to_try:
+                    if logical_name_to_try in dep_artifacts:
+                        # dep_artifacts[logical_name_to_try] should be the dict {path, type, size}
+                        candidate_artifacts.append(dep_artifacts[logical_name_to_try])
+
+            if not candidate_artifacts:
+                # If still not found and it's required, check original params again (should be redundant now)
+                if field_info.is_required() and field_name not in original_params:
+                    return None, None, None, f"Required input '{field_name}' for step '{step_name}' could not be found in prerequisite artifacts or original parameters."
+                continue # Skip to next field if not required or found in params
+
+            # --- Apply Hint and Resolve Ambiguity ---
+            if rerun_format_hint:
+                # Filter candidates by the format hint
+                matching_artifacts = [
+                    a for a in candidate_artifacts if a.get("type") == rerun_format_hint
+                ]
+                if len(matching_artifacts) == 1:
+                    found_artifact_info = matching_artifacts[0]
+                    logger.debug(f"Found unique artifact for '{field_name}' matching hint '{rerun_format_hint}': {found_artifact_info}")
+                elif len(matching_artifacts) == 0:
+                    available_formats = list(set(a.get("type", "unknown") for a in candidate_artifacts))
+                    error = RerunArtifactFormatMismatchError(step_name, field_name, rerun_format_hint, available_formats)
+                    return None, None, None, str(error)
+                else:
+                    # Should be rare if names are unique, but possible if multiple deps output same name/type
+                    logger.warning(f"Multiple artifacts found for '{field_name}' matching hint '{rerun_format_hint}': {matching_artifacts}. Using the first one.")
+                    found_artifact_info = matching_artifacts[0]
+            else:
+                # No hint provided
+                logger.debug(f"No hint for '{field_name}'. Candidates: {candidate_artifacts}") # DEBUG LOG
+                if len(candidate_artifacts) == 1:
+                    found_artifact_info = candidate_artifacts[0]
+                    logger.debug(f"Found unique artifact for '{field_name}' (no hint needed): {found_artifact_info}")
+                else:
+                    # Ambiguous without hint
+                    available_formats = list(set(a.get("type", "unknown") for a in candidate_artifacts))
+                    error = RerunAmbiguityError(step_name, field_name, available_formats)
+                    return None, None, None, str(error)
+            # --- End Hint Logic ---
+
+            # Load the selected artifact's data
+            if found_artifact_info:
+                artifact_path_str = found_artifact_info.get("path")
                 if artifact_path_str:
                     try:
                         # Attempt 1: Read using the path from history
@@ -136,56 +207,35 @@ async def reconstruct_context(
                         except FileNotFoundError:
                             logger.warning(f"Artifact not found at path from history: {artifact_path_str}. Trying default subdirs.")
                             # Attempt 2: Try default subdirectories based on type
-                            assumed_subdir = None
-                            if artifact_path_str.endswith(".txt") or artifact_path_str.endswith(".md"):
-                                assumed_subdir = "text"
-                            elif artifact_path_str.endswith(".json"):
-                                assumed_subdir = "json"
-
-                            if assumed_subdir:
+                            assumed_subdir = found_artifact_info.get("type") # Use stored type
+                            if assumed_subdir and assumed_subdir != "unknown":
                                 try:
-                                    # Pass filename only, let read_artifact use subdir
                                     filename_only = Path(artifact_path_str).name
                                     loaded_data = artifact_manager.read_artifact(task_details["task_id"], filename_only, subdir=assumed_subdir)
                                 except FileNotFoundError:
                                     logger.error(f"Artifact also not found in assumed subdir: {assumed_subdir}/{filename_only}")
-                                    # If both attempts fail, re-raise the initial FileNotFoundError
-                                    raise FileNotFoundError(f"Artifact file '{artifact_path_str}' (or equivalent in subdir) for input '{field_name}' not found.") from None
+                                    raise FileNotFoundError(f"Artifact file '{artifact_path_str}' (or equivalent in subdir '{assumed_subdir}') for input '{field_name}' not found.") from None
                                 except Exception as e_subdir:
                                     raise RuntimeError(f"Error loading artifact '{filename_only}' from subdir '{assumed_subdir}': {e_subdir}") from e_subdir
                             else:
-                                 # If no assumed subdir, re-raise the original FileNotFoundError
-                                 raise FileNotFoundError(f"Artifact file '{artifact_path_str}' for input '{field_name}' not found and no default subdir applicable.") from None
-
-                        # Basic type check/coercion (can be expanded)
-                        # Pydantic handles coercion later, but good to check basic types
-                        expected_type = field_info.annotation
-                        # Simple check for now, Pydantic will do heavy lifting
-                        # Add more complex checks if needed (e.g., List[Dict])
+                                raise FileNotFoundError(f"Artifact file '{artifact_path_str}' for input '{field_name}' not found and no default subdir applicable.") from None
 
                         # Store the loaded data under the key the plugin *expects*
                         context[field_name] = loaded_data
-                        found_artifact = True
                         logger.debug(f"Loaded artifact '{artifact_path_str}' for context key '{field_name}'")
-                        break # Found artifact for this field, move to next field
+
                     except FileNotFoundError as e:
-                        # Error already logged, propagate specific message
                         return None, None, None, str(e)
                     except Exception as e:
                         return None, None, None, f"Error loading artifact '{artifact_path_str}' for input '{field_name}': {e}"
-
-            if not found_artifact and field_info.is_required():
-                # Check if the required field might be in the original params instead of artifacts
-                if field_name in original_params:
-                    logger.debug(f"Using original parameter '{field_name}' for context.")
-                    # Context already updated with original params
-                    pass
                 else:
-                     return None, None, None, f"Required input '{field_name}' for step '{step_name}' could not be found in prerequisite artifacts or original parameters."
-    else:
-         logger.info(f"Step '{step_name}' has no declared inputs according to its resolved model.")
+                     return None, None, None, f"History for artifact '{field_name}' is missing the 'path'."
+            # If we didn't find an artifact info but the field wasn't required, it's okay.
+            # If it was required, the check at the beginning of the loop handled it.
 
-    # --- Return the INSTANTIATED plugin --- 
+    # --- Removed check for remaining required fields - now handled within loop ---
+
+    # Return the INSTANTIATED plugin
     return context, plugin_instance, target_step_config, ""
 
 
@@ -237,30 +287,57 @@ async def execute_step_rerun(task_id: str, step_name: str, container: Dependency
     status = StepStatus.FAILED.value # Default to failed
     error_msg = None
     try:
+        # Update status before execution
+        task_manager.update_step_progress(
+            task_id=task_id,
+            step_name=step_name,
+            status=StepStatus.RUNNING.value,
+            start_time=start_time,
+            plugin=step_config.plugin # Ensure plugin name is recorded
+        )
+
+        # Execute the step using the already instantiated plugin
         plugin_name = getattr(plugin_instance, 'NAME', 'UnknownPlugin')
         logger.info(f"Running plugin {plugin_name} for step '{step_name}'")
-        # Run the plugin instance obtained from reconstruct_context
-        await plugin_instance.run(context) 
+        await plugin_instance.run(context)
         status = StepStatus.COMPLETED.value
+        error_msg = None
         logger.info(f"Step '{step_name}' completed successfully.")
-        return True, "" # Success
+        success = True
+
+    # Catch specific rerun errors
+    except (RerunArtifactFormatMismatchError, RerunAmbiguityError) as rerun_error:
+        status = StepStatus.FAILED.value
+        error_msg = str(rerun_error)
+        logger.error(f"Rerun configuration error for step '{step_name}': {error_msg}")
+        success = False # Indicate failure due to setup issue
     except Exception as e:
+        status = StepStatus.FAILED.value
         error_msg = str(e)
-        logger.error(f"Error during step '{step_name}' rerun: {e}", exc_info=True)
-        return False, f"Step '{step_name}' failed: {error_msg}" # Failure
+        logger.error(f"Error during step '{step_name}' rerun execution: {e}", exc_info=True)
+        success = False # Indicate failure during execution
     finally:
-        # Always update task history with final status
+        # Always update task history with final status and artifacts
         end_time = datetime.now(pytz.utc).timestamp()
+        # Retrieve artifacts saved during this *rerun* execution
+        rerun_saved_artifacts = []
+        if hasattr(context, 'get_saved_artifacts'):
+             rerun_saved_artifacts = context.get_saved_artifacts()
+        rerun_artifacts_dict_list = [a.__dict__ for a in rerun_saved_artifacts] if rerun_saved_artifacts else None
+
         try:
             task_manager.update_step_progress(
                 task_id=task_id,
                 step_name=step_name,
                 status=status,
                 error=error_msg,
-                start_time=start_time, # Record start time from above
+                start_time=start_time,
                 end_time=end_time,
-                plugin=step_config.plugin # Ensure plugin name is recorded
+                plugin=step_config.plugin,
+                artifacts=rerun_artifacts_dict_list # Pass artifacts saved during rerun
             )
-        except ValueError as e:
-             logger.error(f"Failed to update final step progress for {task_id}/{step_name}: {e}")
-             # Don't return False here as the step itself might have succeeded
+        except ValueError as e_update:
+            logger.error(f"Failed to update final step progress for {task_id}/{step_name}: {e_update}")
+
+    # Ensure the second element is always a string
+    return success, error_msg or "" # Return error_msg if it's not None/empty, otherwise empty string

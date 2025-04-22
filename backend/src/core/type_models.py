@@ -21,7 +21,7 @@ class TranscriptContent(TextContent):
     model_config = ConfigDict(
         json_schema_extra={
             "semantic_type": "text_content",
-            "compatible_with": ["transcript", "text", "content", "timestamped_text"]
+            "compatible_with": ["transcript", "text", "content", "timestamped_transcript"]
         }
     )
 

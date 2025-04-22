@@ -277,7 +277,8 @@ async def save_artifacts(context: PipelineContext, result: QAResult) -> None:
     }
     await context.save_artifact(
         "qa_pairs.json",
-        json.dumps(qa_data, indent=2)
+        json.dumps(qa_data, indent=2),
+        subdir="json"
     )
     
     # Save readable text Q&A
@@ -298,7 +299,8 @@ async def save_artifacts(context: PipelineContext, result: QAResult) -> None:
             ])
     await context.save_artifact(
         "qa_pairs.txt",
-        "\n".join(text_content)
+        "\n".join(text_content),
+        subdir="text"
     )
 
 def update_context(result: QAResult) -> Dict[str, Any]:

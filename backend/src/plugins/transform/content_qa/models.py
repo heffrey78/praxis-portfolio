@@ -9,7 +9,8 @@ class ContentQAInput(BaseModel):
     )
     chapters: Optional[List[Dict[str, Any]]] = Field(
         None,
-        description="Chapter segments to structure Q&A around"
+        description="Chapter segments to structure Q&A around",
+        json_schema_extra={"rerun_artifact_format": "json"}
     )
     
     model_config = ConfigDict(
