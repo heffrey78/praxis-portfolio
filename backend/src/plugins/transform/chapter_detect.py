@@ -16,6 +16,11 @@ logging.basicConfig(
     handlers=[logging.StreamHandler(sys.stdout)]
 )
 
+# Custom Exception
+class ChunkProcessingError(Exception):
+    """Custom exception for errors during chunk processing."""
+    pass
+
 # Domain types
 @dataclass(frozen=True)
 class ChapterConfig:
@@ -267,26 +272,65 @@ async def save_artifacts(context: PipelineContext, result: ChapterResult) -> Non
     
     await context.save_artifact(
         "chapters.json",
-        json.dumps(chapters_json, indent=2)
+        json.dumps(chapters_json, indent=2),
+        subdir="json",
+        artifact_name="chapters"
     )
     
     # Generate readable chapter list
-    chapter_text = []
+    chapter_text_list = []
     for chapter in result.chapters:
         start_time = format_timestamp(chapter.start)
-        chapter_text.append(f"[{start_time}] {chapter.title}\n{chapter.summary}\n")
+        chapter_text_list.append(f"[{start_time}] {chapter.title}\n{chapter.summary}\n")
     
-    await context.save_artifact(
-        "chapters.txt",
-        "\n".join(chapter_text)
-    )
+    # Join the text content
+    full_chapter_text = "\n".join(chapter_text_list)
+    logger.debug(f"ChapterDetectPlugin: Prepared chapters.txt content with length {len(full_chapter_text)}.")
+
+    # Save the text artifact
+    save_path = None
+    try:
+        save_path = await context.save_artifact(
+            "chapters.txt",
+            full_chapter_text,
+            subdir="text",
+            artifact_name="chapters"
+        )
+        logger.info(f"ChapterDetectPlugin: save_artifact for chapters.txt finished.")
+        
+        # ADDED: Verify file content immediately after save
+        if save_path and save_path.exists():
+            try:
+                content_on_disk = save_path.read_text()
+                logger.info(f"ChapterDetectPlugin: Verification - Read back chapters.txt, length: {len(content_on_disk)}")
+                if len(content_on_disk) != len(full_chapter_text):
+                     logger.error(f"ChapterDetectPlugin: !!! CONTENT LENGTH MISMATCH ON DISK !!! Expected {len(full_chapter_text)}, got {len(content_on_disk)}")
+            except Exception as read_err:
+                logger.error(f"ChapterDetectPlugin: Failed to read back chapters.txt for verification: {read_err}")
+        else:
+             logger.error(f"ChapterDetectPlugin: chapters.txt path not found after save ({save_path})")
+
+    except Exception as save_err:
+         logger.error(f"ChapterDetectPlugin: Error during save_artifact for chapters.txt: {save_err}", exc_info=True)
+         # Re-raise or handle as appropriate
+         raise
+
     logger.info(f"Generated {len(result.chapters)} chapters")
 
 def split_transcript(transcript: str, chunk_size: int = 8000) -> List[str]:
     """Split transcript into chunks for processing."""
-    # Split into lines and filter empty ones
-    lines = [line.strip() for line in transcript.split('\n') if line.strip()]
+    logger.debug(f"split_transcript: Received transcript type: {type(transcript)}, length: {len(transcript)}")
+    logger.debug(f"split_transcript: Received transcript start: {transcript[:100]}...")
+    logger.debug(f"split_transcript: Received transcript end: ...{transcript[-100:]}")
     
+    # Split into lines and filter empty ones
+    try:
+        lines = [line.strip() for line in transcript.split('\n') if line.strip()]
+        logger.debug(f"split_transcript: Split into {len(lines)} non-empty lines.")
+    except Exception as e:
+        logger.error(f"split_transcript: Failed during initial split/strip: {e}", exc_info=True)
+        return [] # Return empty if split fails
+
     # Check if content has timestamps
     has_timestamps = any(line.startswith('[') and ']' in line.split(' ')[0] for line in lines)
     
@@ -421,11 +465,33 @@ class ChapterDetectPlugin(PluginBase):
         self.validate_requirements(context)
 
         # Get adaptive config based on content length
-        transcript = context["transcript"]
-        adaptive_config = ChapterConfig.get_adaptive_config(transcript, self.cfg.__dict__)
+        # transcript = context["transcript"] # OLD LINE
+        # logger.debug(f"ChapterDetectPlugin: Received transcript of length {len(transcript)}.")
+        # logger.debug(f"ChapterDetectPlugin: Received transcript start: {transcript[:100]}...")
+        # logger.debug(f"ChapterDetectPlugin: Received transcript end: ...{transcript[-100:]}")
+
+        # --- NEW LOGIC: Prioritize timestamped_transcript ---
+        if "timestamped_transcript" in context:
+            logger.info("Using 'timestamped_transcript' from context for chapter detection.")
+            text_to_process = context["timestamped_transcript"]
+        elif "transcript" in context:
+            logger.warning("Using 'transcript' (plain text) from context for chapter detection. Timestamps may be inaccurate.")
+            text_to_process = context["transcript"]
+        else:
+             # This case should be caught by validate_requirements if requirements includes 'transcript'
+             raise ValueError("Missing required input: Neither 'timestamped_transcript' nor 'transcript' found in context.")
+
+        logger.debug(f"ChapterDetectPlugin: Text to process length {len(text_to_process)}.")
+        logger.debug(f"ChapterDetectPlugin: Text to process start: {text_to_process[:100]}...")
+        logger.debug(f"ChapterDetectPlugin: Text to process end: ...{text_to_process[-100:]}")
+        # --- END NEW LOGIC ---
+
+        # Pass the *correct* text to get_adaptive_config and the main ChapterConfig
+        adaptive_config = ChapterConfig.get_adaptive_config(text_to_process, self.cfg.__dict__)
         
         config = ChapterConfig(
-            transcript=transcript,
+            # transcript=context["transcript"], # OLD - Pass the text we decided to use
+            transcript=text_to_process,      # NEW - Use the prioritized text
             output_dir=context.artifacts_dir,
             chunk_size=adaptive_config["chunk_size"],
             min_chapter_duration=adaptive_config["min_chapter_duration"],
@@ -439,10 +505,15 @@ class ChapterDetectPlugin(PluginBase):
                 else await self._detect_chapters(context, config)
             )
 
+            logger.debug(f"Raw result from _detect_chapters has {len(result.chapters)} chapters.")
+
             # Update context with results
             context.update(update_context(result))
+            logger.debug(f"Context chapters length after update_context: {len(context.get('chapters', []))}")
 
             # Save artifacts
+            logger.debug(f"Calling save_artifacts with result containing {len(result.chapters)} chapters.")
+            await asyncio.sleep(0.1) # Add small delay before saving
             await save_artifacts(context, result)
             
             logger.info("Chapter detection completed successfully")
@@ -452,13 +523,15 @@ class ChapterDetectPlugin(PluginBase):
             raise
 
     async def _detect_chapters(self, context: PipelineContext, config: ChapterConfig) -> ChapterResult:
-        """Detect chapters in the transcript using OpenAI with partial success handling."""
+        """Detect chapters sequentially in the transcript using OpenAI."""
         metadata = {
             "total_chunks": 0,
             "processed_chunks": 0,
             "errors": [],
             "has_timestamps": False
         }
+        chapters = []
+        processing_errors = [] # List to track chunk errors
 
         try:
             has_timestamps = _has_timestamps(config.transcript)
@@ -466,61 +539,64 @@ class ChapterDetectPlugin(PluginBase):
             
             chunks = split_transcript(config.transcript, config.chunk_size)
             metadata["total_chunks"] = len(chunks)
-            logger.info(f"Split transcript into {len(chunks)} chunks")
+            logger.info(f"Split transcript into {len(chunks)} chunks. Processing sequentially...")
 
-            # Process chunks concurrently with semaphore to limit concurrent tasks
-            sem = asyncio.Semaphore(3)  # Limit concurrent processing
-            tasks = []
-            chapters = []
-
-            async def process_chunk_with_semaphore(i: int, chunk: str) -> None:
-                try:
-                    async with sem:
-                        logger.info(f"Processing chunk {i+1}/{len(chunks)}")
-                        chapter = await asyncio.wait_for(
-                            self._process_chunk(context, chunk, i, len(chunks), config.temperature),
-                            timeout=60
-                        )
-                        if chapter:
-                            chapters.append(chapter)
-                            metadata["processed_chunks"] += 1
-                except asyncio.TimeoutError:
-                    logger.warning(f"Chunk {i+1} processing timed out")
-                    metadata["errors"].append(f"Timeout: chunk {i+1}")
-                except asyncio.CancelledError:
-                    logger.warning(f"Chunk {i+1} processing cancelled")
-                    raise
-                except Exception as e:
-                    logger.error(f"Error processing chunk {i+1}: {str(e)}")
-                    metadata["errors"].append(f"Error in chunk {i+1}: {str(e)}")
-
-            # Create tasks for each chunk
+            # --- Sequential Processing Loop --- 
             for i, chunk in enumerate(chunks):
-                task = asyncio.create_task(process_chunk_with_semaphore(i, chunk))
-                tasks.append(task)
+                try:
+                    logger.info(f"Processing chunk {i+1}/{len(chunks)} sequentially.")
+                    # Directly await the processing function for the current chunk
+                    # Keep internal timeout for the LLM call itself within _process_chunk
+                    chapter_data = await self._process_chunk(
+                        context, chunk, i, len(chunks), config.temperature
+                    )
+                    
+                    if chapter_data: # Should have data if no exception
+                        chapters.append(chapter_data)
+                        metadata["processed_chunks"] += 1
+                        logger.debug(f"Successfully processed and appended chapter for chunk {i+1}")
+                    else:
+                         # This case should not happen if _process_chunk raises errors
+                         logger.error(f"_process_chunk for chunk {i+1} returned None unexpectedly (sequential).")
+                         processing_errors.append({ "chunk": i+1, "error": "Internal error: _process_chunk returned None" })
+                         metadata["errors"].append(f"Internal error in chunk {i+1}: _process_chunk returned None")
+                
+                except ChunkProcessingError as chunk_err:
+                    logger.warning(f"Chunk {i+1} processing failed: {chunk_err}")
+                    metadata["errors"].append(f"ChunkProcessingError in chunk {i+1}: {str(chunk_err)[:100]}...")
+                    processing_errors.append({ "chunk": i+1, "error": str(chunk_err) })
+                    # Decide whether to continue or stop on error - let's continue for now
+                    # if config.fail_on_error: raise # Or re-raise based on step config?
+                except Exception as e:
+                    logger.error(f"Unexpected error processing chunk {i+1} sequentially: {e}", exc_info=True)
+                    metadata["errors"].append(f"Unexpected error in chunk {i+1}: {str(e)}")
+                    processing_errors.append({ "chunk": i+1, "error": f"Unexpected error: {e}" })
+                    # Decide whether to continue or stop on error
+                    # if config.fail_on_error: raise
+            # --- End Sequential Loop --- 
 
-            # Wait for all tasks with timeout
-            try:
-                await asyncio.wait_for(asyncio.gather(*tasks, return_exceptions=True), 
-                                     timeout=60 * len(chunks))
-            except asyncio.TimeoutError:
-                # Cancel remaining tasks if timeout occurs
-                for task in tasks:
-                    if not task.done():
-                        task.cancel()
-                await asyncio.gather(*tasks, return_exceptions=True)
-                logger.error("Global chunk processing timeout")
+            logger.info(f"Finished processing all chunks sequentially. Success: {len(chapters)}, Errors: {len(processing_errors)}")
+
+            # --- Check for processing errors --- 
+            if processing_errors:
+                 logger.warning(f"{len(processing_errors)} chunks failed processing out of {len(chunks)}.")
+                 # Log first few errors for quick diagnosis
+                 for err_info in processing_errors[:3]:
+                      logger.warning(f"  - Chunk {err_info['chunk']} failed: {str(err_info['error'])[:150]}...")
+                 # Proceeding with successfully processed chapters, but logged warnings.
 
             if not chapters:
-                logger.warning("No chapters were detected")
+                logger.warning("No chapters were successfully detected after processing chunks.")
+                metadata["chunk_processing_errors"] = processing_errors
                 return ChapterResult(
                     chapters=[],
                     metadata={
                         **metadata,
-                        "error": "No chapters could be detected",
+                        "error": "No chapters could be detected due to processing errors or timeouts.",
                         "success": False
                     }
                 )
+            # --- End Error Check --- 
 
             try:
                 # Process chapters based on whether they have timestamps
@@ -539,27 +615,28 @@ class ChapterDetectPlugin(PluginBase):
                     }
                 )
             except asyncio.TimeoutError:
-                logger.warning("Chapter processing timed out, returning raw chapters")
-                # Return unprocessed chapters as fallback
-                return ChapterResult(
-                    chapters=[Chapter(
-                        start=0.0,
-                        end=None,
-                        title=c["title"],
-                        summary=c.get("summary", "Processing incomplete"),
-                        text=c.get("text", "")
-                    ) for c in chapters],
-                    metadata={
-                        **metadata,
-                        "success": "partial",
-                        "error": "Processing timed out",
-                        "chapters_detected": len(chapters)
-                    }
-                )
+                 # This timeout is for the final *post-processing* of chapters, not chunk processing
+                 logger.warning("Chapter post-processing timed out, returning raw chapters")
+                 metadata["errors"].append("Chapter post-processing timeout")
+                 return ChapterResult(
+                     chapters=[Chapter(
+                         start=c.get("start_time", 0.0), # Use .get for safety
+                         end=c.get("end_time", None),
+                         title=c.get("title", f"Chapter {i+1} (Raw)"),
+                         summary=c.get("summary", "Post-processing incomplete"),
+                         text=c.get("text", "") # Attempt to get text if available
+                     ) for i, c in enumerate(chapters)], # Use raw chapters list
+                     metadata={
+                         **metadata,
+                         "success": "partial",
+                         "error": "Chapter post-processing timed out",
+                         "chapters_detected": len(chapters)
+                     }
+                 )
 
         except Exception as e:
-            logger.error(f"Chapter detection failed: {str(e)}")
-            raise
+            logger.error(f"Chapter detection failed: {str(e)}", exc_info=True)
+            raise # Re-raise unexpected errors in the main function body
 
     async def _process_timestamped_chapters(self, chapters: List[Dict[str, Any]], config: ChapterConfig) -> List[Chapter]:
         """Process chapters with timestamps, including merging and text extraction."""
@@ -604,40 +681,69 @@ class ChapterDetectPlugin(PluginBase):
 
     async def _process_chunk(self, context: PipelineContext, chunk: str, chunk_index: int, total_chunks: int, temperature: float) -> Optional[Dict[str, Any]]:
         """Process a single chunk and return a chapter if valid."""
+        response_content = None  # Define outside try block
         try:
-            logger.info(f"Chunk {chunk_index+1} first 100 chars: {chunk[:100]}...")
-            
+            logger.debug(f"Chunk {chunk_index+1}: Processing chunk of {len(chunk)} characters.")
+            prompt_messages=[
+                {"role": "system", "content": 'You are a precise assistant that detects logical chapters in content. Your output must be valid JSON with this exact format:\n{\n    "title": "Chapter title",\n    "start_time": start_time_in_seconds,\n    "end_time": end_time_in_seconds,\n    "summary": "Brief chapter summary"\n}\n\nThe start_time and end_time must be numbers (not strings). Title and summary must be strings.'},
+                {"role": "user", "content": f"Analyze this content and identify a logical chapter break. Return a single chapter object in JSON format. If there are timestamps like [HH:MM:SS], use them to determine the chapter start time in seconds. Important: Use exact timestamps from the content, don't make them up.\n\n{chunk}"}
+            ]
+            logger.debug(f"Chunk {chunk_index+1}: Sending request to LLM.")
             # Use asyncio.shield to prevent cancellation during API call
             response = await asyncio.shield(
                 self.chat(
                     context,
-                    messages=[
-                        {"role": "system", "content": 'You are a precise assistant that detects logical chapters in content. Your output must be valid JSON with this exact format:\n{\n    "title": "Chapter title",\n    "start_time": start_time_in_seconds,\n    "end_time": end_time_in_seconds,\n    "summary": "Brief chapter summary"\n}\n\nThe start_time and end_time must be numbers (not strings). Title and summary must be strings.'},
-                        {"role": "user", "content": f"Analyze this content and identify a logical chapter break. Return a single chapter object in JSON format. If there are timestamps like [HH:MM:SS], use them to determine the chapter start time in seconds. Important: Use exact timestamps from the content, don't make them up.\n\n{chunk}"}
-                    ],
+                    messages=prompt_messages,
                     temperature=temperature,
                     response_format={"type": "json_object"}
                 )
             )
+            logger.debug(f"Chunk {chunk_index+1}: Received LLM response: {response}")
 
-            if response and "content" in response:
-                chapter = json.loads(response["content"])
-                if all(key in chapter for key in ["title", "start_time", "end_time", "summary"]):
-                    logger.info(f"Detected chapter: {chapter['title']} at start_time {chapter['start_time']}")
-                    return chapter
-                else:
-                    logger.warning(f"Invalid chapter format in response: {response['content']}")
-            else:
-                logger.warning(f"Empty or invalid response from AI for chunk {chunk_index+1}")
+            if not response or "content" not in response:
+                logger.warning(f"Chunk {chunk_index+1}: LLM response was empty or invalid.")
+                raise ChunkProcessingError(f"Empty or invalid LLM response for chunk {chunk_index+1}")
+
+            response_content = response["content"]
+            logger.debug(f"Chunk {chunk_index+1}: Parsing JSON content: {response_content[:200]}...") # Log start of content
+            chapter = json.loads(response_content)
+            logger.debug(f"Chunk {chunk_index+1}: Parsed chapter data: {chapter}")
+
+            required_keys = ["title", "start_time", "end_time", "summary"]
+            if not all(key in chapter for key in required_keys):
+                missing_keys = [key for key in required_keys if key not in chapter]
+                logger.warning(f"Chunk {chunk_index+1}: Invalid chapter format - missing keys: {missing_keys}. Response: {response_content}")
+                raise ChunkProcessingError(f"Missing required keys ({missing_keys}) in chapter JSON for chunk {chunk_index+1}")
+
+            # Basic type validation (can be enhanced)
+            type_errors = []
+            if not isinstance(chapter.get("start_time"), (int, float)): type_errors.append("start_time")
+            if not isinstance(chapter.get("end_time"), (int, float)): type_errors.append("end_time")
+            if not isinstance(chapter.get("title"), str): type_errors.append("title")
+            if not isinstance(chapter.get("summary"), str): type_errors.append("summary")
+
+            if type_errors:
+                logger.warning(f"Chunk {chunk_index+1}: Invalid data types for keys {type_errors} in chapter format: {chapter}")
+                raise ChunkProcessingError(f"Invalid data types ({type_errors}) in chapter JSON for chunk {chunk_index+1}")
+
+            logger.info(f"Chunk {chunk_index+1}: Successfully detected chapter: {chapter['title']} at start_time {chapter['start_time']}")
+            return chapter # Return the valid chapter dict
+
         except asyncio.CancelledError:
             logger.warning(f"Chunk {chunk_index+1} processing cancelled during API call")
-            raise
+            raise # Re-raise CancelledError to be handled by gather
         except json.JSONDecodeError as e:
-            logger.error(f"Failed to parse chapter JSON in chunk {chunk_index+1}: {e}, content: {response.get('content', '')}")
+            logger.error(f"Failed to parse chapter JSON in chunk {chunk_index+1}: {e}, content: {response_content}")
+            raise ChunkProcessingError(f"JSONDecodeError for chunk {chunk_index+1}: {e}") from e
+        except ChunkProcessingError: # Re-raise specific processing errors
+            raise
         except Exception as e:
-            logger.error(f"Failed to process chunk {chunk_index+1}: {e}")
-        
-        return None
+            # Catch any other unexpected error during processing
+            logger.error(f"Unexpected error processing chunk {chunk_index+1}: {e}", exc_info=True)
+            raise ChunkProcessingError(f"Unexpected error for chunk {chunk_index+1}: {e}") from e
+
+        # This part should not be reachable if errors are raised
+        # return None
 
 if __name__ == "__main__":
     # CLI debugging mode

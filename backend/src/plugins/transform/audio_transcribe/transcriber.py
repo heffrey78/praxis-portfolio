@@ -35,7 +35,7 @@ async def create_mock_transcript(config: TranscribeConfig) -> TranscribeResult:
     
     return TranscribeResult(
         text=text,
-        timestamped_text=text,
+        timestamped_transcript=text,
         segments=segments,
         transcript_path=transcript_path,
         segments_path=segments_path,
@@ -44,11 +44,11 @@ async def create_mock_transcript(config: TranscribeConfig) -> TranscribeResult:
 
 def transcribe_audio_data(config: TranscribeConfig, model: Any) -> TranscribeResult:
     """Transcribe audio using Whisper model."""
-    output_dir = Path(config.output_dir)
-    output_dir.mkdir(parents=True, exist_ok=True)
-    
-    transcript_path = output_dir / "transcript.txt"
-    segments_path = output_dir / "segments.json"
+    # Removed output_dir and path generation - saving is handled by the plugin
+    # output_dir = Path(config.output_dir)
+    # output_dir.mkdir(parents=True, exist_ok=True)
+    # transcript_path = output_dir / "transcript.txt"
+    # segments_path = output_dir / "segments.json"
 
     # Run transcription
     result = model.transcribe(str(config.audio_path))
@@ -58,7 +58,7 @@ def transcribe_audio_data(config: TranscribeConfig, model: Any) -> TranscribeRes
         {
             "start": segment["start"],
             "end": segment["end"],
-            "text": segment["text"]
+            "text": segment["text"].strip() # Ensure text is stripped
         }
         for segment in result["segments"]
     ]
@@ -67,27 +67,30 @@ def transcribe_audio_data(config: TranscribeConfig, model: Any) -> TranscribeRes
     transcript_lines = []
     plain_lines = []
     for segment in segments:
-        timestamp = format_timestamp(segment["start"])
+        # Use integer start time for timestamp consistency
+        start_seconds = int(segment["start"])
+        timestamp = format_timestamp(start_seconds)
         transcript_lines.append(f"[{timestamp}] {segment['text']}")
         plain_lines.append(segment["text"])
     
-    timestamped_text = "\n".join(transcript_lines)
+    timestamped_transcript = "\n".join(transcript_lines)
     plain_text = "\n".join(plain_lines)
     
-    # Save transcript and segments
-    transcript_path.write_text(timestamped_text)
-    segments_path.write_text(json.dumps(segments, indent=2))
+    # Remove direct file writing
+    # transcript_path.write_text(timestamped_transcript)
+    # segments_path.write_text(json.dumps(segments, indent=2))
     
     return TranscribeResult(
         text=plain_text,
-        timestamped_text=timestamped_text,
+        timestamped_transcript=timestamped_transcript,
         segments=segments,
-        transcript_path=str(transcript_path),
-        segments_path=str(segments_path),
+        # Remove paths from result - they are determined by save_artifact
+        transcript_path="", 
+        segments_path="",
         metadata={
             "source": "whisper",
             "model": config.model,
-            "language": config.language,
+            "language": result.get("language", config.language), # Get detected language
             "duration": result.get("duration", 0.0)
         }
     )
@@ -96,7 +99,7 @@ def update_context(result: TranscribeResult) -> Dict[str, Any]:
     """Update context with transcription results."""
     return {
         "transcript": result.text,
-        "timestamped_text": result.timestamped_text,
+        "timestamped_transcript": result.timestamped_transcript,
         "segments": result.segments,
         "transcript_path": result.transcript_path,
         "segments_path": result.segments_path,

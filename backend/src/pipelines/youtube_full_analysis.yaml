@@ -54,8 +54,7 @@ steps:
     fail_on_error: false
     connections:
       inputs:
-        transcript: "${transcribe.transcript}"
-        timestamped_text: "${transcribe.timestamped_text}"
+        transcript: "${transcribe.timestamped_transcript}"
 
   - name: "qa"
     plugin: "content_qa"

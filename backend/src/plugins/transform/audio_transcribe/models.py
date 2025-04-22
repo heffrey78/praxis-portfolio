@@ -25,7 +25,7 @@ class AudioTranscribeOutput(BaseModel):
         description="Plain transcribed text without timestamps",
         examples=["This is a transcript of the audio."]
     )
-    timestamped_text: str = Field(
+    timestamped_transcript: str = Field(
         ..., 
         description="Transcribed text with timestamps",
         examples=["[00:00:01] This is a transcript with timestamps."]

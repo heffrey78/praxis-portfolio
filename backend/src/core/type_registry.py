@@ -18,7 +18,7 @@ class TypeRegistry:
     def __init__(self):
         # Map semantic types to the field names that implement them
         self._type_mappings: Dict[str, Set[str]] = {
-            "text_content": {"text", "transcript", "content", "timestamped_text"},
+            "text_content": {"text", "transcript", "content", "timestamped_transcript"},
             "audio": {"audio_path", "audio_file"},
             "media": {"video_path", "audio_path", "image_path", "file_path"},
             "segments": {"segments", "chunks"},

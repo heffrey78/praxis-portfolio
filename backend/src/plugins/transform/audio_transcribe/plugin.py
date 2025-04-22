@@ -88,14 +88,36 @@ class AudioTranscribePlugin(PluginBase):
                 logger.info("Transcription 90% - Transcription completed, saving results")
             
             # Update context with results
+            transcript_to_update = result.text
+            logger.debug(f"AudioTranscribePlugin: Preparing to update context with transcript of length {len(transcript_to_update)}.")
+            logger.debug(f"AudioTranscribePlugin: Transcript start: {transcript_to_update[:100]}...")
+            logger.debug(f"AudioTranscribePlugin: Transcript end: ...{transcript_to_update[-100:]}")
             context.update({
-                "transcript": result.text,
-                "timestamped_text": result.timestamped_text,
+                "transcript": transcript_to_update,
+                "timestamped_transcript": result.timestamped_transcript,
                 "segments": result.segments,
-                "transcript_path": str(result.transcript_path),
-                "segments_path": str(result.segments_path),
                 "metadata": result.metadata
             })
+            
+            # Save artifacts using context
+            await context.save_artifact(
+                "transcript.txt", 
+                result.text,
+                subdir="text",
+                artifact_name="transcript"
+            )
+            await context.save_artifact(
+                "timestamped_transcript.txt",
+                result.timestamped_transcript,
+                subdir="text",
+                artifact_name="timestamped_transcript"
+            )
+            await context.save_artifact(
+                "segments.json",
+                json.dumps(result.segments, indent=2),
+                subdir="json",
+                artifact_name="segments"
+            )
             
             # Save metadata artifact
             await context.save_artifact(

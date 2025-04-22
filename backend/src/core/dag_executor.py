@@ -115,7 +115,7 @@ class DAGExecutor:
                 # Single step = sequential
                 self._parallel_groups[step_names[0]] = "sequential"
 
-    def _report_progress(self, step_name: str, status: str, error: Optional[Exception] = None) -> None:
+    def _report_progress(self, step_name: str, status: str, error: Optional[Exception] = None, artifacts: Optional[List[Any]] = None) -> None:
         """Report progress through the callback if one is set."""
         logger.info(f"Reporting progress for step '{step_name}': {status}")
         if self._progress_callback:
@@ -153,6 +153,8 @@ class DAGExecutor:
                             break
                     
                     logger.info(f"Updating task manager for step '{step_name}', task '{context.task_id}'")
+                    # Convert ArtifactInfo objects to dicts for JSON serialization
+                    artifacts_dict_list = [a.__dict__ for a in artifacts] if artifacts else None
                     task_manager.update_step_progress(
                         task_id=context.task_id,
                         step_name=step_name,
@@ -160,7 +162,8 @@ class DAGExecutor:
                         error=str(error) if error else None,
                         start_time=self._step_timings.get(step_name, {}).get("start"),
                         end_time=self._step_timings.get(step_name, {}).get("end"),
-                        plugin=plugin_name  # Add plugin name to step progress
+                        plugin=plugin_name,  # Add plugin name to step progress
+                        artifacts=artifacts_dict_list # Pass artifacts
                     )
                 else:
                     logger.warning(f"Cannot update task manager: context missing task_id")
@@ -184,7 +187,13 @@ class DAGExecutor:
                 # Prepare step inputs (EnhancedContext handles this)
                 if isinstance(context, EnhancedContext):
                     _ = context.get_step_input(step.name) # Ensure inputs are pulled
-                
+
+                # ---> ADDED: Clear artifact list before running plugin <--- 
+                if hasattr(context, '_saved_artifacts'):
+                    logger.debug(f"Clearing saved artifact list in context before running step '{step.name}'")
+                    context._saved_artifacts.clear()
+                # ---> END ADDED <--- 
+
                 # Run the plugin - it might modify context OR return a model
                 plugin_output = await plugin.run(context)
                 
@@ -214,8 +223,15 @@ class DAGExecutor:
                 
                 self._step_timings[step.name]["end"] = time.time()
                 
-            # --- Return the ACTUAL result from plugin.run --- 
-            return plugin_output
+                # --- Get saved artifacts from context ---
+                saved_artifacts = []
+                if hasattr(context, 'get_saved_artifacts'):
+                    saved_artifacts = context.get_saved_artifacts()
+                    logger.debug(f"Step '{step.name}' saved {len(saved_artifacts)} artifacts.")
+                # --- End Get saved artifacts ---
+
+            # --- Return the ACTUAL result from plugin.run AND saved artifacts ---
+            return plugin_output, saved_artifacts
             # --- End Fix ---
 
         except Exception as e:
@@ -799,7 +815,8 @@ class DAGExecutor:
                         # Log a warning if the step was expected but not found, might indicate an issue
                         logger.warning(f"Attempted to remove step '{step_name}' from running steps, but it was not found.")
                     try:
-                        task_result = await task # Get result (which might be None or bool for condition_if)
+                        # Unpack result and artifacts
+                        task_result, saved_artifacts = await task
                         self._completed_steps.add(step_name)
                         
                         # Check if the completed step was a conditional plugin and store its outcome
@@ -817,17 +834,20 @@ class DAGExecutor:
                                  if original_step_config.fail_on_error:
                                       raise DAGExecutionError(step_name, TypeError("Conditional plugin did not return boolean"))
                         else:
-                             self._report_progress(step_name, "completed")
+                             # Pass saved artifacts to report_progress
+                             self._report_progress(step_name, "completed", artifacts=saved_artifacts)
                              
                     except DAGExecutionError as dag_error:
                         logger.error(f"DAG execution error in step '{step_name}': {dag_error.error}")
                         self._failed_steps.add(step_name)
-                        self._report_progress(step_name, "failed", dag_error.error)
+                        # Pass empty artifacts list on failure
+                        self._report_progress(step_name, "failed", dag_error.error, artifacts=[])
                         raise # Propagate critical failures
                     except Exception as e:
                         logger.error(f"Exception processing completed step '{step_name}': {str(e)}", exc_info=True)
                         self._failed_steps.add(step_name)
-                        self._report_progress(step_name, "failed", e)
+                        # Pass empty artifacts list on failure
+                        self._report_progress(step_name, "failed", e, artifacts=[])
                         # Check fail_on_error for the original step config
                         original_step_config = next((s for s in step_configs if s.name == step_name), None)
                         if original_step_config and original_step_config.fail_on_error:

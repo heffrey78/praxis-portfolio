@@ -153,7 +153,7 @@ These plugins primarily fetch or load initial content.
 *   **`audio_transcribe`**:
     *   **Description**: Plugin for transcribing audio files using Whisper.
     *   **Requirements**: `audio_path` (Path to audio file)
-    *   **Outputs**: `transcript`, `timestamped_text`, `segments`, `transcript_path`, `segments_path`, `metadata`
+    *   **Outputs**: `transcript`, `timestamped_transcript`, `segments`, `transcript_path`, `segments_path`, `metadata`
     *   **CLI Example**: `pdm run praxis plugin run audio_transcribe -p audio_path=input.mp3 -c '{"model": "base"}'`
 
 *   **`pdf_to_markdown`**:
