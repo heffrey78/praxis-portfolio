@@ -46,7 +46,7 @@ const PRIMARY_ARTIFACT_PATTERNS = [
   { id: "overview", pattern: /^text\/overview\.txt$/ },
   { id: "summary", pattern: /^text\/summary\.txt$/ },
   { id: "chapters", pattern: /^text\/chapters\.txt$/ },
-  { id: "transcript", pattern: /^transcript\.txt$/ },
+  { id: "transcript", pattern: /^text\/timestamped_transcript\.txt$/ },
   
   // Fallback patterns - less strict, will match if path contains these
   { id: "overview", pattern: /overview\.txt$/ },
@@ -346,13 +346,19 @@ export function usePipelineStatus(
     const failed = allArtifacts.filter(a => a.status === 'failed');
     
     // Determine if everything is complete
-    // We consider processing complete when there are no pending or running filtered artifacts
-    // AND either all artifacts are filtered out or at least one artifact exists
-    const isComplete = pending.length === 0 && running.length === 0 && allArtifacts.length > 0;
+    let isComplete = false;
+    if (onlyPrimaryRef.current) {
+      // If only showing primary artifacts (default), rely on the overall pipeline status
+      // This avoids issues with placeholder artifacts keeping 'isComplete' false
+      isComplete = pipelineResult.status === 'completed' || pipelineResult.status === 'failed';
+    } else {
+      // Original logic: Consider complete if no pending/running artifacts remain
+      isComplete = pending.length === 0 && running.length === 0 && allArtifacts.length > 0;
+    }
     
     return {
       pipelineStatus: pipelineResult.status,
-      isComplete,
+      isComplete, // Use the updated isComplete calculation
       artifacts: {
         all: allArtifacts,
         pending,

@@ -28,7 +28,7 @@ export default function Downloads() {
     { name: 'Overview (JSON)', path: 'json/overview.json' },
     { name: 'Overview (Text)', path: 'text/overview.txt' },
     { name: 'Summary (JSON)', path: 'json/summary.json' },
-    { name: 'Transcript', path: 'transcript.txt' },
+    { name: 'Transcript', path: 'text/timestamped_transcript.txt' },
     { name: 'Chapters', path: 'json/chapters.json' },
   ];
 

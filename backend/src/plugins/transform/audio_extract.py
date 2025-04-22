@@ -173,7 +173,8 @@ class AudioExtractPlugin(PluginBase):
             # Save metadata artifact separately (as run doesn't update context directly)
             await context.save_artifact(
                 "audio_metadata.json",
-                json.dumps(result.metadata, indent=2)
+                json.dumps(result.metadata, indent=2),
+                subdir="json"
             )
             
             logger.info(f"Audio extracted successfully: {result.audio_path}")

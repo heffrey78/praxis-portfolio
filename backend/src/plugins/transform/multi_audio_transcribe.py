@@ -174,7 +174,8 @@ class MultiAudioTranscribePlugin(PluginBase):
                 json.dumps({
                     "transcripts": result.transcripts,
                     "metadata": result.metadata
-                }, indent=2)
+                }, indent=2),
+                subdir="json"
             )
             
             logger.info(f"Multi-audio transcription completed for {len(result.transcripts)} files")

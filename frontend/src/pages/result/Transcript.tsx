@@ -57,7 +57,7 @@ export default function Transcript() {
   
   // Memoize multiple possible URLs to prevent re-renders
   const urls = useMemo(() => [
-    getArtifactUrl(`transcript.txt`)
+    getArtifactUrl(`text/timestamped_transcript.txt`)
   ], [getArtifactUrl, taskId]);
   
   // Try to load transcript from first URL, but only when isComplete is true

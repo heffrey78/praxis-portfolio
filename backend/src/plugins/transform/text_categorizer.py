@@ -214,14 +214,15 @@ Ensure you only use the valid categories listed above and return proper numerica
             context["category_confidence_scores"] = scores
             context["metadata"] = metadata
             
-            # Save artifacts
+            # Save categories as artifact
             await context.save_artifact(
                 "categories.json",
                 json.dumps({
                     "categories": categories,
                     "confidence_scores": scores,
                     "metadata": metadata
-                }, indent=2)
+                }, indent=2),
+                subdir="json"
             )
             
             logger.info(f"Text categorization completed with {len(categories)} categories")

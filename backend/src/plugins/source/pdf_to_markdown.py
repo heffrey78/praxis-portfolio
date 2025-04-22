@@ -181,11 +181,11 @@ class PdfToMarkdownPlugin(PluginBase):
             context["text"] = final_markdown
             context["metadata"] = metadata
             
-            # Save markdown text and metadata as artifacts
-            await context.save_artifact("text.md", final_markdown)
-            await context.save_artifact("metadata.json", metadata)
+            # Save markdown artifact
+            await context.save_artifact("text.md", final_markdown, subdir="text")
+            await context.save_artifact("metadata.json", metadata, subdir="json")
             
-            logger.info(f"Successfully converted PDF to Markdown: {file_path}")
+            logger.info("PDF converted to markdown successfully")
         except Exception as e:
             logger.error(f"Failed to convert PDF to Markdown: {str(e)}")
             raise

@@ -279,7 +279,8 @@ class MilvusVectorStorePlugin(PluginBase):
             
             artifact_command = await context.save_artifact(
                 metadata_filename,
-                json.dumps(metadata_content, indent=2)
+                json.dumps(metadata_content, indent=2),
+                subdir="json"
             )
             
             # Update context with results

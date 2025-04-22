@@ -80,7 +80,7 @@ class DataExtractorPlugin(PluginBase):
             logger.warning("Running in mock mode. Returning dummy data.")
             mock_data = self._generate_mock_data(cfg.extraction_schema)
             artifact_path = await context.save_artifact(
-                cfg.output_artifact_filename, json.dumps(mock_data, indent=2)
+                cfg.output_artifact_filename, json.dumps(mock_data, indent=2), subdir="json"
             )
             context[cfg.output_context_key] = mock_data
             return DataExtractorOutput(
@@ -203,7 +203,7 @@ class DataExtractorPlugin(PluginBase):
         # 8. Save artifact and update context
         logger.info(f"Saving extracted data to artifact: {cfg.output_artifact_filename}")
         artifact_path = await context.save_artifact(
-            cfg.output_artifact_filename, json.dumps(extracted_data, indent=2)
+            cfg.output_artifact_filename, json.dumps(extracted_data, indent=2), subdir="json"
         )
 
         logger.info(f"Updating context key '{cfg.output_context_key}'")

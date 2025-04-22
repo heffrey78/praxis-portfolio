@@ -110,7 +110,7 @@ class ContentOverviewPlugin(PluginBase):
             await context.save_artifact(
                 "overview.json",
                 json.dumps(overview_data, indent=2),
-                'json'
+                subdir="json"
             )
             
             # Save readable text overview
@@ -127,7 +127,7 @@ class ContentOverviewPlugin(PluginBase):
             await context.save_artifact(
                 "overview.txt",
                 "\n".join(text_content),
-                'text'
+                subdir="text"
             )
             
             logger.info("Content overview generation completed successfully")

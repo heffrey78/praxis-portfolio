@@ -194,20 +194,21 @@ class TranscriptsMergePlugin(PluginBase):
             # Update context with results
             context.update(update_context(result))
             
-            # Save metadata
             # Save merged transcript as text
             await context.save_artifact(
                 "merged_transcript.txt",
-                result.transcript
+                result.transcript,
+                subdir="text"
             )
             
             # Save metadata as JSON
             await context.save_artifact(
                 "merge_metadata.json",
-                json.dumps(result.metadata, indent=2)
+                json.dumps(result.metadata, indent=2),
+                subdir="json"
             )
             
-            logger.info("Successfully merged transcripts")
+            logger.info(f"Successfully merged {len(result.metadata['sources'])} transcripts into {result.transcript_path}")
             
         except Exception as e:
             logger.error(f"Failed to merge transcripts: {str(e)}", exc_info=True)

@@ -99,9 +99,9 @@ class LoadTranscriptPlugin(PluginBase):
                 else load_transcript_file(config)
             )
 
-            # Save transcript
+            # Save transcript as artifact
             transcript_path = os.path.join(config.output_dir, "transcript.txt")
-            await context.save_artifact("transcript.txt", transcript, "text")
+            await context.save_artifact("transcript.txt", transcript, subdir="text")
 
             # Update context directly
             context["transcript"] = transcript

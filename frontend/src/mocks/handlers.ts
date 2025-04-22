@@ -17,12 +17,12 @@ export const handlers = [
       progress: 1.0,
       result: {
         name: 'test_video',
-        transcript_path: `/api/download/${params.taskId}/transcript.txt`,
-        summary_path: `/api/download/${params.taskId}/summary.txt`,
-        chapters_path: `/api/download/${params.taskId}/chapters.json`,
-        overview_path: `/api/download/${params.taskId}/overview.json`,
-        qa_pairs_path: `/api/download/${params.taskId}/qa_pairs.json`,
-        video_metadata_path: `/api/download/${params.taskId}/video_metadata.json`
+        transcript_path: `/api/download/${params.taskId}/text/timestamped_transcript.txt`,
+        summary_path: `/api/download/${params.taskId}/text/summary.txt`,
+        chapters_path: `/api/download/${params.taskId}/json/chapters.json`,
+        overview_path: `/api/download/${params.taskId}/text/overview.txt`,
+        qa_pairs_path: `/api/download/${params.taskId}/json/qa_pairs.json`,
+        video_metadata_path: `/api/download/${params.taskId}/json/video_metadata.json`
       }
     })
   }),
@@ -51,8 +51,10 @@ export const handlers = [
   }),
 
   // Mock transcript.txt response
-  http.get(`${API_URL}/api/download/:videoId/transcript.txt`, () => {
-    return new HttpResponse("Mock transcript content")
+  http.get(`${API_URL}/api/v1/pipelines/artifacts/:taskId/text/timestamped_transcript.txt`, () => {
+    console.log('=== MSW Intercepted: /text/timestamped_transcript.txt ===');
+    // Return a mock transcript with timestamps
+    return new HttpResponse(`[00:00:01] This is a mock timestamped transcript.\n[00:00:05] It uses the correct file path.`)
   }),
 
   // Mock chapters.json response

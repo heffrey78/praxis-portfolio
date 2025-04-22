@@ -182,13 +182,14 @@ class AudioOpenPlugin(PluginBase):
             # Update context with results
             context.update(update_context(result))
             
-            # Save metadata artifact
+            # Save metadata as JSON
             await context.save_artifact(
                 "audio_metadata.json",
-                json.dumps(result.metadata, indent=2)
+                json.dumps(result.metadata, indent=2),
+                subdir="json"
             )
             
-            logger.info(f"Audio file opened successfully: {result.audio_path}")
+            logger.info(f"Opened audio file successfully: {result.audio_path}")
             
         except Exception as e:
             logger.error(f"Failed to open audio file: {str(e)}")

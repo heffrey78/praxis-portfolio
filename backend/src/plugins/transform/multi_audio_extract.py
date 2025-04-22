@@ -167,10 +167,11 @@ class MultiAudioExtractPlugin(PluginBase):
             # Save metadata artifact
             await context.save_artifact(
                 "multi_audio_metadata.json",
-                json.dumps(result.metadata, indent=2)
+                json.dumps(result.metadata, indent=2),
+                subdir="json"
             )
             
-            logger.info(f"Successfully extracted audio from {len(result.audio_paths)} videos")
+            logger.info(f"Audio extraction completed for {len(result.audio_paths)} files")
             
         except Exception as e:
             logger.error(f"Failed to extract audio: {str(e)}", exc_info=True)

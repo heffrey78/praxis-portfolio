@@ -53,6 +53,15 @@ class CommitMessageGenerationPlugin(PluginBase):
             json.dumps({"commit_message": final_commit_message}, indent=2)
         )
 
+        # Save commit message as artifact
+        await context.save_artifact(
+            "commit_message.txt",
+            final_commit_message,
+            subdir="text"
+        )
+
+        logger.info(f"Generated commit message: {final_commit_message}")
+
     def chunk_git_diff(self, git_diff: str) -> list:
         # Implement a simple chunking strategy
         # This is a placeholder implementation; adjust as needed
