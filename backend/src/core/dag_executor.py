@@ -242,7 +242,8 @@ class DAGExecutor:
                 raise DAGExecutionError(step.name, e)
             else:
                 logger.warning(f"Non-critical step '{step.name}' failed: {str(e)}")
-            return None # Return None on failure
+                # Return a default tuple to prevent unpacking errors
+                return None, [] 
 
     def _get_ready_steps(self) -> List[StepConfig]:
         """Get steps whose direct non-conditional dependencies are met."""
