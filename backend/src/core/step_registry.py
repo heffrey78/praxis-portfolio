@@ -51,6 +51,7 @@ class StepRegistry:
         output_model: Optional[Type[BaseModel]] = None
         is_legacy = False
         
+        # Check for PascalCase attributes FIRST
         input_attr = getattr(plugin_class, 'InputModel', None)
         output_attr = getattr(plugin_class, 'OutputModel', None)
 
@@ -60,12 +61,25 @@ class StepRegistry:
         if is_modern_input and is_modern_output:
             input_model = input_attr
             output_model = output_attr
-            logger.debug(f"Registered MODERN plugin '{name}'")
+            logger.debug(f"Registered MODERN plugin '{name}' (using PascalCase attrs)")
         else:
-            is_legacy = True
-            logger.debug(f"Registering LEGACY plugin '{name}', creating dynamic models.")
-            input_model = self._create_dynamic_input_model(name, plugin_class)
-            output_model = self._create_dynamic_output_model(name, plugin_class)
+            # Fallback check for lowercase 'input'/'output' attributes
+            input_attr_lower = getattr(plugin_class, 'input', None)
+            output_attr_lower = getattr(plugin_class, 'output', None)
+            
+            is_modern_input_lower = isinstance(input_attr_lower, type) and issubclass(input_attr_lower, BaseModel)
+            is_modern_output_lower = isinstance(output_attr_lower, type) and issubclass(output_attr_lower, BaseModel)
+            
+            if is_modern_input_lower and is_modern_output_lower:
+                input_model = input_attr_lower
+                output_model = output_attr_lower
+                logger.debug(f"Registered MODERN plugin '{name}' (using lowercase attrs)")
+            else:
+                # Only if NEITHER PascalCase NOR lowercase models are found, treat as legacy
+                is_legacy = True
+                logger.debug(f"Registering LEGACY plugin '{name}', creating dynamic models.")
+                input_model = self._create_dynamic_input_model(name, plugin_class)
+                output_model = self._create_dynamic_output_model(name, plugin_class)
 
         self._plugin_info[name] = PluginInfo(
             plugin_class=plugin_class,

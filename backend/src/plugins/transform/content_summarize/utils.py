@@ -113,7 +113,6 @@ async def _generate_themes(context: PipelineContext, text: str, plugin, max_them
             # Use response_format for direct JSON output
             response_format={"type": "json_object"},
             temperature=0.2, 
-            max_tokens=1024 
         )
         
         # Check if response content is valid

@@ -57,7 +57,7 @@ class MilvusVectorStorePlugin(PluginBase):
     # Define input/output types for type compatibility
     INPUT_TYPES = {"text", "transcript", "text_content", "content"}
     OUTPUT_TYPES = {"collection_name", "chunk_count", "vector_count", "artifact_path", 
-                  "milvus_collection"}
+                  "milvus_collection", "metadata", "db_path", "connection_details"}
     
     # Type descriptions
     TYPE_DESCRIPTIONS = {
@@ -69,7 +69,10 @@ class MilvusVectorStorePlugin(PluginBase):
         "chunk_count": "Number of text chunks created",
         "vector_count": "Number of vectors stored in the collection", 
         "artifact_path": "Path to the saved artifact",
-        "milvus_collection": "Milvus collection reference"
+        "milvus_collection": "Milvus collection reference",
+        "metadata": "Metadata associated with the vector store",
+        "db_path": "Path to the Milvus database",
+        "connection_details": "Details about the connection to the Milvus database"
     }
     
     # Use declarative models with proper type annotations
