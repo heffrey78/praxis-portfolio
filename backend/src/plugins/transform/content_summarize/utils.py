@@ -7,9 +7,9 @@ from typing import Dict, Any, List, Coroutine, TypeVar, Generic
 from src.core.context import PipelineContext
 from src.plugins.transform.content_summarize.types import (
     SummarizeConfig,
-    SummarizeResult,
-    Theme
+    SummarizeResult
 )
+from src.plugins.transform.content_summarize.models import Theme as ThemeModel
 
 logger = logging.getLogger(__name__)
 T = TypeVar('T')
@@ -24,8 +24,8 @@ async def create_mock_summary(config: SummarizeConfig) -> SummarizeResult:
             "Third significant takeaway"
         ],
         themes=[
-            Theme("Main Theme", "Primary focus of the content", 0.9),
-            Theme("Secondary Theme", "Supporting theme of the content", 0.6)
+            ThemeModel(name="Main Theme", description="Primary focus of the content", relevance=0.9),
+            ThemeModel(name="Secondary Theme", description="Supporting theme of the content", relevance=0.6)
         ],
         metadata={
             "source": "mock",
@@ -100,37 +100,68 @@ async def _generate_key_points(context: PipelineContext, text: str, plugin) -> L
         logging.error(f"Failed to extract key points: {e}")
         return []
 
-async def _generate_themes(context: PipelineContext, text: str, plugin, max_themes: int = 5) -> List[Theme]:
-    """Identify main themes in the text."""
+async def _generate_themes(context: PipelineContext, text: str, plugin, max_themes: int = 5) -> List[ThemeModel]:
+    """Identify main themes in the text using direct JSON response."""
     try:
         response = await plugin.chat(
             context,
             messages=[
-                {"role": "system", "content": f"You are a skilled content analyzer. Return your response as a JSON object with a 'themes' array (maximum {max_themes} themes), where each theme has 'name', 'description', and 'relevance' fields."},
-                {"role": "user", "content": f"Please identify themes from this text:\n\n{text}"}
+                # Updated prompt for direct JSON response
+                {"role": "system", "content": f"You are a skilled content analyzer. Return your response ONLY as a JSON object with a single key 'themes'. The value should be an array (maximum {max_themes} themes) where each element is an object with 'name' (string), 'description' (string), and 'relevance' (float between 0.0 and 1.0) fields."},
+                {"role": "user", "content": f"Please identify up to {max_themes} themes from this text:\n\n{text}"}
             ],
-            temperature=0.3,
-            response_format={"type": "json_object"}
+            # Use response_format for direct JSON output
+            response_format={"type": "json_object"},
+            temperature=0.2, 
+            max_tokens=1024 
         )
         
-        if not response or "content" not in response:
+        # Check if response content is valid
+        if not response or "content" not in response or not response["content"]:
+            logger.error("LLM did not return valid content for themes.")
             return []
             
-        themes_data = json.loads(response["content"])["themes"]
-        return [Theme(
-            name=t["name"],
-            description=t["description"],
-            relevance=float(t.get("relevance", 0.0))
-        ) for t in themes_data]
+        # Parse the JSON content directly
+        try:
+            themes_data = json.loads(response["content"])["themes"]
+        except (json.JSONDecodeError, KeyError, TypeError) as parse_error:
+            logger.error(f"Failed to parse themes JSON from LLM response: {parse_error}")
+            logger.debug(f"Raw response content: {response['content']}")
+            return []
+
+        # Process themes with robust relevance handling (reintroduced from previous fix)
+        processed_themes = []
+        for t in themes_data:
+            if not isinstance(t, dict):
+                logger.warning(f"Skipping invalid theme item (not a dict): {t}")
+                continue
+                
+            relevance_value = t.get("relevance", 0.0)
+            try:
+                # Attempt conversion, default to 0.0 on failure
+                relevance_float = float(relevance_value)
+            except (ValueError, TypeError):
+                logger.warning(f"Could not convert theme relevance '{relevance_value}' to float for theme '{t.get('name', 'N/A')}'. Using 0.0.")
+                relevance_float = 0.0
+                
+            processed_themes.append(ThemeModel(
+                name=t.get("name", "Unknown Theme"), 
+                description=t.get("description", ""),
+                relevance=relevance_float
+            ))
+            
+        # Limit themes if necessary
+        return processed_themes[:max_themes]
+
     except Exception as e:
-        logging.error(f"Failed to generate themes: {e}")
+        logger.error(f"Failed to generate themes using direct JSON response: {e}", exc_info=True)
         return []
 
 async def process_content(context: PipelineContext, config: SummarizeConfig, plugin) -> SummarizeResult:
     """Generate complete content summary with partial success handling."""
     summary = ""
     key_points = []
-    themes = []
+    themes: List[ThemeModel] = []
     completion_status = {}
 
     # Create tasks

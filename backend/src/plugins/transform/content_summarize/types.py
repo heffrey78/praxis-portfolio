@@ -1,12 +1,7 @@
 from typing import Dict, Any, List
 from dataclasses import dataclass, field
-
-@dataclass
-class Theme:
-    """Theme identified in content."""
-    name: str
-    description: str
-    relevance: float = 0.0
+# Import the Pydantic model
+from src.plugins.transform.content_summarize.models import Theme as ThemeModel
 
 @dataclass
 class SummarizeConfig:
@@ -21,5 +16,5 @@ class SummarizeResult:
     """Result of summarization."""
     summary: str
     key_points: List[str]
-    themes: List[Theme]
+    themes: List[ThemeModel] # Use the imported Pydantic model
     metadata: Dict[str, Any] = field(default_factory=dict) 

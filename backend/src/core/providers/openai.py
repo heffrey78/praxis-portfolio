@@ -147,7 +147,9 @@ class OpenAIChatProvider(ChatProvider):
             raise
             
         except OpenAIRateLimitError as e:
-            retry_after = int(e.headers.get("retry-after", 30))
+            # Safely access headers
+            headers = getattr(e, 'headers', {})
+            retry_after = int(headers.get("retry-after", 30)) 
             raise RateLimitError(
                 f"OpenAI rate limit exceeded: {str(e)}",
                 provider="openai",
@@ -311,7 +313,9 @@ class OpenAIEmbeddingService(EmbeddingService):
             raise
             
         except OpenAIRateLimitError as e:
-            retry_after = int(e.headers.get("retry-after", 30))
+            # Safely access headers
+            headers = getattr(e, 'headers', {})
+            retry_after = int(headers.get("retry-after", 30)) 
             raise RateLimitError(
                 f"OpenAI rate limit exceeded: {str(e)}",
                 provider="openai",
