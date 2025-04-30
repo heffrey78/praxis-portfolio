@@ -128,11 +128,12 @@ async def generate_chat_completion(
             artifacts_dir = ARTIFACTS_DIR
             task_dir = Path(artifacts_dir) / task_id
             json_dir = task_dir / "json"
+            text_dir = task_dir / "text"
             logger.info(f"Looking for context in task directory: {task_dir}")
             logger.info(f"JSON directory: {json_dir}, exists: {json_dir.exists()}")
             
             # Look for transcript.json, overview.json, etc.
-            transcript_path = task_dir / "transcript.txt"
+            transcript_path = text_dir / "transcript.txt"
             overview_path = json_dir / "overview.json"
             chapters_path = json_dir / "chapters.json"
             
@@ -168,7 +169,7 @@ async def generate_chat_completion(
                     
                     if isinstance(overview_data, dict) and "content" in overview_data:
                         # Add overview text to context
-                        context_text += f"Overview: {overview_data['content']}\n\n"
+                        context_text += f"Overview: {overview_data['overview']}\n\n"
                         context_added = True
                         logger.info(f"Added overview context ({len(overview_data['content'])} chars)")
                 except Exception as e:
@@ -193,23 +194,27 @@ async def generate_chat_completion(
                     logger.warning(f"Failed to add chapters context: {e}")
             
             # If we found context, add it as a system message
+            # --- REMOVE THIS BLOCK START ---
+            # if context_added:
+            #     context_msg = Message(
+            #         role="system",
+            #         content=f"Context for this conversation:\n\n{context_text}\n\nPlease use this information to answer the user's questions about the video content."
+            #     )
+            #     
+            #     # Add at the beginning if there's no system message, otherwise after the first one
+            #     if not messages or messages[0].role != "system":
+            #         messages.insert(0, context_msg)
+            #     else:
+            #         messages.insert(1, context_msg)
+            #     
+            #     logger.info(f"Added context to messages: {len(context_text)} chars")
+            # --- REMOVE THIS BLOCK END ---
+            # Instead of adding context here, we rely on the Agent's knowledge retrieval
             if context_added:
-                context_msg = Message(
-                    role="system",
-                    content=f"Context for this conversation:\n\n{context_text}\n\nPlease use this information to answer the user's questions about the video content."
-                )
-                
-                # Add at the beginning if there's no system message, otherwise after the first one
-                if not messages or messages[0].role != "system":
-                    messages.insert(0, context_msg)
-                else:
-                    messages.insert(1, context_msg)
-                
-                logger.info(f"Added context to messages: {len(context_text)} chars")
+                 logger.info("Context (Transcript/Chapters/Overview) was found in artifacts, but WILL NOT be directly injected into the prompt. Agent will use knowledge search instead.")
                     
         except Exception as e:
-            logger.warning(f"Failed to add context from artifacts: {e}")
-            logger.warning(f"Traceback: {traceback.format_exc()}")
+            logger.warning(f"Failed to process context from artifacts: {e}") # Keep warning if processing fails
             
     if session_id:
         logger.debug(f"Using session ID: {session_id}")

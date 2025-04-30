@@ -5,10 +5,24 @@ import time
 import json
 import os
 from pathlib import Path
-from typing import Dict, Optional, Any, Union
+from typing import Dict, Optional, Any, Union, List
 from functools import lru_cache
 
+# Define logger early
 logger = logging.getLogger(__name__)
+
+# Import necessary Agno components
+from agno.embedder.openai import OpenAIEmbedder
+from agno.vectordb.base import VectorDb
+from agno.knowledge.agent import AgentKnowledge
+from agno.document.base import Document
+
+try:
+    from agno.vectordb.milvus.milvus import Milvus
+    logger.debug("Successfully imported Milvus from agno.vectordb.milvus.milvus")
+except ImportError:
+    Milvus = None 
+    logger.debug("Milvus specific class not found, will rely on VectorDb.create")
 
 # Define time-to-live for cache entries in seconds (1 hour)
 CACHE_TTL = 3600
@@ -25,43 +39,31 @@ class VectorStoreManager:
         self.artifact_manager = artifact_manager
         self.cache: Dict[str, Dict[str, Any]] = {}
         
-    async def get_vector_store(self, task_id: str) -> Optional[Any]:
-        """Get vector store for the specified task ID.
+    async def get_vector_store(self, task_id: str) -> Optional[AgentKnowledge]:
+        """Get vector store knowledge object for the specified task ID.
         
         Args:
             task_id: Task ID corresponding to the artifact directory
             
         Returns:
-            Vector store instance or None if not found/loadable
+            AgentKnowledge instance wrapping the vector store, or None
         """
         # Check cache first
         now = time.time()
         if task_id in self.cache:
             cache_entry = self.cache[task_id]
-            # If not expired, return cached instance
             if now - cache_entry["timestamp"] < CACHE_TTL:
-                logger.debug(f"Using cached vector store for task {task_id}")
+                logger.debug(f"Using cached AgentKnowledge for task {task_id}")
                 return cache_entry["store"]
             else:
-                # Remove expired entry
                 logger.debug(f"Cache expired for task {task_id}")
                 del self.cache[task_id]
         
         try:
-            # Check if OpenAI API key is available for embedding
             openai_key = os.environ.get("OPENAI_API_KEY")
             if not openai_key:
                 logger.warning("OPENAI_API_KEY environment variable not set, vector search may not work")
             
-            # Import vectordb modules
-            try:
-                from agno.vectordb.milvus.milvus import Milvus
-                logger.debug("Successfully imported Milvus from agno.vectordb.milvus.milvus")
-            except ImportError:
-                from agno.vectordb import VectorDb
-                logger.debug("Successfully imported VectorDb from agno.vectordb")
-            
-            # Get task directory from artifact manager's base directory
             artifacts_base = str(self.artifact_manager.base_dir)
             logger.debug(f"Using artifacts directory: {artifacts_base}")
             task_dir = Path(artifacts_base) / task_id
@@ -71,7 +73,6 @@ class VectorStoreManager:
                 logger.warning(f"Task directory not found for task_id: {task_id}")
                 return None
                 
-            # Find Milvus DB files (non-mock ones)
             db_files = list(task_dir.glob("milvus_*.db"))
             db_files = [f for f in db_files if "mock" not in f.name]
             
@@ -79,53 +80,65 @@ class VectorStoreManager:
                 logger.warning(f"No Milvus database files found for task_id: {task_id}")
                 return None
                 
-            # Use the first file found
             db_path = db_files[0]
-            
-            # Extract collection name from the DB file name
-            # The format is typically milvus_collection_name.db
-            filename = db_path.stem  # Gets filename without extension
-            # Default collection name if parsing fails
+            filename = db_path.stem
             collection_name = filename.replace("milvus_", "")
-            
             logger.info(f"Using collection name: {collection_name} from file: {db_path}")
             
-            # Create the vector store with all required parameters
             db_path_str = str(db_path)
-            logger.debug(f"Creating vector store with URI: {db_path_str}")
+            logger.debug(f"Creating vector store object with URI: {db_path_str}")
             
-            # Create Milvus vector store directly
+            embedder = OpenAIEmbedder(id="text-embedding-ada-002")
+            
+            milvus_db: Optional[VectorDb] = None
             try:
-                vector_store = Milvus(
-                    collection=collection_name,
-                    uri=db_path_str,
-                    dim=1536  # Default OpenAI embedding dimension
-                )
-                logger.info("Successfully created Milvus vector store")
-            except NameError:
-                # If Milvus is not directly available, use VectorDb factory
-                vector_store = VectorDb.create(
-                    "milvus",
-                    collection=collection_name,
-                    uri=db_path_str,
-                    dim=1536
-                )
-                logger.info("Successfully created vector store via VectorDb.create")
-            except Exception as e:
-                logger.error(f"Failed to create vector store: {e}")
-                raise
+                if Milvus:
+                     milvus_db = Milvus(
+                        collection=collection_name,
+                        uri=db_path_str,
+                        dim=1536,
+                        embedder=embedder
+                    )
+                     logger.info("Successfully created Milvus vector store object directly")
+                else:
+                    raise NameError("Milvus class not imported directly")
+            except (NameError, TypeError, Exception) as e1:
+                logger.warning(f"Direct Milvus instantiation failed ({e1}), trying VectorDb.create")
+                try:
+                    milvus_db = VectorDb.create(
+                        "milvus",
+                        collection=collection_name,
+                        uri=db_path_str,
+                        dim=1536,
+                        embedder=embedder
+                    )
+                    logger.info("Successfully created Milvus vector store object via VectorDb.create")
+                except Exception as e2:
+                    logger.error(f"Failed to create Milvus vector store object via VectorDb.create: {e2}")
+                    raise
             
-            # Cache the result
+            if not milvus_db:
+                 raise ValueError("Failed to create Milvus vector store object")
+
+            # Wrap the Milvus vector store using AgentKnowledge
+            try:
+                knowledge_source = AgentKnowledge(vector_db=milvus_db)
+                logger.info(f"Successfully wrapped Milvus DB in AgentKnowledge for collection {collection_name}")
+            except Exception as e:
+                 logger.error(f"Failed to wrap Milvus DB in AgentKnowledge: {e}")
+                 raise
+            
+            # Cache the AgentKnowledge object
             self.cache[task_id] = {
-                "store": vector_store,
+                "store": knowledge_source,
                 "timestamp": now
             }
             
-            logger.info(f"Successfully loaded vector store from {db_path} for collection {collection_name}")
-            return vector_store
+            logger.info(f"Successfully loaded and wrapped vector store from {db_path}")
+            return knowledge_source
             
         except ImportError as e:
-            logger.error(f"Agno vectordb not available: {e}")
+            logger.error(f"Required Agno components not available: {e}")
             return None
         except Exception as e:
             logger.error(f"Failed to load vector store for task {task_id}: {str(e)}")

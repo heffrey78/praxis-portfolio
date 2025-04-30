@@ -12,7 +12,8 @@ from pathlib import Path
 logger = logging.getLogger(__name__)
 
 try:
-    from pymilvus import MilvusClient
+    from pymilvus import MilvusClient, CollectionSchema, FieldSchema, DataType, Collection, connections
+    from pymilvus.milvus_client.index import IndexParams
     MILVUS_AVAILABLE = True
 except ImportError:
     logger.warning("pymilvus not installed. Install with: pip install pymilvus")
@@ -169,7 +170,7 @@ class MilvusManager:
             raise
             
     async def create_collection(self) -> None:
-        """Create a collection if it doesn't exist."""
+        """Create a collection if it doesn't exist with an explicit schema."""
         if not self.client:
             await self.connect()
             
@@ -178,28 +179,142 @@ class MilvusManager:
             raise ValueError("Failed to initialize Milvus client")
             
         try:
-            # Check if collection exists
-            collections = self.client.list_collections()
-            if self.collection_name in collections:
-                logger.info(f"Collection {self.collection_name} already exists")
+            # Check if collection exists using the client's utility function
+            if self.client.has_collection(self.collection_name):
+                logger.info(f"Collection {self.collection_name} already exists, dropping it to recreate with proper schema")
+                try:
+                    # For MilvusClient, drop_collection is the method to delete a collection
+                    self.client.drop_collection(self.collection_name)
+                    logger.info(f"Dropped existing collection {self.collection_name}")
+                except Exception as e:
+                    logger.warning(f"Failed to drop collection via client API: {e}")
+                    # Try using lower-level API
+                    try:
+                        if connections.has_connection('default'):
+                            connections.disconnect('default')
+                        if self.using_lite:
+                            connections.connect(alias='default', uri=str(self.db_path))
+                        else:
+                            connections.connect(alias='default', uri=self.uri)
+                        collection = Collection(name=self.collection_name, using='default')
+                        collection.drop()
+                        logger.info(f"Dropped existing collection {self.collection_name} using low-level API")
+                    except Exception as e2:
+                        logger.warning(f"Failed to drop collection via low-level API: {e2}")
+                        # Continue anyway, creation might still work if schema matches
+            
+            # Define fields for the schema
+            fields = [
+                FieldSchema(name="id", dtype=DataType.INT64, is_primary=True, auto_id=False),
+                FieldSchema(name="vector", dtype=DataType.FLOAT_VECTOR, dim=self.dimension),
+                FieldSchema(name="content", dtype=DataType.VARCHAR, max_length=65535),  # Store text content
+                FieldSchema(name="metadata", dtype=DataType.JSON)  # Store metadata
+            ]
+            
+            # Create the schema
+            schema = CollectionSchema(fields=fields, description=f"Collection for {self.collection_name}")
+            
+            # Create the collection using the defined schema via the client
+            logger.info(f"Creating collection {self.collection_name} with dimension {self.dimension} and explicit schema")
+            
+            # Try the simple MilvusClient approach first
+            try:
+                # This is the simple approach using MilvusClient, which works when the underlying issue is fixed
+                result = self.client.create_collection(
+                    collection_name=self.collection_name,
+                    dimension=self.dimension,
+                    # schema=schema # Some versions might support this, but others might not
+                )
+                logger.info(f"Created collection using MilvusClient API: {self.collection_name}")
+                
+                # For the index, use the client's method too
+                if hasattr(self.client, 'create_index'):
+                    try:
+                        # After examining the pymilvus source code, we need to use IndexParams class
+                        # Not a simple dictionary
+                        index_params = IndexParams()
+                        index_params.add_index(
+                            field_name="vector",
+                            index_type="AUTOINDEX",
+                            metric_type="IP"
+                        )
+                        self.client.create_index(
+                            collection_name=self.collection_name,
+                            index_params=index_params
+                        )
+                        logger.info(f"Created index using MilvusClient API for collection: {self.collection_name}")
+                    except Exception as e:
+                        # Log but don't fail - index is helpful for search speed but not critical for storage
+                        logger.warning(f"Failed to create index: {e}")
+                        logger.info(f"Continuing without index - this might affect search performance but not storage")
+                else:
+                    logger.info(f"Client doesn't have create_index method - skipping index creation")
+                
                 return
                 
-            # Create the collection
-            logger.info(f"Creating collection {self.collection_name} with dimension {self.dimension}")
-            
-            # Use the simplified API which works reliably with Milvus Lite
-            self.client.create_collection(
-                collection_name=self.collection_name,
-                dimension=self.dimension
-            )
-            logger.info(f"Created collection: {self.collection_name}")
-            
-            # Skip index creation for now as it's causing issues with Milvus Lite
-            # The collection will still work for insertions and basic searches, just slower
-            logger.info(f"Skipping index creation to ensure compatibility with Milvus Lite")
+            except Exception as e:
+                logger.warning(f"Failed to create collection using MilvusClient API, trying lower-level API: {e}")
                 
+                # If the simplified approach fails, try the lower-level Collection approach
+                # First, ensure we have a connection using the 'connections' module
+                if self.using_lite:
+                    # For Milvus Lite, connect to the local sqlite database
+                    logger.info(f"Setting up low-level connection to Milvus Lite at {self.db_path}")
+                    # The alias must be set as 'default' for the Collection to find it
+                    connections.connect(
+                        alias='default',  # This is crucial - Collection looks for 'default'
+                        uri=str(self.db_path),
+                        timeout=30
+                    )
+                else:
+                    # For server connections, use the appropriate parameters
+                    logger.info(f"Setting up low-level connection to Milvus server at {self.uri}")
+                    auth_kwargs = {}
+                    if self.token:
+                        if ":" in self.token:
+                            username, password = self.token.split(":", 1)
+                            auth_kwargs = {"user": username, "password": password}
+                        else:
+                            auth_kwargs = {"token": self.token}
+                    
+                    connections.connect(
+                        alias='default',
+                        uri=self.uri,
+                        timeout=30,
+                        **auth_kwargs,
+                        **self.kwargs
+                    )
+                    
+                logger.info(f"Successfully set up low-level connection with alias 'default'")
+                
+                # Now create using the Collection class
+                collection = Collection(
+                    name=self.collection_name, 
+                    schema=schema,
+                    using='default'  # This will now find the connection we just created
+                )
+                logger.info(f"Created collection object: {self.collection_name} with explicit schema")
+
+                # Load the collection to ensure index creation works
+                collection.load()
+                
+                # Create an index for the vector field for efficient search
+                index_params = {
+                    "metric_type": "IP", # Or "L2" depending on embedding type
+                    "index_type": "AUTOINDEX", # Or specific index like "HNSW", "IVF_FLAT"
+                    "params": {} # Add specific params if not using AUTOINDEX
+                }
+                
+                logger.info(f"Creating index for vector field in collection {self.collection_name}")
+                collection.create_index(
+                    field_name="vector",
+                    index_params=index_params
+                )
+                logger.info(f"Index created for collection: {self.collection_name}")
+        
         except Exception as e:
-            logger.error(f"Failed to create collection: {str(e)}")
+            # Improved error logging
+            logger.exception(f"Failed to create collection or index for {self.collection_name}: {str(e)}")
             raise
             
     async def insert_batch(

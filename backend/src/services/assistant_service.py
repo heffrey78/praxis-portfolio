@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 
 system_message = """
 You are a helpful assistant.
-When answering questions, especially about specific content like a video:
+When answering questions, especially about specific content:
 1. Prioritize using the `search_knowledge_base` tool to find relevant information from the provided knowledge source (e.g., transcripts, summaries).
 2. Analyze the information retrieved by the tool.
 3. Synthesize the retrieved information with your general knowledge to provide a comprehensive answer.

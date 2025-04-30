@@ -438,7 +438,7 @@ class ChapterDetectPlugin(PluginBase):
     
     # Data types for dynamic pipeline generation
     INPUT_TYPES = {"transcript"}  # Transcript to analyze
-    OUTPUT_TYPES = {"chapters"}  # Produces chapter segments
+    OUTPUT_TYPES = {"chapters", "transcript"}  # Produces chapter segments AND passes through transcript
     
     # Type descriptions
     TYPE_DESCRIPTIONS = {
