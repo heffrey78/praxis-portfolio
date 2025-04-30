@@ -15,6 +15,12 @@ logger = logging.getLogger(__name__)
 
 system_message = """
 You are a helpful assistant.
+When answering questions, especially about specific content like a video:
+1. Prioritize using the `search_knowledge_base` tool to find relevant information from the provided knowledge source (e.g., transcripts, summaries).
+2. Analyze the information retrieved by the tool.
+3. Synthesize the retrieved information with your general knowledge to provide a comprehensive answer.
+4. If the retrieved information (like lyrics) strongly implies an answer (like a song title or artist) that isn't explicitly stated, it's okay to state the likely answer based on your knowledge, mentioning that it's derived from the context.
+5. If the search tool returns no relevant information and you cannot answer from general knowledge, then state that you don't have the specific information.
 """
 
 class AssistantService:
@@ -125,41 +131,58 @@ class AssistantService:
         )
         
         if needs_new_agent:
-            # Create agent configuration - only use args that are supported
-            agent_kwargs = {
-                "model": OpenAIChat(id="gpt-4o-mini"),
-                "markdown": False,
-                "debug_mode": True,
-                "telemetry": False,
-                "system_message": system_message,
-                "add_datetime_to_instructions": True,
-                # tools are handled separately in Agno 1.2.10+
-            }
-            
-            # Add knowledge base if vector store is provided
+            # Base agent configuration
+            model = OpenAIChat(id="gpt-4o-mini")
+            knowledge_source = None
+            agent_instructions = []
+            enable_search = False
+
+            # Add knowledge and related settings if vector store is provided
             if vector_store:
                 logger.info(f"Creating agent with vector store for session: {cache_key}")
                 try:
-                    # For Milvus, we can directly use the vector store as a knowledge base
-                    agent_kwargs["knowledge_base"] = vector_store
-                    logger.info("Successfully added vector store as knowledge base")
+                    knowledge_source = vector_store # This should be the AgentKnowledge object
+                    enable_search = True
+                    agent_instructions = [
+                        "Always search your knowledge base first before answering any question about the content.",
+                        "Use the search_knowledge_base tool to find relevant information."
+                    ]
+                    logger.info("Agent will use vector store, knowledge search enabled, instructions added.")
                 except Exception as e:
                     logger.error(f"Error setting knowledge base: {str(e)}")
                     logger.info("Creating agent without knowledge base due to error")
-                
-            # Create the agent
+            
+            # Create the agent with direct parameters
             try:
-                agent = Agent(**agent_kwargs)
-                
-                # Tools are already configured in agent_kwargs, no need to activate separately
-                logger.info("Created agent with configured tools")
+                agent = Agent(
+                    # Core settings
+                    model=model,
+                    system_message=system_message,
+                    # Knowledge settings (conditional)
+                    knowledge=knowledge_source, # Will be None if not provided/failed
+                    search_knowledge=enable_search,
+                    instructions=agent_instructions if agent_instructions else None, # Pass instructions or None
+                    # Debug and display settings from test script
+                    show_tool_calls=True,   
+                    debug_mode=True,        
+                    markdown=True,          
+                    # Other settings from original kwargs
+                    telemetry=False, # Kept from original kwargs
+                    add_datetime_to_instructions=True, # Kept from original kwargs
+                    # Explicit IDs if needed, otherwise let Agent generate
+                    # agent_id=..., 
+                    # session_id=...,
+                )
+                logger.info("Created agent with direct parameters and debug settings")
                         
             except Exception as e:
-                logger.error(f"Error creating agent with kwargs {agent_kwargs}: {e}")
-                # Create agent with absolute minimum args
+                logger.error(f"Error creating agent with direct parameters: {e}", exc_info=True)
+                # Fallback agent with minimal args
                 agent = Agent(
                     model=OpenAIChat(id="gpt-4o-mini"),
-                    system_message=system_message
+                    system_message=system_message,
+                    debug_mode=True, # Keep debug on for fallback
+                    show_tool_calls=True
                 )
                 logger.info("Created fallback agent with minimal args")
             

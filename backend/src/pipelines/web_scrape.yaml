@@ -24,12 +24,10 @@ steps:
     depends_on: [scrape]
     fail_on_error: false  
 
-  - name: chapters
-    plugin: chapter_detect
-    depends_on: [scrape]
-    fail_on_error: false  
-
   - name: qa
     plugin: content_qa
     depends_on: [chapters]
-    fail_on_error: false  # Changed to false since it depends on non-critical steps   
+    fail_on_error: false
+    connections:
+      inputs:
+        transcript: ${scrape.transcript}
