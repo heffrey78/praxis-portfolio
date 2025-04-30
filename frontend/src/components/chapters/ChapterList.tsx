@@ -86,7 +86,7 @@ export function ChapterList({ chapters }: ChapterListProps) {
 
   return (
     <ThemeProvider theme={muiTheme}>
-      <div className="space-y-4 max-w-4xl mx-auto px-8 py-8">
+      <div className="space-y-4 w-full max-w-4xl md:max-w-5xl lg:max-w-6xl xl:max-w-7xl 2xl:max-w-[90rem] mx-auto px-4 sm:px-6 md:px-8 lg:px-10 py-8">
         {chapters.map((chapter, index) => (
           <Accordion
             key={index}
@@ -99,8 +99,13 @@ export function ChapterList({ chapters }: ChapterListProps) {
                 <Typography variant="subtitle1" component="h3">
                   {chapter.title}
                 </Typography>
-                <Typography variant="caption" color="textSecondary" className="ml-4">
-                  {formatTime(chapter.startTime)} - {formatTime(chapter.endTime)}
+                <Typography
+                  variant="caption"
+                  color="textSecondary"
+                  className="ml-4"
+                >
+                  {formatTime(chapter.startTime)} -{" "}
+                  {formatTime(chapter.endTime)}
                 </Typography>
               </div>
             </AccordionSummary>
@@ -108,14 +113,18 @@ export function ChapterList({ chapters }: ChapterListProps) {
               <div className="space-y-4">
                 {chapter.summary && (
                   <div>
-                    <Typography variant="subtitle2" gutterBottom>Summary</Typography>
+                    <Typography variant="subtitle2" gutterBottom>
+                      Summary
+                    </Typography>
                     <Typography>{chapter.summary}</Typography>
                   </div>
                 )}
-                
+
                 {chapter.keyPoints && chapter.keyPoints.length > 0 && (
                   <div>
-                    <Typography variant="subtitle2" gutterBottom>Key Points</Typography>
+                    <Typography variant="subtitle2" gutterBottom>
+                      Key Points
+                    </Typography>
                     <List dense>
                       {chapter.keyPoints.map((point, i) => (
                         <ListItem key={i}>
@@ -128,7 +137,9 @@ export function ChapterList({ chapters }: ChapterListProps) {
 
                 {chapter.keyQuestions && chapter.keyQuestions.length > 0 && (
                   <div>
-                    <Typography variant="subtitle2" gutterBottom>Key Questions</Typography>
+                    <Typography variant="subtitle2" gutterBottom>
+                      Key Questions
+                    </Typography>
                     <List dense>
                       {chapter.keyQuestions.map((question, i) => (
                         <ListItem key={i}>

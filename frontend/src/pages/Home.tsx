@@ -123,9 +123,8 @@ export default function Home() {
   };
 
   return (
-    <main className="container max-w-3xl mx-auto py-8">
-      <div className="bg-white dark:bg-gray-800 rounded-lg shadow-md dark:shadow-gray-900/30 p-8">
-        
+    <main className="container w-full max-w-4xl md:max-w-5xl lg:max-w-6xl xl:max-w-7xl 2xl:max-w-[90rem] mx-auto px-4 sm:px-6 md:px-8 lg:px-10 py-8">
+      <div className="bg-white dark:bg-gray-800 rounded-lg shadow-md dark:shadow-gray-900/30 p-4 sm:p-6 md:p-8">
         <form onSubmit={handleSubmit} className="space-y-6">
           <TextField
             fullWidth
@@ -134,7 +133,7 @@ export default function Home() {
             value={url}
             onChange={handleUrlChange}
             error={!!error}
-            helperText={error || ''}
+            helperText={error || ""}
             disabled={loading}
             InputProps={{
               endAdornment: url && (
@@ -145,24 +144,27 @@ export default function Home() {
               className: "dark:text-gray-200",
             }}
             InputLabelProps={{
-              className: "dark:text-gray-300"
+              className: "dark:text-gray-300",
             }}
             className="dark:bg-gray-800"
             sx={{
-              '& .MuiOutlinedInput-root': {
-                '& fieldset': {
-                  borderColor: 'rgba(156, 163, 175, 0.5)',
+              "& .MuiOutlinedInput-root": {
+                "& fieldset": {
+                  borderColor: "rgba(156, 163, 175, 0.5)",
                 },
-                '&:hover fieldset': {
-                  borderColor: 'rgba(156, 163, 175, 0.8)',
+                "&:hover fieldset": {
+                  borderColor: "rgba(156, 163, 175, 0.8)",
                 },
-                '&.Mui-focused fieldset': {
-                  borderColor: '#3b82f6',
+                "&.Mui-focused fieldset": {
+                  borderColor: "#3b82f6",
                 },
               },
-              '& .MuiFormHelperText-root': {
-                color: theme => theme.palette.mode === 'dark' ? 'rgba(239, 68, 68, 0.8)' : undefined
-              }
+              "& .MuiFormHelperText-root": {
+                color: (theme) =>
+                  theme.palette.mode === "dark"
+                    ? "rgba(239, 68, 68, 0.8)"
+                    : undefined,
+              },
             }}
           />
 
@@ -179,7 +181,10 @@ export default function Home() {
           <div className="space-y-4">
             {loading && (
               <div className="text-center">
-                <CircularProgress variant="determinate" value={progress * 100} />
+                <CircularProgress
+                  variant="determinate"
+                  value={progress * 100}
+                />
               </div>
             )}
 
@@ -191,7 +196,7 @@ export default function Home() {
               disabled={loading || !url}
               className="bg-blue-600 dark:bg-blue-700 hover:bg-blue-700 dark:hover:bg-blue-800"
             >
-              {loading ? 'Processing...' : 'Submit URL'}
+              {loading ? "Processing..." : "Submit URL"}
             </Button>
           </div>
         </form>

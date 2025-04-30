@@ -108,13 +108,13 @@ export default function TranscriptSummary() {
   const sortedThemes = [...summary.themes].sort((a, b) => b.relevance - a.relevance);
 
   return (
-    <div className="max-w-4xl mx-auto px-8 py-12">
+    <div className="w-full max-w-4xl md:max-w-5xl lg:max-w-6xl xl:max-w-7xl 2xl:max-w-[90rem] mx-auto px-4 sm:px-6 md:px-8 lg:px-10 py-8">
       {/* Summary Section */}
       <section className="mb-16">
         <h2 className="text-2xl font-medium text-gray-900 dark:text-gray-100 mb-6">
           Summary
         </h2>
-        <div className="bg-gray-50 dark:bg-gray-800 rounded-lg p-8 shadow-sm">
+        <div className="bg-gray-50 dark:bg-gray-800 rounded-lg p-4 sm:p-6 md:p-8 shadow-sm">
           <p className="text-gray-800 dark:text-gray-200 text-base leading-relaxed">
             {summary.summary}
           </p>
@@ -126,13 +126,11 @@ export default function TranscriptSummary() {
         <h2 className="text-2xl font-medium text-gray-900 dark:text-gray-100 mb-6">
           Key Points
         </h2>
-        <div className="bg-gray-50 dark:bg-gray-800 rounded-lg p-8 shadow-sm">
+        <div className="bg-gray-50 dark:bg-gray-800 rounded-lg p-4 sm:p-6 md:p-8 shadow-sm">
           <ul className="list-disc pl-6 space-y-4">
             {summary.key_points.map((point, index) => (
               <li key={index} className="text-gray-800 dark:text-gray-200">
-                <p className="text-base leading-relaxed">
-                  {point}
-                </p>
+                <p className="text-base leading-relaxed">{point}</p>
               </li>
             ))}
           </ul>
@@ -144,7 +142,7 @@ export default function TranscriptSummary() {
         <h2 className="text-2xl font-medium text-gray-900 dark:text-gray-100 mb-6">
           Themes
         </h2>
-        <div className="bg-gray-50 dark:bg-gray-800 rounded-lg p-8 shadow-sm">
+        <div className="bg-gray-50 dark:bg-gray-800 rounded-lg p-4 sm:p-6 md:p-8 shadow-sm">
           <div className="space-y-8">
             {sortedThemes.map((theme, index) => (
               <div key={index} className="theme-item">

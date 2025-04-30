@@ -195,10 +195,12 @@ export default function QuizChapterList() {
   // Show loading state
   if (!isComplete || isLoading) {
     return (
-      <div className="flex justify-center p-8">
-        <CircularProgress />
-        <div className="ml-2 text-gray-500 dark:text-gray-400">
-          {!isComplete ? "Processing... Quiz will be available when complete." : "Loading quiz content..."}
+      <div className="flex justify-center items-center p-8">
+        <CircularProgress size={24} className="mr-3" />
+        <div className="text-gray-500 dark:text-gray-400">
+          {!isComplete
+            ? "Processing... Quiz will be available when complete."
+            : "Loading quiz content..."}
         </div>
       </div>
     );
@@ -207,7 +209,7 @@ export default function QuizChapterList() {
   // Show error state
   if (hasError || (!chaptersData?.length && !qaPairsData?.length)) {
     return (
-      <div className="max-w-4xl mx-auto px-8 py-8">
+      <div className="w-full max-w-4xl md:max-w-5xl lg:max-w-6xl xl:max-w-7xl 2xl:max-w-[90rem] mx-auto px-4 sm:px-6 md:px-8 lg:px-10 py-8">
         <Typography color="error" className="text-center p-8 dark:text-red-400">
           Quiz content is not available
         </Typography>
@@ -216,25 +218,29 @@ export default function QuizChapterList() {
   }
 
   return (
-    <div className="max-w-4xl mx-auto px-8 py-8">
+    <div className="w-full max-w-4xl md:max-w-5xl lg:max-w-6xl xl:max-w-7xl 2xl:max-w-[90rem] mx-auto px-4 sm:px-6 md:px-8 lg:px-10 py-8">
       {chapters.length > 0 ? (
         <ChapterList
-          chapters={chapters.map((c: Chapter) => ({ 
+          chapters={chapters.map((c: Chapter) => ({
             title: c.title,
             summary: c.summary,
-            questionCount: c.questions?.length || 0
+            questionCount: c.questions?.length || 0,
           }))}
           progress={progress.chapters}
           onChapterSelect={handleChapterSelect}
           onReset={handleReset}
         />
       ) : (
-        <div className="text-center py-12">
+        <div className="text-center py-12 bg-white dark:bg-gray-800 rounded-lg shadow-sm p-4 sm:p-6 md:p-8">
           <Typography variant="h5" className="mb-4 dark:text-gray-200">
             No quiz content available
           </Typography>
-          <Typography variant="body1" className="text-gray-600 dark:text-gray-400">
-            We couldn't find any quiz questions for this content. Try another video or check back later.
+          <Typography
+            variant="body1"
+            className="text-gray-600 dark:text-gray-400"
+          >
+            We couldn't find any quiz questions for this content. Try another
+            video or check back later.
           </Typography>
         </div>
       )}

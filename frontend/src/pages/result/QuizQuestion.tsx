@@ -239,21 +239,24 @@ export default function QuizQuestion() {
 
   // ======== RENDER FUNCTIONS =========
   const renderLoadingState = () => (
-    <Box className="flex flex-col items-center justify-center p-8">
-      <CircularProgress />
-      <Typography className="mt-4 text-gray-500">
+    <Box className="w-full max-w-4xl md:max-w-5xl lg:max-w-6xl xl:max-w-7xl 2xl:max-w-[90rem] mx-auto px-4 sm:px-6 md:px-8 lg:px-10 py-8 flex flex-col items-center justify-center">
+      <CircularProgress size={28} />
+      <Typography className="mt-4 text-gray-500 dark:text-gray-400">
         {!isComplete
           ? "Processing... Quiz will be available when complete."
-          : "Loading quiz content..."
-        }
+          : "Loading quiz content..."}
       </Typography>
     </Box>
   );
 
   const renderErrorState = (errorMessage: string) => (
-    <Typography color="error" className="p-8 text-center">
-      {errorMessage}
-    </Typography>
+    <div className="w-full max-w-4xl md:max-w-5xl lg:max-w-6xl xl:max-w-7xl 2xl:max-w-[90rem] mx-auto px-4 sm:px-6 md:px-8 lg:px-10 py-8">
+      <div className="bg-white dark:bg-gray-800 rounded-lg shadow-sm p-4 sm:p-6 md:p-8">
+        <Typography color="error" className="text-center dark:text-red-400">
+          {errorMessage}
+        </Typography>
+      </div>
+    </div>
   );
 
   const renderQuizQuestion = () => {
@@ -264,25 +267,35 @@ export default function QuizQuestion() {
     }
     
     return (
-      <div>
-        <div className="absolute top-4 right-4">
+      <div className="w-full">
+        <div className="absolute top-4 right-4 sm:right-6 md:right-8 lg:right-10">
           <StreakIndicator streak={progress.currentStreak} />
         </div>
-        {currentQuestion.type === 'MULTIPLE_CHOICE' ? (
+        {currentQuestion.type === "MULTIPLE_CHOICE" ? (
           <QuizQuestionComponent
             question={currentQuestion}
             onAnswer={handleAnswer}
             onBack={handleBack}
-            onNext={foundCorrectAnswer && hasNextQuestion ? handleNext : undefined}
+            onNext={
+              foundCorrectAnswer && hasNextQuestion ? handleNext : undefined
+            }
             onPrevious={hasPreviousQuestion ? handlePrevious : undefined}
             currentQuestion={currentQuestionIndex + 1}
             totalQuestions={currentChapter.questions.length}
             isLastQuestion={!hasNextQuestion}
-            chapterProgress={chapterProgress ? {
-              completedQuestions: Object.keys(chapterProgress.completedQuestions).length,
-              correctAnswers: Object.values(chapterProgress.firstAttempts).filter(Boolean).length,
-              totalQuestions: chapterProgress.totalQuestions
-            } : null}
+            chapterProgress={
+              chapterProgress
+                ? {
+                    completedQuestions: Object.keys(
+                      chapterProgress.completedQuestions
+                    ).length,
+                    correctAnswers: Object.values(
+                      chapterProgress.firstAttempts
+                    ).filter(Boolean).length,
+                    totalQuestions: chapterProgress.totalQuestions,
+                  }
+                : null
+            }
           />
         ) : (
           <FreeResponseQuestion
@@ -291,15 +304,25 @@ export default function QuizQuestion() {
             onAnswer={handleAnswer}
             isLastQuestion={!hasNextQuestion}
             onBack={handleBack}
-            onNext={foundCorrectAnswer && hasNextQuestion ? handleNext : undefined}
+            onNext={
+              foundCorrectAnswer && hasNextQuestion ? handleNext : undefined
+            }
             onPrevious={hasPreviousQuestion ? handlePrevious : undefined}
             currentQuestion={currentQuestionIndex + 1}
             totalQuestions={currentChapter.questions.length}
-            chapterProgress={chapterProgress ? {
-              completedQuestions: Object.keys(chapterProgress.completedQuestions).length,
-              correctAnswers: Object.values(chapterProgress.firstAttempts).filter(Boolean).length,
-              totalQuestions: chapterProgress.totalQuestions
-            } : null}
+            chapterProgress={
+              chapterProgress
+                ? {
+                    completedQuestions: Object.keys(
+                      chapterProgress.completedQuestions
+                    ).length,
+                    correctAnswers: Object.values(
+                      chapterProgress.firstAttempts
+                    ).filter(Boolean).length,
+                    totalQuestions: chapterProgress.totalQuestions,
+                  }
+                : null
+            }
           />
         )}
       </div>

@@ -175,25 +175,33 @@ export default function Transcript() {
   }
 
   return (
-    <div ref={transcriptRef} className="max-w-4xl mx-auto px-8 py-8">
-      <div className="grid grid-cols-[120px_1fr] gap-x-6 gap-y-3">
-        {parsedTranscript.map((line, index) => (
-          <React.Fragment key={index}>
-            <div className="text-gray-400 dark:text-gray-500 font-mono text-xs relative group" id={line.id}>
-              <a 
-                href={`#${line.id}`} 
-                className="opacity-0 group-hover:opacity-100 absolute -left-5 text-gray-400 dark:text-gray-500 hover:text-blue-500 dark:hover:text-blue-400 transition-opacity"
-                aria-label="Link to this timestamp"
+    <div
+      ref={transcriptRef}
+      className="w-full max-w-4xl md:max-w-5xl lg:max-w-6xl xl:max-w-7xl 2xl:max-w-[90rem] mx-auto px-4 sm:px-6 md:px-8 lg:px-10 py-8"
+    >
+      <div className="bg-white dark:bg-gray-800 rounded-lg shadow-sm p-4 sm:p-6 md:p-8">
+        <div className="grid grid-cols-[100px_1fr] sm:grid-cols-[120px_1fr] md:grid-cols-[150px_1fr] gap-x-4 sm:gap-x-6 gap-y-3">
+          {parsedTranscript.map((line, index) => (
+            <React.Fragment key={index}>
+              <div
+                className="text-gray-400 dark:text-gray-500 font-mono text-xs relative group"
+                id={line.id}
               >
-                #
-              </a>
-              {line.timestamp}
-            </div>
-            <div className="text-gray-800 dark:text-gray-200">
-              {line.text}
-            </div>
-          </React.Fragment>
-        ))}
+                <a
+                  href={`#${line.id}`}
+                  className="opacity-0 group-hover:opacity-100 absolute -left-5 text-gray-400 dark:text-gray-500 hover:text-blue-500 dark:hover:text-blue-400 transition-opacity"
+                  aria-label="Link to this timestamp"
+                >
+                  #
+                </a>
+                {line.timestamp}
+              </div>
+              <div className="text-gray-800 dark:text-gray-200">
+                {line.text}
+              </div>
+            </React.Fragment>
+          ))}
+        </div>
       </div>
     </div>
   );

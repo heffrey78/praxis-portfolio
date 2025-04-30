@@ -26,9 +26,11 @@ export function OverviewSection({ title, content }: OverviewSectionProps) {
         }
         title={title}
       />
-      <p className="whitespace-pre-wrap leading-loose text-gray-900 dark:text-gray-200 text-[1.05rem] tracking-wide">
-        {content}
-      </p>
+      <div className="p-4 bg-white rounded-lg shadow-sm dark:bg-gray-800 sm:p-6 md:p-8">
+        <p className="whitespace-pre-wrap leading-relaxed text-gray-900 dark:text-gray-200 text-sm sm:text-base md:text-[1.05rem] tracking-wide">
+          {content}
+        </p>
+      </div>
     </section>
   );
 }

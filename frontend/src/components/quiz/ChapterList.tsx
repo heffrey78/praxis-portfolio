@@ -5,19 +5,23 @@ import type { ChapterProgress } from '../../types/quiz';
 import { calculateChapterStats } from '../../store/quiz/quiz.store';
 
 const chapterCardVariants = cva(
-  'relative p-8 rounded-2xl border transition-all duration-300 shadow-sm hover:shadow-xl',
+  "relative p-6 sm:p-8 rounded-2xl border transition-all duration-300 shadow-sm hover:shadow-md",
   {
     variants: {
       state: {
-        default: 'border-gray-100 hover:border-blue-100 bg-white hover:bg-blue-50/50 dark:border-gray-700 dark:hover:border-blue-700 dark:bg-gray-800 dark:hover:bg-blue-900/30',
-        completed: 'border-green-100 hover:border-green-200 bg-green-50/50 dark:border-green-800 dark:hover:border-green-700 dark:bg-green-900/30',
-        inProgress: 'border-blue-100 hover:border-blue-200 bg-blue-50/50 dark:border-blue-800 dark:hover:border-blue-700 dark:bg-blue-900/30',
-        disabled: 'border-gray-100 bg-gray-50 dark:border-gray-700 dark:bg-gray-800 opacity-60 cursor-not-allowed'
-      }
+        default:
+          "border-gray-100 hover:border-blue-100 bg-white hover:bg-blue-50/50 dark:border-gray-700 dark:hover:border-blue-700 dark:bg-gray-800 dark:hover:bg-blue-900/30",
+        completed:
+          "border-green-100 hover:border-green-200 bg-green-50/50 dark:border-green-800 dark:hover:border-green-700 dark:bg-green-900/30",
+        inProgress:
+          "border-blue-100 hover:border-blue-200 bg-blue-50/50 dark:border-blue-800 dark:hover:border-blue-700 dark:bg-blue-900/30",
+        disabled:
+          "border-gray-100 bg-gray-50 dark:border-gray-700 dark:bg-gray-800 opacity-60 cursor-not-allowed",
+      },
     },
     defaultVariants: {
-      state: 'default'
-    }
+      state: "default",
+    },
   }
 );
 
@@ -81,68 +85,89 @@ export function ChapterList({ chapters, progress, onChapterSelect, onReset }: Ch
   };
 
   return (
-    <div className="min-h-screen bg-gray-50/50 dark:bg-gray-900/30">
-      <div className="max-w-4xl mx-auto px-6 py-12">
-        <h1 className="text-4xl font-bold mb-3 text-gray-900 dark:text-gray-100">Quiz Chapters</h1>
-        <p className="text-lg text-gray-600 dark:text-gray-400 mb-8">Select a chapter to begin your journey</p>
-        
-        <div className="space-y-6">
+    <div className="bg-gray-50/50 dark:bg-gray-900/30 rounded-lg shadow-sm">
+      <div className="w-full px-4 sm:px-6 md:px-8 py-8 sm:py-10 md:py-12">
+        <h1 className="text-3xl sm:text-4xl font-bold mb-2 sm:mb-3 text-gray-900 dark:text-gray-100">
+          Quiz Chapters
+        </h1>
+        <p className="text-base sm:text-lg text-gray-600 dark:text-gray-400 mb-6 sm:mb-8">
+          Select a chapter to begin your journey
+        </p>
+
+        <div className="grid gap-4 sm:gap-6">
           {chapters.map((chapter) => {
             const state = getChapterState(chapter.title);
             const chapterProg = progress[chapter.title] || {
               firstAttempts: {},
               completedQuestions: {},
-              totalQuestions: chapter.questionCount
+              totalQuestions: chapter.questionCount,
             };
             const stats = calculateChapterStats(chapterProg);
-            
+
             return (
               <motion.button
                 key={chapter.title}
                 onClick={() => handleChapterClick(chapter.title)}
-                className={cn(chapterCardVariants({ state }), 'w-full text-left')}
-                whileHover={chapter.questionCount > 0 ? { scale: 1.01, translateY: -2 } : {}}
+                className={cn(
+                  chapterCardVariants({ state }),
+                  "w-full text-left"
+                )}
+                whileHover={
+                  chapter.questionCount > 0
+                    ? { scale: 1.01, translateY: -2 }
+                    : {}
+                }
                 whileTap={chapter.questionCount > 0 ? { scale: 0.99 } : {}}
                 data-testid={`chapter-card-${chapter.title}`}
               >
                 <div className="flex flex-col h-full">
-                  <div className="flex items-center justify-between mb-1">
-                    <h2 className="text-2xl font-bold text-gray-900 dark:text-gray-100">{chapter.title}</h2>
-                    {state === 'completed' && (
-                      <span className="px-3 py-1 text-sm font-medium text-green-700 bg-green-100 dark:text-green-400 dark:bg-green-900/50 rounded-full">
+                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between mb-1 sm:mb-2">
+                    <h2 className="text-xl sm:text-2xl font-bold text-gray-900 dark:text-gray-100 mb-1 sm:mb-0">
+                      {chapter.title}
+                    </h2>
+                    {state === "completed" && (
+                      <span className="px-3 py-1 text-sm font-medium text-green-700 bg-green-100 dark:text-green-400 dark:bg-green-900/50 rounded-full self-start sm:self-auto">
                         Completed
                       </span>
                     )}
                   </div>
-                  
-                  <p className="text-base text-gray-600 dark:text-gray-400 mb-6 line-clamp-2">
+
+                  <p className="text-sm sm:text-base text-gray-600 dark:text-gray-400 mb-4 sm:mb-6 line-clamp-2">
                     {chapter.summary}
                   </p>
-                  
+
                   <div className="mt-auto">
                     <div className="flex items-center gap-3 mb-2">
                       <div className="flex-1 bg-gray-200 dark:bg-gray-700 rounded-full h-2">
-                        <div 
+                        <div
                           className={cn(
                             "h-2 rounded-full transition-all duration-300",
-                            state === 'completed' ? 'bg-green-500' : 'bg-blue-500'
+                            state === "completed"
+                              ? "bg-green-500"
+                              : "bg-blue-500"
                           )}
-                          style={{ width: `${(stats.completedQuestions / chapter.questionCount) * 100}%` }}
+                          style={{
+                            width: `${
+                              (stats.completedQuestions /
+                                chapter.questionCount) *
+                              100
+                            }%`,
+                          }}
                         />
                       </div>
                       <span className="text-sm font-medium text-gray-700 dark:text-gray-300 whitespace-nowrap">
                         {stats.completedQuestions} / {chapter.questionCount}
                       </span>
                     </div>
-                    
+
                     <p className="text-sm text-gray-500 dark:text-gray-500">
-                      {chapter.questionCount === 0 
-                        ? 'No questions available'
-                        : state === 'completed' 
-                          ? 'All questions completed'
-                          : state === 'inProgress'
-                          ? 'Continue where you left off'
-                          : 'Start this chapter'}
+                      {chapter.questionCount === 0
+                        ? "No questions available"
+                        : state === "completed"
+                        ? "All questions completed"
+                        : state === "inProgress"
+                        ? "Continue where you left off"
+                        : "Start this chapter"}
                     </p>
                   </div>
                 </div>
@@ -151,9 +176,9 @@ export function ChapterList({ chapters, progress, onChapterSelect, onReset }: Ch
           })}
         </div>
 
-        <button 
+        <button
           onClick={onReset}
-          className="mt-8 text-center w-full text-gray-500 text-sm hover:text-gray-700 dark:text-gray-500 dark:hover:text-gray-300 transition-colors"
+          className="mt-6 sm:mt-8 text-center w-full p-2 sm:p-3 text-gray-500 text-sm hover:text-gray-700 dark:text-gray-500 dark:hover:text-gray-300 transition-colors bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700"
         >
           Reset All Progress
         </button>

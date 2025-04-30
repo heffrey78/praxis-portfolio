@@ -264,62 +264,77 @@ export default function Result() {
             )}
 
             {/* Tab navigation */}
-            <Box sx={{ borderBottom: 1, borderColor: 'divider', marginTop: 3, marginBottom: 3 }} className="dark:border-gray-700">
-              <Tabs 
-                value={tabValue} 
-                onChange={handleTabChange} 
+            <Box
+              sx={{
+                borderBottom: 1,
+                borderColor: "divider",
+                marginTop: 3,
+                marginBottom: 3,
+              }}
+              className="dark:border-gray-700 overflow-x-auto"
+            >
+              <Tabs
+                value={tabValue}
+                onChange={handleTabChange}
                 aria-label="Result tabs"
                 className="dark:text-gray-200"
                 textColor="primary"
                 indicatorColor="primary"
+                variant="scrollable"
+                scrollButtons="auto"
+                allowScrollButtonsMobile
               >
-                <Tab 
-                  className="dark:text-gray-200" 
-                  label="OVERVIEW" 
-                  id="result-tab-0" 
-                  aria-controls="result-tabpanel-0" 
+                <Tab
+                  className="dark:text-gray-200"
+                  label="OVERVIEW"
+                  id="result-tab-0"
+                  aria-controls="result-tabpanel-0"
                 />
-                <Tab 
-                  className="dark:text-gray-200" 
-                  label="SUMMARY" 
-                  id="result-tab-1" 
-                  aria-controls="result-tabpanel-1" 
+                <Tab
+                  className="dark:text-gray-200"
+                  label="SUMMARY"
+                  id="result-tab-1"
+                  aria-controls="result-tabpanel-1"
                 />
-                <Tab 
-                  className="dark:text-gray-200" 
-                  label="CHAPTERS" 
-                  id="result-tab-2" 
-                  aria-controls="result-tabpanel-2" 
+                <Tab
+                  className="dark:text-gray-200"
+                  label="CHAPTERS"
+                  id="result-tab-2"
+                  aria-controls="result-tabpanel-2"
                 />
-                <Tab 
-                  className="dark:text-gray-200" 
-                  label="TRANSCRIPT" 
-                  id="result-tab-3" 
-                  aria-controls="result-tabpanel-3" 
+                <Tab
+                  className="dark:text-gray-200"
+                  label="TRANSCRIPT"
+                  id="result-tab-3"
+                  aria-controls="result-tabpanel-3"
                 />
-                <Tab 
-                  className="dark:text-gray-200" 
-                  label="DOWNLOADS" 
-                  id="result-tab-4" 
-                  aria-controls="result-tabpanel-4" 
+                <Tab
+                  className="dark:text-gray-200"
+                  label="DOWNLOADS"
+                  id="result-tab-4"
+                  aria-controls="result-tabpanel-4"
                 />
-                <Tab 
-                  className="dark:text-gray-200" 
-                  label="CHAT" 
-                  id="result-tab-5" 
-                  aria-controls="result-tabpanel-5" 
+                <Tab
+                  className="dark:text-gray-200"
+                  label="CHAT"
+                  id="result-tab-5"
+                  aria-controls="result-tabpanel-5"
                 />
-                <Tab 
-                  className="dark:text-gray-200" 
-                  label="QUIZ" 
-                  id="result-tab-6" 
-                  aria-controls="result-tabpanel-6" 
+                <Tab
+                  className="dark:text-gray-200"
+                  label="QUIZ"
+                  id="result-tab-6"
+                  aria-controls="result-tabpanel-6"
                 />
               </Tabs>
             </Box>
 
             {/* Tab content (rendered via outlet) */}
-            <div role="tabpanel" id={`result-tabpanel-${tabValue}`} aria-labelledby={`result-tab-${tabValue}`}>
+            <div
+              role="tabpanel"
+              id={`result-tabpanel-${tabValue}`}
+              aria-labelledby={`result-tab-${tabValue}`}
+            >
               <Outlet context={contextValue} />
             </div>
           </div>

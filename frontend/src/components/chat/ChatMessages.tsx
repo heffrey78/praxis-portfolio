@@ -4,17 +4,14 @@ import { CitationList } from './CitationList'
 
 export function ChatMessages({ messages, loading, onCitationClick }: ChatMessagesProps) {
   return (
-    <div className="overflow-y-auto mb-2 flex flex-col gap-8">
+    <div className="overflow-y-auto mb-2 flex flex-col gap-6 sm:gap-8 w-full">
       {messages.map((message, index) => (
-        <div key={index}>
-          <MessageBubble 
-            message={message} 
-            onCitationClick={onCitationClick} 
-          />
-          {message.role === 'assistant' && message.citations && (
-            <CitationList 
-              citations={message.citations} 
-              onCitationClick={onCitationClick} 
+        <div key={index} className="w-full">
+          <MessageBubble message={message} onCitationClick={onCitationClick} />
+          {message.role === "assistant" && message.citations && (
+            <CitationList
+              citations={message.citations}
+              onCitationClick={onCitationClick}
             />
           )}
         </div>
@@ -25,5 +22,5 @@ export function ChatMessages({ messages, loading, onCitationClick }: ChatMessage
         </div>
       )}
     </div>
-  )
+  );
 } 

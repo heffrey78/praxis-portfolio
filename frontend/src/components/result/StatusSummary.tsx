@@ -83,75 +83,101 @@ const PillChip = styled(Chip)(({ theme }) => ({
 
 // Subway Progress Bar Styling
 const SubwayTrackContainer = styled(Box)(({ theme }) => ({
-  position: 'relative',
-  width: '100%',
+  position: "relative",
+  width: "100%",
   marginTop: theme.spacing(4),
   marginBottom: theme.spacing(4),
+  overflowX: "auto",
+  [theme.breakpoints.down("sm")]: {
+    paddingBottom: theme.spacing(1),
+  },
 }));
 
 const SubwayTrack = styled(Box)(({ theme }) => ({
-  position: 'absolute',
+  position: "absolute",
   top: 18,
   left: 0,
-  width: '100%',
+  width: "100%",
   height: 4,
   backgroundColor: theme.palette.divider,
   borderRadius: 2,
+  minWidth: "600px", // Ensure minimum width on small screens
 }));
 
-const ProgressTrack = styled(Box)<{ progress: number }>(({ theme, progress }) => ({
-  position: 'absolute',
-  top: 18,
-  left: 0,
-  width: `${progress}%`,
-  height: 4,
-  backgroundColor: theme.palette.primary.main,
-  borderRadius: 2,
-  transition: 'width 0.5s ease-in-out',
-}));
+const ProgressTrack = styled(Box)<{ progress: number }>(
+  ({ theme, progress }) => ({
+    position: "absolute",
+    top: 18,
+    left: 0,
+    width: `${progress}%`,
+    height: 4,
+    backgroundColor: theme.palette.primary.main,
+    borderRadius: 2,
+    transition: "width 0.5s ease-in-out",
+    minWidth: `${Math.min(progress, 100) * 6}px`, // Ensure minimum width proportional to progress
+  })
+);
 
 const StepNodesContainer = styled(Box)(({ theme }) => ({
-  display: 'flex',
-  justifyContent: 'space-between',
-  position: 'relative',
+  display: "flex",
+  justifyContent: "space-between",
+  position: "relative",
   paddingTop: theme.spacing(1),
+  minWidth: "600px", // Ensure minimum width on small screens
 }));
 
 const StepNode = styled(Box)<{ status: string }>(({ theme, status }) => ({
   width: 36,
   height: 36,
-  borderRadius: '50%',
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'center',
+  borderRadius: "50%",
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
   zIndex: 1,
   boxShadow: theme.shadows[2],
-  backgroundColor: 
-    status === 'completed' ? theme.palette.success.main :
-    status === 'running' ? theme.palette.background.paper :
-    status === 'failed' ? theme.palette.error.main :
-    theme.palette.grey[400],
-  border: status === 'running' 
-    ? `3px solid ${theme.palette.primary.light}` 
-    : 'none',
-  color: 
-    status === 'completed' || status === 'failed' ? theme.palette.common.white :
-    status === 'running' ? theme.palette.primary.main :
-    theme.palette.grey[100]
+  backgroundColor:
+    status === "completed"
+      ? theme.palette.success.main
+      : status === "running"
+      ? theme.palette.background.paper
+      : status === "failed"
+      ? theme.palette.error.main
+      : theme.palette.grey[400],
+  border:
+    status === "running" ? `3px solid ${theme.palette.primary.light}` : "none",
+  color:
+    status === "completed" || status === "failed"
+      ? theme.palette.common.white
+      : status === "running"
+      ? theme.palette.primary.main
+      : theme.palette.grey[100],
+  [theme.breakpoints.down("sm")]: {
+    width: 30,
+    height: 30,
+  },
 }));
 
-const StepLabel = styled(Typography)<{ status: string }>(({ theme, status }) => ({
-  marginTop: theme.spacing(1),
-  fontSize: theme.typography.caption.fontSize,
-  fontWeight: status === 'running' ? 600 : 400,
-  textAlign: 'center',
-  maxWidth: 100,
-  color: 
-    status === 'completed' ? theme.palette.success.dark :
-    status === 'running' ? theme.palette.primary.main :
-    status === 'failed' ? theme.palette.error.main :
-    theme.palette.text.secondary,
-}));
+const StepLabel = styled(Typography)<{ status: string }>(
+  ({ theme, status }) => ({
+    marginTop: theme.spacing(1),
+    fontSize: theme.typography.caption.fontSize,
+    fontWeight: status === "running" ? 600 : 400,
+    textAlign: "center",
+    maxWidth: 100,
+    color:
+      status === "completed"
+        ? theme.palette.success.dark
+        : status === "running"
+        ? theme.palette.primary.main
+        : status === "failed"
+        ? theme.palette.error.main
+        : theme.palette.text.secondary,
+    [theme.breakpoints.down("sm")]: {
+      fontSize: "0.65rem",
+      maxWidth: 80,
+    },
+  })
+);
 
 const SpinnerRing = styled(Box)(({ theme }) => ({
   position: 'absolute',

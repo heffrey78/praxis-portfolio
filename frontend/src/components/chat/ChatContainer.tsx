@@ -104,19 +104,18 @@ function ChatContainer({ folderPath, onNavigateToTranscript }: ChatProps) {
   const hasMessages = messages.length > 0
 
   return (
-    <div className="relative flex flex-col w-full h-full max-w-4xl mx-auto">
-      {/* Menu Button */}
+    <div className="relative flex flex-col w-full h-full mx-auto max-w-4xl md:max-w-5xl lg:max-w-6xl xl:max-w-7xl 2xl:max-w-[90rem]">
+      {/* Menu Button - positioned absolutely relative to container */}
       <div
-        className="absolute z-10 top-2 right-2"
+        className="absolute z-10 top-2 right-0 sm:-right-12 md:-right-16 lg:-right-20"
         onMouseLeave={handleMenuMouseLeave}
         onMouseEnter={handleMenuMouseEnter}
-        style={{ right: "-40px" }}
       >
         {hasMessages && (
           <button
             ref={buttonRef}
             onClick={handleToggleMenu}
-            className="p-1 mr-2 text-gray-600 transition-colors rounded-full hover:bg-gray-100 dark:hover:bg-gray-700 dark:text-gray-300"
+            className="p-1 text-gray-600 transition-colors rounded-full hover:bg-gray-100 dark:hover:bg-gray-700 dark:text-gray-300"
             aria-label="chat options"
             aria-controls={isMenuOpen ? "chat-menu" : undefined}
             aria-haspopup="true"
@@ -145,7 +144,6 @@ function ChatContainer({ folderPath, onNavigateToTranscript }: ChatProps) {
             }`}
             role="menu"
             id="chat-menu"
-            style={{ right: "12px" }}
           >
             <button
               onClick={handleClearChat}
@@ -178,7 +176,7 @@ function ChatContainer({ folderPath, onNavigateToTranscript }: ChatProps) {
             {/* Messages shown when there are any */}
             <div
               ref={messagesContainerRef}
-              className="flex-grow px-4 py-6 space-y-6 overflow-y-auto"
+              className="flex-grow px-2 sm:px-4 md:px-6 lg:px-8 py-6 space-y-6 overflow-y-auto"
             >
               <ChatMessages
                 messages={messages}

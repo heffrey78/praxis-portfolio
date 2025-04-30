@@ -11,3 +11,26 @@
     @apply bg-gray-50 text-gray-900 min-h-screen;
   }
 }
+
+/* Custom styles for code blocks in chat messages */
+.markdown-content pre {
+  @apply max-w-full;
+  overflow-x: auto;
+  white-space: pre;
+  word-wrap: normal;
+}
+
+.markdown-content pre code {
+  @apply text-sm;
+  display: block;
+  padding: 1em;
+  overflow-x: auto;
+  white-space: pre;
+}
+
+/* Adjust responsive styling */
+@media (min-width: 1536px) {
+  .markdown-content pre {
+    max-width: 100%;
+  }
+}

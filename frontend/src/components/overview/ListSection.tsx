@@ -13,15 +13,14 @@ export function ListSection({ title, items, icon }: ListSectionProps) {
 
   return (
     <section className="mb-10">
-      <SectionHeading 
-        icon={icon}
-        title={title}
-      />
-      <ul className="pl-2">
-        {items.map((item, index) => (
-          <ListItem key={index} text={item} />
-        ))}
-      </ul>
+      <SectionHeading icon={icon} title={title} />
+      <div className="bg-white dark:bg-gray-800 rounded-lg shadow-sm p-4 sm:p-6 md:p-8">
+        <ul className="pl-2 space-y-3">
+          {items.map((item, index) => (
+            <ListItem key={index} text={item} />
+          ))}
+        </ul>
+      </div>
     </section>
   );
 } 
