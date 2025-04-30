@@ -136,9 +136,12 @@ async def generate_chat_completion(
             transcript_path = text_dir / "transcript.txt"
             overview_path = json_dir / "overview.json"
             chapters_path = json_dir / "chapters.json"
+            video_metadata_path = task_dir / "video_metadata.json" # Path for video metadata
             
-            context_added = False
-            context_text = ""
+            context_added = False # Flag if any large context was processed
+            title_context_added = False # Flag specifically for title
+            context_text = "" # For large context (transcript, etc.) - will NOT be injected
+            title_text = "" # For title only
             
             # List available files for debugging
             if task_dir.exists():
@@ -146,75 +149,77 @@ async def generate_chat_completion(
             if json_dir.exists():
                 logger.info(f"Files in json directory: {[f.name for f in json_dir.iterdir() if f.is_file()]}")
             
+            # Add video title context
+            if video_metadata_path.exists():
+                try:
+                    with open(video_metadata_path, 'r') as f:
+                        video_meta = json.load(f)
+                    if isinstance(video_meta, dict) and video_meta.get("title"):
+                        title_text = video_meta["title"]
+                        logger.info(f'Added video title context: "{title_text}"')
+                        title_context_added = True
+                except Exception as e:
+                    logger.warning(f"Failed to add video metadata context: {e}")
+            
+            # --- Process other context BUT DO NOT INJECT --- 
             # Add transcript context
             if transcript_path.exists():
                 try:
                     with open(transcript_path, 'r') as f:
                         transcript_text = f.read()
-                    
-                    # Add transcript text to context
-                    context_text += f"Transcript: {transcript_text[:1500]}...\n\n"
+                    context_text += f"Transcript: {transcript_text[:1500]}...\n\n" # Build but don't use
                     context_added = True
-                    logger.info(f"Added transcript context ({len(transcript_text)} chars)")
+                    # logger.info(f"Found transcript context ({len(transcript_text)} chars)")
                 except Exception as e:
-                    logger.warning(f"Failed to add transcript context: {e}")
+                    logger.warning(f"Failed to process transcript context: {e}")
             
             # Add overview context
             if overview_path.exists():
                 try:
                     with open(overview_path, 'r') as f:
                         overview_data = json.load(f)
-                    
-                    logger.info(f"Found overview data: {type(overview_data)}")
-                    
-                    if isinstance(overview_data, dict) and "content" in overview_data:
-                        # Add overview text to context
-                        context_text += f"Overview: {overview_data['overview']}\n\n"
+                    if isinstance(overview_data, dict) and "overview" in overview_data:
+                        context_text += f"Overview: {overview_data['overview']}\n\n" # Build but don't use
                         context_added = True
-                        logger.info(f"Added overview context ({len(overview_data['content'])} chars)")
+                        # logger.info(f"Found overview context ({len(overview_data.get('content', 'N/A'))} chars)")
                 except Exception as e:
-                    logger.warning(f"Failed to add overview context: {e}")
+                    logger.warning(f"Failed to process overview context: {e}")
             
             # Add chapters context
             if chapters_path.exists():
                 try:
                     with open(chapters_path, 'r') as f:
                         chapters_data = json.load(f)
-                    
                     if isinstance(chapters_data, list) and chapters_data:
                         chapter_text = "Chapters:\n"
                         for i, chapter in enumerate(chapters_data):
                             if isinstance(chapter, dict) and "title" in chapter:
                                 chapter_text += f"{i+1}. {chapter['title']}\n"
-                        
-                        context_text += f"{chapter_text}\n\n"
+                        context_text += f"{chapter_text}\n\n" # Build but don't use
                         context_added = True
-                        logger.info(f"Added chapters context ({len(chapter_text)} chars)")
+                        # logger.info(f"Found chapters context ({len(chapter_text)} chars)")
                 except Exception as e:
-                    logger.warning(f"Failed to add chapters context: {e}")
+                    logger.warning(f"Failed to process chapters context: {e}")
             
-            # If we found context, add it as a system message
-            # --- REMOVE THIS BLOCK START ---
-            # if context_added:
-            #     context_msg = Message(
-            #         role="system",
-            #         content=f"Context for this conversation:\n\n{context_text}\n\nPlease use this information to answer the user's questions about the video content."
-            #     )
-            #     
-            #     # Add at the beginning if there's no system message, otherwise after the first one
-            #     if not messages or messages[0].role != "system":
-            #         messages.insert(0, context_msg)
-            #     else:
-            #         messages.insert(1, context_msg)
-            #     
-            #     logger.info(f"Added context to messages: {len(context_text)} chars")
-            # --- REMOVE THIS BLOCK END ---
-            # Instead of adding context here, we rely on the Agent's knowledge retrieval
+            # --- INJECT ONLY THE TITLE CONTEXT --- 
+            if title_context_added:
+                title_msg = Message(
+                    role="system",
+                    content=f"The title of the content being discussed is: \"{title_text}\""
+                )
+                # Add near the beginning, after any potential initial system message
+                if not messages or messages[0].role != "system":
+                    messages.insert(0, title_msg)
+                else:
+                    messages.insert(1, title_msg)
+                logger.info("Injected video title system message into the prompt.")
+
+            # Log if other context was found but not used
             if context_added:
-                 logger.info("Context (Transcript/Chapters/Overview) was found in artifacts, but WILL NOT be directly injected into the prompt. Agent will use knowledge search instead.")
+                 logger.info("Other context (Transcript/Chapters/Overview) was found in artifacts, but WILL NOT be directly injected. Agent will use knowledge search for details.")
                     
         except Exception as e:
-            logger.warning(f"Failed to process context from artifacts: {e}") # Keep warning if processing fails
+            logger.warning(f"Failed to process context from artifacts: {e}")
             
     if session_id:
         logger.debug(f"Using session ID: {session_id}")
