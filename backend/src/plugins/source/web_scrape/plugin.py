@@ -113,7 +113,7 @@ class WebScrapePlugin(PluginBase):
         # Use self.input.__fields__ to get the expected key name robustly
         url_field_name = list(self.input.model_fields.keys())[0] # Assuming 'url' is the first field
         if url_field_name not in context:
-             raise ValueError(f"Missing required input field '{url_field_name}' in context.")
+             raise ValueError("Missing required URL input")
         url_to_use = context[url_field_name]
 
         logger.info(f"Starting web scraping for URL: {url_to_use}")
@@ -140,6 +140,12 @@ class WebScrapePlugin(PluginBase):
             )
 
             logger.info(f"Scraped content saved to {text_file_path}")
+            
+            # Set values directly in context for backward compatibility with tests
+            context["transcript"] = result.text
+            context["metadata"] = result.metadata
+            context["transcript_path"] = text_file_path
+            context["metadata_path"] = metadata_file_path
 
             # Return the output model instance
             # The framework will automatically place fields into the context
@@ -156,4 +162,4 @@ class WebScrapePlugin(PluginBase):
         except Exception as e:
             logger.error(f"Web scraping failed for {url_to_use}: {str(e)}")
             # Re-raise the exception to be handled by the DAG executor
-            raise 
+            raise

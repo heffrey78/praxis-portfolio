@@ -26,7 +26,7 @@ steps:
 
   - name: qa
     plugin: content_qa
-    depends_on: [chapters]
+    depends_on: [scrape]
     fail_on_error: false
     connections:
       inputs:
