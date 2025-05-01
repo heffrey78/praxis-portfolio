@@ -67,9 +67,8 @@ async def test_dag_executor_single_step(dependency_container, caplog):
         raise e
 
 @pytest.mark.asyncio
-async def test_dag_executor_multi_step(cleanup_tasks):
-    container = DependencyContainer()
-    registry = container.get_step_registry()
+async def test_dag_executor_multi_step(dependency_container):
+    registry = dependency_container.get_step_registry()
     
     class Step1Plugin(PluginBase):
         requirements = []
@@ -91,8 +90,8 @@ async def test_dag_executor_multi_step(cleanup_tasks):
     registry.register_plugin("step1", Step1Plugin)
     registry.register_plugin("step2", Step2Plugin)
     
-    context = PipelineContext(task_id="test_task", artifact_manager=container.get_artifact_manager())
-    executor = DAGExecutor(container)
+    context = PipelineContext(task_id="test_task", artifact_manager=dependency_container.get_artifact_manager())
+    executor = DAGExecutor(dependency_container)
     
     steps = [
         StepConfig(name="step1", plugin="step1", depends_on=[]),
@@ -156,4 +155,4 @@ async def test_dag_executor_parallel_steps(cleanup_tasks):
     
     # Count completed steps in context
     completed_steps = len([k for k in context._data if k.startswith("step_")])
-    assert completed_steps == 2 
+    assert completed_steps == 2

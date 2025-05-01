@@ -231,14 +231,10 @@ class PipelineContext:
         logical_name = artifact_name if artifact_name else Path(filename).stem
 
         # Save using artifact manager
-        artifact_command = await self.artifact_manager.save_artifact(
+        await self.artifact_manager.save_artifact(
             self.task_id, filename, content, subdir=subdir # Pass subdir if provided
         )
-        # Ensure artifact_command.result is checked or handled appropriately
-        # Assuming success for now, need path from result or ArtifactManager
-        # This needs refinement based on ArtifactManager.save_artifact return type
-        # Let's assume ArtifactManager makes the path available or we construct it
-        # TODO: Refine how saved_path is obtained based on ArtifactManager's API
+        # Get the path to the saved artifact - this is not a coroutine
         saved_path = self.artifact_manager.get_artifact_path(self.task_id, filename, subdir=subdir)
 
         # Determine artifact type from extension
