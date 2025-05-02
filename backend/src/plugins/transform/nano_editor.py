@@ -12,10 +12,11 @@ class NanoEditorPlugin(PluginBase):
     """Plugin for editing text content using the nano editor."""
 
     requirements = ["commit_message"]
-    INPUT_TYPES = {"text"}
-    OUTPUT_TYPES = {"text"}
+    outputs = ["commit_message"]
+    INPUT_TYPES = {"commit_message"}
+    OUTPUT_TYPES = {"commit_message"}
     TYPE_DESCRIPTIONS = {
-        "text": "Text content to edit in nano editor"
+        "commit_message": "Edited commit message from nano editor"
     }
 
     COMMIT_MESSAGE_TEMPLATE = """
@@ -49,6 +50,7 @@ class NanoEditorPlugin(PluginBase):
         # Create temporary file
         edited_text = await self._edit_in_nano(full_text)
         if edited_text is not None:
+            # Store the result in commit_message
             context["commit_message"] = edited_text
         else:
             # If editing failed, return original text

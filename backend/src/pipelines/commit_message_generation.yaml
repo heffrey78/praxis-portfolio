@@ -7,34 +7,18 @@ steps:
     plugin: "git_diff_handling"
     depends_on: []
     fail_on_error: true
-    outputs:
-      - git_diff
 
   - name: "generate_message"
     plugin: "commit_message_generation"
     depends_on: ["retrieve_diff"]
     fail_on_error: true
-    inputs:
-      - git_diff
-    outputs:
-      - commit_message
 
   - name: "edit_message"
     plugin: "nano_editor"
     depends_on: ["generate_message"]
     fail_on_error: false  # Fall back to unedited message if nano fails
-    inputs:
-      - commit_message
-    outputs:
-      - edited_text
 
   - name: "confirm_and_commit"
     plugin: "commit_confirmation"
     depends_on: ["edit_message"]
     fail_on_error: false  # Don't fail if user cancels
-    inputs:
-      - name: commit_message
-        from: edited_text
-    outputs:
-      - commit_confirmed
-      - commit_result
