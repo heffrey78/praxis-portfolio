@@ -1,39 +1,40 @@
 {
     "version": "0.2.0",
     "configurations": [
-        {
-            "name": "Praxis CLI Debug",
-            "type": "debugpy",
-            "request": "launch",
-            "program": "${workspaceFolder}/.venv/bin/praxis",
-            "args": [
-                "pipeline",
-                "run",
-                // "youtube_full_analysis",
-                // "-p",
-                // "video_url=https://www.youtube.com/watch?v=dQw4w9WgXcQ"
-            ],
-            "console": "integratedTerminal",
-            "justMyCode": false,
-            "env": {
-                "PYTHONPATH": "${workspaceFolder}"
-            },
-            "cwd": "${workspaceFolder}"
+      {
+        "name": "Praxis CLI Debug",
+        "type": "debugpy",
+        "request": "launch",
+        "program": "${workspaceFolder}/.venv/bin/praxis",
+        "args": [
+          "pipeline",
+          "run",
+          "commit_message_generation"
+          // "youtube_full_analysis",
+          // "-p",
+          // "video_url=https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+        ],
+        "console": "integratedTerminal",
+        "justMyCode": false,
+        "env": {
+          "PYTHONPATH": "${workspaceFolder}"
         },
-        {
-            "name": "Attach to Running Server",
-            "type": "debugpy",
-            "request": "attach",
-            "connect": {
-                "host": "localhost",
-                "port": 5678
-            },
-            "pathMappings": [
-                {
-                    "localRoot": "${workspaceFolder}",
-                    "remoteRoot": "${workspaceFolder}"
-                }
-            ]
-        }
+        "cwd": "${workspaceFolder}"
+      },
+      {
+        "name": "Attach to Running Server",
+        "type": "debugpy",
+        "request": "attach",
+        "connect": {
+          "host": "localhost",
+          "port": 5678
+        },
+        "pathMappings": [
+          {
+            "localRoot": "${workspaceFolder}",
+            "remoteRoot": "${workspaceFolder}"
+          }
+        ]
+      }
     ]
 }

@@ -13,6 +13,7 @@ class GitDiffHandlingPlugin(PluginBase):
 
     async def run(self, context: PipelineContext) -> None:
         # Execute git command to get staged diffs
+        # First try to get staged changes
         result = subprocess.run(
             ["git", "diff", "--staged"],
             capture_output=True,
@@ -21,5 +22,15 @@ class GitDiffHandlingPlugin(PluginBase):
         
         if result.returncode != 0:
             raise RuntimeError(f"Git diff command failed: {result.stderr}")
-        
+            
+        # If no staged changes, get unstaged changes
+        if not result.stdout:
+            result = subprocess.run(
+                ["git", "diff"],
+                capture_output=True, 
+                text=True
+            )
+            
+            if result.returncode != 0:
+                raise RuntimeError(f"Git diff command failed: {result.stderr}")
         context["git_diff"] = result.stdout

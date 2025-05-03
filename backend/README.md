@@ -53,29 +53,42 @@ The project also supports PDM for dependency management:
 
 #### Pipelines
 
-- Show help and available commands:
-```bash
-praxis --help
-```
+Below is a list of all available pipelines. You can view details for any pipeline with:
 
-- List available pipelines:
-```bash
-praxis pipeline list
-```
-
-- Show pipeline details:
 ```bash
 praxis pipeline show <pipeline-id>
 ```
 
-- Run a pipeline:
+To run a pipeline:
+
 ```bash
-praxis pipeline run <pipeline-id> [parameters]
+praxis pipeline run <pipeline-id> --param key1=value1 --param key2=value2
 ```
-  Example:
-```bash
-praxis pipeline run youtube_transcribe --param "video_url=https://www.youtube.com/watch?v=dQw4w9WgXcQ"
-```
+
+| Pipeline ID                  | Description                                      | Required Parameters         | Example Command                                                                 |
+|------------------------------|--------------------------------------------------|----------------------------|---------------------------------------------------------------------------------|
+| `commit_message_generation`  | Pipeline for generating, editing, and confirming git commit messages | _None_                     | `praxis pipeline run commit_message_generation`                                  |
+| `conditional_ticket_routing` | Extracts data (priority) from text and routes based on a condition | `ticket_description`        | `praxis pipeline run conditional_ticket_routing --param "ticket_description=..."`|
+| `documentation_update_pipeline` | Updates documentation based on git changes     | _None_                     | `praxis pipeline run documentation_update_pipeline`                              |
+| `local_audio_analysis`       | Analyzes local audio files                       | `file_path`                | `praxis pipeline run local_audio_analysis --param "file_path=path/to/audio.mp3"` |
+| `local_video_full_analysis`  | Analyzes local video files                       | `file_path`                | `praxis pipeline run local_video_full_analysis --param "file_path=path/to/video.mp4"` |
+| `local_video_transcribe`     | Transcribes local video files                    | `file_path`                | `praxis pipeline run local_video_transcribe --param "file_path=path/to/video.mp4"` |
+| `madlibs_interactive`        | Guides user through a Madlibs story creation     | `template_path`            | `praxis pipeline run madlibs_interactive --param "template_path=template.txt"`   |
+| `pdf_full_analysis`          | Comprehensive analysis for PDF documents         | `file_path`                | `praxis pipeline run pdf_full_analysis --param "file_path=document.pdf"`         |
+| `rss_feed_analysis`          | Processes and analyzes multiple RSS feeds        | `feed_urls`                | `praxis pipeline run rss_feed_analysis --param "feed_urls=url1,url2"`            |
+| `rss_feed_basic`             | Basic processing of RSS feeds                    | `feed_urls`                | `praxis pipeline run rss_feed_basic --param "feed_urls=url1,url2"`               |
+| `text_analysis`              | NLP analysis pipeline including categorization   | `transcript`               | `praxis pipeline run text_analysis --param "transcript=..."`                     |
+| `transcript_full_analysis`   | Full analysis for transcripts                    | `file_path`                | `praxis pipeline run transcript_full_analysis --param "file_path=transcript.txt"`|
+| `url_processor`              | Extracts URLs from text, scrapes, summarizes     | `text_input`               | `praxis pipeline run url_processor --param "text_input=Check out https://..."`   |
+| `web_scrape`                 | Scrapes and analyzes web content                 | `url`                      | `praxis pipeline run web_scrape --param "url=https://example.com"`               |
+| `youtube_analysis`           | Analyzes YouTube videos                         | `video_url`                | `praxis pipeline run youtube_analysis --param "video_url=https://..."`           |
+| `youtube_basic`              | Downloads YouTube videos                        | `video_url`                | `praxis pipeline run youtube_basic --param "video_url=https://..."`              |
+| `youtube_batch_analysis`     | Processes multiple YouTube videos               | `video_urls`               | `praxis pipeline run youtube_batch_analysis --param "video_urls=url1,url2"`      |
+| `youtube_full_analysis`      | Full analysis for YouTube videos                | `video_url`                | `praxis pipeline run youtube_full_analysis --param "video_url=https://..."`      |
+| `youtube_transcribe`         | Transcribes YouTube videos                      | `video_url`                | `praxis pipeline run youtube_transcribe --param "video_url=https://..."`         |
+| `youtube_with_audio`         | Downloads YouTube videos and extracts audio     | `video_url`                | `praxis pipeline run youtube_with_audio --param "video_url=https://..."`         |
+
+> _Tip: Use `praxis pipeline show <pipeline-id>` for detailed information about a specific pipeline, including all parameters and steps._
 
 #### Task History
 
