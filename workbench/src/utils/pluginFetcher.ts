@@ -85,15 +85,80 @@ const parseDefaultValue = (
 
 // Helper function to map GQL types to frontend types
 const mapGQLPluginToPlugin = (gqlPlugin: GQLPlugin): Plugin => {
-  // Basic validation/casting for NodeType
-  const nodeType = Object.values(NodeType).includes(gqlPlugin.type as NodeType)
-    ? (gqlPlugin.type as NodeType)
-    : NodeType.Transform; // Default or throw error?
+  // Special case mapping for flow-related plugins based on name
+  let nodeType: NodeType;
 
-  if (!Object.values(NodeType).includes(gqlPlugin.type as NodeType)) {
-    console.warn(
-      `[Plugin Fetcher] Unknown plugin type '${gqlPlugin.type}' for plugin '${gqlPlugin.name}'. Defaulting to '${nodeType}'.`
-    );
+  if (gqlPlugin.type === "flow") {
+    // Map flow plugins to appropriate NodeType based on name
+    if (gqlPlugin.name === "loop_controller") {
+      nodeType = NodeType.FlowLoop;
+    } else if (gqlPlugin.name === "condition_if") {
+      nodeType = NodeType.FlowConditional;
+    } else {
+      // Default for other flow types with warning
+      console.warn(
+        `[Plugin Fetcher] Unknown flow plugin type: ${gqlPlugin.name}`
+      );
+      nodeType = NodeType.FlowConditional;
+    }
+  } else {
+    // Standard mapping for non-flow types
+    if (Object.values(NodeType).includes(gqlPlugin.type as NodeType)) {
+      nodeType = gqlPlugin.type as NodeType;
+    } else {
+      console.warn(
+        `[Plugin Fetcher] Unknown plugin type '${gqlPlugin.type}' for plugin '${gqlPlugin.name}'. Defaulting to Transform.`
+      );
+      nodeType = NodeType.Transform;
+    }
+  }
+
+  let finalInputTypes = gqlPlugin.inputTypes.map(
+    (io): IOType => ({
+      name: io.name,
+      description: io.description,
+      type: io.type,
+      jsonSchema: parseJsonSchema(io.jsonSchema),
+    })
+  );
+
+  let finalOutputTypes = gqlPlugin.outputTypes.map(
+    (io): IOType => ({
+      name: io.name,
+      description: io.description,
+      type: io.type,
+      jsonSchema: parseJsonSchema(io.jsonSchema),
+    })
+  );
+
+  // Override for condition_if plugin outputs
+  if (gqlPlugin.name === "condition_if") {
+    finalOutputTypes = [
+      {
+        name: "true",
+        description: "Output if the condition evaluates to true",
+        type: "boolean",
+        jsonSchema: null,
+      },
+      {
+        name: "false",
+        description: "Output if the condition evaluates to false",
+        type: "boolean",
+        jsonSchema: null,
+      },
+    ];
+  }
+
+  // Override for display_message plugin inputs
+  if (gqlPlugin.name === "display_message") {
+    finalInputTypes = [
+      {
+        name: "message",
+        description: "Message to display",
+        type: "string",
+        jsonSchema: null,
+      },
+    ];
   }
 
   // Map the GQLPlugin fields to the frontend Plugin interface
@@ -104,22 +169,8 @@ const mapGQLPluginToPlugin = (gqlPlugin: GQLPlugin): Plugin => {
     description: gqlPlugin.description,
 
     // Map input/output types with schema parsing
-    inputTypes: gqlPlugin.inputTypes.map(
-      (io): IOType => ({
-        name: io.name,
-        description: io.description,
-        type: io.type,
-        jsonSchema: parseJsonSchema(io.jsonSchema),
-      })
-    ),
-    outputTypes: gqlPlugin.outputTypes.map(
-      (io): IOType => ({
-        name: io.name,
-        description: io.description,
-        type: io.type,
-        jsonSchema: parseJsonSchema(io.jsonSchema),
-      })
-    ),
+    inputTypes: finalInputTypes,
+    outputTypes: finalOutputTypes,
 
     // Map config fields with default value parsing
     configFields: gqlPlugin.configFields.map(
@@ -132,8 +183,8 @@ const mapGQLPluginToPlugin = (gqlPlugin: GQLPlugin): Plugin => {
       })
     ),
 
-    // Derive category from the plugin type string
-    category: gqlPlugin.type, // Use the type string as the category
+    // Use the appropriate category based on plugin type
+    category: gqlPlugin.type === "flow" ? "flow" : gqlPlugin.type,
   };
 };
 

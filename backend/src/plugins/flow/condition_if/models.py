@@ -70,14 +70,14 @@ class ConditionIfInput(BaseModel):
 
     Includes an optional field for passing test data via CLI.
     """
-    # This field allows passing arbitrary data structures via `plugin run -p test_data='{...}'`
-    test_data: Optional[Dict[str, Any]] = Field(None, description="Used for passing test context data via CLI run.")
+    # This field allows passing arbitrary data structures via `plugin run -p input_data='{...}'`
+    input_data: Optional[Dict[str, Any]] = Field(None, description="Used for passing test context data via CLI run.")
 
     model_config = ConfigDict(
         json_schema_extra={
-            "input_types": ["test_data"],
+            "input_types": ["input_data"],
             "input_descriptions": {
-                 "test_data": "Arbitrary data for testing conditions via CLI."
+                 "input_data": "Arbitrary structured object data for conditional evaluation."
             }
         }
     )
