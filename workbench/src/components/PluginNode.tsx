@@ -17,9 +17,11 @@ const getNodeShape = (type: NodeType) => {
     case "interaction":
       return "rounded-full"; // Horizontal capsule (pill)
     case "flow-conditional":
-      return "diamond-shape"; // Diamond using clip-path
+      // return "diamond-shape"; // Diamond using clip-path
+      return "rounded-md"; // Temporarily using rectangle for flow nodes
     case "flow-loop":
-      return "clip-path-hexagon"; // Hexagon using clip-path
+      // return "clip-path-hexagon"; // Hexagon using clip-path
+      return "rounded-md"; // Temporarily using rectangle for flow nodes
     case "composite":
       return "rounded-t-md"; // Rectangle with tabs
     default:
@@ -57,15 +59,10 @@ export const PluginNode = memo(
     const nodeShape = getNodeShape(data.type);
     const isSourceNode = data.type === "source";
 
-    // Special styles for flow control nodes
-    const isFlowControlNode =
-      data.type === "flow-conditional" || data.type === "flow-loop";
-    const isConditionalNode = data.type === "flow-conditional";
-
     // --- WIDTH ADJUSTMENT --- //
-    // Adjust minWidth here to change the default horizontal size of nodes.
-    const minWidth = isConditionalNode ? 240 : 464;
-    const maxWidth = isConditionalNode ? 320 : 520;
+    // Using same width for all nodes temporarily
+    const minWidth = 464;
+    const maxWidth = 520;
 
     // Base container classes without content rotation
     const containerClasses = `
@@ -86,9 +83,8 @@ export const PluginNode = memo(
     // Apply unified background for source nodes
     const containerStyle = {
       backgroundColor: isSourceNode ? nodeColor : undefined,
-      minHeight: isFlowControlNode ? "180px" : "auto",
-      width: isConditionalNode ? "240px" : undefined,
-      height: isConditionalNode ? "240px" : undefined,
+      minHeight: "auto", // Use auto height for all nodes
+      // Removed custom width/height for conditional nodes
     };
 
     // --- ICON POSITIONING & HEADER SPACING --- //
@@ -164,7 +160,13 @@ export const PluginNode = memo(
               }`}
               style={{ color: isSourceNode ? undefined : nodeColor }}
             >
-              {data.type.replace("flow-", "")}
+              {/* Directly map the NodeType to display text */}
+              {data.type === NodeType.Source && "Source"}
+              {data.type === NodeType.Transform && "Transform"}
+              {data.type === NodeType.Interaction && "Interaction"}
+              {data.type === NodeType.FlowLoop && "Loop"}
+              {data.type === NodeType.FlowConditional && "Conditional"}
+              {data.type === NodeType.Composite && "Composite"}
             </span>
           </div>
         </div>

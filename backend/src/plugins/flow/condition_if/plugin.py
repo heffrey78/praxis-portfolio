@@ -101,12 +101,12 @@ class ConditionIfPlugin(PluginBase):
         operator = condition.operator
         compare_value = condition.comparison_value
         
-        # Determine where to look for the value: test_data (for CLI run) or main context
+        # Determine where to look for the value: input_data (for CLI run) or main context
         search_dict = context._data # Default to main context
-        if "test_data" in context and isinstance(context["test_data"], dict):
-            # If test_data exists and is a dict, use it as the primary source for path lookups
-            search_dict = context["test_data"]
-            logger.debug(f"Condition #{index+1}: Searching within context['test_data'] for path '{path}'")
+        if "input_data" in context and isinstance(context["input_data"], dict):
+            # If input_data exists and is a dict, use it as the primary source for path lookups
+            search_dict = context["input_data"]
+            logger.debug(f"Condition #{index+1}: Searching within context['input_data'] for path '{path}'")
         else:
             logger.debug(f"Condition #{index+1}: Searching within main context data for path '{path}'")
 
