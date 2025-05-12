@@ -17,6 +17,13 @@ from src.core.providers import (
 from src.core.context import PipelineContext
 from src.core.artifact_manager import ArtifactManager
 from src.plugins.plugin_base import PluginBase
+from src.core.providers.openai import OpenAIChatProvider
+from src.core.providers.errors import (
+    RateLimitError,
+    InvalidRequestError,
+    ContextLengthExceededError,
+    ServiceUnavailableError,
+)
 
 
 @pytest.fixture
@@ -93,6 +100,7 @@ def test_supported_formats():
     assert "mp4" in formats
 
 
+@pytest.mark.integration
 @pytest.mark.asyncio
 async def test_openai_chat():
     """Test OpenAI chat completion."""

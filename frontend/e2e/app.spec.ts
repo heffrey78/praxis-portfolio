@@ -13,5 +13,10 @@ test('should load the homepage', async ({ page }) => {
   await expect(mainHeading).toBeVisible();
   
   // Verify URL input exists
-  await expect(page.getByRole('textbox', { name: /Enter YouTube or webpage URL/i })).toBeVisible();
+  await expect(
+    page.getByRole("textbox", { name: /Enter YouTube URL/i })
+  ).toBeVisible();
+
+  // Verify the submit button exists
+  await expect(page.getByRole("button", { name: /Submit URL/i })).toBeVisible();
 });
