@@ -25,12 +25,16 @@ jobs:
       with:
         python-version: '3.12'
         
-    - name: Install Poetry
+    - name: Install PDM
       run: |
-        curl -sSL https://install.python-poetry.org | python3 -
+        curl -sSL https://pdm-project.org/install-pdm.py | python3 -
+        echo "$HOME/.local/bin" >> $GITHUB_PATH
         
     - name: Install dependencies
-      run: poetry install
+      run: |
+        pdm install
         
     - name: Run tests
-      run: poetry run pytest avct/tests/ -v 
+      env:
+        OPENAI_API_KEY: test_key
+      run: pdm run pytest tests/ -v -m "not integration" 

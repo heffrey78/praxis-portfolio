@@ -1,0 +1,270 @@
+---
+description: When to Use: Activate this rule when creating a new plugin or modifying an existing one, primarily within the src/plugins/ directory. Task Relevance: This is the go-to rule for plugin-specific tasks: Implementing the run method for a new plugin. Defining input, output, and configuration models using Pydantic (MyInputModel, MyOutputModel, MyConfigModel). Understanding how to access and update the PipelineContext within a plugin. Handling artifact saving (context.save_artifact). Applying functional programming principles (pure functions) within plugin logic. Ensuring proper error handling and logging within plugins. Writing unit or integration tests for a specific plugin.
+globs: 
+alwaysApply: false
+---
+# Plugin Development Guide
+
+## Overview
+
+Plugins are modular processing steps that execute within the pipeline framework. Each plugin has a single responsibility (e.g., downloading a video, extracting audio, summarizing text) and declares its inputs, outputs, and configuration options.
+
+## Modern Plugin Pattern (Recommended)
+
+Use this declarative pattern with Pydantic models for all new plugins:
+
+```python
+from pydantic import BaseModel, Field
+from typing import Dict, Any, Optional
+
+from src.plugins.plugin_base import PluginBase
+from src.core.context import PipelineContext
+
+class MyInputModel(BaseModel):
+    content: str = Field(..., description="Content to process")
+    
+    class Config:
+        input_types = ["transcript", "article_text"]
+        input_descriptions = {
+            "transcript": "Transcript from audio/video",
+            "article_text": "Text from article/webpage"
+        }
+
+class MyOutputModel(BaseModel):
+    processed_content: str = Field(..., description="Processed content")
+    metadata: Dict[str, Any] = Field(default_factory=dict)
+    
+    class Config:
+        output_types = ["summary"]
+        output_descriptions = {
+            "summary": "Summarized content"
+        }
+
+class MyConfigModel(BaseModel):
+    max_length: int = Field(100, description="Maximum length of output")
+    detailed: bool = Field(False, description="Whether to include details")
+
+class MyPlugin(PluginBase):
+    # Declarative models
+    input = MyInputModel
+    output = MyOutputModel
+    config = MyConfigModel
+    
+    # Metadata
+    NAME = "my_plugin"
+    VERSION = "0.1.0"
+    DESCRIPTION = "Processes content in a specific way"
+    
+    def __init__(
+        self,
+        artifact_manager=None,
+        config=None,
+        provider_manager=None
+    ):
+        super().__init__(artifact_manager, config, provider_manager)
+    
+    async def run(self, context: PipelineContext) -> MyOutputModel:
+        # Validate inputs
+        self.validate_requirements(context)
+        
+        # Get content (checking for available inputs)
+        content = None
+        for input_type in self.input.Config.input_types:
+            if input_type in context:
+                content = context[input_type]
+                break
+        
+        if not content:
+            raise ValueError("No valid content found in context")
+            
+        # Process content
+        result = await self._process_content(content)
+        
+        # Create output model
+        output = MyOutputModel(
+            processed_content=result["content"],
+            metadata=result["metadata"]
+        )
+        
+        # Update context
+        context["summary"] = output.processed_content
+        
+        # Save artifacts
+        await context.save_artifact(
+            "summary.txt",
+            output.processed_content
+        )
+        
+        return output
+        
+    async def _process_content(self, content: str) -> Dict[str, Any]:
+        # Processing logic here
+        # Use self.cfg to access config values
+        pass
+```
+
+## Functional Design Principles
+
+1. **Pure Functions**: Extract core processing logic into pure functions:
+   ```python
+   @dataclass(frozen=True)
+   class ProcessConfig:
+       content: str
+       max_length: int
+       detailed: bool
+   
+   @dataclass
+   class ProcessResult:
+       processed_content: str
+       metadata: Dict[str, Any]
+   
+   def process_content(config: ProcessConfig) -> ProcessResult:
+       """Pure function with core logic, no side effects."""
+       # Logic here
+       return ProcessResult(...)
+   ```
+
+2. **Explicit Context Updates**: Return data from pure functions, then update context:
+   ```python
+   def update_context(result: ProcessResult) -> Dict[str, Any]:
+       """Create context updates from result."""
+       return {
+           "summary": result.processed_content,
+           "metadata": result.metadata
+       }
+   
+   # In plugin's run method:
+   result = process_content(config)
+   context.update(update_context(result))
+   ```
+
+## Plugin Structure Conventions
+
+1. **File Organization**:
+   ```python
+   # Standard imports
+   import json
+   import logging
+   from dataclasses import dataclass
+   from typing import Dict, Any
+   
+   # Third-party imports
+   import aiohttp
+   
+   # Local imports
+   from src.plugins.plugin_base import PluginBase
+   from src.core.context import PipelineContext
+   
+   # Internal types
+   @dataclass(frozen=True)
+   class Config:
+       # ...
+   
+   # Pure functions
+   def process_data():
+       # ...
+   
+   # Plugin class
+   class MyPlugin(PluginBase):
+       # ...
+   ```
+
+2. **Error Handling**:
+   ```python
+   try:
+       result = await process_data(content)
+   except ValueError as e:
+       # Handle validation errors
+       logger.error(f"Invalid input: {str(e)}")
+       raise
+   except IOError as e:
+       # Handle I/O errors
+       logger.error(f"I/O error: {str(e)}")
+       raise RuntimeError(f"Failed to process data: {str(e)}")
+   except Exception as e:
+       # Handle unexpected errors
+       logger.error(f"Unexpected error: {str(e)}")
+       raise
+   ```
+
+3. **Logging**:
+   ```python
+   logger = logging.getLogger(__name__)
+   
+   # In methods:
+   logger.info(f"Processing content with length {len(content)}")
+   logger.debug(f"Processing details: {details}")
+   logger.error(f"Failed to process: {str(e)}", exc_info=True)
+   ```
+
+## Plugin Connection System
+
+The system automatically connects outputs from one plugin to inputs of another using:
+
+1. **Type Compatibility**: Matching input/output types
+2. **Field Names**: Matching context keys
+3. **Explicit Connections**: In pipeline YAML when needed
+
+Example pipeline with explicit connections:
+```yaml
+steps:
+  - name: transcribe
+    plugin: audio_transcribe
+    depends_on: [extract_audio]
+    
+  - name: summarize
+    plugin: content_summarize
+    depends_on: [transcribe]
+    connections:
+      inputs:
+        text: ${transcribe.transcript}
+```
+
+## Testing Plugins
+
+1. **Unit Testing Pure Functions**:
+   ```python
+   def test_process_content():
+       config = ProcessConfig(content="test", max_length=100, detailed=False)
+       result = process_content(config)
+       assert result.processed_content == "expected output"
+   ```
+
+2. **Plugin Integration Testing**:
+   ```python
+   @pytest.mark.asyncio
+   async def test_plugin(artifact_manager):
+       plugin = MyPlugin(artifact_manager, {"max_length": 50})
+       context = create_test_context({"transcript": "sample text"})
+       
+       await plugin.run(context)
+       
+       assert "summary" in context
+       assert context["summary"] == "expected summary"
+   ```
+
+## Legacy Plugin Pattern (Not Recommended)
+
+For reference only, older plugins use class attributes instead of Pydantic models:
+
+```python
+class LegacyPlugin(PluginBase):
+    INPUT_TYPES = ["transcript", "text"]
+    OUTPUT_TYPES = ["processed_text"]
+    TYPE_DESCRIPTIONS = {
+        "transcript": "Transcript of audio content",
+        "text": "Generic text content",
+        "processed_text": "Processed text output"
+    }
+    
+    async def run(self, context: PipelineContext) -> None:
+        # Implementation here
+        pass
+```
+
+## References
+
+For detailed guidance on plugin development:
+- [development.md](mdc:docs/development.md) - Comprehensive development guide
+- [plugin_connections.md](mdc:docs/plugin_connections.md) - How plugins connect
+- Example plugins in `src/plugins/transform/` and `src/plugins/source/`

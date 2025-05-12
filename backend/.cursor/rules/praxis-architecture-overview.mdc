@@ -1,0 +1,77 @@
+---
+description: 
+globs: 
+alwaysApply: true
+---
+# Praxis Architecture Overview
+
+## 50,000-Foot View
+
+Praxis is a system that processes content (videos, text, etc.) through a series of steps, like an assembly line. It can download videos, write down what's said, create summaries, and more. It's designed to be flexible and do many things at once if they don't depend on each other.
+
+Reference: [hierarchical-breakdown.md](mdc:docs/hierarchical-breakdown.md) (Section A)
+
+## 10,000-Foot View
+
+- **Pipelines**: Defined in YAML files, these are recipes listing processing steps.
+- **Plugins**: Mini-apps doing single jobs (download, transcribe, summarize).
+- **Parallel Steps**: Independent tasks run concurrently.
+- **Core Files**:
+    - Pipeline definitions: `src/pipelines/*.yaml`
+    - Plugin code: `src/plugins/`
+- **Dependency Container**: Manages key services like task and artifact managers ([src/core/dependency_container.py](mdc:src/core/dependency_container.py)).
+- **Dynamic Pipelines**: Can be built on-the-fly based on input/output type needs.
+
+Reference: [hierarchical-breakdown.md](mdc:docs/hierarchical-breakdown.md) (Section B)
+
+## 1,000-Foot View
+
+- **Architecture**: Uses a **DAG Executor** ([src/core/dag_executor.py](mdc:src/core/dag_executor.py)) to run plugins in order. Plugins extend `PluginBase` ([src/plugins/plugin_base.py](mdc:src/plugins/plugin_base.py)).
+- **Workflow**: CLI → Pipeline Commands → PipelineExecutor → PipelineOrchestrator ([src/core/orchestrator.py](mdc:src/core/orchestrator.py)) → DAGExecutor → Plugins.
+- **Context**: Shared data object ([src/core/context.py](mdc:src/core/context.py)) for plugins.
+- **Key Modules**:
+    - `dag_executor.py`: Concurrency, scheduling.
+    - `artifact_manager.py`: File storage.
+    - `task_manager.py`: Task tracking.
+    - `service_registry.py`: AI provider management.
+- **Parallelism**: `asyncio` for concurrent I/O-bound tasks.
+- **CLI Structure**: Typer-based, with groups for `pipeline`, `dynamic`, `plugin`, `task_history`.
+
+Reference: [hierarchical-breakdown.md](mdc:docs/hierarchical-breakdown.md) (Section C) & [cli.md](mdc:docs/cli.md)
+
+## 100-Foot View
+
+- **Design Patterns**: Dependency Injection (`DependencyContainer`), Plugin Registry (`StepRegistry`), Command Pattern (Plugins).
+- **Configuration-as-Code**: YAML for pipelines.
+- **Progress Reporting**: Callbacks from `DAGExecutor` update CLI.
+- **Artifact Management**: Task-specific directories (`artifacts/<task_id>/`).
+- **Pipeline Generation**: `PipelineBuilder` ([src/core/pipeline_builder.py](mdc:src/core/pipeline_builder.py)) creates pipelines by matching plugin input/output types.
+- **Provider Management**: `ServiceRegistry` allows switching AI providers.
+
+Reference: [hierarchical-breakdown.md](mdc:docs/hierarchical-breakdown.md) (Section D) & [development.md](mdc:docs/development.md)
+
+## Ground-Level Explanation
+
+- **Concurrency Model**: `asyncio` with a Semaphore in `DAGExecutor`. `PipelineExecutor` uses a ThreadPoolExecutor.
+- **DAG Representation**: `StepConfig` objects with `depends_on` form the graph. Cycle detection via DFS.
+- **Plugin System**: Reflection-based discovery in `plugin_discovery.py`. Plugins declare I/O types for dynamic generation.
+- **AI Provider Abstraction**: `ServiceRegistry` and `context.get_provider()`.
+- **Error Handling**: Retry logic, critical/non-critical steps, detailed task history.
+
+Reference: [hierarchical-breakdown.md](mdc:docs/hierarchical-breakdown.md) (Section E) & [prd.md](mdc:docs/prd.md)
+
+## Key Documentation Map
+
+- **New Developer Onboarding**: Start with [hierarchical-breakdown.md](mdc:docs/hierarchical-breakdown.md).
+- **Overall Architecture**: [prd.md](mdc:docs/prd.md) and [praxis-uml-flow.mmd](mdc:docs/praxis-uml-flow.mmd).
+- **CLI Details**: [cli.md](mdc:docs/cli.md) and [cli-flow.mmd](mdc:docs/cli-flow.mmd).
+- **Plugin/Core Development**: [development.md](mdc:docs/development.md).
+- **Pipeline YAML Definition**: [pipeline_params.md](mdc:docs/pipeline_params.md) and [plugin_connections.md](mdc:docs/plugin_connections.md).
+- **Testing Strategy**: [testing.md](mdc:docs/testing.md).
+
+This hierarchical view should help anyone working with Praxis understand the system at the appropriate level of detail.
+
+
+At the end of any task, you MUST always update a task-progress.md file in the docs folder with a detailed breakdown of what was completed and what's next. 
+
+Then you MUST run ALL tests using PDM.
