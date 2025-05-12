@@ -1,0 +1,284 @@
+---
+description: When to Use: Activate this rule when you are creating or editing YAML files within the src/pipelines/ directory. Task Relevance: Use this rule for tasks related to defining the structure and flow of pipelines: Adding or modifying pipeline params. Defining steps, including their plugin, depends_on, and config. Setting up fail_on_error policies for steps. Configuring explicit data flow using the connections syntax. Implementing iterative processing using loop_config (collection, count, or condition-based loops). Troubleshooting pipeline execution order or parameter issues based on the YAML definition.
+globs: 
+alwaysApply: false
+---
+# Pipeline Definition Guide
+
+## Overview
+
+Pipelines in Praxis are defined using YAML files that specify:
+- Required parameters
+- Execution steps and their dependencies
+- Plugin configurations
+- Inter-step connections
+- Error handling policies
+- Loop constructs
+
+## Basic Pipeline Structure
+
+```yaml
+id: pipeline_id                  # Unique identifier
+name: Human Readable Name        # Display name
+description: What the pipeline does  # Description
+
+params:                          # Required and optional parameters
+  - name: param_name
+    type: string                 # string, integer, boolean
+    required: true
+    description: "Parameter description"
+  
+  - name: optional_param
+    type: integer
+    required: false
+    default: 5
+    description: "Optional parameter with default"
+
+steps:                           # Processing steps
+  - name: first_step             # Step identifier
+    plugin: plugin_name          # Plugin to execute
+    depends_on: []               # Dependencies (empty for first step)
+    fail_on_error: true          # Whether failure should halt pipeline
+    config:                      # Plugin-specific configuration
+      option1: value1
+      option2: value2
+  
+  - name: second_step
+    plugin: another_plugin
+    depends_on: [first_step]     # This step runs after first_step
+    config:
+      setting1: custom_value
+```
+
+## Parameter Definition
+
+Parameters define what inputs the pipeline requires:
+
+```yaml
+params:
+  - name: video_url               # Parameter name
+    type: string                  # Parameter type
+    required: true                # Whether it's required
+    description: "YouTube video URL to process"
+    
+  - name: provider                # Optional parameter with default
+    type: string
+    required: false
+    default: "openai"
+    description: "AI provider to use"
+```
+
+Supported types:
+- `string`: Text values
+- `integer`: Whole numbers
+- `boolean`: True/false values
+
+## Step Dependencies
+
+Dependencies determine execution order:
+
+```yaml
+steps:
+  - name: download
+    plugin: video_download
+    depends_on: []               # No dependencies, runs first
+  
+  - name: extract_audio
+    plugin: audio_extract
+    depends_on: [download]       # Runs after download completes
+  
+  - name: transcribe
+    plugin: audio_transcribe
+    depends_on: [extract_audio]  # Runs after extract_audio
+    
+  - name: summarize
+    plugin: content_summarize
+    depends_on: [transcribe]     # Runs after transcribe
+    
+  - name: qa
+    plugin: content_qa
+    depends_on: [transcribe]     # Also runs after transcribe
+```
+
+In this example, `summarize` and `qa` can run in parallel since they both depend only on `transcribe`.
+
+## Explicit Connections
+
+Specify how data flows between steps:
+
+```yaml
+steps:
+  - name: transcribe
+    plugin: audio_transcribe
+    depends_on: [extract_audio]
+    
+  - name: summarize
+    plugin: content_summarize
+    depends_on: [transcribe]
+    connections:
+      inputs:
+        text: ${transcribe.transcript}
+```
+
+Connection syntax:
+- Uses `${step_name.field_name}` to reference outputs from previous steps
+- Required when multiple compatible outputs exist or field names don't match
+
+## Loop Constructs
+
+Loops allow you to repeat steps:
+
+### Collection-Based Loops
+
+```yaml
+steps:
+  - name: process_articles
+    plugin: dummy_plugin
+    depends_on: []
+    loop_config:
+      collection: articles           # Collection to iterate over
+      item_name: article             # Name for current item
+      index_name: index              # Name for current index
+      result_name: results           # Name for results collection
+      body:                          # Steps to execute in each iteration
+        - name: summarize_article
+          plugin: content_summarize
+          depends_on: []             # No deps within loop body
+```
+
+### Count-Based Loops
+
+```yaml
+steps:
+  - name: retry_processing
+    plugin: dummy_plugin
+    depends_on: []
+    loop_config:
+      count: 3                       # Number of iterations
+      body:
+        - name: process_with_backoff
+          plugin: process_content
+          depends_on: []
+```
+
+### Condition-Based Loops
+
+```yaml
+steps:
+  - name: process_until_success
+    plugin: dummy_plugin
+    depends_on: []
+    loop_config:
+      condition: not context["success"]  # Continue until success is True
+      max_iterations: 5                  # Safety limit
+      fail_fast: true                    # Exit loop on error
+      body:
+        - name: attempt_processing
+          plugin: process_content
+          depends_on: []
+```
+
+## Error Handling
+
+Control how failures affect the pipeline:
+
+```yaml
+steps:
+  - name: critical_step
+    plugin: must_succeed_plugin
+    depends_on: []
+    fail_on_error: true             # Pipeline fails if this step fails
+    
+  - name: optional_step
+    plugin: non_critical_plugin
+    depends_on: []
+    fail_on_error: false            # Pipeline continues if this step fails
+```
+
+## Complete Example
+
+```yaml
+id: youtube_analysis
+name: YouTube Video Analysis
+description: Downloads a YouTube video and performs comprehensive analysis
+
+params:
+  - name: video_url
+    type: string
+    required: true
+    description: "YouTube video URL to analyze"
+  
+  - name: language
+    type: string
+    required: false
+    default: "en"
+    description: "Language code for transcription"
+
+steps:
+  - name: download
+    plugin: video_download
+    depends_on: []
+    fail_on_error: true
+    config:
+      resolution: "highest"
+  
+  - name: extract_audio
+    plugin: audio_extract
+    depends_on: [download]
+    fail_on_error: true
+    
+  - name: transcribe
+    plugin: audio_transcribe
+    depends_on: [extract_audio]
+    fail_on_error: true
+    config:
+      model: "whisper-1"
+      language: ${params.language}
+  
+  - name: analyze_segments
+    plugin: dummy_plugin
+    depends_on: [transcribe]
+    loop_config:
+      collection: transcript_segments
+      item_name: segment
+      index_name: segment_index
+      body:
+        - name: analyze_segment
+          plugin: content_analyze
+          depends_on: []
+          config:
+            max_tokens: 1000
+  
+  - name: summarize
+    plugin: content_summarize
+    depends_on: [transcribe]
+    connections:
+      inputs:
+        text: ${transcribe.transcript}
+    config:
+      max_length: 250
+      
+  - name: generate_chapters
+    plugin: content_chapters
+    depends_on: [transcribe]
+    connections:
+      inputs:
+        transcript: ${transcribe.transcript}
+```
+
+## Best Practices
+
+1. **Naming Convention**: Use clear, descriptive names for pipeline steps
+2. **Modular Design**: Break complex pipelines into logical steps
+3. **Error Policies**: Use `fail_on_error: true` for critical steps only
+4. **Dependencies**: Only include necessary dependencies
+5. **Documentation**: Include clear descriptions for params and steps
+6. **Config Defaults**: Set reasonable defaults in plugin code, override only when needed
+7. **Testing**: Test pipelines with varying inputs before deployment
+
+## References
+
+For more details on pipeline definition:
+- [pipeline_params.md](mdc:docs/pipeline_params.md) - Parameter definition guidelines
+- [plugin_connections.md](mdc:docs/plugin_connections.md) - Connection syntax and resolution
+- Examples in `src/pipelines/` directory

@@ -1,0 +1,120 @@
+---
+description: Activate this rule (or ensure it's considered by the AI) when you are working on or modifying files within the src/core/ directory. Task Relevance: This rule is best for tasks involving the fundamental mechanics of the pipeline system: Modifying the DependencyContainer or how services are registered/retrieved. Changing the DAGExecutor's scheduling or execution logic. Altering the PipelineOrchestrator or how pipelines are initiated and validated. Working with the PipelineContext or how state is managed and passed between steps. Implementing changes to core managers like TaskManager or ArtifactManager. Understanding the flow of control from the executor down to plugin execution.
+globs: 
+alwaysApply: false
+---
+# Praxis Core Architecture
+
+## System Overview
+
+Praxis is a pipeline orchestration system designed to run modular, parallelizable processing steps in a DAG (Directed Acyclic Graph) structure. The system processes content like videos, articles, or PDFs through stages like downloading, extraction, transcription, and AI-powered analysis.
+
+## Key Components & Flow
+
+1. **CLI Entry Point** → **Pipeline Commands** → **Pipeline Executor** → **Pipeline Orchestrator** → **DAG Executor** → runs each plugin
+
+2. **Core Services**:
+   - **DependencyContainer**: Central service locator that provides access to all services
+   - **ServiceRegistry**: Manages AI providers (OpenAI, Azure, etc.)
+   - **TaskManager**: Creates and tracks pipeline execution tasks
+   - **ArtifactManager**: Handles file I/O for pipeline artifacts
+   - **PipelineRegistry**: Loads and maintains available pipeline definitions
+
+3. **Pipeline Context**: Shared state that flows through all plugins in a pipeline run.
+
+4. **DAG Execution**: Steps run in dependency order, with independent steps running in parallel.
+
+## Architectural Patterns
+
+1. **Dependency Injection**: All services are accessed via `DependencyContainer`
+   ```python
+   # Get a service via the container
+   artifact_manager = container.get_artifact_manager()
+   ```
+
+2. **Plugin System**: Processing steps are implemented as plugins that inherit from `PluginBase`
+
+3. **Configuration as Code**: Pipelines are defined in YAML files:
+   ```yaml
+   id: youtube_basic
+   steps:
+     - name: download
+       plugin: video_download
+     - name: transcribe
+       plugin: audio_transcribe
+       depends_on: [download]
+   ```
+
+4. **Context Pattern**: `PipelineContext` provides shared state between plugins
+   ```python
+   # In a plugin's run method
+   video_path = context["video_path"]
+   context["transcript"] = transcribe_result
+   ```
+
+5. **Progress Reporting**: The `DAGExecutor` reports step progress that bubbles back up to the CLI
+
+## References
+
+For detailed understanding of specific components:
+
+- Full architecture: [prd.md](mdc:docs/prd.md)
+- UML diagram: [praxis-uml-flow.mmd](mdc:docs/praxis-uml-flow.mmd)
+- CLI flow: [cli.md](mdc:docs/cli.md) and [cli-flow.mmd](mdc:docs/cli-flow.mmd)
+- Developer guide: [development.md](mdc:docs/development.md)
+- High-level narrative: [hierarchical-breakdown.md](mdc:docs/hierarchical-breakdown.md)
+
+## Best Practices
+
+1. **Service Access**: Always get services via the `DependencyContainer`, never instantiate directly:
+   ```python
+   # Correct
+   artifact_manager = container.get_artifact_manager()
+   
+   # Incorrect - direct instantiation
+   artifact_manager = ArtifactManager("/path/to/artifacts")
+   ```
+
+2. **Context Handling**: Use the context for all shared state; don't use globals or direct file system access:
+   ```python
+   # Correct
+   await context.save_artifact("output.json", json.dumps(result))
+   
+   # Incorrect - direct file system access
+   with open(f"/artifacts/{task_id}/output.json", "w") as f:
+       json.dumps(result, f)
+   ```
+
+3. **Error Handling**: Use appropriate exception handling and report errors:
+   ```python
+   try:
+       result = process_content(content)
+   except ContentProcessingError as e:
+       logger.error(f"Failed to process content: {e}")
+       if self.fail_on_error:
+           raise
+   ```
+
+4. **Async Programming**: Most system operations are async; use proper async patterns:
+   ```python
+   async def run(self, context):
+       # Use await for async operations
+       result = await self.provider.process(data)
+       
+       # Save artifacts asynchronously
+       await context.save_artifact("output.txt", result)
+   ```
+
+5. **Progress Reporting**: Update progress to provide visibility into pipeline execution:
+   ```python
+   self._report_progress(step_name, "running")
+   # ... execute step ...
+   self._report_progress(step_name, "completed")
+   ```
+
+## Critical Files
+
+- **Core Structure**: [src/core/dependency_container.py](mdc:src/core/dependency_container.py)
+- **DAG Execution**: [src/core/dag_executor.py](mdc:src/core/dag_executor.py) 
+- **Context**: [src/core/context.py](mdc:src/core/context.py)
+- **Orchestration**: [src/core/orchestrator.py](mdc:src/core/orchestrator.py)

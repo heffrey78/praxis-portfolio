@@ -1,0 +1,241 @@
+---
+description: When to Use: Activate this rule when working on files within the src/cli/ directory. Task Relevance: This rule guides tasks related to the command-line interface: Adding new Typer commands or subcommands (@app.command). Modifying existing CLI commands, options (typer.Option), or arguments (typer.Argument). Implementing argument parsing and validation. Adding or improving interactive modes for commands. Connecting CLI commands to the core system via the DependencyContainer. Handling CLI output, progress reporting (print_step_progress), and user feedback.
+globs: 
+alwaysApply: false
+---
+# CLI Development Guide
+
+## Overview
+
+Praxis uses [Typer](mdc:https:/typer.tiangolo.com) to build its CLI, organizing commands into logical groups that correspond to the main system functions. The CLI serves as the primary interface for users to interact with the system.
+
+## CLI Structure
+
+```python
+# Main CLI application in src/cli/main.py
+def main():
+    app = typer.Typer(help="Praxis - Content Pipeline Tool")
+    
+    # Add command groups
+    app.add_typer(pipeline.app, name="pipeline")
+    app.add_typer(dynamic.app, name="dynamic")
+    app.add_typer(plugin.app, name="plugin")
+    app.add_typer(task_history.app, name="task_history")
+```
+
+Main command groups:
+- **pipeline**: Manage and run content processing pipelines
+- **dynamic**: Generate dynamic pipelines
+- **plugin**: Manage and execute individual plugins
+- **task_history**: Manage task execution history
+
+## Command Groups
+
+Each command group is defined in its own module:
+- `src/cli/pipeline.py`
+- `src/cli/dynamic.py`
+- `src/cli/plugin.py`
+- `src/cli/task_history.py`
+
+Example command group structure:
+
+```python
+# Example: src/cli/pipeline.py
+app = typer.Typer(help="Manage and run content processing pipelines")
+
+@app.command("list")
+def list_pipelines():
+    """List all available pipelines."""
+    container = get_dependency_container()
+    registry = container.get_pipeline_registry()
+    pipelines = registry.get_all()
+    
+    # Display logic...
+
+@app.command("run")
+def run_pipeline(
+    pipeline_id: str = typer.Argument(..., help="Pipeline identifier"),
+    param: List[str] = typer.Option([], "--param", "-p", help="Key=value parameters"),
+    quiet: bool = typer.Option(False, "--quiet", "-q", help="Suppress progress output"),
+    verbose: bool = typer.Option(False, "--verbose", "-v", help="Show verbose output"),
+):
+    """Run a pipeline with the specified parameters."""
+    # Implementation...
+```
+
+## Command Flow
+
+When a command is executed:
+1. Command function receives parsed arguments
+2. Gets services via `DependencyContainer`
+3. Performs operations using those services
+4. Handles user feedback (progress, results)
+
+Example flow for `pipeline run`:
+```
+CLI arguments → parse_parameters → create task → 
+PipelineExecutor → PipelineOrchestrator → DAGExecutor
+```
+
+## Adding a New Command
+
+To add a new command to an existing group:
+
+```python
+@app.command("export")
+def export_task(
+    task_id: str = typer.Argument(..., help="Task ID to export"),
+    output_dir: Optional[Path] = typer.Option(
+        None, "--output", "-o", help="Output directory"
+    ),
+):
+    """Export task artifacts to the specified directory."""
+    container = get_dependency_container()
+    artifact_manager = container.get_artifact_manager()
+    task_manager = container.get_task_manager()
+    
+    # Command implementation...
+    
+    typer.echo(f"Exported task {task_id} to {output_dir}")
+```
+
+## Creating a New Command Group
+
+To create a new command group:
+
+1. Create a new module (e.g., `src/cli/new_group.py`)
+2. Define the command group:
+   ```python
+   app = typer.Typer(help="Description of the new command group")
+   
+   @app.command("command1")
+   def command1():
+       """Command description."""
+       # Implementation...
+   
+   @app.command("command2")
+   def command2(arg: str):
+       """Command description."""
+       # Implementation...
+   ```
+3. Add to the main CLI in `src/cli/main.py`:
+   ```python
+   from src.cli import new_group
+   
+   def main():
+       app = typer.Typer(help="Praxis - Content Pipeline Tool")
+       # Existing groups...
+       app.add_typer(new_group.app, name="new_group")
+   ```
+
+## Interactive Mode
+
+Some commands support interactive mode when called without arguments:
+
+```python
+@app.command("run")
+def run_pipeline(
+    pipeline_id: Optional[str] = typer.Argument(None, help="Pipeline identifier"),
+    # Other parameters...
+):
+    """Run a pipeline with the specified parameters."""
+    if not pipeline_id:
+        # Interactive mode
+        pipeline_id = select_pipeline_interactive()
+        params = collect_interactive_params(pipeline_id)
+    else:
+        # Normal mode with command line arguments
+        params = parse_parameters(param)
+    
+    # Continue with execution...
+```
+
+## Progress Reporting
+
+For long-running operations, provide progress feedback:
+
+```python
+def print_step_progress(progress: StepProgress):
+    """Print step progress to the console."""
+    step = progress.step_name
+    status = progress.status
+    
+    if status == "running":
+        typer.echo(f"Running step: {step}")
+    elif status == "completed":
+        typer.echo(f"Completed step: {step}")
+    elif status == "failed":
+        typer.echo(f"Failed step: {step}: {progress.error}")
+```
+
+## Parameter Handling
+
+Convert CLI parameters to the format expected by the system:
+
+```python
+def parse_parameters(param_list: List[str]) -> Dict[str, Any]:
+    """Parse parameters from CLI arguments."""
+    params = {}
+    for p in param_list:
+        if "=" not in p:
+            typer.echo(f"Invalid parameter format: {p}. Use key=value")
+            raise typer.Exit(1)
+        
+        key, value = p.split("=", 1)
+        params[key] = value
+    
+    return params
+```
+
+## Best Practices
+
+1. **Clear Command Names**: Use intuitive, descriptive command names
+2. **Comprehensive Help**: Provide detailed help text for all commands and options
+3. **Consistent UX**: Follow similar patterns across all commands
+4. **Feedback**: Always provide clear feedback for long-running operations
+5. **Error Handling**: Use appropriate error messages and exit codes
+6. **Type Annotations**: Use Python type hints for all parameters
+7. **Default Values**: Provide sensible defaults where possible
+8. **Interactive Fallback**: Support interactive mode for complex commands
+
+```python
+# Good example with clear help and types
+@app.command("show")
+def show_task(
+    task_id: str = typer.Argument(..., help="Task ID to display"),
+    artifacts: bool = typer.Option(
+        False, "--artifacts", "-a", help="Also list artifacts"
+    ),
+):
+    """Display detailed information about a task."""
+```
+
+## Testing CLI Commands
+
+Test CLI commands with pytest:
+
+```python
+from typer.testing import CliRunner
+from src.cli.main import app
+
+runner = CliRunner()
+
+def test_list_pipelines():
+    result = runner.invoke(app, ["pipeline", "list"])
+    assert result.exit_code == 0
+    assert "Available pipelines" in result.stdout
+
+def test_run_pipeline():
+    result = runner.invoke(
+        app, ["pipeline", "run", "youtube_basic", "-p", "video_url=https://example.com"]
+    )
+    assert result.exit_code == 0
+    assert "Pipeline completed successfully" in result.stdout
+```
+
+## References
+
+For more details on CLI implementation:
+- [cli.md](mdc:docs/cli.md) - Comprehensive CLI documentation
+- [cli-flow.mmd](mdc:docs/cli-flow.mmd) - CLI flow diagram
+- Typer documentation: https://typer.tiangolo.com/

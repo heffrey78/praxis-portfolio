@@ -1,0 +1,288 @@
+---
+description: 
+globs: tests/*,tests
+alwaysApply: false
+---
+# Testing Guide
+
+When to Use: Activate this rule when writing, modifying, or running tests, primarily within the src/tests/ directory or using pdm run pytest.
+
+Task Relevance: Use this rule for all testing-related activities:
+- Writing new unit tests for components or plugins.
+- Creating integration tests for pipeline flows.
+- Setting up mocks for external services (like AI providers or yt-dlp).
+- Using pytest fixtures (defined in conftest.py) like artifact_manager or mock_provider.
+- Writing asynchronous tests using @pytest.mark.asyncio.
+- Testing CLI commands using CliRunner.
+- Understanding how to run tests and check coverage using PDM.
+
+## Overview
+
+Praxis uses pytest and pytest-asyncio for testing, with emphasis on:
+- Unit testing for individual components
+- Integration testing for pipeline flows
+- Mocking external dependencies
+- Proper async/await handling
+
+## Test Directory Structure
+
+```
+tests/
+├── unit/                 # Unit tests for individual components
+├── integration/          # Tests that span multiple components
+├── e2e/                  # End-to-end tests (optional)
+├── assets/               # Test assets (files, fixtures)
+├── conftest.py           # Shared pytest fixtures
+└── test_*.py             # Individual test files
+```
+
+## Running Tests
+
+Always use PDM to run tests to ensure the correct environment:
+
+```bash
+# Run all tests
+pdm run pytest
+
+# Run with coverage
+pdm run pytest --cov=src
+
+# Run specific test file
+pdm run pytest tests/test_dag_executor.py
+
+# Run tests with specific marker
+pdm run pytest -m "slow"
+```
+
+## Writing Test Cases
+
+### Basic Test Structure
+
+```python
+import pytest
+from src.core.artifact_manager import ArtifactManager
+
+def test_artifact_manager_write_text(tmp_path):
+    # Arrange
+    artifact_manager = ArtifactManager(base_dir=tmp_path)
+    task_id = "test-task"
+    filename = "test.txt"
+    content = "Hello, world!"
+    
+    # Act
+    path = artifact_manager.write_text(task_id, filename, content)
+    
+    # Assert
+    assert path.exists()
+    assert path.read_text() == content
+    assert path == tmp_path / task_id / filename
+```
+
+### Async Test Cases
+
+Use pytest-asyncio for async tests:
+
+```python
+import pytest
+import asyncio
+from src.plugins.transform.content_summarize import ContentSummarizePlugin
+
+@pytest.mark.asyncio
+async def test_content_summarize_plugin(artifact_manager, mock_provider):
+    # Arrange
+    plugin = ContentSummarizePlugin(
+        artifact_manager=artifact_manager,
+        provider_manager=mock_provider
+    )
+    context = create_test_context({"transcript": "Test transcript content"})
+    
+    # Act
+    await plugin.run(context)
+    
+    # Assert
+    assert "summary" in context
+    assert isinstance(context["summary"], str)
+    assert len(context["summary"]) > 0
+```
+
+## Fixtures
+
+Define reusable fixtures in `conftest.py`:
+
+```python
+import pytest
+import tempfile
+from pathlib import Path
+from src.core.artifact_manager import ArtifactManager
+from src.core.dependency_container import DependencyContainer
+
+@pytest.fixture
+def artifact_manager():
+    """Fixture providing an ArtifactManager with a temporary directory."""
+    with tempfile.TemporaryDirectory() as temp_dir:
+        yield ArtifactManager(base_dir=Path(temp_dir))
+
+@pytest.fixture
+def container(artifact_manager):
+    """Fixture providing a configured DependencyContainer."""
+    container = DependencyContainer()
+    container.register_instance(ArtifactManager, artifact_manager)
+    # Configure other services...
+    return container
+
+@pytest.fixture
+def mock_provider():
+    """Fixture providing a mock AI provider."""
+    return MockProvider()
+
+class MockProvider:
+    """Mock implementation of a provider for testing."""
+    async def chat(self, messages, model=None):
+        return {"content": "Mock response"}
+    
+    async def complete(self, prompt, model=None):
+        return "Mock completion"
+    
+    async def transcribe(self, audio_file):
+        return {"text": "Mock transcript"}
+```
+
+## Mocking External Services
+
+Never hit actual external services in tests:
+
+```python
+from unittest.mock import patch, MagicMock
+
+def test_video_download(artifact_manager):
+    # Mock the YouTube download library
+    with patch("src.plugins.source.video_download.yt_dlp.YoutubeDL") as mock_yt_dlp:
+        # Configure the mock
+        mock_instance = MagicMock()
+        mock_instance.download.return_value = 0
+        mock_instance.extract_info.return_value = {
+            "title": "Test Video",
+            "duration": 100,
+            "formats": [{"format_id": "best", "url": "http://example.com/video.mp4"}]
+        }
+        mock_yt_dlp.return_value = mock_instance
+        
+        # Create the plugin
+        plugin = VideoDownloadPlugin(artifact_manager=artifact_manager)
+        
+        # Run the plugin
+        context = create_test_context({"video_url": "https://youtube.com/watch?v=test"})
+        await plugin.run(context)
+        
+        # Verify the results
+        assert "video_path" in context
+        assert "video_metadata" in context
+        assert mock_instance.download.called
+```
+
+## Testing Pipeline Execution
+
+Test complete pipelines:
+
+```python
+@pytest.mark.asyncio
+async def test_pipeline_execution(container):
+    # Define a test pipeline
+    pipeline_def = PipelineDefinition(
+        id="test_pipeline",
+        name="Test Pipeline",
+        steps=[
+            StepConfig(name="step1", plugin="mock_plugin1", depends_on=[]),
+            StepConfig(name="step2", plugin="mock_plugin2", depends_on=["step1"]),
+        ]
+    )
+    
+    # Register mock plugins
+    registry = container.get_step_registry()
+    registry.register_plugin("mock_plugin1", MockPlugin1)
+    registry.register_plugin("mock_plugin2", MockPlugin2)
+    
+    # Create orchestrator and context
+    orchestrator = container.get_orchestrator()
+    context = PipelineContext("test-task", container.get_artifact_manager())
+    
+    # Run pipeline
+    await orchestrator.run_pipeline(context, pipeline_def)
+    
+    # Verify results
+    assert "step1_output" in context
+    assert "step2_output" in context
+    assert context["step2_output"] == "processed: " + context["step1_output"]
+```
+
+## Testing CLI Commands
+
+Test the CLI interface:
+
+```python
+from typer.testing import CliRunner
+from src.cli.main import app
+
+def test_pipeline_list_command():
+    runner = CliRunner()
+    result = runner.invoke(app, ["pipeline", "list"])
+    
+    assert result.exit_code == 0
+    assert "Available pipelines" in result.stdout
+```
+
+## Test Coverage
+
+Maintain high test coverage:
+
+```bash
+# Generate coverage report
+pdm run pytest --cov=src --cov-report=term-missing
+```
+
+Ensure coverage includes:
+- All core components
+- All plugins
+- Error handling paths
+- Edge cases
+
+## Best Practices
+
+1. **Test Pure Functions**: Unit test pure functions thoroughly.
+2. **Mock External Dependencies**: Never connect to actual external services.
+3. **Temporary Files**: Use `tmp_path` fixture for file operations.
+4. **Async Testing**: Always use `@pytest.mark.asyncio` for async tests.
+5. **Fixtures**: Create reusable fixtures for common test setup.
+6. **Data Providers**: Use parameterized tests for multiple test cases.
+7. **Clean Environment**: Tests should clean up after themselves.
+
+```python
+# Example of parameterized test
+@pytest.mark.parametrize("input_text,expected_length", [
+    ("Short text", 10),
+    ("This is a longer text that should be summarized", 15),
+    ("", 0),  # Edge case
+])
+@pytest.mark.asyncio
+async def test_summarize_with_different_inputs(
+    input_text, expected_length, artifact_manager, mock_provider
+):
+    plugin = ContentSummarizePlugin(
+        artifact_manager=artifact_manager,
+        provider_manager=mock_provider,
+        config={"max_length": expected_length}
+    )
+    
+    context = create_test_context({"transcript": input_text})
+    await plugin.run(context)
+    
+    assert "summary" in context
+    assert len(context["summary"]) <= expected_length
+```
+
+## References
+
+For more details on testing:
+- [testing.md](mdc:docs/testing.md) - Comprehensive testing documentation
+- pytest documentation: https://docs.pytest.org/
+- pytest-asyncio: https://github.com/pytest-dev/pytest-asyncio
