@@ -88,8 +88,8 @@ jobs:
           echo "Using the following prompt:"
           cat review_prompt.txt
           
-          # Run Claude Code with prompt from file
-          claude -p "$(cat review_prompt.txt)" > review_output.md
+          # Run Claude Code with prompt from file and explicit tool permissions
+          claude -p "$(cat review_prompt.txt)" --allowedTools "Bash,Read,Create,Edit,Write" > review_output.md
       
       - name: Post Review Comment
         env:
