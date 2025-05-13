@@ -7,7 +7,6 @@ on:
 jobs:
   code-review:
     runs-on: ubuntu-latest
-    environment: testing
     permissions:
       contents: read
       pull-requests: write
@@ -79,8 +78,8 @@ jobs:
           Focus on substantive issues rather than minor style points.
           EOF
           
-          # Run Claude Code in non-interactive mode
-          claude -p -f review_prompt.txt > review_output.md
+          # Run Claude Code in non-interactive mode - fixed command to correctly pass the prompt
+          claude -p "$(cat review_prompt.txt)" > review_output.md
       
       - name: Post Review Comment
         env:
