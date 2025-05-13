@@ -5,6 +5,12 @@ on:
     types: [opened, synchronize]
     
 jobs:
+  dummy-job:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Echo something
+        run: echo "Dummy job is running!"
+
   code-review:
     runs-on: ubuntu-latest
     environment: testing
