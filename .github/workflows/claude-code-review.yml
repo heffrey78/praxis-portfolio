@@ -1,16 +1,106 @@
-name: Claude Code Review Minimal Test
+name: Claude Code Review
 
 on:
   pull_request:
     types: [opened, synchronize]
-
+    
 jobs:
-  minimal_test_job:
+  dummy-job:
     runs-on: ubuntu-latest
     steps:
-      - name: Print Event Info
+      - name: Echo something
+        run: echo "Dummy job is running!"
+
+  code-review:
+    runs-on: ubuntu-latest
+    environment: testing
+    permissions:
+      contents: read
+      pull-requests: write
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      
+      - name: Set up Node.js
+        uses: actions/setup-node@v3
+        with:
+          node-version: '18'
+      
+      - name: Install Claude Code
         run: |
-          echo "Workflow triggered by: ${{ github.event_name }}"
-          echo "PR Number: ${{ github.event.pull_request.number }}"
-          echo "Commit SHA: ${{ github.sha }}"
-          echo "Branch: ${{ github.ref }}"
+          npm install -g @anthropic-ai/claude-code
+      
+      - name: Set up GitHub CLI
+        run: |
+          type -p curl >/dev/null || (sudo apt update && sudo apt install curl -y)
+          curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg | sudo dd of=/usr/share/keyrings/githubcli-archive-keyring.gpg \
+          && sudo chmod go+r /usr/share/keyrings/githubcli-archive-keyring.gpg \
+          && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" | sudo tee /etc/apt/sources.list.d/github-cli.list > /dev/null \
+          && sudo apt update \
+          && sudo apt install gh -y
+      
+      - name: Configure authentication
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          echo "$ANTHROPIC_API_KEY" | claude auth login --api-key-stdin
+      
+      - name: Get PR details
+        id: pr-details
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          PR_NUMBER=${{ github.event.pull_request.number }}
+          
+          # Get PR diff
+          gh pr diff $PR_NUMBER > pr_diff.txt
+          
+          # Get changed files
+          gh pr view $PR_NUMBER --json files -q '.files[].path' > changed_files.txt
+          
+          echo "pr_number=$PR_NUMBER" >> $GITHUB_OUTPUT
+      
+      - name: Run Claude Code Review
+        id: claude-review
+        run: |
+          PR_NUMBER="${{ steps.pr-details.outputs.pr_number }}"
+          PR_TITLE="${{ github.event.pull_request.title }}"
+          
+          # Create review prompt file
+          cat > review_prompt.txt << EOF
+          I need you to review the code changes in this pull request #${PR_NUMBER}: "${PR_TITLE}"
+          
+          Please analyze the changes and provide:
+          1. A summary of what the changes do
+          2. Potential bugs or issues
+          3. Code quality suggestions
+          4. Security concerns if any exist
+          5. Performance considerations
+          
+          Focus on substantive issues rather than minor style points.
+          EOF
+          
+          # Run Claude Code in non-interactive mode
+          claude -p -f review_prompt.txt > review_output.md
+      
+      - name: Post Review Comment
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          PR_NUMBER="${{ steps.pr-details.outputs.pr_number }}"
+          
+          # Add header and footer to the review
+          cat > final_review.md << EOF
+          # Claude Code Review
+          
+          $(cat review_output.md)
+          
+          ---
+          *This code review was generated automatically by [Claude Code](https://docs.anthropic.com/en/docs/claude-code/overview)*
+          EOF
+          
+          # Post comment
+          gh pr comment $PR_NUMBER --body-file final_review.md
