@@ -35,12 +35,6 @@ jobs:
           && sudo apt update \
           && sudo apt install gh -y
       
-      - name: Configure authentication
-        env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-        run: |
-          echo "ANTHROPIC_API_KEY is set (length: ${#ANTHROPIC_API_KEY})"
-      
       - name: Get PR details
         id: pr-details
         env:
@@ -64,8 +58,16 @@ jobs:
           PR_NUMBER="${{ steps.pr-details.outputs.pr_number }}"
           PR_TITLE="${{ github.event.pull_request.title }}"
           
+          # Debug API key (length only for security)
+          if [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "ERROR: ANTHROPIC_API_KEY is not set"
+            exit 1
+          else
+            echo "ANTHROPIC_API_KEY is properly set with length: ${#ANTHROPIC_API_KEY}"
+          fi
+          
           # Create review prompt file
-          cat > review_prompt.txt << EOF
+          cat > review_prompt.txt << 'EOF'
           I need you to review the code changes in this pull request #${PR_NUMBER}: "${PR_TITLE}"
           
           Please analyze the changes and provide:
@@ -78,7 +80,15 @@ jobs:
           Focus on substantive issues rather than minor style points.
           EOF
           
-          # Run Claude Code in non-interactive mode - fixed command to correctly pass the prompt
+          # Replace variables in the prompt
+          sed -i "s/\${PR_NUMBER}/$PR_NUMBER/g" review_prompt.txt
+          sed -i "s/\${PR_TITLE}/$PR_TITLE/g" review_prompt.txt
+          
+          # Display prompt content for debugging
+          echo "Using the following prompt:"
+          cat review_prompt.txt
+          
+          # Run Claude Code with prompt from file
           claude -p "$(cat review_prompt.txt)" > review_output.md
       
       - name: Post Review Comment
@@ -86,6 +96,12 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           PR_NUMBER="${{ steps.pr-details.outputs.pr_number }}"
+          
+          # Check if review was generated
+          if [ ! -s review_output.md ]; then
+            echo "ERROR: No review output was generated"
+            exit 1
+          fi
           
           # Add header and footer to the review
           cat > final_review.md << EOF
