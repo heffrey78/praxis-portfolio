@@ -50,6 +50,18 @@ jobs:
           
           echo "pr_number=$PR_NUMBER" >> $GITHUB_OUTPUT
       
+      - name: Verify ANTHROPIC_API_KEY Secret
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          echo "Attempting to verify ANTHROPIC_API_KEY..."
+          if [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "ERROR: ANTHROPIC_API_KEY is NOT set or is empty!"
+            exit 1
+          else
+            echo "ANTHROPIC_API_KEY is set, length: ${#ANTHROPIC_API_KEY}"
+          fi
+      
       - name: Run Claude Code Review
         id: claude-review
         env:
