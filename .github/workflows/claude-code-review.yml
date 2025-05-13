@@ -81,15 +81,27 @@ jobs:
           EOF
           
           # Replace variables in the prompt
-          sed -i "s/\${PR_NUMBER}/$PR_NUMBER/g" review_prompt.txt
-          sed -i "s/\${PR_TITLE}/$PR_TITLE/g" review_prompt.txt
+          sed -i "s|\\\${PR_NUMBER}|$PR_NUMBER|g" review_prompt.txt
+          sed -i "s|\\\${PR_TITLE}|$PR_TITLE|g" review_prompt.txt
           
           # Display prompt content for debugging
           echo "Using the following prompt:"
           cat review_prompt.txt
           
+          # Ensure diff file exists and is not empty before including in prompt
+          PR_DIFF_CONTENT=""
+          if [ -s pr_diff.txt ]; then
+            PR_DIFF_CONTENT=$(cat pr_diff.txt)
+          else
+            echo "Warning: pr_diff.txt is empty or does not exist."
+          fi
+          
+          # Append diff to the prompt
+          echo -e "\n\nCode changes (diff):\n---\n$PR_DIFF_CONTENT\n---" >> review_prompt.txt
+          
           # Run Claude Code with prompt from file and explicit tool permissions
-          claude -p "$(cat review_prompt.txt)" --allowedTools "Bash,Read,Create,Edit,Write" > review_output.md
+          # Pass the key explicitly if the env var isn't working reliably
+          claude -p "$(cat review_prompt.txt)" --allowedTools "Bash,Read,Create,Edit,Write" --api-key "$ANTHROPIC_API_KEY" > review_output.md
       
       - name: Post Review Comment
         env:
