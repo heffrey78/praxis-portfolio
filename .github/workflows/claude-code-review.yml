@@ -114,7 +114,7 @@ jobs:
           
           # Run Claude Code with prompt from file and explicit tool permissions
           # Pass the key explicitly if the env var isn't working reliably
-          claude -p "$(cat review_prompt.txt)" --allowedTools "Bash,Read,Create,Edit,Write" --api-key "$ANTHROPIC_API_KEY" > review_output.md
+          claude -p "$(cat review_prompt.txt)" --allowedTools "Bash,Read,Create,Edit,Write" > review_output.md
       
       - name: Post Review Comment
         env:
