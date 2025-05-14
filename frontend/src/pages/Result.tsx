@@ -221,8 +221,13 @@ export default function Result() {
     return (
       <AppLayout>
         <div className="py-6">
-          <ResultHeader title={metadata?.title || "Error"} onBack={handleBack} />
-          <p className="text-red-600 dark:text-red-400 mt-4">Error: {error.toString()}</p>
+          <ResultHeader
+            title={metadata?.title || "Error"}
+            onBack={handleBack}
+          />
+          <p className="mt-4 text-red-600 dark:text-red-400">
+            Error: {error.toString()}
+          </p>
         </div>
       </AppLayout>
     );
@@ -271,7 +276,7 @@ export default function Result() {
                 marginTop: 3,
                 marginBottom: 3,
               }}
-              className="dark:border-gray-700 overflow-x-auto"
+              className="overflow-x-auto dark:border-gray-700"
             >
               <Tabs
                 value={tabValue}

@@ -1,19 +1,5 @@
-import { useState } from 'react';
-import { 
-  Accordion, 
-  AccordionSummary, 
-  AccordionDetails, 
-  Typography,
-  List,
-  ListItem,
-  ListItemText,
-  ThemeProvider,
-  createTheme,
-  useTheme as useMuiTheme
-} from '@mui/material';
-import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
-import type { Chapter } from '../../types/chapters';
-import { useTheme } from '../../context/ThemeContext';
+import { useState } from "react";
+import type { Chapter } from "../../types/chapters";
 
 interface ChapterListProps {
   chapters: Chapter[];
@@ -23,137 +9,127 @@ function formatTime(seconds: number): string {
   const hours = Math.floor(seconds / 3600);
   const minutes = Math.floor((seconds % 3600) / 60);
   const remainingSeconds = Math.floor(seconds % 60);
-  
+
   if (hours > 0) {
-    return `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}:${remainingSeconds.toString().padStart(2, '0')}`;
+    return `${hours.toString().padStart(2, "0")}:${minutes
+      .toString()
+      .padStart(2, "0")}:${remainingSeconds.toString().padStart(2, "0")}`;
   } else {
-    return `${minutes.toString().padStart(2, '0')}:${remainingSeconds.toString().padStart(2, '0')}`;
+    return `${minutes.toString().padStart(2, "0")}:${remainingSeconds
+      .toString()
+      .padStart(2, "0")}`;
   }
 }
 
 export function ChapterList({ chapters }: ChapterListProps) {
-  const [expanded, setExpanded] = useState<string | false>(false);
-  const { theme } = useTheme();
-  const isDarkMode = theme === 'dark';
+  const [expandedPanels, setExpandedPanels] = useState<Record<string, boolean>>(
+    {}
+  );
 
-  // Create MUI theme based on app theme
-  const muiTheme = createTheme({
-    palette: {
-      mode: isDarkMode ? 'dark' : 'light',
-      primary: {
-        main: '#3b82f6', // blue-500
-      },
-      background: {
-        default: isDarkMode ? '#111827' : '#f9fafb',
-        paper: isDarkMode ? '#1f2937' : '#ffffff',
-      },
-      text: {
-        primary: isDarkMode ? '#f9fafb' : '#111827',
-        secondary: isDarkMode ? '#d1d5db' : '#6b7280',
-      },
-    },
-    components: {
-      MuiAccordion: {
-        styleOverrides: {
-          root: {
-            backgroundColor: isDarkMode ? '#1f2937' : '#ffffff',
-            '&:before': {
-              backgroundColor: isDarkMode ? '#374151' : 'rgba(0, 0, 0, 0.12)',
-            },
-          },
-        },
-      },
-      MuiAccordionSummary: {
-        styleOverrides: {
-          root: {
-            backgroundColor: isDarkMode ? '#1f2937' : '#ffffff',
-          },
-        },
-      },
-      MuiAccordionDetails: {
-        styleOverrides: {
-          root: {
-            backgroundColor: isDarkMode ? '#1f2937' : '#ffffff',
-          },
-        },
-      },
-    },
-  });
-
-  const handleChange = (panel: string) => (event: React.SyntheticEvent, isExpanded: boolean) => {
-    setExpanded(isExpanded ? panel : false);
+  const togglePanel = (panelId: string) => {
+    setExpandedPanels((prev) => ({
+      ...prev,
+      [panelId]: !prev[panelId],
+    }));
   };
 
   return (
-    <ThemeProvider theme={muiTheme}>
-      <div className="space-y-4 w-full max-w-4xl md:max-w-5xl lg:max-w-6xl xl:max-w-7xl 2xl:max-w-[90rem] mx-auto px-4 sm:px-6 md:px-8 lg:px-10 py-8">
-        {chapters.map((chapter, index) => (
-          <Accordion
+    <div className="space-y-4 w-full max-w-4xl md:max-w-5xl lg:max-w-6xl xl:max-w-7xl 2xl:max-w-[90rem] mx-auto px-4 sm:px-6 md:px-8 lg:px-10 py-8">
+      {chapters.map((chapter, index) => {
+        const panelId = `panel${index}`;
+        const isExpanded = expandedPanels[panelId] || false;
+
+        return (
+          <div
             key={index}
-            expanded={expanded === `panel${index}`}
-            onChange={handleChange(`panel${index}`)}
-            className="dark:border dark:border-gray-700"
+            className="rounded-md overflow-hidden shadow-md border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800"
           >
-            <AccordionSummary expandIcon={<ExpandMoreIcon />}>
-              <div className="flex justify-between items-center w-full">
-                <Typography variant="subtitle1" component="h3">
-                  {chapter.title}
-                </Typography>
-                <Typography
-                  variant="caption"
-                  color="textSecondary"
-                  className="ml-4"
-                >
+            <div
+              onClick={() => togglePanel(panelId)}
+              className="flex justify-between items-center w-full p-4 cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-700"
+            >
+              <h3 className="text-lg font-medium text-gray-900 dark:text-gray-100">
+                {chapter.title}
+              </h3>
+              <div className="flex items-center">
+                <span className="text-sm text-gray-500 dark:text-gray-400 mr-2">
                   {formatTime(chapter.startTime)} -{" "}
                   {formatTime(chapter.endTime)}
-                </Typography>
+                </span>
+                <svg
+                  className={`w-5 h-5 transform transition-transform ${
+                    isExpanded ? "rotate-180" : ""
+                  }`}
+                  fill="none"
+                  stroke="currentColor"
+                  viewBox="0 0 24 24"
+                  xmlns="http://www.w3.org/2000/svg"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth={2}
+                    d="M19 9l-7 7-7-7"
+                  />
+                </svg>
               </div>
-            </AccordionSummary>
-            <AccordionDetails>
-              <div className="space-y-4">
-                {chapter.summary && (
-                  <div>
-                    <Typography variant="subtitle2" gutterBottom>
-                      Summary
-                    </Typography>
-                    <Typography>{chapter.summary}</Typography>
-                  </div>
-                )}
+            </div>
 
-                {chapter.keyPoints && chapter.keyPoints.length > 0 && (
-                  <div>
-                    <Typography variant="subtitle2" gutterBottom>
-                      Key Points
-                    </Typography>
-                    <List dense>
-                      {chapter.keyPoints.map((point, i) => (
-                        <ListItem key={i}>
-                          <ListItemText primary={point} />
-                        </ListItem>
-                      ))}
-                    </List>
-                  </div>
-                )}
+            {isExpanded && (
+              <div className="p-4 border-t border-gray-200 dark:border-gray-700">
+                <div className="space-y-4">
+                  {chapter.summary && (
+                    <div>
+                      <h4 className="font-medium text-gray-800 dark:text-gray-200 mb-2">
+                        Summary
+                      </h4>
+                      <p className="text-gray-700 dark:text-gray-300">
+                        {chapter.summary}
+                      </p>
+                    </div>
+                  )}
 
-                {chapter.keyQuestions && chapter.keyQuestions.length > 0 && (
-                  <div>
-                    <Typography variant="subtitle2" gutterBottom>
-                      Key Questions
-                    </Typography>
-                    <List dense>
-                      {chapter.keyQuestions.map((question, i) => (
-                        <ListItem key={i}>
-                          <ListItemText primary={question} />
-                        </ListItem>
-                      ))}
-                    </List>
-                  </div>
-                )}
+                  {chapter.keyPoints && chapter.keyPoints.length > 0 && (
+                    <div>
+                      <h4 className="font-medium text-gray-800 dark:text-gray-200 mb-2">
+                        Key Points
+                      </h4>
+                      <ul className="list-disc pl-5 space-y-1">
+                        {chapter.keyPoints.map((point, i) => (
+                          <li
+                            key={i}
+                            className="text-gray-700 dark:text-gray-300"
+                          >
+                            {point}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  {chapter.keyQuestions && chapter.keyQuestions.length > 0 && (
+                    <div>
+                      <h4 className="font-medium text-gray-800 dark:text-gray-200 mb-2">
+                        Key Questions
+                      </h4>
+                      <ul className="list-disc pl-5 space-y-1">
+                        {chapter.keyQuestions.map((question, i) => (
+                          <li
+                            key={i}
+                            className="text-gray-700 dark:text-gray-300"
+                          >
+                            {question}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </div>
               </div>
-            </AccordionDetails>
-          </Accordion>
-        ))}
-      </div>
-    </ThemeProvider>
+            )}
+          </div>
+        );
+      })}
+    </div>
   );
-} 
+}
