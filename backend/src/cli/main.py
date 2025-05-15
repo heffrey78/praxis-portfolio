@@ -52,11 +52,21 @@ def main(
     ),
     provider: Optional[str] = typer.Option(
         None, "--provider",
-        help="Specify the AI provider to use (e.g., openai, anthropic)"
+        help="Specify the AI provider for the CLI agent's reasoning (e.g., openai, ollama)"
     ),
     model: Optional[str] = typer.Option(
         None, "--model",
-        help="Specify the model to use within the provider"
+        help="Specify the model for the CLI agent's reasoning provider"
+    ),
+    mcp_url: Optional[str] = typer.Option(
+        "http://127.0.0.1:8081/mcp", "--mcp-url",
+        help="URL of the Praxis MCP server.",
+        envvar="PRAXIS_MCP_URL"
+    ),
+    mcp_transport: Optional[str] = typer.Option(
+        "sse", "--mcp-transport",
+        help="Transport protocol for MCP (e.g., sse, streamable-http).",
+        envvar="PRAXIS_MCP_TRANSPORT"
     ),
     debug: bool = typer.Option(
         False, "--debug",
@@ -88,10 +98,10 @@ def main(
     try:
         if prompt:
             # One-shot mode
-            asyncio.run(one_shot_chat(prompt, provider, model))
+            asyncio.run(one_shot_chat(prompt, provider, model, mcp_url, mcp_transport))
         else:
             # Interactive mode
-            asyncio.run(interactive_chat(provider, model))
+            asyncio.run(interactive_chat(provider, model, mcp_url, mcp_transport))
     except KeyboardInterrupt:
         console.print("\n[yellow]Goodbye![/yellow]")
     except Exception as e:
