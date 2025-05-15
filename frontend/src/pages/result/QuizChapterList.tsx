@@ -195,7 +195,7 @@ export default function QuizChapterList() {
   // Show loading state
   if (!isComplete || isLoading) {
     return (
-      <div className="flex justify-center items-center p-8">
+      <div className="flex items-center justify-center p-8">
         <CircularProgress size={24} className="mr-3" />
         <div className="text-gray-500 dark:text-gray-400">
           {!isComplete
@@ -205,12 +205,12 @@ export default function QuizChapterList() {
       </div>
     );
   }
-  
+
   // Show error state
   if (hasError || (!chaptersData?.length && !qaPairsData?.length)) {
     return (
       <div className="w-full max-w-4xl md:max-w-5xl lg:max-w-6xl xl:max-w-7xl 2xl:max-w-[90rem] mx-auto px-4 sm:px-6 md:px-8 lg:px-10 py-8">
-        <Typography color="error" className="text-center p-8 dark:text-red-400">
+        <Typography color="error" className="p-8 text-center dark:text-red-400">
           Quiz content is not available
         </Typography>
       </div>
@@ -231,7 +231,7 @@ export default function QuizChapterList() {
           onReset={handleReset}
         />
       ) : (
-        <div className="text-center py-12 bg-white dark:bg-gray-800 rounded-lg shadow-sm p-4 sm:p-6 md:p-8">
+        <div className="p-4 py-12 text-center bg-white rounded-lg shadow-sm dark:bg-gray-800 sm:p-6 md:p-8">
           <Typography variant="h5" className="mb-4 dark:text-gray-200">
             No quiz content available
           </Typography>

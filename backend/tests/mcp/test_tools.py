@@ -1,0 +1,153 @@
+"""Unit tests for MCP server tools.
+
+This module contains tests for the MCP server tool handlers, focusing on:
+- Pipeline tools
+- Plugin tools
+- Task tools
+"""
+
+import pytest
+import asyncio
+from unittest.mock import patch, MagicMock, AsyncMock
+
+from src.mcp.tools.pipeline import register_pipeline_tools
+from src.mcp.tools.plugin import register_plugin_tools
+from src.mcp.tools.task import register_task_tools
+from src.core.dependency_container import DependencyContainer
+
+# Module-level fixture for base context setup
+@pytest.fixture
+def base_mock_tools_context():
+    context = MagicMock()
+    praxis_ctx = MagicMock()
+    container = MagicMock(spec=DependencyContainer)
+    context.request_context.lifespan_context = praxis_ctx
+    praxis_ctx.container = container
+    return context, container
+
+class TestPipelineTools:
+    """Tests for pipeline-related tools."""
+    
+    @pytest.fixture
+    def mock_fastmcp(self):
+        server = MagicMock()
+        server.tool = MagicMock(return_value=MagicMock())
+        return server
+    
+    @pytest.fixture
+    def mock_pipeline_tools_context(self, base_mock_tools_context):
+        context, container = base_mock_tools_context
+        container.get_orchestrator.return_value = AsyncMock()
+        container.get_pipeline_registry.return_value = MagicMock()
+        container.get_task_manager.return_value = MagicMock()
+        # Specific for pipeline tools if needed, or just return context, container
+        return context, container 
+    
+    def test_register_pipeline_tools(self, mock_fastmcp):
+        register_pipeline_tools(mock_fastmcp)
+        assert mock_fastmcp.tool.call_count >= 3
+    
+    @pytest.mark.asyncio
+    async def test_run_pipeline(self, mock_fastmcp, mock_pipeline_tools_context):
+        context_obj, container = mock_pipeline_tools_context
+        task_manager = container.get_task_manager()
+        task_manager.create_task.return_value = "test_task_id"
+        pipeline_registry = container.get_pipeline_registry()
+        pipeline_registry.get.return_value = MagicMock()
+
+        captured_handlers = {}
+        def mock_decorator_factory(name_or_func=None, **kwargs):
+            def decorator(func):
+                handler_name = name_or_func if isinstance(name_or_func, str) else func.__name__
+                captured_handlers[handler_name] = func
+                return func
+            if callable(name_or_func):
+                handler_name = name_or_func.__name__
+                captured_handlers[handler_name] = name_or_func
+                return name_or_func 
+            return decorator
+        mock_fastmcp.tool.side_effect = mock_decorator_factory
+
+        register_pipeline_tools(mock_fastmcp)
+        handler = captured_handlers.get("run_pipeline")
+        assert handler is not None, "run_pipeline handler not captured"
+        
+        result = await handler(context_obj, "test_pipeline", {"param1": "value1"})
+        assert result == "test_task_id"
+        task_manager.create_task.assert_called_once_with("test_pipeline", {"param1": "value1"})
+
+
+class TestPluginTools:
+    """Tests for plugin-related tools."""
+    
+    @pytest.fixture
+    def mock_fastmcp(self):
+        server = MagicMock()
+        server.tool = MagicMock(return_value=MagicMock())
+        return server
+
+    @pytest.fixture
+    def mock_plugin_tools_context(self, base_mock_tools_context):
+        context, container = base_mock_tools_context
+        container.get_step_registry.return_value = MagicMock()
+        container.get_task_manager.return_value = MagicMock()
+        container.get_artifact_manager.return_value = MagicMock()
+        return context, container
+    
+    def test_register_plugin_tools(self, mock_fastmcp):
+        register_plugin_tools(mock_fastmcp)
+        assert mock_fastmcp.tool.call_count >= 1
+
+
+class TestTaskTools:
+    """Tests for task-related tools."""
+    
+    @pytest.fixture
+    def mock_fastmcp(self):
+        server = MagicMock()
+        server.tool = MagicMock(return_value=MagicMock())
+        return server
+    
+    @pytest.fixture
+    def mock_task_tools_context(self, base_mock_tools_context):
+        context, container = base_mock_tools_context
+        container.get_task_manager.return_value = MagicMock()
+        container.get_artifact_manager.return_value = MagicMock()
+        return context, container # Artifact manager might be needed here for export
+    
+    def test_register_task_tools(self, mock_fastmcp):
+        register_task_tools(mock_fastmcp)
+        assert mock_fastmcp.tool.call_count >= 2
+    
+    @pytest.mark.asyncio
+    async def test_export_task_artifacts(self, mock_fastmcp, mock_task_tools_context, tmp_path):
+        context_obj, container = mock_task_tools_context
+        artifact_manager = container.get_artifact_manager()
+        
+        task_dir = tmp_path / "test_task"
+        task_dir.mkdir()
+        artifact_manager.get_task_dir.return_value = task_dir
+        (task_dir / "test.txt").write_text("Test content")
+
+        captured_handlers = {}
+        def mock_decorator_factory(name_or_func=None, **kwargs):
+            def decorator(func):
+                handler_name = name_or_func if isinstance(name_or_func, str) else func.__name__
+                captured_handlers[handler_name] = func
+                return func
+            if callable(name_or_func):
+                handler_name = name_or_func.__name__
+                captured_handlers[handler_name] = name_or_func
+                return name_or_func 
+            return decorator
+        mock_fastmcp.tool.side_effect = mock_decorator_factory
+
+        register_task_tools(mock_fastmcp)
+        handler = captured_handlers.get("export_task_artifacts")
+        assert handler is not None, "export_task_artifacts handler not captured"
+        
+        export_path_str = str(tmp_path / "export")
+        result = await handler(context_obj, "test_task_id", export_path_str)
+        
+        assert result["export_path"] == export_path_str
+        artifact_manager.get_task_dir.assert_called_once_with("test_task_id") 

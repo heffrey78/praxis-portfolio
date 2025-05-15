@@ -1,12 +1,8 @@
-import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
-import { 
-  usePipelineStatusQuery, 
-  ArtifactEntry, 
-  PipelineResultPayload
-} from '../generated/graphql';
+import { useEffect, useMemo, useRef } from "react";
+import { usePipelineStatusQuery, ArtifactEntry } from "../generated/graphql";
 
 // Status types for artifacts and steps
-export type ArtifactStatus = 'pending' | 'running' | 'completed' | 'failed';
+export type ArtifactStatus = "pending" | "running" | "completed" | "failed";
 
 // Artifact with additional status information
 export interface StatusArtifact extends ArtifactEntry {
@@ -37,105 +33,76 @@ const emptyArtifacts = {
   pending: [],
   running: [],
   completed: [],
-  failed: []
+  failed: [],
 };
 
-// Primary artifacts we care about - these correspond to our tabs
-const PRIMARY_ARTIFACT_PATTERNS = [
-  // Exact matches (primary patterns)
-  { id: "overview", pattern: /^text\/overview\.txt$/ },
-  { id: "summary", pattern: /^text\/summary\.txt$/ },
-  { id: "chapters", pattern: /^text\/chapters\.txt$/ },
-  { id: "transcript", pattern: /^text\/timestamped_transcript\.txt$/ },
-  
-  // Fallback patterns - less strict, will match if path contains these
-  { id: "overview", pattern: /overview\.txt$/ },
-  { id: "summary", pattern: /summary\.txt$/ },
-  { id: "chapters", pattern: /chapters\.txt$/ }
-];
+// Logger utility function with log levels
+const logLevels = { ERROR: 0, WARN: 1, INFO: 2, DEBUG: 3, TRACE: 4 };
+const currentLevel =
+  process.env.NODE_ENV === "production" ? logLevels.WARN : logLevels.DEBUG;
 
-// Helper to check if an artifact is one of our primary ones and identify which tab it matches
-const isPrimaryArtifact = (artifact: ArtifactEntry): { isPrimary: boolean, matchedId?: string } => {
-  const path = artifact.info?.path || '';
-  
-  // Group patterns by ID for deduplication
-  const matchedIds = new Map<string, boolean>();
-  
-  for (const { id, pattern } of PRIMARY_ARTIFACT_PATTERNS) {
-    if (pattern.test(path)) {
-      matchedIds.set(id, true);
-    }
+function log(level: keyof typeof logLevels, message: string, ...data: any[]) {
+  if (logLevels[level] <= currentLevel) {
+    console[
+      level.toLowerCase() === "error"
+        ? "error"
+        : level.toLowerCase() === "warn"
+        ? "warn"
+        : "log"
+    ](message, ...data);
   }
-  
-  // If we have any matches, return the first one
-  if (matchedIds.size > 0) {
-    const matchedId = Array.from(matchedIds.keys())[0];
-    return { isPrimary: true, matchedId };
-  }
-  
-  return { isPrimary: false };
-};
+}
+
+// Efficient artifact type matcher - single pass per path
+function matchArtifactType(path: string): string | null {
+  // Test most specific patterns first
+  if (/^text\/overview\.txt$/.test(path)) return "overview";
+  if (/^text\/summary\.txt$/.test(path)) return "summary";
+  if (/^text\/chapters\.txt$/.test(path)) return "chapters";
+  if (/^text\/timestamped_transcript\.txt$/.test(path)) return "transcript";
+
+  // Fallbacks only if specific patterns don't match
+  if (/overview\.txt$/.test(path)) return "overview";
+  if (/summary\.txt$/.test(path)) return "summary";
+  if (/chapters\.txt$/.test(path)) return "chapters";
+
+  return null; // No match
+}
 
 /**
- * Ensures we only get exactly one artifact per tab, prioritizing the most complete one
+ * Determines status for an artifact based on step status
  */
-const deduplicateArtifacts = (artifacts: StatusArtifact[]): StatusArtifact[] => {
-  // Group artifacts by their matched tab
-  const artifactsByTab = new Map<string, StatusArtifact[]>();
-  
-  artifacts.forEach(artifact => {
-    const path = artifact.info?.path || '';
-    let matchedId: string | undefined;
-    
-    // Find which tab this artifact matches
-    for (const { id, pattern } of PRIMARY_ARTIFACT_PATTERNS) {
-      if (pattern.test(path)) {
-        matchedId = id;
-        break;
-      }
-    }
-    
-    if (matchedId) {
-      if (!artifactsByTab.has(matchedId)) {
-        artifactsByTab.set(matchedId, []);
-      }
-      artifactsByTab.get(matchedId)!.push(artifact);
-    }
-  });
-  
-  // For each tab, select the most "complete" artifact
-  const deduplicated: StatusArtifact[] = [];
-  
-  artifactsByTab.forEach((tabArtifacts, tabId) => {
-    // Sort by status priority: completed > running > pending > failed
-    const statusPriority: Record<string, number> = {
-      completed: 3,
-      running: 2,
-      pending: 1,
-      failed: 0
-    };
-    
-    const sorted = tabArtifacts.sort((a, b) => 
-      statusPriority[b.status] - statusPriority[a.status]
-    );
-    
-    // Add the highest priority artifact for this tab
-    if (sorted.length > 0) {
-      deduplicated.push(sorted[0]);
-      
-      // Log if we had to deduplicate
-      if (sorted.length > 1 && process.env.NODE_ENV !== 'production') {
-        console.log(`Deduplicated ${sorted.length} artifacts for tab "${tabId}", kept:`, sorted[0].info?.path);
-      }
-    }
-  });
-  
-  return deduplicated;
-};
+function determineStatus(stepStatus: string): ArtifactStatus {
+  if (stepStatus === "completed") return "completed";
+  if (stepStatus === "failed") return "failed";
+  if (stepStatus === "running") return "running";
+  return "pending";
+}
+
+/**
+ * Selects the best artifact for a given type based on status priority
+ */
+function selectBestArtifact(
+  artifacts: StatusArtifact[]
+): StatusArtifact | undefined {
+  if (artifacts.length === 0) return undefined;
+
+  // Sort by status priority: completed > running > pending > failed
+  const statusPriority: Record<string, number> = {
+    completed: 3,
+    running: 2,
+    pending: 1,
+    failed: 0,
+  };
+
+  return artifacts.sort(
+    (a, b) => statusPriority[b.status] - statusPriority[a.status]
+  )[0];
+}
 
 /**
  * Custom hook to poll pipeline status and track artifacts
- * 
+ *
  * @param taskId Task ID to poll status for
  * @param options Configuration options
  * @returns Pipeline status result including categorized artifacts
@@ -145,285 +112,339 @@ export function usePipelineStatus(
   options: {
     pollInterval?: number;
     stopWhenComplete?: boolean;
-    onArtifactStatusChange?: (artifact: StatusArtifact, prevStatus?: ArtifactStatus) => void;
+    onArtifactStatusChange?: (
+      artifact: StatusArtifact,
+      prevStatus?: ArtifactStatus
+    ) => void;
     onlyPrimaryArtifacts?: boolean;
   } = {}
 ): PipelineStatusResult {
-  const { 
-    pollInterval = 3000, 
+  const {
+    pollInterval = 3000,
     stopWhenComplete = true,
     onArtifactStatusChange,
-    onlyPrimaryArtifacts = true // Default to only showing primary artifacts
+    onlyPrimaryArtifacts = true, // Default to only showing primary artifacts
   } = options;
-  
+
   // Use refs to avoid dependency issues in effects
   const statusMapRef = useRef<Record<string, ArtifactStatus>>({});
   const onChangeRef = useRef(onArtifactStatusChange);
   const stopWhenCompleteRef = useRef(stopWhenComplete);
   const onlyPrimaryRef = useRef(onlyPrimaryArtifacts);
-  
+
   // Keep callback ref updated
   useEffect(() => {
     onChangeRef.current = onArtifactStatusChange;
     stopWhenCompleteRef.current = stopWhenComplete;
     onlyPrimaryRef.current = onlyPrimaryArtifacts;
   }, [onArtifactStatusChange, stopWhenComplete, onlyPrimaryArtifacts]);
-  
+
   // Use Apollo's built-in polling
-  const { data, loading, error, refetch, stopPolling } = usePipelineStatusQuery({
-    variables: { taskId },
-    pollInterval,
-    skip: !taskId,
-    fetchPolicy: 'network-only', // Don't use cache for polling
-  });
-  
+  const { data, loading, error, refetch, stopPolling } = usePipelineStatusQuery(
+    {
+      variables: { taskId },
+      pollInterval,
+      skip: !taskId,
+      fetchPolicy: "network-only", // Don't use cache for polling
+    }
+  );
+
   // Process pipeline data into categorized artifacts - memoized to prevent unnecessary processing
   const processedData = useMemo(() => {
     if (!data?.pipelineStatus?.[0]) {
       return {
-        pipelineStatus: 'unknown',
+        pipelineStatus: "unknown",
         isComplete: false,
-        artifacts: emptyArtifacts
+        artifacts: emptyArtifacts,
       };
     }
 
     const pipelineResult = data.pipelineStatus[0];
-    
-    // All artifacts from the API
-    let allArtifacts: StatusArtifact[] = [];
-    
-    // Process all steps and their artifacts
+
+    // Single-pass artifact processing
+    const artifactsByType = new Map<string, StatusArtifact[]>();
+    const processedArtifacts: StatusArtifact[] = [];
+    const expectedTypes = ["overview", "summary", "chapters", "transcript"];
+    const allPaths = new Set<string>();
+
+    // Process all steps and artifacts in a single loop
     pipelineResult.steps.forEach((step) => {
       const stepStatus = step.status;
-      
+
       step.artifacts.forEach((artifact) => {
+        const path = artifact.info?.path || "";
+        allPaths.add(path);
+
+        // Determine artifact type using efficient matcher
+        const artifactType = matchArtifactType(path);
+
         // Skip non-primary artifacts if the flag is set
-        if (onlyPrimaryRef.current && !isPrimaryArtifact(artifact).isPrimary) {
+        if (onlyPrimaryRef.current && !artifactType) {
           return;
         }
-        
-        // Determine artifact status based on step status
-        let artifactStatus: ArtifactStatus = 'pending';
-        
-        if (stepStatus === 'completed') {
-          artifactStatus = 'completed';
-        } else if (stepStatus === 'failed') {
-          artifactStatus = 'failed';
-        } else if (stepStatus === 'running') {
-          artifactStatus = 'running';
-        }
-        
-        // Create a unique key for this artifact
+
+        // Create status artifact
+        const statusArtifact: StatusArtifact = {
+          ...artifact,
+          status: determineStatus(stepStatus),
+          stepName: step.name,
+        };
+
+        // Create a unique key for this artifact for status change detection
         const artifactKey = `${step.name}:${artifact.name}`;
-        
-        // Check if status changed
+
+        // Check if status changed and notify
         const prevStatus = statusMapRef.current[artifactKey];
-        if (prevStatus !== artifactStatus) {
-          statusMapRef.current[artifactKey] = artifactStatus;
-          
+        if (prevStatus !== statusArtifact.status) {
+          statusMapRef.current[artifactKey] = statusArtifact.status;
+
           // Call status change callback if provided
           if (onChangeRef.current && prevStatus) {
-            const statusArtifact = {
-              ...artifact,
-              status: artifactStatus,
-              stepName: step.name
-            };
             onChangeRef.current(statusArtifact, prevStatus);
           }
         }
-        
-        // Add to processed artifacts list
-        allArtifacts.push({
-          ...artifact,
-          status: artifactStatus,
-          stepName: step.name,
-        });
+
+        // Group by type for deduplication
+        if (artifactType) {
+          if (!artifactsByType.has(artifactType)) {
+            artifactsByType.set(artifactType, []);
+          }
+          artifactsByType.get(artifactType)!.push(statusArtifact);
+        }
+
+        // Add to processed artifacts if it's a primary artifact or if we want all artifacts
+        if (!onlyPrimaryRef.current || artifactType) {
+          processedArtifacts.push(statusArtifact);
+        }
       });
     });
-    
-    // Deduplicate artifacts to ensure we have exactly one per tab
-    if (onlyPrimaryRef.current) {
-      const originalCount = allArtifacts.length;
-      allArtifacts = deduplicateArtifacts(allArtifacts);
-      
-      // Enforce exactly 4 artifacts (one per tab)
-      // This is a safety check to ensure we only show the status of the 4 tabs
-      const expectedTabs = ["overview", "summary", "chapters", "transcript"];
-      const artifactsByTab = new Map<string, StatusArtifact>();
-      
-      allArtifacts.forEach(artifact => {
-        const { matchedId } = isPrimaryArtifact(artifact);
-        if (matchedId && expectedTabs.includes(matchedId)) {
-          artifactsByTab.set(matchedId, artifact);
+
+    // Deduplicate artifacts - select the best one for each type
+    let deduplicated: StatusArtifact[] = [];
+
+    // For each expected type, select the best artifact or create a placeholder
+    expectedTypes.forEach((type) => {
+      const typeArtifacts = artifactsByType.get(type) || [];
+      const best = selectBestArtifact(typeArtifacts);
+
+      if (best) {
+        deduplicated.push(best);
+
+        // Log deduplication info
+        if (typeArtifacts.length > 1) {
+          log(
+            "DEBUG",
+            `Deduplicated ${typeArtifacts.length} artifacts for tab "${type}", kept: ${best.info?.path}`
+          );
         }
-      });
-      
-      // Create placeholder artifacts for any missing tabs
-      expectedTabs.forEach(tabId => {
-        if (!artifactsByTab.has(tabId)) {
-          // Create a placeholder artifact for this missing tab
-          const placeholderArtifact: StatusArtifact = {
-            name: `placeholder_${tabId}`,
-            info: {
-              path: `placeholder/${tabId}`,
-              type: "txt",
-              size: 0,
-              __typename: "ArtifactInfo"
-            },
-            status: 'pending',
-            stepName: 'placeholder',
-            __typename: "ArtifactEntry"
-          };
-          artifactsByTab.set(tabId, placeholderArtifact);
-          console.log(`Created placeholder artifact for missing tab: ${tabId}`);
-        }
-      });
-      
-      // Only keep artifacts that match our expected tabs (exactly 4)
-      allArtifacts = Array.from(artifactsByTab.values());
-      
-      if (process.env.NODE_ENV !== 'production' && originalCount !== allArtifacts.length) {
-        console.log(`Deduplicated from ${originalCount} to ${allArtifacts.length} artifacts`);
+      } else if (onlyPrimaryRef.current) {
+        // Create a placeholder artifact for missing tab
+        const placeholderArtifact: StatusArtifact = {
+          name: `placeholder_${type}`,
+          info: {
+            path: `placeholder/${type}`,
+            type: "txt",
+            size: 0,
+            __typename: "ArtifactInfo",
+          },
+          status: "pending",
+          stepName: "placeholder",
+          __typename: "ArtifactEntry",
+        };
+        deduplicated.push(placeholderArtifact);
+        log("DEBUG", `Created placeholder artifact for missing tab: ${type}`);
       }
-    }
-    
-    // For debugging, log total vs primary artifacts
-    if (process.env.NODE_ENV !== 'production') {
+    });
+
+    // Use the final artifact list
+    const allArtifacts = onlyPrimaryRef.current
+      ? deduplicated
+      : processedArtifacts;
+
+    // Log summary information
+    if (process.env.NODE_ENV !== "production") {
       const totalArtifacts = pipelineResult.steps.reduce(
-        (sum, step) => sum + step.artifacts.length, 0
+        (sum, step) => sum + step.artifacts.length,
+        0
       );
-      
-      // Log all available artifact paths (without duplicates)
-      const allPaths = new Set<string>();
-      pipelineResult.steps.forEach(step => {
-        step.artifacts.forEach(artifact => {
-          allPaths.add(artifact.info?.path || '');
-        });
-      });
-      
-      console.log('All available artifact paths:', Array.from(allPaths));
-      
-      // Test each pattern against all paths and show exact matches for debugging
-      console.log('--- Detailed pattern matching results ---');
-      Array.from(allPaths).forEach(path => {
-        console.log(`Testing path: "${path}"`);
-        PRIMARY_ARTIFACT_PATTERNS.forEach(({ id, pattern }) => {
-          const matches = pattern.test(path);
-          console.log(`  - ${id}: ${matches ? '✅ MATCH' : '❌ NO MATCH'} (pattern: ${pattern})`);
-        });
-      });
-      console.log('--- End of pattern matching results ---');
-      
-      console.log(`Filtered from ${totalArtifacts} total to ${allArtifacts.length} primary artifacts`);
-      
-      // Test each pattern against all paths
-      PRIMARY_ARTIFACT_PATTERNS.forEach(({ id, pattern }) => {
-        const matching = Array.from(allPaths).filter(path => pattern.test(path));
-        console.log(`Pattern for "${id}" matches ${matching.length} paths:`, matching);
-      });
-      
-      // Log which tabs we have artifacts for
-      const tabsWithArtifacts = new Set<string>();
-      allArtifacts.forEach(artifact => {
-        const { matchedId } = isPrimaryArtifact(artifact);
-        if (matchedId) tabsWithArtifacts.add(matchedId);
-      });
-      console.log('Tabs with artifacts:', Array.from(tabsWithArtifacts));
-      
-      // Log detailed status by tab
-      allArtifacts.forEach(artifact => {
-        const { matchedId } = isPrimaryArtifact(artifact);
-        if (matchedId) {
-          console.log(`Tab "${matchedId}" status:`, artifact.status, 'path:', artifact.info?.path);
+
+      log("DEBUG", "=== Artifact Status Summary ===");
+      log(
+        "DEBUG",
+        `Total artifacts: ${totalArtifacts}, Paths: ${allPaths.size}, Filtered: ${allArtifacts.length}`
+      );
+
+      // Log summary of artifact types and matches
+      expectedTypes.forEach((type) => {
+        const matches = artifactsByType.get(type) || [];
+        if (matches.length > 0) {
+          const paths = matches.map((a) => a.info?.path).join(", ");
+          log(
+            "INFO",
+            `Tab "${type}" status: ${matches[0].status} path: ${paths}`
+          );
         }
       });
+
+      // Log tabs with artifacts
+      const tabsWithArtifacts = Array.from(artifactsByType.keys());
+      log(
+        "INFO",
+        `Tabs with artifacts: (${tabsWithArtifacts.length}) ${JSON.stringify(
+          tabsWithArtifacts
+        )}`
+      );
+
+      if (deduplicated.length !== processedArtifacts.length) {
+        log(
+          "DEBUG",
+          `Deduplicated from ${processedArtifacts.length} to ${deduplicated.length} artifacts`
+        );
+      }
+
+      log("DEBUG", "=============================");
     }
-    
+
     // Categorize artifacts by status
-    const pending = allArtifacts.filter(a => a.status === 'pending');
-    const running = allArtifacts.filter(a => a.status === 'running');
-    const completed = allArtifacts.filter(a => a.status === 'completed');
-    const failed = allArtifacts.filter(a => a.status === 'failed');
-    
+    const pending = allArtifacts.filter((a) => a.status === "pending");
+    const running = allArtifacts.filter((a) => a.status === "running");
+    const completed = allArtifacts.filter((a) => a.status === "completed");
+    const failed = allArtifacts.filter((a) => a.status === "failed");
+
     // Determine if everything is complete
     let isComplete = false;
     if (onlyPrimaryRef.current) {
-      // If only showing primary artifacts (default), rely on the overall pipeline status
-      // This avoids issues with placeholder artifacts keeping 'isComplete' false
-      isComplete = pipelineResult.status === 'completed' || pipelineResult.status === 'failed';
+      // If only showing primary artifacts, rely on the overall pipeline status
+      isComplete =
+        pipelineResult.status === "completed" ||
+        pipelineResult.status === "failed";
     } else {
       // Original logic: Consider complete if no pending/running artifacts remain
-      isComplete = pending.length === 0 && running.length === 0 && allArtifacts.length > 0;
+      isComplete =
+        pending.length === 0 && running.length === 0 && allArtifacts.length > 0;
     }
-    
+
     return {
       pipelineStatus: pipelineResult.status,
-      isComplete, // Use the updated isComplete calculation
+      isComplete,
       artifacts: {
         all: allArtifacts,
         pending,
         running,
         completed,
         failed,
-      }
+      },
     };
   }, [data]);
-  
-  // Debug logs to verify polling config
+
+  // Set up polling and cleanup
   useEffect(() => {
-    console.log(`[usePipelineStatus] Initialized polling with interval: ${pollInterval}ms for task: ${taskId}`);
-    console.log(`[usePipelineStatus] Polling will ${stopWhenComplete ? 'stop' : 'continue'} when complete`);
-    
+    log(
+      "INFO",
+      `[usePipelineStatus] Initialized polling with interval: ${pollInterval}ms for task: ${taskId}`
+    );
+    log(
+      "INFO",
+      `[usePipelineStatus] Polling will ${
+        stopWhenComplete ? "stop" : "continue"
+      } when complete`
+    );
+
     // Set up manual polling as a fallback mechanism
     const manualPollInterval = setInterval(() => {
       // Always stop manual polling if pipeline is complete
       if (processedData.isComplete && processedData.artifacts.all.length > 0) {
-        console.log('[usePipelineStatus] Pipeline complete, stopping manual polling');
+        log(
+          "INFO",
+          "[usePipelineStatus] Pipeline complete, stopping manual polling"
+        );
         clearInterval(manualPollInterval);
         return;
       }
-      
-      console.log('[usePipelineStatus] Manually triggering refetch as a fallback');
-      refetch().then(result => {
-        console.log('[usePipelineStatus] Manual refetch completed:', {
-          hasData: !!result.data?.pipelineStatus?.[0],
-          status: result.data?.pipelineStatus?.[0]?.status
+
+      log(
+        "DEBUG",
+        "[usePipelineStatus] Manually triggering refetch as a fallback"
+      );
+      refetch()
+        .then((result) => {
+          log("DEBUG", "[usePipelineStatus] Manual refetch completed:", {
+            hasData: !!result.data?.pipelineStatus?.[0],
+            status: result.data?.pipelineStatus?.[0]?.status,
+          });
+        })
+        .catch((err) => {
+          log("ERROR", "[usePipelineStatus] Error in manual refetch:", err);
         });
-      }).catch(err => {
-        console.error('[usePipelineStatus] Error in manual refetch:', err);
-      });
     }, pollInterval + 1000); // Slightly longer than Apollo's built-in polling
-    
+
     return () => {
-      console.log(`[usePipelineStatus] Cleaning up polling for task: ${taskId}`);
+      log(
+        "INFO",
+        `[usePipelineStatus] Cleaning up polling for task: ${taskId}`
+      );
       stopPolling();
       clearInterval(manualPollInterval);
     };
-  }, [taskId, pollInterval, stopWhenComplete, stopPolling, refetch, processedData.isComplete, processedData.artifacts.all.length]);
-  
+  }, [
+    taskId,
+    pollInterval,
+    stopWhenComplete,
+    stopPolling,
+    refetch,
+    processedData.isComplete,
+    processedData.artifacts.all.length,
+  ]);
+
   // Stop Apollo's built-in polling when complete
   useEffect(() => {
     // Log polling status
     if (loading) {
-      console.log('[usePipelineStatus] Apollo polling active - loading data...');
+      log(
+        "DEBUG",
+        "[usePipelineStatus] Apollo polling active - loading data..."
+      );
     } else {
-      console.log(`[usePipelineStatus] Apollo polling cycle complete with ${processedData.artifacts.all.length} artifacts`);
-      console.log(`[usePipelineStatus] Pipeline status: ${processedData.pipelineStatus}, isComplete: ${processedData.isComplete}`);
+      log(
+        "INFO",
+        `[usePipelineStatus] Apollo polling cycle complete with ${processedData.artifacts.all.length} artifacts`
+      );
+      log(
+        "INFO",
+        `[usePipelineStatus] Pipeline status: ${processedData.pipelineStatus}, isComplete: ${processedData.isComplete}`
+      );
     }
-    
+
     // Stop Apollo polling when pipeline is complete, based on stopWhenComplete setting
-    if (stopWhenCompleteRef.current && processedData.isComplete && !loading && processedData.artifacts.all.length > 0) {
-      console.log('[usePipelineStatus] All artifacts completed, stopping Apollo polling');
+    if (
+      stopWhenCompleteRef.current &&
+      processedData.isComplete &&
+      !loading &&
+      processedData.artifacts.all.length > 0
+    ) {
+      log(
+        "INFO",
+        "[usePipelineStatus] All artifacts completed, stopping Apollo polling"
+      );
       stopPolling();
     }
-    
+
     // Cleanup on unmount
     return () => {
-      console.log('[usePipelineStatus] Apollo poll effect unmounting, stopping polling');
+      log(
+        "INFO",
+        "[usePipelineStatus] Apollo poll effect unmounting, stopping polling"
+      );
       stopPolling();
     };
-  }, [processedData.isComplete, loading, processedData.artifacts.all.length, stopPolling, processedData.pipelineStatus]);
-  
+  }, [
+    processedData.isComplete,
+    loading,
+    processedData.artifacts.all.length,
+    stopPolling,
+    processedData.pipelineStatus,
+  ]);
+
   return {
     isLoading: loading,
     error: error ? error.message : null,
@@ -433,4 +454,4 @@ export function usePipelineStatus(
     data: data,
     refetch,
   };
-} 
+}
