@@ -31,7 +31,7 @@ def register_pipeline_tools(server: FastMCP) -> None:
         """
         # Get the Praxis context from the server context
         praxis_ctx = ctx.request_context.lifespan_context
-        container = praxis_ctx.container
+        container = praxis_ctx['container']
         
         # Get required services
         pipeline_registry = container.get_pipeline_registry()
@@ -74,7 +74,7 @@ def register_pipeline_tools(server: FastMCP) -> None:
                 task_manager.update_task_status(task_id, "failed")
                 
         # Schedule the background task
-        ctx.info("Starting pipeline execution...")
+        await ctx.info("Starting pipeline execution...")
         # Using asyncio.create_task to run the background task
         asyncio.create_task(_run_background())
         
@@ -95,7 +95,7 @@ def register_pipeline_tools(server: FastMCP) -> None:
         """
         # Get the Praxis context from the server context
         praxis_ctx = ctx.request_context.lifespan_context
-        container = praxis_ctx.container
+        container = praxis_ctx['container']
         
         # Get task manager
         task_manager = container.get_task_manager()
@@ -123,7 +123,7 @@ def register_pipeline_tools(server: FastMCP) -> None:
         """
         # Get the Praxis context from the server context
         praxis_ctx = ctx.request_context.lifespan_context
-        container = praxis_ctx.container
+        container = praxis_ctx['container']
         
         # Get core components
         pipeline_builder = container.get_instance(container.PipelineBuilder)
@@ -161,3 +161,33 @@ def register_pipeline_tools(server: FastMCP) -> None:
         }
         
         return pipeline 
+    
+    @server.tool()
+    async def get_pipelines(ctx: Context) -> List[Dict[str, Any]]:
+        """Get all available pipelines.
+        
+        Returns:
+            List[Dict[str, Any]]: List of pipeline definitions
+        """
+        # Get the Praxis context from the server context
+        praxis_ctx = ctx.request_context.lifespan_context
+        container = praxis_ctx['container']
+        
+        # Get the pipeline registry
+        pipeline_registry = container.get_pipeline_registry()
+        
+        # Get all pipelines
+        pipelines = pipeline_registry.get_all()
+        
+        # Convert pipelines to a list of dictionaries
+        pipeline_list = []
+        for pipeline_id, pipeline in pipelines.items():
+            pipeline_list.append({
+                "id": pipeline_id,
+                "name": pipeline.name,
+                "description": pipeline.description,
+                "params": [{"name": p.name, "required": p.required, "description": p.description, "type": p.type} 
+                          for p in pipeline.params]
+            })
+            
+        return pipeline_list 

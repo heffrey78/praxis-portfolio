@@ -37,7 +37,7 @@ class ChunkiePlaceholder:
 try:
     import chonkie
     # Check what attributes are available in the chonkie module
-    logger.info(f"Available attributes in chonkie: {dir(chonkie)}")
+    logger.debug(f"Available attributes in chonkie: {dir(chonkie)}")
     
     # Use a dynamic approach that doesn't trigger linter warnings
     chunkie_attrs = dir(chonkie)

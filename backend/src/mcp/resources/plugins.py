@@ -15,21 +15,22 @@ def register_plugin_resources(server: FastMCP) -> None:
         server: The MCP server instance
     """
     @server.resource("plugins://list")
-    def list_plugins(ctx: Context) -> str:
+    def list_plugins() -> str:
         """List all available plugins.
         
         Returns:
             str: JSON string containing plugin information
         """
+        ctx: Context = server.get_context()
         # Get the Praxis context from the server context
         praxis_ctx = ctx.request_context.lifespan_context
-        container = praxis_ctx.container
+        container = praxis_ctx['container']
         
         # Get the step registry
         step_registry = container.get_step_registry()
         
         # Get all plugins
-        plugin_names = step_registry.get_all_plugins()
+        plugin_names = list(step_registry._plugin_info.keys())
         
         # Format for response
         result = []
@@ -68,7 +69,7 @@ def register_plugin_resources(server: FastMCP) -> None:
         return json.dumps(result)
     
     @server.resource("plugin://{plugin_id}")
-    def get_plugin(ctx: Context, plugin_id: str) -> str:
+    def get_plugin(plugin_id: str) -> str:
         """Get detailed information about a specific plugin.
         
         Args:
@@ -80,9 +81,10 @@ def register_plugin_resources(server: FastMCP) -> None:
         Raises:
             ValueError: If the plugin is not found
         """
+        ctx: Context = server.get_context()
         # Get the Praxis context from the server context
         praxis_ctx = ctx.request_context.lifespan_context
-        container = praxis_ctx.container
+        container = praxis_ctx['container']
         
         # Get the step registry
         step_registry = container.get_step_registry()

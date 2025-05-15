@@ -70,8 +70,43 @@ def create_server(**settings: Any) -> FastMCP:
     @asynccontextmanager
     async def lifespan(app: FastMCP):
         print("Praxis MCP Server Lifespan: Startup")
+        
+        # Access host, port, and sse_path from the 'settings' dictionary
+        # captured from the enclosing scope of 'create_server'.
+        host = settings.get("host", "127.0.0.1")
+        port = settings.get("port", 8080)
+        sse_path = settings.get("sse_path", "/sse") # Default to FastMCP's typical if not in settings
+        mount_path_arg = settings.get("mount_path", "/mcp") # From CLI args, defaults to /mcp
+
+        print("\n--- MCP Inspector Connection Details ---")
+        print(f"Praxis MCP Server running on: http://{host}:{port}")
+        print(f"MCP Inspector UI is usually at: http://localhost:6274")
+        print("Connect to this server from the MCP Inspector using:")
+
+        print("\n  Using SSE (Server-Sent Events):")
+        print(f"    Transport Type: SSE")
+        print(f"    URL: http://{host}:{port}{sse_path}") # sse_path is args.mount_path or its default
+
+        print("\n  Using Streamable HTTP:")
+        print(f"    Transport Type: streamable-http")
+        # For streamable-http, the MCP Inspector will connect to the base URL.
+        # The actual tool/prompt paths are relative to this.
+        # The `mount_path` from CLI args is more relevant for the default SSE path if not specified,
+        # or if we had a global prefix for all HTTP routes, but FastMCP handles routes specifically.
+        print(f"    URL: http://{host}:{port}")
+        print(f"    (Endpoints like /tools/list, /prompts/call are relative to this base URL)")
+
+        print("\n  Using STDIO (Standard Input/Output):")
+        print(f"    This is typically used when running 'pdm run mcp' directly or with '--transport stdio'.")
+        print(f"    Use MCP Inspector's CLI mode with your server command:")
+        # Construct the example command. Note: pdm run mcp itself will pass --transport stdio if no other http transport is chosen
+        # So the user command is `pdm run mcp` (which implies stdio if http args missing) or `pdm run mcp -- --transport stdio` for explicit.
+        print(f"    Example: npx @modelcontextprotocol/inspector --cli pdm run mcp -- --transport stdio")
+        print(f"    If you start with HTTP mode (e.g. pdm run mcp -- --transport sse --port 8080), use those details above.")
+        print(f"    (Your server command and its arguments should follow 'npx ... --cli ... --')")
+        print("--- End MCP Inspector Connection Details ---\n")
+
         # Make the container available in the lifespan context
-        # This allows access to it in resources/tools via ctx.request_context.lifespan_context.container
         praxis_pipeline_context = PipelineContext(task_id="mcp_server_lifespan", artifact_manager=container.get_artifact_manager())
         praxis_pipeline_context.set_container(container)
         yield {"container": container, "praxis_pipeline_context": praxis_pipeline_context}

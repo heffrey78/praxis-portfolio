@@ -32,7 +32,7 @@ def register_task_tools(server: FastMCP) -> None:
         """
         # Get the Praxis context from the server context
         praxis_ctx = ctx.request_context.lifespan_context
-        container = praxis_ctx.container
+        container = praxis_ctx['container']
         
         # Get the artifact manager
         artifact_manager = container.get_artifact_manager()
@@ -80,7 +80,7 @@ def register_task_tools(server: FastMCP) -> None:
         """
         # Get the Praxis context from the server context
         praxis_ctx = ctx.request_context.lifespan_context
-        container = praxis_ctx.container
+        container = praxis_ctx['container']
         
         # Get the task manager
         task_manager = container.get_task_manager()
@@ -91,4 +91,30 @@ def register_task_tools(server: FastMCP) -> None:
         return {
             "success": True,
             "cleared_count": cleared_count
-        } 
+        }
+    
+    @server.tool()
+    async def get_tasks(ctx: Context) -> List[Dict[str, Any]]:
+        """Get all task history.
+        
+        Returns:
+            List[Dict[str, Any]]: List of task history entries
+        """
+        # Get the Praxis context from the server context
+        praxis_ctx = ctx.request_context.lifespan_context
+        container = praxis_ctx['container']
+        
+        # Get the task manager
+        task_manager = container.get_task_manager()
+        
+        # Get all tasks
+        tasks = []
+        for task_id in task_manager.get_all_task_ids():
+            task_details = task_manager.get_task_details(task_id)
+            if task_details:
+                tasks.append(task_details)
+                
+        # Sort by creation time (newest first)
+        tasks.sort(key=lambda x: x.get("created_at", 0), reverse=True)
+                
+        return tasks 

@@ -18,6 +18,14 @@
    - Unit tests for server creation and lifespan
    - Integration tests for server connection and pipeline execution
 
+4. Added `get_pipelines` tool to `src/mcp/tools/pipeline.py` to retrieve all available pipelines
+5. Added `get_plugins` tool to `src/mcp/tools/plugin.py` to retrieve all available plugins
+6. Added `get_tasks` tool to `src/mcp/tools/task.py` to retrieve all task history
+
+7. Fixed container access in all tool functions
+   - Changed `praxis_ctx.container` to `praxis_ctx['container']` to use dictionary access
+   - Removed unnecessary awaits from `getRegisteredPlugins` and `get_plugin_class` methods
+
 ## MCP Server Debugging & Execution Fixes
 
 **Date:** 2024-05-14
@@ -101,4 +109,62 @@
 ## What's Next
 
 - Run all PDM tests to ensure no regressions were introduced.
-- Address any further test failures if they arise. 
+- Address any further test failures if they arise.
+
+## MCP Server Output Enhancement
+
+### Completed
+
+*   **Cleaned up startup logging**: Changed the verbose "Available attributes in chonkie" log message in `src/plugins/transform/vector_store/milvus_manager.py` from `INFO` to `DEBUG`.
+*   **Added MCP Inspector connection details to server output**: Modified `src/mcp/server.py` to print instructions on how to connect to the Praxis MCP server using the MCP Inspector, covering different transport modes.
+*   **Addressed Inspector Connection Issue**: Diagnosed that the server was defaulting to STDIO mode while the Inspector was attempting SSE connection. Provided instructions to explicitly run the server in SSE mode for successful Inspector connection.
+*   **Created MCP Server README**: Added a `README.md` to `src/mcp/` detailing server execution, Inspector connection, and guidance for other clients (AI assistants, Python SDK).
+*   **Fixed MCP Resource Handler Context Injection**: Resolved `TypeError: missing 1 required positional argument: 'ctx'` for non-templated resources registered with `@server.resource`.
+    *   Modified resource handlers in `src/mcp/resources/tasks.py` (`list_recent_tasks`, `get_task_details`, `get_task_artifact`) to remove `ctx: Context` from their signatures and instead fetch the context manually via `ctx: Context = server.get_context()`.
+    *   Applied the same fix to resource handlers in `src/mcp/resources/plugins.py` (`list_plugins`, `get_plugin`).
+    *   This standardizes context fetching for all `@server.resource` decorated handlers, aligning with the working pattern observed in `pipelines.py` for `get_pipeline_wrapper`.
+
+### Next Steps
+
+*   Run all PDM tests to ensure no regressions were introduced and that the MCP resources now function correctly.
+
+## MCP Server Enhancements & Fixes
+
+### Completed
+
+*   **Cleaned up startup logging**: Changed a verbose log in `milvus_manager.py` to `DEBUG`.
+*   **Added MCP Inspector connection details to server output**: Modified `src/mcp/server.py`.
+*   **Addressed Initial Inspector Connection Issue**: Clarified server startup modes (STDIO vs. SSE).
+*   **Created MCP Server README**: Added `README.md` to `src/mcp/` with comprehensive usage instructions.
+*   **Fixed MCP Resource Handler Context Issues**: Resolved errors related to `ctx` and `container` access in MCP resource handlers.
+    *   Standardized all `@server.resource` decorated handlers in `tasks.py` and `plugins.py` to manually fetch `ctx = server.get_context()` and use dictionary access for `praxis_ctx['container']`.
+    *   Refactored `pipelines.py` to use `@server.resource` for `list_pipelines_handler`, moved its definition inside `register_pipeline_resources` for correct `server` capture, and ensured dictionary access for `praxis_ctx['container']`.
+*   **Fixed `plugins://list` Resource**: Corrected the `list_plugins` handler in `src/mcp/resources/plugins.py` to use `list(step_registry._plugin_info.keys())` instead of the non-existent `get_all_plugins()` method, resolving the `AttributeError`.
+
+### Next Steps
+
+*   Run all PDM tests to ensure no regressions were introduced and that all MCP resources now function correctly.
+
+## Tools Implementation & Fixes 
+
+### Completed
+
+* Added three new tool functions to mirror the existing resources:
+  * `get_pipelines` in `src/mcp/tools/pipeline.py`
+  * `get_plugins` in `src/mcp/tools/plugin.py`
+  * `get_tasks` in `src/mcp/tools/task.py`
+
+* Fixed container access in all tool functions:
+  * Changed `praxis_ctx.container` to `praxis_ctx['container']` - this was causing the "'dict' object has no attribute 'container'" error
+  * Added `await` to the `ctx.info()` call in plugin.py to fix a linter error
+  * Removed unnecessary awaits from `getRegisteredPlugins` and `get_plugin_class` methods since they appear to be synchronous
+
+### Next Steps
+
+* Test the tools in the MCP Inspector or another client to verify they work correctly
+* Consider refactoring shared code between resources and tools to reduce duplication
+* Run all tests to ensure no regressions were introduced
+
+## Issues
+
+- There are persistent linter errors in `

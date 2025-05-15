@@ -16,15 +16,16 @@ def register_task_resources(server: FastMCP) -> None:
         server: The MCP server instance
     """
     @server.resource("tasks://recent")
-    def list_recent_tasks(ctx: Context) -> str:
+    def list_recent_tasks() -> str:
         """List recent task executions.
         
         Returns:
             str: JSON string containing task information
         """
+        ctx: Context = server.get_context()
         # Get the Praxis context from the server context
         praxis_ctx = ctx.request_context.lifespan_context
-        container = praxis_ctx.container
+        container = praxis_ctx['container']
         
         # Get the task manager
         task_manager = container.get_task_manager()
@@ -36,7 +37,7 @@ def register_task_resources(server: FastMCP) -> None:
         return json.dumps(tasks)
     
     @server.resource("task://{task_id}")
-    def get_task_details(ctx: Context, task_id: str) -> str:
+    def get_task_details(task_id: str) -> str:
         """Get detailed information about a specific task.
         
         Args:
@@ -48,9 +49,10 @@ def register_task_resources(server: FastMCP) -> None:
         Raises:
             ValueError: If the task is not found
         """
+        ctx: Context = server.get_context()
         # Get the Praxis context from the server context
         praxis_ctx = ctx.request_context.lifespan_context
-        container = praxis_ctx.container
+        container = praxis_ctx['container']
         
         # Get the task manager
         task_manager = container.get_task_manager()
@@ -69,7 +71,7 @@ def register_task_resources(server: FastMCP) -> None:
         return json.dumps(details)
     
     @server.resource("artifact://{task_id}/{artifact_name}")
-    def get_task_artifact(ctx: Context, task_id: str, artifact_name: str) -> str:
+    def get_task_artifact(task_id: str, artifact_name: str) -> str:
         """Get a specific artifact from a task.
         
         Args:
@@ -82,9 +84,10 @@ def register_task_resources(server: FastMCP) -> None:
         Raises:
             ValueError: If the task or artifact is not found
         """
+        ctx: Context = server.get_context()
         # Get the Praxis context from the server context
         praxis_ctx = ctx.request_context.lifespan_context
-        container = praxis_ctx.container
+        container = praxis_ctx['container']
         
         # Get the artifact manager
         artifact_manager = container.get_artifact_manager()
