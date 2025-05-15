@@ -78,6 +78,9 @@ async def cleanup_tasks():
         # Wait for tasks to be cancelled with a timeout
         await asyncio.gather(*tasks, return_exceptions=True)
         
+        # Give the loop a moment to process cancellations
+        await asyncio.sleep(0.01) # Small sleep
+
         # Ensure all tasks are truly done
         for task in tasks:
             try:
