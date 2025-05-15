@@ -3,7 +3,7 @@
 import asyncio
 import os
 import logging
-from typing import Dict, List, Optional, Set, Any
+from typing import Dict, List, Optional, Set, Any, AsyncGenerator
 from openai import AsyncOpenAI, OpenAIError, APIError, RateLimitError as OpenAIRateLimitError
 
 from .base import ChatProvider, EmbeddingService
@@ -185,6 +185,100 @@ class OpenAIChatProvider(ChatProvider):
                 raise
             raise ServiceUnavailableError(
                 f"Unexpected error: {str(e)}",
+                provider="openai"
+            ) from e
+
+    async def stream_chat(self, messages: List[Dict], **params) -> AsyncGenerator[str, None]:
+        """Streaming chat completion using OpenAI's API.
+        
+        Args:
+            messages: List of message dictionaries with 'role' and 'content'
+            **params: Additional parameters like model, temperature, etc.
+            
+        Yields:
+            str: Chunks of the chat completion response
+        
+        Raises:
+            NotImplementedError: This method is not yet implemented.
+        """
+        if self._shutdown.is_set():
+            raise ServiceUnavailableError("Provider is shutting down")
+
+        # TODO: Implement actual streaming logic for OpenAI
+        # For now, raise NotImplementedError or adapt the non-streaming version if possible
+        # Example: self.client.chat.completions.create(..., stream=True)
+        
+        # Placeholder: you'll need to iterate over the async stream from OpenAI
+        # and yield chunks.
+        # This is a simplified conceptual placeholder.
+        # if False: # pragma: no cover
+        #     yield ""
+        # raise NotImplementedError("OpenAI streaming chat not yet implemented.")
+
+        model = params.pop("model", self.config.get("default_model", "gpt-4o"))
+        params["stream"] = True
+
+        try:
+            # Apply rate limiting
+            wait_time = await asyncio.shield(self.rate_limiter.acquire())
+            if wait_time > 0:
+                await asyncio.sleep(wait_time)
+
+            task = asyncio.create_task(
+                self.client.chat.completions.create(
+                    model=model,
+                    messages=messages,
+                    **params
+                )
+            )
+            self._tasks.add(task)
+
+            try:
+                stream = await task
+                async for chunk in stream:
+                    content = chunk.choices[0].delta.content
+                    if content:
+                        yield content
+            finally:
+                self._tasks.remove(task)
+
+        except asyncio.CancelledError:
+            logger.warning("OpenAI streaming chat request cancelled")
+            raise
+        except OpenAIRateLimitError as e:
+            headers = getattr(e, 'headers', {})
+            retry_after = int(headers.get("retry-after", 30))
+            raise RateLimitError(
+                f"OpenAI rate limit exceeded: {str(e)}",
+                provider="openai",
+                retry_after=retry_after
+            ) from e
+        except APIError as e:
+            if "invalid_request_error" in str(e):
+                if "context_length_exceeded" in str(e):
+                    raise ContextLengthExceededError(
+                        str(e),
+                        provider="openai",
+                        max_tokens=params.get("max_tokens", 4096) # Or get from model context
+                    )
+                raise InvalidRequestError(str(e), provider="openai")
+            if "model_not_found" in str(e):
+                raise ModelNotFoundError(
+                    str(e),
+                    provider="openai",
+                    model=model
+                )
+            raise ServiceUnavailableError(str(e), provider="openai")
+        except OpenAIError as e:
+            if "auth" in str(e).lower() or "api key" in str(e).lower():
+                raise AuthenticationError(str(e), provider="openai")
+            raise ServiceUnavailableError(str(e), provider="openai")
+        except Exception as e:
+            if isinstance(e, asyncio.CancelledError):
+                raise # Re-raise cancellation to be handled by caller
+            logger.exception(f"Unexpected error during OpenAI stream: {str(e)}")
+            raise ServiceUnavailableError(
+                f"Unexpected error in OpenAI stream: {str(e)}",
                 provider="openai"
             ) from e
 

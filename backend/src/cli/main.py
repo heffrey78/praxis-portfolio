@@ -1,13 +1,17 @@
 import typer
+import asyncio
+from typing import Optional
 from rich.console import Console
 from src.cli import pipeline
 from src.cli import dynamic
 from src.cli import plugin
 from src.cli import task_history
+from src.cli.chat import interactive_chat, one_shot_chat
+from src.core.logging import setup_logging
 
 app = typer.Typer(
     help="Praxis - Tools",
-    no_args_is_help=True
+    no_args_is_help=False  # Changed to False so we can handle no commands with callback
 )
 console = Console()
 
@@ -39,8 +43,25 @@ def version_callback(value: bool):
         console.print(f"Praxis version: {__version__}")
         raise typer.Exit()
 
-@app.callback()
+@app.callback(invoke_without_command=True)
 def main(
+    ctx: typer.Context,
+    prompt: Optional[str] = typer.Option(
+        None, "-p", "--prompt",
+        help="Execute a single prompt and exit (one-shot mode)"
+    ),
+    provider: Optional[str] = typer.Option(
+        None, "--provider",
+        help="Specify the AI provider to use (e.g., openai, anthropic)"
+    ),
+    model: Optional[str] = typer.Option(
+        None, "--model",
+        help="Specify the model to use within the provider"
+    ),
+    debug: bool = typer.Option(
+        False, "--debug",
+        help="Enable debug logging"
+    ),
     version: bool = typer.Option(
         False, "--version", "-v",
         help="Show version information and exit",
@@ -52,8 +73,30 @@ def main(
     Praxis - Audio/Video Content Tools
     
     A toolkit for processing audio and video content through customizable pipelines.
+    
+    When called without a subcommand, starts an interactive AI chat session.
+    Use -p/--prompt for one-shot interactions with the AI.
     """
-    pass
+    # Configure logging
+    setup_logging(debug)
+    
+    # If a subcommand was invoked, don't run chat
+    if ctx.invoked_subcommand is not None:
+        return
+    
+    # Run chat functionality
+    try:
+        if prompt:
+            # One-shot mode
+            asyncio.run(one_shot_chat(prompt, provider, model))
+        else:
+            # Interactive mode
+            asyncio.run(interactive_chat(provider, model))
+    except KeyboardInterrupt:
+        console.print("\n[yellow]Goodbye![/yellow]")
+    except Exception as e:
+        console.print(f"[red]Error: {e}[/red]")
+        raise typer.Exit(1)
 
 if __name__ == "__main__":
     app() 

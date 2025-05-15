@@ -1,7 +1,7 @@
 """Base classes for AI service providers."""
 
 from abc import ABC, abstractmethod
-from typing import Dict, List, Optional, Any
+from typing import Dict, List, Optional, Any, AsyncGenerator
 import yaml
 from pathlib import Path
 
@@ -24,6 +24,23 @@ class ChatProvider(ABC):
             Dict containing the chat completion response
         """
         pass
+
+    @abstractmethod
+    async def stream_chat(self, messages: List[Dict], **params) -> AsyncGenerator[str, None]:
+        """Streaming chat completion endpoint.
+        
+        Args:
+            messages: List of message dictionaries with 'role' and 'content'
+            **params: Additional provider-specific parameters
+            
+        Yields:
+            str: Chunks of the chat completion response
+        """
+        # This is an abstract method, implementations should override this.
+        # The type hint for an async generator requires yielding something,
+        # even if the abstract method itself doesn't.
+        if False: # pragma: no cover
+            yield ""
 
     @property
     @abstractmethod
@@ -96,13 +113,12 @@ class ServiceRegistry:
         self._default_transcription = None
         self._default_embedding = None
 
-    def load_config(self, config_path: str = "config/providers.yaml"):
+    def load_config(self, config_path: Path = Path("config/providers.yaml")):
         """Load provider configurations.
         
         Args:
             config_path: Path to the YAML configuration file
         """
-        config_path = Path(config_path)
         if not config_path.exists():
             raise FileNotFoundError(f"Provider config not found: {config_path}")
             
