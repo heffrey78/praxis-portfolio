@@ -74,4 +74,4 @@ This hierarchical view should help anyone working with Praxis understand the sys
 
 At the end of any task, you MUST always update a task-progress.md file in the docs folder with a detailed breakdown of what was completed and what's next. 
 
-Then you MUST run ALL tests using PDM.
+Then you MUST run ALL tests using PDM via: `pdm run pytest -v`

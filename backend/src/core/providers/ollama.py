@@ -1,9 +1,10 @@
 """Ollama service provider implementation."""
 
 import asyncio
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, AsyncGenerator
 import aiohttp
 from aiohttp import ClientError, ClientResponseError
+import json
 
 from .base import ChatProvider
 from .errors import (
@@ -130,6 +131,92 @@ class OllamaChatProvider(ChatProvider):
             raise ServiceUnavailableError(
                 f"Unexpected error: {str(e)}",
                 provider="ollama"
+            ) from e
+
+    async def stream_chat(self, messages: List[Dict], **params) -> AsyncGenerator[str, None]:
+        """Streaming chat completion using Ollama's API.
+
+        Args:
+            messages: List of message dictionaries with 'role' and 'content'
+            **params: Additional parameters like model, temperature, etc.
+
+        Yields:
+            str: Chunks of the chat completion response
+
+        Raises:
+            NotImplementedError: This method is not yet implemented.
+        """
+        model = params.pop("model", self.config.get("default_model", "llama2"))
+        prompt = self._format_messages(messages)
+        supported_params = {
+            k: v for k, v in params.items()
+            if k not in ['response_format', 'function_call', 'functions', 'tools']
+        }
+        payload = {
+            "model": model,
+            "prompt": prompt,
+            "stream": True,  # Enable streaming
+            **supported_params
+        }
+
+        wait_time = await self.rate_limiter.acquire()
+        if wait_time > 0:
+            await asyncio.sleep(wait_time)
+
+        try:
+            async with aiohttp.ClientSession() as session:
+                async with session.post(
+                    f"{self.base_url}/api/generate",
+                    json=payload
+                ) as response:
+                    if response.status == 404:
+                        raise ModelNotFoundError(
+                            f"Model '{model}' not found", provider="ollama", model=model
+                        )
+                    if response.status == 429:
+                        retry_after = int(response.headers.get("retry-after", 30))
+                        raise RateLimitError(
+                            "Ollama rate limit exceeded", provider="ollama", retry_after=retry_after
+                        )
+                    if response.status != 200:
+                        error_text = await response.text()
+                        if "invalid request" in error_text.lower():
+                            raise InvalidRequestError(error_text, provider="ollama")
+                        raise ServiceUnavailableError(
+                            f"Ollama API error ({response.status}): {error_text}", provider="ollama"
+                        )
+
+                    # Process streaming response
+                    async for line in response.content:
+                        if line:
+                            # Ollama streaming typically sends JSON objects per line
+                            try:
+                                chunk_data = json.loads(line.decode('utf-8'))
+                                if "response" in chunk_data and chunk_data.get("done") is not True:
+                                    yield chunk_data["response"]
+                                # if chunk_data.get("done"): # Optionally handle the final message
+                                #     break
+                            except json.JSONDecodeError:
+                                # Handle cases where a line might not be valid JSON (e.g. errors, unexpected format)
+                                # Depending on Ollama's behavior, might log or raise an error
+                                pass # Or log warning
+
+        except ClientResponseError as e:
+            if e.status == 404:
+                raise ModelNotFoundError(
+                    f"Model '{model}' not found", provider="ollama", model=model
+                )
+            raise ServiceUnavailableError(str(e), provider="ollama") from e
+        except ClientError as e:
+            raise ServiceUnavailableError(
+                f"Ollama API request failed: {str(e)}", provider="ollama"
+            ) from e
+        except Exception as e:
+            if isinstance(e, asyncio.CancelledError):
+                 raise
+            # logger.exception(f"Unexpected error during Ollama stream: {str(e)}") # Add logger if available
+            raise ServiceUnavailableError(
+                f"Unexpected error in Ollama stream: {str(e)}", provider="ollama"
             ) from e
 
     def _format_messages(self, messages: List[Dict]) -> str:
