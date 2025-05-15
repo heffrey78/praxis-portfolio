@@ -14,7 +14,7 @@ from pathlib import Path
 from starlette.requests import Request
 from starlette.responses import PlainTextResponse, StreamingResponse
 
-from src.mcp.resources.pipelines import register_pipeline_resources, get_pipeline_actual_handler, list_pipelines_handler, FunctionResource
+from src.mcp.resources.pipelines import register_pipeline_resources, get_pipeline_actual_handler, FunctionResource
 from src.mcp.resources.plugins import register_plugin_resources
 from src.mcp.resources.tasks import register_task_resources, _list_artifacts
 from src.core.dependency_container import DependencyContainer
@@ -31,53 +31,71 @@ class TestPipelineResources:
     @pytest.fixture
     def mock_fastmcp(self):
         """Create a mock FastMCP instance."""
-        server = MagicMock()
+        server = MagicMock(spec=FastMCP) # Use spec for better mocking
         # Ensure the .resource attribute is a mock that can track calls
-        server.resource = MagicMock(return_value=MagicMock()) 
+        server.resource = MagicMock(return_value=MagicMock())
+        # Ensure .add_resource is also a mock
+        server.add_resource = MagicMock()
+        # Mock get_context as it's used by the handler
+        server.get_context = MagicMock()
         return server
     
     @pytest.fixture
     def mock_context(self):
         """Create a mock Context with lifespan_context."""
-        context = MagicMock()
-        praxis_ctx = MagicMock()
-        container = MagicMock(spec=DependencyContainer)
+        context_obj = MagicMock(spec=Context) # Use spec for better type hinting if Context is a class
+        praxis_lifespan_ctx = MagicMock()
+        # Ensure 'container' key access on praxis_lifespan_ctx returns the correct container mock
+        # and other key accesses return a default MagicMock or raise an error as appropriate.
         
-        context.request_context.lifespan_context = praxis_ctx
-        praxis_ctx.container = container
+        # The actual container instance that will be configured and returned by praxis_lifespan_ctx['container']
+        container_instance = MagicMock(spec=DependencyContainer)
         
-        pipeline_registry = MagicMock()
-        container.get_pipeline_registry.return_value = pipeline_registry
+        def getitem_side_effect(key):
+            if key == 'container':
+                return container_instance
+            # For other keys, you might want to return a new MagicMock or raise KeyError
+            # depending on how strictly you want to mock.
+            # For now, let's return a new MagicMock for unspecified keys.
+            return MagicMock()
+
+        praxis_lifespan_ctx.__getitem__.side_effect = getitem_side_effect
         
-        return context, container, pipeline_registry
+        context_obj.request_context.lifespan_context = praxis_lifespan_ctx
+        
+        # This is the pipeline_registry that container_instance.get_pipeline_registry() should return
+        pipeline_registry_instance = MagicMock()
+        container_instance.get_pipeline_registry.return_value = pipeline_registry_instance
+        
+        # The fixture returns the top-level context, the specific container instance we configured,
+        # and the pipeline_registry instance for tests to use for further setup/assertions.
+        return context_obj, container_instance, pipeline_registry_instance
     
     def test_register_pipeline_resources(self, mock_fastmcp):
         """Test that pipeline resources are registered correctly."""
         register_pipeline_resources(mock_fastmcp)
         
-        # Check for pipelines://list (now using add_resource with FunctionResource)
-        # We need to assert that add_resource was called and inspect its argument.
-        # This is a bit more involved than just checking the URI.
-        # We'll check if add_resource was called at least once.
-        mock_fastmcp.add_resource.assert_called() 
-        
-        # Find the call that has a FunctionResource with uri "pipelines://list"
-        found_list_pipelines_resource = False
-        for call_args in mock_fastmcp.add_resource.call_args_list:
-            args, kwargs = call_args
-            if args and isinstance(args[0], FunctionResource):
-                resource_arg = args[0]
-                if str(resource_arg.uri) == "pipelines://list":
-                    found_list_pipelines_resource = True
-                    # Optionally, assert other properties of the FunctionResource
-                    assert resource_arg.name == "list_available_pipelines"
-                    assert resource_arg.mime_type == "application/json"
-                    assert callable(resource_arg.fn) 
-                    break
-        assert found_list_pipelines_resource, "FunctionResource for 'pipelines://list' not added via add_resource"
+        # Check that @server.resource was called for "pipelines://list"
+        mock_fastmcp.resource.assert_any_call(
+            "pipelines://list", 
+            name="list_available_pipelines", 
+            description="Lists all available pipelines and their basic information.", 
+            mime_type="application/json"
+        )
 
-        # Check for pipeline://{pipeline_id} (still using @server.resource decorator)
-        mock_fastmcp.resource.assert_any_call("pipeline://{pipeline_id}", name="get_pipeline_details", description="Retrieves detailed information for a specific pipeline.", mime_type="application/x-yaml")
+        # Check that @server.resource was called for "pipeline://{pipeline_id}"
+        mock_fastmcp.resource.assert_any_call(
+            "pipeline://{pipeline_id}", 
+            name="get_pipeline_details", 
+            description="Retrieves detailed information for a specific pipeline.", 
+            mime_type="application/x-yaml"
+        )
+
+        # Ensure it was called for these two resources (and potentially others if the function evolves)
+        # A more robust check might be to count calls or ensure specific handlers are registered if needed.
+        # For now, checking that it was called at least for these two is a good step.
+        assert mock_fastmcp.resource.call_count >= 2, \
+            f"Expected at least 2 calls to mock_fastmcp.resource, got {mock_fastmcp.resource.call_count}"
 
     @patch("src.mcp.resources.pipelines.get_pipeline_actual_handler")
     def test_get_pipeline_wrapper(self, mock_get_pipeline_actual_handler, mock_fastmcp):
@@ -118,6 +136,9 @@ class TestPipelineResources:
         """Test the list_pipelines_handler content generation."""
         context_obj, container, pipeline_registry = mock_context
         
+        # The handler itself will call server.get_context(), so ensure it's set up.
+        mock_fastmcp.get_context.return_value = context_obj 
+
         mock_pipeline1 = MagicMock()
         mock_pipeline1.name = "Test Pipeline 1"
         mock_pipeline1.description = "A test pipeline 1"
@@ -133,8 +154,53 @@ class TestPipelineResources:
             "pipe2": mock_pipeline2
         }
         
-        # Directly test the list_pipelines_handler function
-        result_json = list_pipelines_handler(context_obj)
+        captured_handlers = {}
+        # This side_effect captures any function decorated by mock_fastmcp.resource
+        # It stores them in captured_handlers, keyed by the resource URI (path).
+        def mock_decorator_factory_for_resource(path_or_uri_or_func, *args_decorator, **kwargs_decorator):
+            # This function is the actual side_effect for mock_fastmcp.resource
+            # It needs to handle two ways @server.resource can be used:
+            # 1. @server.resource("uri_path", name="res_name", ...)
+            # 2. @server.resource (as a bare decorator, less common for FastMCP resources with paths)
+
+            # Case 1: @server.resource("uri_path", name="res_name", ...)
+            # In this case, path_or_uri_or_func is the URI string.
+            # The decorator call returns another function (the actual decorator) that takes the handler function.
+            if isinstance(path_or_uri_or_func, str):
+                uri_path = path_or_uri_or_func
+                def actual_decorator(handler_func):
+                    captured_handlers[uri_path] = handler_func
+                    return handler_func # The decorator must return the original function
+                return actual_decorator
+            # Case 2: @server.resource (used as @server.resource before a function definition)
+            # Here, path_or_uri_or_func is the handler function itself.
+            # This is less likely for resources that need a path like "pipelines://list"
+            elif callable(path_or_uri_or_func):
+                handler_func = path_or_uri_or_func
+                # We need a way to determine its URI. This mock setup might be too simple if used this way.
+                # For "pipelines://list", it's always called with the URI string first.
+                # So, this branch might not be hit for the specific resource we're testing.
+                # If it were, we'd need to inspect handler_func or have a predefined mapping.
+                # For now, let's assume this case is not how "pipelines://list" is registered.
+                # Or, we can raise an error to indicate this mock needs enhancement for that case.
+                # For the list_pipelines_handler, we know it has a path "pipelines://list".
+                # The call mock_fastmcp.resource("pipelines://list", ...) will match the first case.
+                print(f"Warning: mock_fastmcp.resource called directly with function {handler_func.__name__}, URI may not be captured correctly for this test.")
+                # Fallback or raise: For this test, we rely on the URI being the first arg.
+                return handler_func # Return the function as a basic decorator would.
+            
+            # Should not happen if .resource is called correctly
+            return MagicMock() # Fallback
+
+        mock_fastmcp.resource.side_effect = mock_decorator_factory_for_resource
+
+        register_pipeline_resources(mock_fastmcp) # This populates captured_handlers
+        
+        list_pipelines_func = captured_handlers.get("pipelines://list")
+        assert list_pipelines_func is not None, \
+            f"list_pipelines_handler for 'pipelines://list' was not captured. Captured: {captured_handlers.keys()}"
+
+        result_json = list_pipelines_func() # Call the captured handler
         result_data = json.loads(result_json)
         
         expected_data = [
@@ -151,6 +217,7 @@ class TestPipelineResources:
                 "param_count": 2
             }
         ]
+        # Sort both lists of dictionaries by 'id' before comparison to ensure order doesn't matter
         assert sorted(result_data, key=lambda x: x['id']) == sorted(expected_data, key=lambda x: x['id'])
 
     @patch("src.mcp.resources.pipelines.yaml.dump")

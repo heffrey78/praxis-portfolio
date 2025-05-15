@@ -18,12 +18,41 @@ from src.core.dependency_container import DependencyContainer
 # Module-level fixture for base context setup
 @pytest.fixture
 def base_mock_tools_context():
-    context = MagicMock()
-    praxis_ctx = MagicMock()
-    container = MagicMock(spec=DependencyContainer)
-    context.request_context.lifespan_context = praxis_ctx
-    praxis_ctx.container = container
-    return context, container
+    # This context_obj will be passed as 'ctx' to the tool handlers
+    # Assuming 'Context' is imported or available (e.g., from mcp.server.fastmcp.server import Context)
+    # If not, MagicMock() is fine, but spec=Context is better if Context is a known type.
+    try:
+        from mcp.server.fastmcp.server import Context as MCPContextType # Alias to avoid name clash if test file defines Context
+    except ImportError:
+        MCPContextType = MagicMock # Fallback if not available
+
+    context_obj = MagicMock(spec=MCPContextType) 
+    context_obj.info = AsyncMock()
+    context_obj.error = AsyncMock()
+
+    praxis_lifespan_ctx = MagicMock()
+    
+    # The actual container instance that will be configured 
+    # and returned by praxis_lifespan_ctx['container']
+    container_instance = MagicMock(spec=DependencyContainer) # DependencyContainer is imported
+    
+    def getitem_side_effect(key):
+        if key == 'container':
+            return container_instance
+        # For other keys, return a new MagicMock to avoid NoneErrors if accessed,
+        # or raise KeyError if stricter mocking is desired.
+        return MagicMock()
+
+    praxis_lifespan_ctx.__getitem__.side_effect = getitem_side_effect
+    
+    # Set up the path from context_obj to praxis_lifespan_ctx
+    # FastMCP Context has .request_context.lifespan_context
+    context_obj.request_context = MagicMock()
+    context_obj.request_context.lifespan_context = praxis_lifespan_ctx
+    
+    # Fixture returns the mock context object (for ctx.info etc.) 
+    # and the container_instance (for test-specific service mocking)
+    return context_obj, container_instance
 
 class TestPipelineTools:
     """Tests for pipeline-related tools."""
