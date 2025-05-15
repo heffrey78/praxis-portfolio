@@ -14,6 +14,7 @@ import logging
 import uuid
 import os
 from contextlib import AsyncExitStack # Still useful for managing MCPTools instance if needed
+import httpx # Added for httpx.ConnectError
 
 from src.core.dependency_container import DependencyContainer
 
@@ -31,6 +32,15 @@ from mcp.client.sse import sse_client
 
 logger = logging.getLogger('praxis')
 console = Console()
+
+# Common error message function
+def print_mcp_connection_error(mcp_url: str, error_detail: Any):
+    console.print(f"[bold red]Error: Could not connect to the Praxis MCP server at \"{mcp_url}\".[/bold red]")
+    console.print("[yellow]Please ensure the MCP server is running and the URL/port are correct.[/yellow]")
+    console.print("[cyan]Hint: To start the MCP server (example for SSE transport):[/cyan]")
+    console.print("[cyan]  `pdm run mcp -- --transport sse --host 127.0.0.1 --port 8081 --mount-path /mcp`[/cyan]")
+    console.print("[dim]Refer to `src/mcp/README.md` for more options.[/dim]")
+    console.print(f"[dim]Details: {error_detail}[/dim]")
 
 class ChatSession:
     """Manages an interactive chat session with an AI provider."""
@@ -56,45 +66,15 @@ class ChatSession:
             self._mcp_tools_stack = AsyncExitStack()
             logger.info(f"Initializing MCPTools to connect to {self.mcp_url} via {self.mcp_transport}")
             
-            if self.mcp_transport == "stdio":
-                mcp_command = os.getenv("PRAXIS_MCP_COMMAND")
-                if not mcp_command:
-                    raise ValueError("PRAXIS_MCP_COMMAND env var must be set for stdio MCP transport.")
-                logger.info(f"Using MCP stdio command: {mcp_command}")
-                self.mcp_tools_instance = await self._mcp_tools_stack.enter_async_context(
-                    MCPTools(command=mcp_command)
-                )
-            elif self.mcp_transport in ["sse", "streamable-http"]:
-                active_mcp_session: Optional[ClientSession] = None
-                if self.mcp_transport == "sse":
-                    read_stream, write_stream = await self._mcp_tools_stack.enter_async_context(
-                        sse_client(self.mcp_url)
-                    )
-                    active_mcp_session = await self._mcp_tools_stack.enter_async_context(
-                        ClientSession(read_stream, write_stream)
-                    )
-                elif self.mcp_transport == "streamable-http":
-                    try:
-                        from mcp.client.streamable_http import streamablehttp_client  # type: ignore
-                        read_stream, write_stream, _ = await self._mcp_tools_stack.enter_async_context(
-                            streamablehttp_client(self.mcp_url)
-                        )
-                        active_mcp_session = await self._mcp_tools_stack.enter_async_context(
-                            ClientSession(read_stream, write_stream)
-                        )
-                    except ImportError:
-                        logger.error("Failed to import mcp.client.streamable_http. Streamable HTTP transport not available.")
-                        raise ValueError("streamable-http transport selected but could not be loaded. Check mcp library.")
-                
-                if active_mcp_session:
-                    self.mcp_tools_instance = await self._mcp_tools_stack.enter_async_context(
-                        MCPTools(session=active_mcp_session)
-                    )
-            else:
-                raise ValueError(f"Unsupported MCP transport: {self.mcp_transport}. Supported: sse, stdio, streamable-http (if importable)")
+            # MCPTools v1.5.0+ handles transport and URL directly.
+            # It uses httpx internally, which can raise httpx.ConnectError.
+            self.mcp_tools_instance = await self._mcp_tools_stack.enter_async_context(
+                MCPTools(transport=self.mcp_transport, url=self.mcp_url) 
+            )
 
             if not self.mcp_tools_instance:
-                 raise ConnectionError("Failed to establish MCPTools with the server.")
+                 # This case should ideally be caught by MCPTools raising an error during its __aenter__ if connection fails.
+                 raise ConnectionError("Failed to establish MCPTools with the server for an unknown reason.")
             logger.info(f"MCPTools connected and initialized.")
             
             reasoning_model_instance = None
@@ -136,6 +116,30 @@ class ChatSession:
             )
             self.agent.initialize_agent() 
             logger.info(f"Agno Agent initialized for session {self.current_session_id}")
+        except ExceptionGroup as eg: # Catch ExceptionGroup specifically
+            connect_error_detail = None
+            is_connect_error = False
+            for exc in eg.exceptions:
+                if isinstance(exc, httpx.ConnectError):
+                    is_connect_error = True
+                    connect_error_detail = exc
+                    logger.error(f"Connection to MCP server failed (within ExceptionGroup): {exc}", exc_info=False)
+                    print_mcp_connection_error(self.mcp_url, connect_error_detail)
+                    break 
+            if self._mcp_tools_stack:
+                await self._mcp_tools_stack.aclose()
+            if is_connect_error:
+                raise typer.Exit(code=1)
+            else:
+                logger.error(f"Unhandled ExceptionGroup during ChatSession async_setup: {eg}", exc_info=True)
+                console.print(f"[red]Error setting up chat session (TaskGroup error): {eg}[/red]")
+                raise # Re-raise the original ExceptionGroup for broader handling
+        except httpx.ConnectError as e: 
+            logger.error(f"Connection to MCP server failed: {e}", exc_info=False)
+            print_mcp_connection_error(self.mcp_url, e)
+            if self._mcp_tools_stack:
+                await self._mcp_tools_stack.aclose()
+            raise typer.Exit(code=1) 
         except Exception as e:
             logger.error(f"Error during ChatSession async_setup: {e}", exc_info=True)
             console.print(f"[red]Error setting up chat session: {e}[/red]")
@@ -265,44 +269,18 @@ async def one_shot_chat(prompt: str,
         reasoning_model_instance = AgnoOpenAIChat(id=effective_model_name) 
     
     current_session_id = str(uuid.uuid4())
-
-    async with AsyncExitStack() as stack:
-        try:
-            mcp_tools_instance: Optional[MCPTools] = None
-            if mcp_transport == "stdio":
-                mcp_command = os.getenv("PRAXIS_MCP_COMMAND")
-                if not mcp_command:
-                    raise ValueError("PRAXIS_MCP_COMMAND env var must be set for stdio MCP transport.")
-                mcp_tools_instance = await stack.enter_async_context(MCPTools(command=mcp_command))
-            elif mcp_transport in ["sse", "streamable-http"]:
-                active_mcp_session: Optional[ClientSession] = None
-                if mcp_transport == "sse":
-                    read_stream, write_stream = await stack.enter_async_context(sse_client(mcp_url))
-                    active_mcp_session = await stack.enter_async_context(ClientSession(read_stream, write_stream))
-                elif mcp_transport == "streamable-http":
-                    try:
-                        from mcp.client.streamable_http import streamablehttp_client  # type: ignore
-                        read_stream, write_stream, _ = await stack.enter_async_context(streamablehttp_client(mcp_url))
-                        active_mcp_session = await stack.enter_async_context(ClientSession(read_stream, write_stream))
-                    except ImportError:
-                        logger.error("Failed to import mcp.client.streamable_http for one-shot. Streamable HTTP transport not available.")
-                        raise ValueError("streamable-http transport selected but could not be loaded. Check mcp library.")
-                
-                if active_mcp_session:
-                    mcp_tools_instance = await stack.enter_async_context(MCPTools(session=active_mcp_session))
-            else:
-                 raise ValueError(f"Unsupported MCP transport: {mcp_transport}. Supported: sse, stdio, streamable-http (if importable)")
-
+    # _mcp_tools_stack is not used here as MCPTools is used as a direct async context manager
+    try:
+        async with MCPTools(transport=mcp_transport, url=mcp_url) as mcp_tools_instance:
             if not mcp_tools_instance:
-                raise ConnectionError("Failed to establish MCPTools for one-shot chat.")
+                raise ConnectionError("Failed to establish MCPTools for one-shot chat for an unknown reason.")
 
             agent = Agent(
                 model=reasoning_model_instance,
                 tools=[mcp_tools_instance],
                 memory=None, 
                 markdown=True,
-                session_id=current_session_id,
-                add_history_to_messages=True
+                session_id=current_session_id
             )
             agent.initialize_agent()
 
@@ -318,11 +296,28 @@ async def one_shot_chat(prompt: str,
                     response_content += content_to_print
                     console.print(content_to_print, end="")
             console.print() 
-        except KeyboardInterrupt:
-            console.print("\n[yellow]Interrupted by user.[/yellow]")
-        except Exception as e:
-            logger.error(f"Error in one-shot Agno chat: {e}", exc_info=True)
-            console.print(f"[red]Error: {str(e)}[/red]")
+        
+    except ExceptionGroup as eg: # Correctly handle ExceptionGroup
+        is_connect_error = False
+        # connect_error_detail = None # Not strictly needed if just checking type
+        for exc in eg.exceptions:
+            if isinstance(exc, httpx.ConnectError):
+                is_connect_error = True
+                logger.error(f"Connection to MCP server failed for one-shot (within ExceptionGroup): {exc}", exc_info=False)
+                print_mcp_connection_error(mcp_url, exc)
+                break 
+        if not is_connect_error: # If it was an ExceptionGroup but not due to ConnectError
+            logger.error(f"Unhandled ExceptionGroup during one-shot chat: {eg}", exc_info=True)
+            console.print(f"[red]Error during one-shot chat (TaskGroup error): {eg}[/red]")
+            # Consider if one-shot should raise or just print for non-ConnectError ExceptionGroups
+    except httpx.ConnectError as e: 
+        logger.error(f"Connection to MCP server failed for one-shot chat: {e}", exc_info=False)
+        print_mcp_connection_error(mcp_url, e)
+    except KeyboardInterrupt:
+        console.print("\n[yellow]Interrupted by user.[/yellow]")
+    except Exception as e:
+        logger.error(f"Error in one-shot Agno chat: {e}", exc_info=True)
+        console.print(f"[red]Error: {str(e)}[/red]")
 
 async def interactive_chat(provider: Optional[str] = None, 
                            model: Optional[str] = None,
@@ -341,7 +336,8 @@ async def interactive_chat(provider: Optional[str] = None,
             mcp_transport=mcp_transport, 
             session_id=session_id
         )
-        await chat_session.async_setup()
+        await chat_session.async_setup() # This will raise typer.Exit on ConnectError
+        
         welcome_text = f"""
 [bold]Welcome to Praxis Chat (Agno Agent Mode)![/bold]
 
@@ -352,6 +348,7 @@ Type [cyan]/help[/cyan] for available commands or [cyan]/bye[/cyan] to exit.
 Press [cyan]Ctrl+C[/cyan] to interrupt a response, [cyan]Ctrl+D[/cyan] to exit.
         """
         console.print(Panel(welcome_text.strip(), title="Praxis Chat"))
+        
         while True:
             try:
                 user_input = Prompt.ask("\n[bold blue]You[/bold blue]")
@@ -382,10 +379,16 @@ Press [cyan]Ctrl+C[/cyan] to interrupt a response, [cyan]Ctrl+D[/cyan] to exit.
             except EOFError:
                 console.print("\n[yellow]Goodbye![/yellow]")
                 break
+    except typer.Exit: # Catch typer.Exit from async_setup or other typer.Exit calls
+        raise # Re-raise to let Typer handle it and exit cleanly
+    except httpx.ConnectError as e: # Should be caught by async_setup, but as a fallback
+        logger.error(f"Connection to MCP server failed directly in interactive_chat: {e}", exc_info=False)
+        print_mcp_connection_error(mcp_url, e)
     except KeyboardInterrupt:
         console.print("\n[yellow]Goodbye![/yellow]")
-    except Exception as e:
-        logger.exception(f"Error in interactive Agno chat session: {e}") 
+    except Exception as e: # Catch other unexpected errors
+        logger.error(f"Unhandled error in interactive Agno chat session: {e}", exc_info=True) 
+        console.print(f"[red]An unexpected error occurred: {e}[/red]")
     finally:
         if chat_session: 
             await chat_session.async_teardown() 
