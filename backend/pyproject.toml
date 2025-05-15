@@ -94,6 +94,7 @@ src-layout = true
 dev = "uvicorn src.main:app --host 0.0.0.0 --port 8080 --reload"
 dev-debug = "python -m debugpy --listen 0.0.0.0:5678 --wait-for-client -m uvicorn src.main:app --host 0.0.0.0 --port 8080 --reload"
 praxis = {cmd = "python -c \"import sys; sys.path.insert(0, '.'); from src.cli import app; app()\"", env = {"PYTHONPATH" = "."}}
+mcp = {cmd = "python -m src.mcp", env = {"PYTHONPATH" = "."}}
 
 [tool.pdm.build]
 includes = ["src"]
