@@ -1,46 +1,152 @@
-## Task: Implement CLI Chat Functionality
+# Task Progress
 
-**Date:** $(date +%Y-%m-%d)
+## Completed
 
-### Completed
+### New Plugin: `LogViewPlugin`
 
-- **Implemented Chat Module (`src/cli/chat.py`):**
-    - Created `ChatSession` class to manage conversation history, interact with the AI provider, and stream responses.
-    - Implemented `interactive_chat` function for a full-featured chat experience with commands like `/help`, `/clear`, `/status`, and `/bye`.
-    - Implemented `one_shot_chat` function for single prompt execution with streaming output.
-    - Added error handling for graceful management of interruptions, API errors, and other exceptions.
-    - Ensured real-time character-by-character display of responses using streaming.
-- **Updated Main CLI (`src/cli/main.py`):**
-    - Modified the main Typer app callback with `invoke_without_command=True` to catch scenarios where no subcommand is provided.
-    - Added new command-line options:
-        - `-p`/`--prompt` for one-shot chat mode.
-        - `--provider` to specify the AI provider.
-        - `--model` to specify the AI model.
-    - Implemented logic to route to chat functionality (interactive or one-shot) if no subcommand is invoked, otherwise executes the existing subcommand.
-    - Ensured all existing subcommands (`pipeline`, `dynamic`, `plugin`, `task_history`) remain unaffected and fully functional.
-- **Integration with Existing Systems:**
-    - Leveraged the existing `ServiceRegistry` to fetch chat providers via `get_chat_provider()`.
-    - Utilized existing logging patterns (`setup_logging`, `logger.debug`, `logger.exception`).
-    - Maintained consistent styling using the Rich console library.
-    - Followed established error handling patterns from other CLI modules.
-- **Key Features Achieved:**
-    - **Backward Compatibility:** Existing CLI commands operate without any changes.
-    - **Streaming Responses:** AI responses are displayed in real-time.
-    - **Interactive Chat Commands:** User-friendly slash commands (`/help`, `/clear`, `/status`, `/bye`) are available in interactive mode.
-    - **Provider and Model Flexibility:** Users can specify AI providers and models.
-    - **User Experience:** The chat interface is designed to be clean and intuitive, inspired by interfaces like Ollama.
+- **Date:** 2024-07-26
+- **Status:** Implemented
 
-### Next Steps
+**Description:**
+Created a new plugin named `LogViewPlugin` located in `src/plugins/utility/log_view/`. This plugin allows users to retrieve the tail content of specified log files.
 
-- **Testing:**
-    - Manually test the interactive chat mode with various inputs and commands.
-    - Manually test the one-shot chat mode with different prompts.
-    - Verify that specifying providers and models works as expected.
-    - Confirm that all existing CLI subcommands function correctly.
-    - Test error handling for API issues, network problems, and user interruptions (Ctrl+C, Ctrl+D).
-- **Verify `ChatProvider.stream_chat`:**
-    - Investigate the linter warning regarding `ChatProvider.stream_chat`. Ensure the method exists and is correctly implemented in all `ChatProvider` implementations. If not, this will need to be addressed.
-- **Run Automated Tests:** Execute the full test suite using `pdm run test` to ensure no regressions were introduced.
-- **Documentation:**
-    - Update any relevant user-facing documentation to include instructions for the new chat feature.
-    - Ensure internal developer documentation reflects the new chat module and its integration. 
+**Features & Parameters:**
+
+-   **Pydantic Models** (`models.py`):
+    -   `LogViewInput`:
+        -   `log_file_name: Literal["api.log", "backend.log", "mcp.log"]`: Specifies which log file to read.
+        -   `tail_lines: int (default: 200, >0)`: Number of lines to retrieve from the end of the file.
+    -   `LogViewOutput`:
+        -   `log_content: str`: The actual content retrieved from the log file.
+        -   `file_path_accessed: str`: The absolute path of the log file that was accessed.
+        -   `lines_returned: int`: The number of lines actually returned (can be less than `tail_lines` if the file is shorter).
+        -   `log_file_name: str`: The name of the log file processed.
+    -   `LogViewConfig`:
+        -   `log_directory: str (default: "logs")`: Specifies the directory where log files are stored, relative to the workspace root.
+-   **Plugin Logic** (`plugin.py`):
+    -   Inherits from `PluginBase` and uses the defined Pydantic models for input, output, and configuration.
+    -   The `run` method orchestrates the file reading process:
+        -   Constructs the log file path using `log_directory` from config and `log_file_name` from input.
+        -   Uses `asyncio.to_thread` to perform synchronous file I/O (reading the tail of the file) in a separate thread, preventing blocking of the asyncio event loop.
+        -   Employs `collections.deque` for efficient reading of the last N lines.
+        -   Includes robust error handling for `FileNotFoundError`, `PermissionError`, and other `IOError` exceptions, logging errors and raising `PluginExecutionError` with user-friendly messages.
+-   **Discoverability** (`__init__.py`):
+    -   Makes `LogViewPlugin` available for registration and use within the Praxis pipeline system.
+
+**Adherence to Best Practices:**
+- The plugin follows the modern architecture guidelines, using Pydantic for clear data contracts.
+- Logic is separated (Pydantic models, plugin class, file reading helper).
+- Asynchronous operations and error handling are implemented carefully.
+- Logging is used for better traceability.
+
+## Next Steps
+
+-   Consider adding unit tests for the `LogViewPlugin` to cover various scenarios, including: 
+    -   Successful log retrieval.
+    -   Log file not found.
+    -   Permission issues.
+    -   Log file shorter than `tail_lines`.
+    -   Different `tail_lines` values.
+-   Integrate the plugin into relevant pipelines or provide CLI examples for its usage.
+
+## Task: Simplify MCP Server Startup Command and Add Logging to Dev Scripts
+
+**Completed:**
+
+- Added a new PDM script `mcp-dev` to `pyproject.toml`.
+- The `mcp-dev` script runs the MCP server with the following default parameters: `--transport sse --host 127.0.0.1 --port 8081 --mount-path /mcp`.
+- Modified the `mcp-dev` script to tee all stdout and stderr to `logs/mcp.log` while also displaying it in the terminal. The script now also ensures the `logs` directory exists before writing the log file.
+- This simplifies the local development startup command to `pdm run mcp-dev` and provides logging for the MCP server.
+- Modified the `dev` and `dev-debug` PDM scripts in `pyproject.toml` to tee all stdout and stderr to `logs/backend.log` while also displaying output in the terminal. These scripts also now ensure the `logs` directory exists.
+
+**Next:**
+
+- None. Task complete.
+
+## MCP Tool Bugfix - `get_plugins`
+
+**Completed:**
+
+*   **Identified Root Cause:** Diagnosed an `AttributeError` in the `get_plugins` MCP tool (`src/mcp/tools/plugin.py`). The tool was attempting to call a non-existent method `getRegisteredPlugins` on the `StepRegistry` object.
+*   **Investigated Working Alternative:** Analyzed the `plugins://list` resource (`src/mcp/resources/plugins.py`), which correctly lists plugins, to understand the proper way to interact with `StepRegistry`.
+*   **Implemented Fix:** Modified the `get_plugins` tool to align with the working logic of `plugins://list`:
+    *   Retrieved plugin names by iterating over `step_registry._plugin_info.keys()`.
+    *   Fetched detailed plugin information for each plugin using `step_registry.get_plugin_class(plugin_id)`.
+    -   Enhanced the extraction of `input_types` and `output_types` to better support both modern (Pydantic-based) and legacy plugin structures.
+*   **Ensured Consistency:** The fix ensures that the `get_plugins` tool now uses the same mechanism for retrieving plugin data as the functional `plugins://list` resource, resolving the `AttributeError`.
+
+**Next:**
+
+*   Verify the fix by re-testing the `get_plugins` MCP tool.
+*   Run full test suite (`pdm run pytest -v`) to ensure no regressions were introduced.
+
+## MCP `get_plugins` Tool Enhancement
+
+**Completed:**
+
+*   **Requirement:** The `get_plugins` MCP tool needed to provide more comprehensive information about plugins, matching the level of detail available through the GraphQL endpoint. This includes plugin `type`, detailed `inputTypes`, `outputTypes` (with name, description, type, and JSON schema), and `configFields` (with name, description, required status, and default values).
+*   **Investigation:**
+    *   Confirmed that the `PluginService` (`src/services/plugin_service.py`) is responsible for gathering this detailed plugin information via its `get_all_plugin_info()` method, which returns a list of `PluginInfo` dataclasses.
+    *   Verified that the GraphQL endpoint (`src/graphql/plugin.py`) uses this `PluginService` by retrieving it from the `DependencyContainer` (`container.get_plugin_service()`).
+*   **Implementation:**
+    *   Refactored the `get_plugins` tool in `src/mcp/tools/plugin.py`.
+    *   Added necessary imports: `PluginService` from `src.services.plugin_service` and `asdict` from `dataclasses`.
+    *   Modified the tool to fetch the `PluginService` from the `DependencyContainer`.
+    *   Replaced the manual construction of plugin details with a call to `plugin_service.get_all_plugin_info()`.
+    *   Used `asdict(plugin_info_object)` to convert each `PluginInfo` dataclass (and its nested dataclasses for type and config field details) into a dictionary suitable for JSON serialization in the tool's response.
+*   **Benefits:**
+    *   The `get_plugins` MCP tool now returns rich, detailed information for all plugins, consistent with the GraphQL API.
+    *   Adheres to the DRY principle by leveraging the existing `PluginService`, centralizing plugin metadata extraction logic.
+    *   Improves maintainability by reducing code duplication and relying on a dedicated service for plugin information.
+
+**Next:**
+
+*   Verify the enhanced `get_plugins` MCP tool returns the expected detailed information.
+*   Run full test suite (`pdm run pytest -v`) to ensure no regressions were introduced.
+
+### New MCP Tools: `get_plugin_by_id` and `get_pipeline_by_id`
+
+- **Date:** 2024-07-26
+- **Status:** Implemented
+
+**Description:**
+Added two new MCP tools to allow fetching details for a single plugin or a single pipeline by their respective IDs, mirroring the functionality and data structure of the GraphQL singular queries.
+
+**Tools Added:**
+
+1.  **`get_plugin_by_id`** (in `src/mcp/tools/plugin.py`):
+    *   **Input:** `plugin_id: str`
+    *   **Action:** Fetches detailed information for the specified plugin using `PluginService.get_plugin_info_by_id()`.
+    *   **Output:** A dictionary representation of the `PluginInfo` dataclass (containing `id`, `name`, `type`, `description`, `version`, `input_types`, `output_types`, `config_fields`), or `None` if the plugin is not found. This ensures parity with the GraphQL `plugin(id:...)` query.
+
+2.  **`get_pipeline_by_id`** (in `src/mcp/tools/pipeline.py`):
+    *   **Input:** `pipeline_id: str`
+    *   **Action:** Fetches the specific pipeline definition using `PipelineRegistry.get()`.
+    *   **Output:** A dictionary representation of the `CorePipelineDefinition` (obtained via its `to_dict()` method, including `id`, `name`, `description`, detailed `params`, and `steps`), or `None` if the pipeline is not found. This ensures parity with the GraphQL `pipeline(id:...)` query.
+
+**Benefits:**
+- Provides more granular access to plugin and pipeline data via MCP.
+- Avoids the need to fetch all items when details for only one are required.
+- Maintains consistency in data structure with the GraphQL API.
+
+## Next Steps
+
+- Consider adding MCP tool-specific tests for `get_plugin_by_id` and `get_pipeline_by_id`.
+- Document these new tools for MCP users.
+
+- **Identified Bug in MCP Plugin Runner (`TypeError`):** Diagnosed and fixed an `await` misuse on a synchronous method in `src/mcp/tools/plugin.py`.
+- **Identified and Fixed CLI Plugin Execution Bug (`AttributeError`):** Corrected `ServiceRegistry.load_config` in `src/core/providers/base.py` to handle string paths.
+- **Debugged `LogViewPlugin` Execution (CLI & MCP):**
+    - **Context Retrieval:** Simplified parameter fetching in `LogViewPlugin.run` to use direct `context.get()`, resolving initial "missing from context" errors.
+    - **Type Conversion:** Added explicit `int()` conversion for `tail_lines` in `LogViewPlugin.run`, fixing a `TypeError`.
+    - **Output Correction (`PluginExecutor`):** The `PluginExecutor` in `src/core/plugin_executor.py` was updated to correctly handle Pydantic models returned by modern plugins. It now uses `model_dump()` from the returned model for the final output. This fixed incorrect CLI output for `log_view`.
+    - **Output Correction (MCP `run_plugin` tool):** Modified the `run_plugin` tool in `src/mcp/tools/plugin.py` to capture and use the Pydantic model returned by `plugin.run()`. It now uses `model_dump()` for the result, similar to the `PluginExecutor` fix, ensuring correct output in the MCP Inspector.
+- **Successful CLI Execution of `LogViewPlugin`:** Verified that `log_view` now runs correctly via the CLI and produces the expected output.
+
+## Next Steps
+
+- **Test `LogViewPlugin` with MCP Inspector:** User to re-run the plugin via MCP to confirm the latest fix to the `run_plugin` tool results in correct output (actual log content).
+- **Re-evaluate `LogViewPlugin` Parameter Retrieval:** Based on MCP testing, decide whether to restore the more complex (but potentially more robust if fixed) Pydantic alias-checking logic for parameter retrieval in `LogViewPlugin.run` or keep the current simplified direct `context.get()`. The simplified version is currently working well.
+- **Consider Centralized Pydantic Validation:** For a long-term improvement, evaluate validating plugin parameters against their `InputModel` earlier in the execution flow (e.g., in `PluginExecutor` or MCP tools).
+- **Clean Up Debug Code:** Remove the temporary `logger.setLevel(logging.DEBUG)` and context data log from `src/mcp/tools/plugin.py` after all issues are resolved and verified.
+- **Run All Tests:** Execute `pdm run pytest -v` to ensure overall stability and no regressions. 
