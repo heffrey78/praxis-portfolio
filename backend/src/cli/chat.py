@@ -27,11 +27,12 @@ class ChatSession:
         self.conversation_history: List[Dict[str, str]] = []
         self.console = Console()
         
-    async def send_message(self, message: str) -> str:
+    async def send_message(self, message: str, display_prefixes: bool = True) -> str:
         """Send a message and stream the response.
         
         Args:
             message: The user message to send
+            display_prefixes: Whether to display "You:" and "Assistant:" prefixes.
             
         Returns:
             The complete response from the assistant
@@ -42,9 +43,10 @@ class ChatSession:
         # Prepare messages for API
         messages = [{"role": msg["role"], "content": msg["content"]} for msg in self.conversation_history]
         
-        # Display user message
-        self.console.print(f"\n[bold blue]You:[/bold blue] {message}")
-        self.console.print(f"[bold green]Assistant:[/bold green] ", end="")
+        if display_prefixes:
+            # Display user message
+            self.console.print(f"\n[bold blue]You:[/bold blue] {message}")
+            self.console.print(f"[bold green]Assistant:[/bold green] ", end="")
         
         # Stream response
         response_content = ""
@@ -52,12 +54,16 @@ class ChatSession:
             async for chunk in self.provider.stream_chat(messages, model=self.model):
                 if chunk:
                     response_content += chunk
-                    self.console.print(chunk, end="", flush=True)
+                    self.console.print(chunk, end="")
             
             # Add assistant response to history
             self.conversation_history.append({"role": "assistant", "content": response_content})
-            self.console.print()  # New line after response
             
+            if not display_prefixes:
+                self.console.print() # Add a newline after one-shot mode for cleaner terminal
+            else:
+                self.console.print()  # New line after response in interactive mode
+
             return response_content
             
         except KeyboardInterrupt:
@@ -120,7 +126,7 @@ async def one_shot_chat(prompt: str, provider: Optional[str] = None, model: Opti
         
         # Create session and send message
         session = ChatSession(chat_provider, used_model)
-        await session.send_message(prompt)
+        await session.send_message(prompt, display_prefixes=False)
         
     except KeyboardInterrupt:
         console.print("\n[yellow]Interrupted by user.[/yellow]")
