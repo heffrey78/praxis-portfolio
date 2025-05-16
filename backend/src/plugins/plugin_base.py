@@ -374,10 +374,24 @@ class PluginBase(ABC):
         pass
 
     def validate_requirements(self, context: PipelineContext) -> None:
-        """Validate that all required inputs are present in the context.
-        
-        This checks for both exact matches and type-compatible matches through
-        the enhanced PipelineContext which handles field compatibility automatically.
+        """Validates that all plugin requirements are met by the given context.
+
+        This method performs two main checks:
+        1. Legacy Requirements: Checks if all string keys listed in the plugin's
+           `requirements` attribute are present in the context. The context's
+           `__contains__` method may handle type compatibility.
+        2. Pydantic InputModel: If the plugin defines an `InputModel` (Pydantic model),
+           this method gathers corresponding data from the context (respecting field
+           aliases) and attempts to instantiate the `InputModel`. This triggers
+           Pydantic's built-in validation.
+
+        Args:
+            context: The `PipelineContext` to validate against.
+
+        Raises:
+            ValueError: If any legacy requirements (string keys) are missing from the context.
+            PluginInputError: If Pydantic `InputModel` validation fails (e.g., type errors,
+                              missing required fields not caught by the legacy check).
         """
         missing = []
         for req in self.requirements:
@@ -394,15 +408,29 @@ class PluginBase(ABC):
             try:
                 # Gather available inputs from context
                 input_data = {}
-                for field in self.__class__.InputModel.__annotations__:
-                    if field in context:
-                        input_data[field] = context[field]
+                # Ensure we use model_fields for alias awareness if possible
+                model_fields_dict = get_model_fields(self.__class__.InputModel)
+                for field_name, field_info in model_fields_dict.items():
+                    # Determine the key to use for context lookup (alias or name)
+                    context_key = getattr(field_info, 'alias', field_name)
+                    if hasattr(field_info, 'name'): # Pydantic v1 specific
+                        context_key = getattr(field_info, 'alias', field_info.name)
+                    
+                    if context_key in context:
+                        input_data[field_name] = context[context_key]
+                    elif field_name in context: # Fallback to field_name if alias not found
+                        input_data[field_name] = context[field_name]
                 
-                # Try to validate using the model (won't raise if we're missing optional fields)
+                # Try to validate using the model
                 self.__class__.InputModel(**input_data)
-            except Exception as e:
-                self.logger.warning(f"Input validation warning: {str(e)}")
-                # We don't raise here because basic validation already passed
+            except Exception as e: # Catch Pydantic ValidationError specifically if possible
+                from pydantic import ValidationError
+                from src.core.errors import PluginInputError # Import centralized error
+                if isinstance(e, ValidationError):
+                    self.logger.error(f"Pydantic Input validation error for {self.__class__.__name__}: {e}", exc_info=True)
+                    raise PluginInputError(f"Input validation failed for {self.__class__.__name__}: {e}") from e
+                self.logger.warning(f"Input validation warning for {self.__class__.__name__}: {str(e)}")
+                # For other errors during this process, we might reconsider if they should also be PluginInputError
 
     def _validate_type_descriptions(self) -> None:
         """Validate that all input and output types have meaningful descriptions."""
