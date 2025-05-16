@@ -1,8 +1,8 @@
 # Praxis - BACKEND API
 
-![Backend Tests](https://github.com/avcompressiontoolkit/src/actions/workflows/backend-tests.yml/badge.svg)
+![Backend Tests](https://github.com/praxis-ai-toolkit/src/actions/workflows/backend-tests.yml/badge.svg)
 
-Praxis is a flexible, pipeline-based system for processing Directed Acyclic Graphs (DAG) content. It supports parallel execution, multiple content types, and plugin-based extensibility.
+Praxis is a flexible, pipeline-based system for executing graphs. It supports parallel execution, multiple content types, and plugin-based extensibility.
 
 ## Features
 
@@ -14,8 +14,6 @@ Praxis is a flexible, pipeline-based system for processing Directed Acyclic Grap
 
 ## Installation
 
-This project uses PDM or Poetry for dependency management:
-
 
 ## CLI Usage
 
@@ -24,32 +22,24 @@ Make sure to install the cli for dev mode
 pdm install --dev 
 ```
 
-### Using Poetry
+### Using PDM
 
-Run commands directly using `poetry run`:
+Run commands directly using `pdm run`:
 ```bash
 pdm run praxis --help
 pdm run praxis pipeline list
 pdm run praxis pipeline run <pipeline-id> [parameters]
 ```
 
-### Using PDM (Project Dependency Manager)
-
-The project also supports PDM for dependency management:
-
-1. Install PDM if not already installed:
-   ```bash
-   pdm --version
-   ```
-
-2. Run praxis commands using PDM:
-   ```bash
-   pdm run praxis --help
-   pdm run praxis pipeline list
-   pdm run praxis pipeline run <pipeline-id> --param "<param-name>=<value>"
-   ```
-
 ### Available Commands
+
+
+### MCP Server (required for praxis agent NLP interface)
+
+Open a new terminal and run:
+```
+pdm run mcp-dev
+```
 
 #### Pipelines
 
