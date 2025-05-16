@@ -2,7 +2,7 @@
 
 ![E2E Tests](https://github.com/praxis-ai-toolkit/praxis/actions/workflows/playwright.yml/badge.svg)
 ![Unit Tests](https://github.com/praxis-ai-toolkit/praxis/actions/workflows/unit-tests.yml/badge.svg)
-![Backend Tests](https://github.com/praxis-ai-toolkit/praxis/avct/actions/workflows/backend-tests.yml/badge.svg)
+![Backend Tests](https://github.com/praxis-ai-toolkit/praxis/actions/workflows/backend-tests.yml/badge.svg)
 
 Composable workflows 
 
