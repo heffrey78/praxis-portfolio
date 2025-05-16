@@ -1,47 +1,42 @@
-# Praxis DAG Workflow Toolkit
+# Praxis AI Toolkit
 
-![E2E Tests](https://github.com/avcompressiontoolkit/avct/actions/workflows/playwright.yml/badge.svg)
-![Unit Tests](https://github.com/avcompressiontoolkit/avct/actions/workflows/unit-tests.yml/badge.svg)
-![Backend Tests](https://github.com/avcompressiontoolkit/avct/actions/workflows/backend-tests.yml/badge.svg)
+![E2E Tests](https://github.com/praxis-ai-toolkit/praxis/actions/workflows/playwright.yml/badge.svg)
+![Unit Tests](https://github.com/praxis-ai-toolkit/praxis/actions/workflows/unit-tests.yml/badge.svg)
+![Backend Tests](https://github.com/praxis-ai-toolkit/praxis/avct/actions/workflows/backend-tests.yml/badge.svg)
 
-A comprehensive suite of DAG workflow and tools
+Composable workflows 
 
 ## Features
 
-[TODO]
+- Everything is a composable universal primitive
+    - Plugins are primitives
+    - Pipelines (soon)
+    - Agents  (soon)
+- It’s a unix command line utility
+- Claude code alternative - very early days
+- Creates deterministic path to implement non deterministic workflows
+
+- Execute pipelines, plugins, (agents) via:
+    - Command line pipelines passing params
+    - Claude Code via NLP
+    - Graphql
+    - Rest
+    - Custom UIs (Youtube Full Analysis)
+    - MCP server
+
 
 ## Installation
 
-```bash
-# Install backend dependencies
-pip install -r backend/requirements.txt
-pip install -e .
-
-# Install frontend dependencies
-cd frontend && npm install
-```
+[TODO]
 
 ## Development
 
-### Running the Application
+[TODO]
 
-1. Start the backend server:
-```bash
-make run-backend
-```
 
-2. In a separate terminal, start the frontend development server:
-```bash
-make run-frontend
-```
+### Docker
 
-The application will be available at:
-- Frontend: http://localhost:3000
-- Backend API: http://localhost:8888
-
-### Docker Deployment
-
-For production deployment, use Docker Compose:
+use Docker Compose:
 
 ```bash
 # Build and start services
