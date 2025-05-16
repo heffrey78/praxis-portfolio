@@ -14,7 +14,6 @@ from src.core.context import PipelineContext
 from src.services.plugin_service import PluginService
 
 logger = logging.getLogger(__name__)
-logger.setLevel(logging.DEBUG)
 
 def register_plugin_tools(server: FastMCP) -> None:
     """Register all plugin-related tools with the MCP server.
