@@ -119,6 +119,10 @@ class ServiceRegistry:
         Args:
             config_path: Path to the YAML configuration file
         """
+        # Ensure config_path is a Path object
+        if not isinstance(config_path, Path):
+            config_path = Path(config_path)
+            
         if not config_path.exists():
             raise FileNotFoundError(f"Provider config not found: {config_path}")
             

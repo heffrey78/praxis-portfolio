@@ -190,4 +190,26 @@ def register_pipeline_tools(server: FastMCP) -> None:
                           for p in pipeline.params]
             })
             
-        return pipeline_list 
+        return pipeline_list
+
+    @server.tool()
+    async def get_pipeline_by_id(ctx: Context, pipeline_id: str) -> Optional[Dict[str, Any]]:
+        """Get detailed information for a specific pipeline by its ID.
+
+        Args:
+            pipeline_id: The ID of the pipeline to retrieve.
+
+        Returns:
+            A dictionary containing the pipeline's details (including steps),
+            or None if not found.
+        """
+        praxis_ctx = ctx.request_context.lifespan_context
+        container: DependencyContainer = praxis_ctx['container']
+        pipeline_registry = container.get_pipeline_registry()
+
+        pipeline = pipeline_registry.get(pipeline_id)
+
+        if pipeline:
+            # CorePipelineDefinition has a to_dict() method
+            return pipeline.to_dict()
+        return None 

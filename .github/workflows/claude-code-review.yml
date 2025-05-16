@@ -49,6 +49,9 @@ jobs:
           # Get changed files
           gh pr view $PR_NUMBER --json files -q '.files[].path' > changed_files.txt
           
+          # Get previous PR comments
+          gh pr view $PR_NUMBER --json comments -q '.comments[].body' > previous_comments.txt
+          
           echo "pr_number=$PR_NUMBER" >> $GITHUB_OUTPUT
       
       - name: Verify ANTHROPIC_API_KEY Secret
@@ -107,6 +110,16 @@ jobs:
             PR_DIFF_CONTENT=$(cat pr_diff.txt)
           else
             echo "Warning: pr_diff.txt is empty or does not exist."
+          fi
+          
+          # Check if previous comments exist and are not empty
+          PREVIOUS_COMMENTS=""
+          if [ -s previous_comments.txt ]; then
+            PREVIOUS_COMMENTS=$(cat previous_comments.txt)
+            echo -e "\n\nPrevious PR comments for context:\n---\n$PREVIOUS_COMMENTS\n---" >> review_prompt.txt
+            echo "Added previous PR comments to the prompt for context."
+          else
+            echo "No previous PR comments found or file is empty."
           fi
           
           # Append diff to the prompt

@@ -4,6 +4,15 @@ This document provides instructions on how to run the Praxis MCP (Model Context 
 
 ## Running the Praxis MCP Server
 
+```bash
+pdm run mcp-dev
+```
+this is the same as running:
+
+```bash
+pdm run mcp -- --transport sse --host 127.0.0.1 --port 8081 --mount-path /mcp 2>&1 | tee logs/mcp.log
+```
+
 The Praxis MCP server can be run with different transport protocols. The primary way to run the server is using the `pdm run mcp` command from the root of the `backend` project. Additional arguments can be passed to the server script after a `--` separator.
 
 ### 1. STDIO (Standard Input/Output)

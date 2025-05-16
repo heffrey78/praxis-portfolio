@@ -4,12 +4,16 @@ import asyncio
 import tempfile
 from typing import Any, Dict, List, Optional
 from pathlib import Path
+from dataclasses import asdict
+import logging
 
 from mcp.server.fastmcp import FastMCP, Context
 
 from src.core.dependency_container import DependencyContainer
 from src.core.context import PipelineContext
+from src.services.plugin_service import PluginService
 
+logger = logging.getLogger(__name__)
 
 def register_plugin_tools(server: FastMCP) -> None:
     """Register all plugin-related tools with the MCP server.
@@ -41,7 +45,7 @@ def register_plugin_tools(server: FastMCP) -> None:
         # Check if plugin exists
         try:
             plugin_class = step_registry.get_plugin_class(plugin_id)
-            plugin = await step_registry.getPlugin(plugin_id)
+            plugin = step_registry.getPlugin(plugin_id)
         except Exception as e:
             raise ValueError(f"Plugin '{plugin_id}' not found or could not be instantiated: {str(e)}")
         
@@ -74,25 +78,38 @@ def register_plugin_tools(server: FastMCP) -> None:
         # Set current step
         context.set_current_step(plugin_id)
         
+        # Log the context data before running the plugin
+        logger.debug(f"Context data before running plugin {plugin_id}: {context._data}")
+        
         # Execute the plugin
         await ctx.info(f"Running plugin '{plugin_id}'...")
         try:
-            await plugin.run(context)
+            # Import BaseModel for isinstance check
+            from pydantic import BaseModel
+
+            plugin_output_model = await plugin.run(context) # Capture the returned model
             
-            # Collect results
+            # Initialize result
             result = {"success": True}
             
-            # Check if plugin registered output fields
-            if hasattr(plugin, "outputs") and plugin.outputs:
+            # Data from the plugin's execution
+            plugin_data = {}
+
+            if isinstance(plugin_output_model, BaseModel):
+                logger.debug(f"MCP tool: Plugin {plugin_id} returned a Pydantic model. Using model_dump().")
+                plugin_data = plugin_output_model.model_dump()
+            elif hasattr(plugin, "outputs") and plugin.outputs: # Legacy: plugin.outputs list
+                logger.debug(f"MCP tool: Plugin {plugin_id} did not return a Pydantic model, using legacy plugin.outputs list.")
                 for output_key in plugin.outputs:
                     if output_key in context:
-                        result[output_key] = context[output_key]
-            
-            # Otherwise, collect all context values that weren't in the input params
-            else:
+                        plugin_data[output_key] = context[output_key]
+            else: # Fallback: try to get everything from context not in original params
+                logger.debug(f"MCP tool: Plugin {plugin_id} did not return a Pydantic model and no legacy outputs defined. Collecting non-input context items.")
                 for key in context._data.keys():
-                    if key not in params and not key.startswith("_"):
-                        result[key] = context[key]
+                    if key not in params and not key.startswith("_"): # Ensure not to re-include input params or internal context vars
+                        plugin_data[key] = context[key]
+            
+            result.update(plugin_data) # Add the collected plugin data to the main result
                         
             # Add artifacts information
             artifact_dir = artifact_manager.get_task_dir(temp_task_id)
@@ -101,47 +118,50 @@ def register_plugin_tools(server: FastMCP) -> None:
                 
             return result
         except Exception as e:
-            raise ValueError(f"Plugin execution failed: {str(e)}")
+            # Adding exc_info=True for better debugging in MCP logs
+            logger.error(f"Plugin execution failed for {plugin_id}", exc_info=True)
+            raise ValueError(f"Plugin execution failed for {plugin_id}: {str(e)}")
     
     @server.tool()
     async def get_plugins(ctx: Context) -> List[Dict[str, Any]]:
         """Get all available plugins.
         
         Returns:
-            List[Dict[str, Any]]: List of plugin definitions with their input/output types
+            List[Dict[str, Any]]: List of plugin definitions with their input/output types,
+                                 config fields, and other details.
         """
         # Get the Praxis context from the server context
         praxis_ctx = ctx.request_context.lifespan_context
-        container = praxis_ctx['container']
+        container: DependencyContainer = praxis_ctx['container']
         
-        # Get the step registry
-        step_registry = container.get_step_registry()
+        # Get the plugin service
+        plugin_service: PluginService = container.get_plugin_service()
         
-        # Get all registered plugins
-        plugins = []
-        registered_plugins = step_registry.getRegisteredPlugins()
-        for plugin_id in registered_plugins:
-            try:
-                plugin_class = step_registry.get_plugin_class(plugin_id)
-                plugin_info = {
-                    "id": plugin_id,
-                    "name": getattr(plugin_class, "name", plugin_id),
-                    "description": plugin_class.__doc__ or "No description available"
-                }
-                
-                # Add input/output types if available
-                if hasattr(plugin_class, "input_type"):
-                    plugin_info["input_type"] = plugin_class.input_type
-                
-                if hasattr(plugin_class, "output_types"):
-                    plugin_info["output_types"] = list(plugin_class.output_types)
-                
-                plugins.append(plugin_info)
-            except Exception as e:
-                # Skip plugins that can't be inspected
-                continue
-                
-        return plugins
+        # Get all plugin info from the service
+        all_plugin_info_objects = plugin_service.get_all_plugin_info()
+        
+        # Convert PluginInfo dataclass objects to dictionaries for JSON serialization
+        return [asdict(plugin_info) for plugin_info in all_plugin_info_objects]
+
+    @server.tool()
+    async def get_plugin_by_id(ctx: Context, plugin_id: str) -> Optional[Dict[str, Any]]:
+        """Get detailed information for a specific plugin by its ID.
+
+        Args:
+            plugin_id: The ID (name) of the plugin to retrieve.
+
+        Returns:
+            A dictionary containing the plugin's details, or None if not found.
+        """
+        praxis_ctx = ctx.request_context.lifespan_context
+        container: DependencyContainer = praxis_ctx['container']
+        plugin_service: PluginService = container.get_plugin_service()
+
+        plugin_info = plugin_service.get_plugin_info_by_id(plugin_id)
+
+        if plugin_info:
+            return asdict(plugin_info) # Convert PluginInfo dataclass to dict
+        return None
 
 
 def _list_artifacts(task_dir: Path) -> Dict[str, Dict[str, Any]]:

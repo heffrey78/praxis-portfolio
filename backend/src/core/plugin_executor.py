@@ -214,18 +214,25 @@ class PluginExecutor:
             )
             
             logger.info(f"Executing plugin {plugin_name}")
-            await plugin.run(context)
+            plugin_output_model = await plugin.run(context) # plugin.run() now returns a Pydantic model
             
-            # Extract outputs
-            outputs = {key: context[key] for key in plugin_class.outputs if key in context}
-            
+            final_outputs = {}
+            if isinstance(plugin_output_model, BaseModel):
+                logger.debug(f"Plugin {plugin_name} returned a Pydantic model. Using model_dump().")
+                final_outputs = plugin_output_model.model_dump()
+            elif plugin_class.outputs: # Fallback for legacy plugins or if run returns None but plugin_class.outputs is defined
+                logger.debug(f"Plugin {plugin_name} did not return a Pydantic model or returned None. Extracting from context via plugin_class.outputs.")
+                final_outputs = {key: context.get(key) for key in plugin_class.outputs if key in context}
+            else:
+                logger.debug(f"Plugin {plugin_name} did not return a Pydantic model and plugin_class.outputs is not defined. Output will be empty.")
+
             # Save outputs summary
             await context.save_artifact(
                 "outputs.json",
-                json.dumps(outputs, indent=2)
+                json.dumps(final_outputs, indent=2)
             )
             
-            return outputs
+            return final_outputs
             
         except Exception as e:
             # Add exc_info=True to log the full traceback
