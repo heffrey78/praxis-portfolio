@@ -1,18 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# 1️⃣  make sure ~/.local/bin is searched
+# ‼️  ensure any “--user” scripts in ~/.local/bin are visible
 export PATH="$HOME/.local/bin:$PATH"
 
-# 2️⃣  bootstrap PDM only if missing
-if ! command -v pdm >/dev/null 2>&1; then
-  echo "🏗  installing PDM …"
-  uv pip install --system --quiet "pdm>=2.11"
-  hash -r                      # 3️⃣  clear Bash’s command cache
-fi
-
-echo "🔧 installing backend deps"
-cd backend && pdm install
+echo "🔧 installing backend deps from requirements.txt"
+# fastest install path in the Codex image
+uv pip install --system --quiet -r backend/requirements.txt   # uv is pre-installed [oai_citation:0‡Astral Docs](https://docs.astral.sh/uv/pip/compatibility/)
 
 echo "🔧 installing frontend deps"
-cd ../frontend && pnpm install --frozen-lockfile
+cd frontend && pnpm install --frozen-lockfile
