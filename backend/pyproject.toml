@@ -65,7 +65,8 @@ dependencies = [
     "pymilvus>=2.5.6",
     "chonkie>=0.5.1",
     "jsonschema>=4.23.0",
-    "mcp[cli]>=1.8.1"
+    "mcp[cli]>=1.8.1",
+    "pytest-mock>=3.14.0"
 ]
 
 [project.optional-dependencies]

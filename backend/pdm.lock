@@ -5,7 +5,7 @@
 groups = ["default", "dev"]
 strategy = ["inherit_metadata"]
 lock_version = "4.5.0"
-content_hash = "sha256:2ce10d746f3dfd0a16242dc20b36b7dfdd1f5dec0d5fc3c62a85e21bc3a27641"
+content_hash = "sha256:043fbb5c01d51eae7771647cf009bf49fb3530ad1a33267e4027e89cab2cb0e1"
 
 [[metadata.targets]]
 requires_python = "~=3.11"
@@ -3613,7 +3613,7 @@ name = "pytest-mock"
 version = "3.14.0"
 requires_python = ">=3.8"
 summary = "Thin-wrapper around the mock package for easier use with pytest"
-groups = ["dev"]
+groups = ["default", "dev"]
 dependencies = [
     "pytest>=6.2.5",
 ]
