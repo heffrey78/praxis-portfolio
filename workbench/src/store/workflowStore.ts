@@ -1,13 +1,6 @@
-import { create } from "zustand";
-import {
-  Edge,
-  NodeChange,
-  EdgeChange,
-  applyNodeChanges,
-  applyEdgeChanges,
-  Node,
-} from "reactflow";
-import { Plugin } from "../types";
+import { create } from 'zustand';
+import { Edge, NodeChange, EdgeChange, applyNodeChanges, applyEdgeChanges, Node } from 'reactflow';
+import { Plugin } from '../types';
 
 // Define the structure for workflow metadata and the setWorkflow payload
 interface WorkflowMetadata {
@@ -30,10 +23,7 @@ interface WorkflowState {
   workflowName: string | null; // Defined directly
   workflowDescription: string | null; // Defined directly
   addNode: (plugin: Plugin, position: { x: number; y: number }) => void;
-  updateNodePosition: (
-    nodeId: string,
-    position: { x: number; y: number }
-  ) => void;
+  updateNodePosition: (nodeId: string, position: { x: number; y: number }) => void;
   addConnection: (connection: Edge) => void;
   removeNode: (nodeId: string) => void;
   setSelectedNodeId: (nodeId: string | null) => void;
@@ -54,33 +44,31 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
   workflowDescription: null,
   isSmartBuilderActive: false, // Initialize smart builder state
 
-  setSelectedNodeId: (nodeId) => set({ selectedNodeId: nodeId }),
+  setSelectedNodeId: nodeId => set({ selectedNodeId: nodeId }),
 
   addNode: (plugin, position) => {
     const newNode: Node<Plugin> = {
       id: `${plugin.type}-${plugin.name}-${Date.now()}`,
-      type: "plugin",
+      type: 'plugin',
       position,
       data: plugin,
     };
 
-    set((state) => ({
+    set(state => ({
       nodes: [...state.nodes, newNode],
     }));
   },
 
   updateNodePosition: (nodeId, position) => {
-    set((state) => ({
-      nodes: state.nodes.map((node) =>
-        node.id === nodeId ? { ...node, position } : node
-      ),
+    set(state => ({
+      nodes: state.nodes.map(node => (node.id === nodeId ? { ...node, position } : node)),
     }));
   },
 
-  addConnection: (connection) => {
+  addConnection: connection => {
     const { edges } = get();
     const connectionExists = edges.some(
-      (edge) =>
+      edge =>
         edge.source === connection.source &&
         edge.target === connection.target &&
         edge.sourceHandle === connection.sourceHandle &&
@@ -88,45 +76,42 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
     );
 
     if (connectionExists) {
-      console.warn("Connection already exists");
+      console.warn('Connection already exists');
       return;
     }
 
-    set((state) => ({
+    set(state => ({
       edges: [...state.edges, connection],
     }));
   },
 
-  removeNode: (nodeId) => {
-    set((state) => ({
-      nodes: state.nodes.filter((node) => node.id !== nodeId),
-      edges: state.edges.filter(
-        (edge) => edge.source !== nodeId && edge.target !== nodeId
-      ),
-      selectedNodeId:
-        state.selectedNodeId === nodeId ? null : state.selectedNodeId,
+  removeNode: nodeId => {
+    set(state => ({
+      nodes: state.nodes.filter(node => node.id !== nodeId),
+      edges: state.edges.filter(edge => edge.source !== nodeId && edge.target !== nodeId),
+      selectedNodeId: state.selectedNodeId === nodeId ? null : state.selectedNodeId,
     }));
   },
 
   onNodesChange: (changes: NodeChange[]) => {
     // --- DIAGNOSTIC LOGGING ---
-    changes.forEach((change) => {
-      if (change.type === "remove") {
-        console.log("[WorkflowStore] Node Remove Change:", change);
+    changes.forEach(change => {
+      if (change.type === 'remove') {
+        console.log('[WorkflowStore] Node Remove Change:', change);
       }
-      if (change.type === "select") {
-        console.log("[WorkflowStore] Node Select Change:", change);
+      if (change.type === 'select') {
+        console.log('[WorkflowStore] Node Select Change:', change);
       }
     });
     // --- END LOGGING ---
 
-    set((state) => ({
+    set(state => ({
       nodes: applyNodeChanges(changes, state.nodes) as Node<Plugin>[],
     }));
-    changes.forEach((change) => {
-      if (change.type === "select" && change.selected) {
+    changes.forEach(change => {
+      if (change.type === 'select' && change.selected) {
         set({ selectedNodeId: change.id });
-      } else if (change.type === "select" && !change.selected) {
+      } else if (change.type === 'select' && !change.selected) {
         if (get().selectedNodeId === change.id) {
           set({ selectedNodeId: null });
         }
@@ -136,21 +121,21 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
 
   onEdgesChange: (changes: EdgeChange[]) => {
     // --- DIAGNOSTIC LOGGING ---
-    changes.forEach((change) => {
-      if (change.type === "remove") {
-        console.log("[WorkflowStore] Edge Remove Change:", change);
+    changes.forEach(change => {
+      if (change.type === 'remove') {
+        console.log('[WorkflowStore] Edge Remove Change:', change);
       }
     });
     // --- END LOGGING ---
 
-    set((state) => ({
+    set(state => ({
       edges: applyEdgeChanges(changes, state.edges),
     }));
   },
 
   // Action to replace the entire workflow state
-  setWorkflow: (payload) => {
-    console.log("[WorkflowStore] Setting new workflow:", payload);
+  setWorkflow: payload => {
+    console.log('[WorkflowStore] Setting new workflow:', payload);
     set({
       nodes: payload.nodes,
       edges: payload.edges,
@@ -171,16 +156,14 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
       workflowDescription: null,
       selectedNodeId: null, // Reset selection as well
     });
-    console.log("[WorkflowStore] Workflow cleared.");
+    console.log('[WorkflowStore] Workflow cleared.');
   },
 
   // Action to toggle the smart builder mode
   toggleSmartBuilder: () => {
-    set((state) => ({
+    set(state => ({
       isSmartBuilderActive: !state.isSmartBuilderActive,
     }));
-    console.log(
-      `[WorkflowStore] Smart Builder toggled: ${!get().isSmartBuilderActive}`
-    );
+    console.log(`[WorkflowStore] Smart Builder toggled: ${!get().isSmartBuilderActive}`);
   },
 }));

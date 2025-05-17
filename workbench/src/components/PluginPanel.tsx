@@ -1,6 +1,6 @@
-import React, { useMemo, useState } from "react";
-import { Plugin, NODE_COLORS, NodeType, PluginNode } from "../types";
-import { canConnectTypes } from "../utils/compatibilityUtils";
+import React, { useMemo, useState } from 'react';
+import { Plugin, NODE_COLORS, NodeType, PluginNode } from '../types';
+import { canConnectTypes } from '../utils/compatibilityUtils';
 
 interface PluginPanelProps {
   plugins: Plugin[];
@@ -17,19 +17,15 @@ export const PluginPanel: React.FC<PluginPanelProps> = ({
   isLoading,
   error,
 }) => {
-  const [searchTerm, setSearchTerm] = useState("");
+  const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
-  const [selectedPluginType, setSelectedPluginType] = useState<NodeType | null>(
-    null
-  );
+  const [selectedPluginType, setSelectedPluginType] = useState<NodeType | null>(null);
 
   // Get unique categories from plugins
-  const allCategories = [
-    ...new Set(plugins.map((plugin) => plugin.category || "Uncategorized")),
-  ];
+  const allCategories = [...new Set(plugins.map(plugin => plugin.category || 'Uncategorized'))];
 
   // Get unique plugin types
-  const pluginTypes = [...new Set(plugins.map((plugin) => plugin.type))];
+  const pluginTypes = [...new Set(plugins.map(plugin => plugin.type))];
 
   // Filter plugins based on combined logic
   const filteredPlugins = useMemo(() => {
@@ -39,18 +35,14 @@ export const PluginPanel: React.FC<PluginPanelProps> = ({
     if (isSmartBuilderActive) {
       if (!selectedNode) {
         // Show only Source nodes
-        currentPlugins = currentPlugins.filter(
-          (plugin) => plugin.type === NodeType.Source
-        );
+        currentPlugins = currentPlugins.filter(plugin => plugin.type === NodeType.Source);
       } else {
         // Filter based on compatibility with selected node
         const selectedNodeOutputs = selectedNode.data.outputTypes;
         if (selectedNodeOutputs && selectedNodeOutputs.length > 0) {
-          currentPlugins = currentPlugins.filter((plugin) =>
-            plugin.inputTypes.some((input) =>
-              selectedNodeOutputs.some((output) =>
-                canConnectTypes(output, input)
-              )
+          currentPlugins = currentPlugins.filter(plugin =>
+            plugin.inputTypes.some(input =>
+              selectedNodeOutputs.some(output => canConnectTypes(output, input))
             )
           );
         } else {
@@ -64,23 +56,19 @@ export const PluginPanel: React.FC<PluginPanelProps> = ({
 
     // 2. Apply Manual Type Filter (if selected) - applies to the current list
     if (selectedPluginType !== null) {
-      currentPlugins = currentPlugins.filter(
-        (plugin) => plugin.type === selectedPluginType
-      );
+      currentPlugins = currentPlugins.filter(plugin => plugin.type === selectedPluginType);
     }
 
     // 3. Apply Manual Category Filter (if selected) - applies to the current list
     if (selectedCategory !== null) {
-      currentPlugins = currentPlugins.filter(
-        (plugin) => plugin.category === selectedCategory
-      );
+      currentPlugins = currentPlugins.filter(plugin => plugin.category === selectedCategory);
     }
 
     // 4. Apply Search Term Filter (to the result of previous steps)
     if (searchTerm) {
       const lowerCaseSearchTerm = searchTerm.toLowerCase();
       currentPlugins = currentPlugins.filter(
-        (plugin) =>
+        plugin =>
           plugin.name.toLowerCase().includes(lowerCaseSearchTerm) ||
           plugin.description.toLowerCase().includes(lowerCaseSearchTerm) ||
           plugin.category?.toLowerCase().includes(lowerCaseSearchTerm) // Optional chaining for category
@@ -98,36 +86,39 @@ export const PluginPanel: React.FC<PluginPanelProps> = ({
   ]);
 
   // Group plugins by category
-  const pluginsByCategory = filteredPlugins.reduce((acc, plugin) => {
-    const category = plugin.category || "Uncategorized";
-    if (!acc[category]) {
-      acc[category] = [];
-    }
-    acc[category].push(plugin);
-    return acc;
-  }, {} as Record<string, Plugin[]>);
+  const pluginsByCategory = filteredPlugins.reduce(
+    (acc, plugin) => {
+      const category = plugin.category || 'Uncategorized';
+      if (!acc[category]) {
+        acc[category] = [];
+      }
+      acc[category].push(plugin);
+      return acc;
+    },
+    {} as Record<string, Plugin[]>
+  );
 
   // Render a plugin card with proper styling
   const renderPluginCard = (plugin: Plugin) => {
-    const color = NODE_COLORS[plugin.type as NodeType] || "#78909C";
+    const color = NODE_COLORS[plugin.type as NodeType] || '#78909C';
 
     // Custom styling based on type
     const getBorderStyle = (type: NodeType) => {
       switch (type) {
-        case "source":
-          return "border-l-4 rounded-l-md";
-        case "transform":
-          return "border-t-4 rounded-md";
-        case "interaction":
-          return "border-t-4 rounded-full";
-        case "flow-conditional":
-          return "border-t-4 rounded-md";
-        case "flow-loop":
-          return "border-t-4 rounded-md";
-        case "composite":
-          return "border-t-4 rounded-t-md";
+        case 'source':
+          return 'border-l-4 rounded-l-md';
+        case 'transform':
+          return 'border-t-4 rounded-md';
+        case 'interaction':
+          return 'border-t-4 rounded-full';
+        case 'flow-conditional':
+          return 'border-t-4 rounded-md';
+        case 'flow-loop':
+          return 'border-t-4 rounded-md';
+        case 'composite':
+          return 'border-t-4 rounded-t-md';
         default:
-          return "border-t-4 rounded-md";
+          return 'border-t-4 rounded-md';
       }
     };
 
@@ -135,11 +126,8 @@ export const PluginPanel: React.FC<PluginPanelProps> = ({
       <div
         key={plugin.name}
         draggable
-        onDragStart={(e) => {
-          e.dataTransfer.setData(
-            "application/reactflow",
-            JSON.stringify(plugin)
-          );
+        onDragStart={e => {
+          e.dataTransfer.setData('application/reactflow', JSON.stringify(plugin));
         }}
         className={`
           p-3 cursor-move transition-all
@@ -147,24 +135,18 @@ export const PluginPanel: React.FC<PluginPanelProps> = ({
           ${getBorderStyle(plugin.type as NodeType)}
         `}
         style={{
-          borderLeftColor: plugin.type === "source" ? color : "transparent",
-          borderTopColor: plugin.type !== "source" ? color : "transparent",
+          borderLeftColor: plugin.type === 'source' ? color : 'transparent',
+          borderTopColor: plugin.type !== 'source' ? color : 'transparent',
         }}
       >
         <div className="flex items-center gap-2 mb-1">
-          <div
-            className="text-sm font-medium text-gray-800 truncate"
-            title={plugin.name}
-          >
+          <div className="text-sm font-medium text-gray-800 truncate" title={plugin.name}>
             {plugin.name}
           </div>
         </div>
 
         {plugin.description && (
-          <div
-            className="mt-1 text-xs text-gray-500 line-clamp-2"
-            title={plugin.description}
-          >
+          <div className="mt-1 text-xs text-gray-500 line-clamp-2" title={plugin.description}>
             {plugin.description}
           </div>
         )}
@@ -174,8 +156,8 @@ export const PluginPanel: React.FC<PluginPanelProps> = ({
             <span
               className="inline-flex items-center text-xs bg-gray-50 rounded px-1.5 py-0.5 border border-gray-200 cursor-default"
               title={`Inputs:\n${plugin.inputTypes
-                .map((input) => `- ${input.name} (${input.type})`)
-                .join("\n")}`}
+                .map(input => `- ${input.name} (${input.type})`)
+                .join('\n')}`}
             >
               <span className="uppercase text-[10px] font-medium">IN:</span>
               &nbsp;{plugin.inputTypes.length}
@@ -186,8 +168,8 @@ export const PluginPanel: React.FC<PluginPanelProps> = ({
             <span
               className="inline-flex items-center text-xs bg-gray-50 rounded px-1.5 py-0.5 border border-gray-200 cursor-default"
               title={`Outputs:\n${plugin.outputTypes
-                .map((output) => `- ${output.name} (${output.type})`)
-                .join("\n")}`}
+                .map(output => `- ${output.name} (${output.type})`)
+                .join('\n')}`}
             >
               <span className="uppercase text-[10px] font-medium">OUT:</span>
               &nbsp;{plugin.outputTypes.length}
@@ -198,7 +180,7 @@ export const PluginPanel: React.FC<PluginPanelProps> = ({
             className="inline-flex items-center text-xs rounded px-1.5 py-0.5 ml-auto"
             style={{ backgroundColor: `${color}20`, color }}
           >
-            {plugin.type.replace("flow-", "")}
+            {plugin.type.replace('flow-', '')}
           </span>
         </div>
       </div>
@@ -214,11 +196,7 @@ export const PluginPanel: React.FC<PluginPanelProps> = ({
         {/* Search box */}
         <div className="relative mb-3">
           <div className="absolute inset-y-0 left-0 flex items-center pl-3 pointer-events-none">
-            <svg
-              className="w-4 h-4 text-gray-400"
-              viewBox="0 0 20 20"
-              fill="currentColor"
-            >
+            <svg className="w-4 h-4 text-gray-400" viewBox="0 0 20 20" fill="currentColor">
               <path
                 fillRule="evenodd"
                 d="M8 4a4 4 0 100 8 4 4 0 000-8zM2 8a6 6 0 1110.89 3.476l4.817 4.817a1 1 0 01-1.414 1.414l-4.816-4.816A6 6 0 012 8z"
@@ -231,47 +209,40 @@ export const PluginPanel: React.FC<PluginPanelProps> = ({
             placeholder="Search plugins..."
             className="w-full py-2 pl-10 pr-3 text-sm border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
             value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
+            onChange={e => setSearchTerm(e.target.value)}
           />
         </div>
 
         {/* Plugin type filters */}
         <div className="mb-2">
-          <div className="mb-1 text-xs font-medium text-gray-700">
-            Filter by Type:
-          </div>
+          <div className="mb-1 text-xs font-medium text-gray-700">Filter by Type:</div>
           <div className="flex flex-wrap gap-1">
             <button
               onClick={() => setSelectedPluginType(null)}
               className={`px-2 py-1 text-xs rounded-md transition-colors ${
                 selectedPluginType === null
-                  ? "bg-gray-800 text-white"
-                  : "bg-gray-100 text-gray-600 hover:bg-gray-200"
+                  ? 'bg-gray-800 text-white'
+                  : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
               }`}
             >
               All
             </button>
-            {pluginTypes.map((type) => {
-              const color = NODE_COLORS[type as NodeType] || "#78909C";
+            {pluginTypes.map(type => {
+              const color = NODE_COLORS[type as NodeType] || '#78909C';
 
               return (
                 <button
                   key={type}
                   onClick={() =>
-                    setSelectedPluginType(
-                      type === selectedPluginType ? null : (type as NodeType)
-                    )
+                    setSelectedPluginType(type === selectedPluginType ? null : (type as NodeType))
                   }
                   className={`px-2 py-1 text-xs rounded-md transition-colors flex items-center gap-1`}
                   style={{
-                    backgroundColor:
-                      selectedPluginType === type ? "#1f2937" : `${color}20`,
-                    color: selectedPluginType === type ? "white" : color,
+                    backgroundColor: selectedPluginType === type ? '#1f2937' : `${color}20`,
+                    color: selectedPluginType === type ? 'white' : color,
                   }}
                 >
-                  <span className="capitalize">
-                    {type.replace("flow-", "")}
-                  </span>
+                  <span className="capitalize">{type.replace('flow-', '')}</span>
                 </button>
               );
             })}
@@ -280,32 +251,26 @@ export const PluginPanel: React.FC<PluginPanelProps> = ({
 
         {/* Category filters */}
         <div>
-          <div className="mb-1 text-xs font-medium text-gray-700">
-            Filter by Category:
-          </div>
+          <div className="mb-1 text-xs font-medium text-gray-700">Filter by Category:</div>
           <div className="flex flex-wrap gap-1">
             <button
               onClick={() => setSelectedCategory(null)}
               className={`px-2 py-1 text-xs rounded-md transition-colors ${
                 selectedCategory === null
-                  ? "bg-gray-800 text-white"
-                  : "bg-gray-100 text-gray-600 hover:bg-gray-200"
+                  ? 'bg-gray-800 text-white'
+                  : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
               }`}
             >
               All
             </button>
-            {allCategories.map((category) => (
+            {allCategories.map(category => (
               <button
                 key={category}
-                onClick={() =>
-                  setSelectedCategory(
-                    category === selectedCategory ? null : category
-                  )
-                }
+                onClick={() => setSelectedCategory(category === selectedCategory ? null : category)}
                 className={`px-2 py-1 text-xs rounded-md transition-colors ${
                   selectedCategory === category
-                    ? "bg-gray-800 text-white"
-                    : "bg-gray-100 text-gray-600 hover:bg-gray-200"
+                    ? 'bg-gray-800 text-white'
+                    : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
                 }`}
               >
                 {category}
@@ -358,61 +323,53 @@ export const PluginPanel: React.FC<PluginPanelProps> = ({
         {!isLoading &&
           !error &&
           Object.entries(pluginsByCategory).length > 0 &&
-          Object.entries(pluginsByCategory).map(
-            ([category, pluginsInCategory]) => (
-              <div key={category} className="p-3 border-b border-gray-100">
-                <div className="flex items-center gap-1 mb-2">
-                  <h3 className="text-sm font-medium text-gray-700">
-                    {category}
-                  </h3>
-                  <span className="ml-auto text-xs rounded-full px-2 py-0.5 bg-gray-100">
-                    {pluginsInCategory.length}
-                  </span>
-                </div>
-                <div className="space-y-2">
-                  {pluginsInCategory.map(renderPluginCard)}
-                </div>
+          Object.entries(pluginsByCategory).map(([category, pluginsInCategory]) => (
+            <div key={category} className="p-3 border-b border-gray-100">
+              <div className="flex items-center gap-1 mb-2">
+                <h3 className="text-sm font-medium text-gray-700">{category}</h3>
+                <span className="ml-auto text-xs rounded-full px-2 py-0.5 bg-gray-100">
+                  {pluginsInCategory.length}
+                </span>
               </div>
-            )
-          )}
+              <div className="space-y-2">{pluginsInCategory.map(renderPluginCard)}</div>
+            </div>
+          ))}
 
         {/* Empty State (when not loading, no error, and no matching plugins) */}
-        {!isLoading &&
-          !error &&
-          Object.keys(pluginsByCategory).length === 0 && (
-            <div className="flex flex-col items-center justify-center h-32 p-6 text-center text-gray-500">
-              <svg
-                className="w-8 h-8 mb-2 text-gray-300"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={1.5}
-                  d="M9.172 16.172a4 4 0 015.656 0M9 10h.01M15 10h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-                />
-              </svg>
-              {searchTerm || selectedCategory || selectedPluginType ? (
-                <>
-                  <div className="text-sm">No plugins match your filters</div>
-                  <button
-                    onClick={() => {
-                      setSearchTerm("");
-                      setSelectedCategory(null);
-                      setSelectedPluginType(null);
-                    }}
-                    className="mt-1 text-xs text-blue-500 hover:underline"
-                  >
-                    Clear all filters
-                  </button>
-                </>
-              ) : (
-                <div className="text-sm">No plugins available</div>
-              )}
-            </div>
-          )}
+        {!isLoading && !error && Object.keys(pluginsByCategory).length === 0 && (
+          <div className="flex flex-col items-center justify-center h-32 p-6 text-center text-gray-500">
+            <svg
+              className="w-8 h-8 mb-2 text-gray-300"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth={1.5}
+                d="M9.172 16.172a4 4 0 015.656 0M9 10h.01M15 10h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
+              />
+            </svg>
+            {searchTerm || selectedCategory || selectedPluginType ? (
+              <>
+                <div className="text-sm">No plugins match your filters</div>
+                <button
+                  onClick={() => {
+                    setSearchTerm('');
+                    setSelectedCategory(null);
+                    setSelectedPluginType(null);
+                  }}
+                  className="mt-1 text-xs text-blue-500 hover:underline"
+                >
+                  Clear all filters
+                </button>
+              </>
+            ) : (
+              <div className="text-sm">No plugins available</div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Footer */}
@@ -424,4 +381,3 @@ export const PluginPanel: React.FC<PluginPanelProps> = ({
     </div>
   );
 };
-

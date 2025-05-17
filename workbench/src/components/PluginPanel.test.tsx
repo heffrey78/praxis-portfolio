@@ -28,7 +28,7 @@ describe('PluginPanel', () => {
   it('filters plugins by search term', async () => {
     // Given
     const { user } = render(
-      <PluginPanel plugins={plugins} isSmartBuilderActive={false} selectedNode={null} />,
+      <PluginPanel plugins={plugins} isSmartBuilderActive={false} selectedNode={null} />
     );
 
     // When
