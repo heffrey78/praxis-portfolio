@@ -1,37 +1,69 @@
 services:
 
-  api:
-    build: 
-      context: .
-      dockerfile: backend/Dockerfile
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
     ports:
       - "8080:8080"
     environment:
       - PORT=8080
-      # Add other environment variables as needed, for example:
-      # - API_KEY=${API_KEY}
+      - PYTHONPATH=.
     volumes:
-      - ./backend/artifacts:/app/backend/artifacts
-    command: uvicorn src.main:app --host 0.0.0.0 --port 8080 --reload
-    # If you need to wait for other services (like a database), you can use depends_on:
-    # depends_on:
-    #   - db
+      - ./backend/artifacts:/app/artifacts
+      - ./backend/logs:/app/logs
+      - ./backend/src:/app/src
+    command: sh -c 'mkdir -p /app/logs && python -m uvicorn src.main:app --host 0.0.0.0 --port 8080 --reload 2>&1 | tee /app/logs/backend.log'
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
       interval: 30s
       timeout: 10s
       retries: 3
 
+  mcp:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    ports:
+      - "8081:8081"
+    environment:
+      - PYTHONPATH=.
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+    volumes:
+      - ./backend/logs:/app/logs
+      - ./backend/src:/app/src
+    command: sh -c 'mkdir -p /app/logs && python -m src.mcp --transport sse --host 0.0.0.0 --port 8081 --mount-path /mcp 2>&1 | tee /app/logs/mcp.log'
+    depends_on:
+      - backend
+
   frontend:
     build:
       context: ./frontend
       dockerfile: Dockerfile
       args:
-        - VITE_API_URL=http://localhost:8888
+        - VITE_API_URL=http://backend:8080
     ports:
       - "3000:80"
     depends_on:
       - backend
+    restart: unless-stopped
+
+  workbench:
+    build:
+      context: ./workbench
+      dockerfile: Dockerfile
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./workbench:/app
+      - /app/node_modules
+    command: npm run dev -- --host
+    environment:
+      - VITE_API_URL=http://backend:8080
+      - VITE_MCP_URL=http://mcp:8081
+    depends_on:
+      - backend
+      - mcp
     restart: unless-stopped
 
   # playwright:
@@ -45,4 +77,4 @@ services:
   #     - frontend
   #   environment:
   #     - CI=true
-  #     - BASE_URL=http://frontend-vite
+  #     - BASE_URL=http://frontend
