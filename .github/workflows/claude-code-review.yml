@@ -7,6 +7,7 @@ on:
 jobs:
   code-review:
     runs-on: ubuntu-latest
+    # This must remain as the environment contains the ANTHROPIC_API_KEY secret
     environment: testing
     permissions:
       contents: read
@@ -127,7 +128,7 @@ jobs:
           
           # Run Claude Code with prompt from file and explicit tool permissions
           # Pass the key explicitly if the env var isn't working reliably
-          claude -p "$(cat review_prompt.txt)" --allowedTools "Bash,Read,Create,Edit,Write" > review_output.md
+          cat review_prompt.txt | claude --allowedTools "Bash,Read,Create,Edit,Write" > review_output.md
       
       - name: Post Review Comment
         env:
