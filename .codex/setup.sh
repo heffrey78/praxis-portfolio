@@ -11,7 +11,7 @@ if ! command -v pdm &>/dev/null; then
 fi
 
 echo "🔧 installing backend deps"
-cd packages/backend && pdm install --prod
+cd backend && pdm install
 
 echo "🔧 installing frontend deps"
 cd ../frontend && pnpm install --frozen-lockfile
