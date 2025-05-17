@@ -33,15 +33,15 @@ install: verify-cuda install-backend install-frontend install-workbench
 
 # Install backend dependencies and the package in development mode
 install-backend:
-        cd backend && pdm install
+	cd backend && pdm install
 
 # Install frontend dependencies
 install-frontend:
-        cd frontend && pnpm install --frozen-lockfile
+	cd frontend && pnpm install --frozen-lockfile
 
 # Install workbench dependencies
 install-workbench:
-        cd workbench && pnpm install --frozen-lockfile
+	cd workbench && pnpm install --frozen-lockfile
 
 # Clean build artifacts
 clean:
@@ -54,8 +54,16 @@ clean:
 	find . -type f -name "*.pyc" -delete
 
 # Run tests
-test:
-	python -m pytest tests/
+test: test-backend test-frontend test-workbench
+
+test-backend:
+	cd backend && pdm run pytest -q
+
+test-frontend:
+	cd frontend && pnpm vitest run --silent
+
+test-workbench:
+	cd workbench && pnpm vitest run --silent
 
 # Run backend server
 run-backend:
@@ -63,26 +71,26 @@ run-backend:
 
 # Run frontend development server
 run-frontend:
-        cd frontend && npm run dev
+	cd frontend && npm run dev
 
 # Run workbench development server
 run-workbench:
-        cd workbench && npm run dev
+	cd workbench && npm run dev
 
 # Build frontend for production
 build-frontend:
-        cd frontend && npm run build
+	cd frontend && npm run build
 
 # Build workbench for production
 build-workbench:
-        cd workbench && npm run build
+	cd workbench && npm run build
 
 # Run both frontend and backend (requires multiple terminal windows)
 dev:
-       @echo "Starting development servers..."
-       @echo "Run 'make run-backend' in one terminal"
-       @echo "Run 'make run-frontend' in another terminal"
-       @echo "Run 'make run-workbench' in a third terminal"
+	@echo "Starting development servers..."
+	@echo "Run 'make run-backend' in one terminal"
+	@echo "Run 'make run-frontend' in another terminal"
+	@echo "Run 'make run-workbench' in a third terminal"
 
 # Docker build commands
 docker-build:
