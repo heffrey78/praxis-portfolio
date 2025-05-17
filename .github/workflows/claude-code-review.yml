@@ -54,6 +54,9 @@ jobs:
           echo "Getting previous PR comments..."
           gh pr view $PR_NUMBER --json comments -q '.comments // [] | map(.body) | join("\n")' > previous_comments.txt || echo "" > previous_comments.txt
           
+          # Create empty review_prompt.txt file
+          touch review_prompt.txt
+          
           # Check if previous comments exist and are not empty
           PREVIOUS_COMMENTS=""
           if [ -s previous_comments.txt ]; then
@@ -124,16 +127,46 @@ jobs:
           PR_DIFF_CONTENT=""
           if [ -s pr_diff.txt ]; then
             PR_DIFF_CONTENT=$(cat pr_diff.txt)
+            echo "PR diff file found with $(wc -l < pr_diff.txt) lines"
           else
             echo "Warning: pr_diff.txt is empty or does not exist."
+            # Create a minimal diff to avoid errors
+            echo "No changes detected in the PR diff" > pr_diff.txt
+            PR_DIFF_CONTENT="No changes detected in the PR diff"
           fi
           
           # Append diff to the prompt
           echo -e "\n\nCode changes (diff):\n---\n$PR_DIFF_CONTENT\n---" >> review_prompt.txt
           
-          # Run Claude Code with prompt from file and explicit tool permissions
-          # Pass the key explicitly if the env var isn't working reliably
-          cat review_prompt.txt | claude -p - --allowedTools "Bash,Read,Create,Edit,Write" > review_output.md
+          # Create a default review in case Claude fails
+          echo "# Code Review Summary\n\nUnable to generate a detailed review at this time. Please check the logs for more information." > review_output.md
+          
+          # Run Claude Code with proper error handling
+          echo "Running Claude Code review..."
+          set +e  # Don't exit on error
+          cat review_prompt.txt | claude -p - --allowedTools "Bash,Read,Create,Edit,Write" > claude_output.txt 2>claude_error.txt
+          CLAUDE_EXIT_CODE=$?
+          set -e  # Re-enable exit on error
+          
+          if [ $CLAUDE_EXIT_CODE -ne 0 ]; then
+            echo "ERROR: Claude command failed with exit code $CLAUDE_EXIT_CODE"
+            echo "Claude stderr output:"
+            cat claude_error.txt
+            # Create a fallback review
+            cat > review_output.md << EOF
+          # Claude Code Review
+          
+          The automated code review could not be completed at this time.
+          
+          Error details: Claude command exited with code $CLAUDE_EXIT_CODE
+          
+          Please check the workflow logs for more information.
+          EOF
+          else
+            # Claude succeeded, use its output
+            cat claude_output.txt > review_output.md
+            echo "Claude review generated successfully"
+          fi
       
       - name: Post Review Comment
         env:
