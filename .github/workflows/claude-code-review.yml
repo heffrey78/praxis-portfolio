@@ -7,7 +7,7 @@ on:
 jobs:
   code-review:
     runs-on: ubuntu-latest
-    # THIS MUST REMAIN AS THE ENVIRONMENT CONTAINS THE ANTHROPIC_API_KEY SECRET
+    # This must remain as the environment contains the ANTHROPIC_API_KEY secret
     environment: testing
     permissions:
       contents: read
