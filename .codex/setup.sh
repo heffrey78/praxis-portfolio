@@ -1,18 +1,17 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Install backend dependencies
+# ‼️ ensure the directory holding uv-installed CLIs is visible
+export PATH="$HOME/.local/bin:$PATH"
+
+# Install PDM once per container
+if ! command -v pdm &>/dev/null; then
+  echo "🏗  installing PDM …"
+  uv pip install --system --quiet "pdm>=2.11"
+fi
+
 echo "🔧 installing backend deps"
-cd backend && pdm install --prod
-cd ..
+cd packages/backend && pdm install --prod
 
-# Install frontend dependencies
 echo "🔧 installing frontend deps"
-cd frontend && pnpm install --frozen-lockfile
-cd ..
-
-# Install workbench dependencies
-echo "🔧 installing workbench deps"
-cd workbench && pnpm install --frozen-lockfile
-cd ..
-
+cd ../frontend && pnpm install --frozen-lockfile
