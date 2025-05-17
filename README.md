@@ -1,127 +1,96 @@
-# Praxis AI Toolkit
+<h1 align="center">
+  Praxis 🚀 – Composable AI pipeline platform
+</h1>
 
-![E2E Tests](https://github.com/praxis-ai-toolkit/praxis/actions/workflows/playwright.yml/badge.svg)
-![Unit Tests](https://github.com/praxis-ai-toolkit/praxis/actions/workflows/unit-tests.yml/badge.svg)
-![Backend Tests](https://github.com/praxis-ai-toolkit/praxis/actions/workflows/backend-tests.yml/badge.svg)
+<p align="center">
+  <img alt="E2E Tests" src="https://github.com/praxis-ai-toolkit/praxis/actions/workflows/playwright.yml/badge.svg">
+  <img alt="Unit Tests" src="https://github.com/praxis-ai-toolkit/praxis/actions/workflows/unit-tests.yml/badge.svg">
+  <img alt="Backend Tests" src="https://github.com/praxis-ai-toolkit/praxis/actions/workflows/backend-tests.yml/badge.svg">
+</p>
 
-Composable workflows 
+> **Praxis** is an open source toolkit for composing deterministic AI and data workflows from small, reusable building blocks. Plugins act like Lego bricks that you snap into pipelines or agents, letting you mix and match models, data stores and third-party services without lock‑in.
 
-## Features
+---
+## Quick start
 
-- Everything is a composable universal primitive
-    - Plugins are primitives
-    - Pipelines (soon)
-    - Agents  (soon)
-- It’s a unix command line utility
-- Claude code alternative - very early days
-- Creates deterministic path to implement non deterministic workflows
-
-- Execute pipelines, plugins, (agents) via:
-    - Command line pipelines passing params
-    - Claude Code via NLP
-    - Graphql
-    - Rest
-    - Custom UIs (Youtube Full Analysis)
-    - MCP server
-
-
-## Installation
-
-[TODO]
-
-## Development
-
-[TODO]
-
-
-### Docker
-
-use Docker Compose:
 
 ```bash
-# Build and start services
+git clone https://github.com/praxis-ai-toolkit/praxis && cd praxis
 docker compose up --build
-
-# Run in detached mode
-docker compose up -d
-
-# View logs
-docker compose logs -f
-
-# Stop services
-docker compose down
 ```
 
-## Environment Setup
+Open [http://localhost:3000](http://localhost:3000) to explore the UI.
 
-Create a `.env` file in the project root:
+---
 
-```bash
-OPENAI_API_KEY=your_api_key_here
+## Repo layout
+
+```text
+backend/   – FastAPI service and pipeline engine
+frontend/  – React/Next.js interface
+workbench/ – Visual workflow builder and E2E tests
+docs-app/  – Documentation site
 ```
 
-## Usage
+See each project for more details:
+- [backend](backend/README.md)
+- [frontend](frontend/README.md)
+- [workbench](workbench/README.md)
+- [docs-app](docs-app/README.md)
 
-[TODO]
+---
 
-## Requirements
+## Why Praxis?
 
-[TODO]
+Praxis provides the building blocks for deterministic AI workflows. Every plugin
+is a small, composable primitive that you combine into pipelines or future
+agents. Swap models, data stores or third-party services by editing YAML, not
+code. Use Praxis when you need repeatable automation that can be executed from
+the command line, GraphQL, REST or your own UIs.
 
-## Dependencies
+---
 
-[TODO]
+## Core features
+
+* Atomic plugins – each step is a small, reusable unit
+* Pipeline engine – parallel execution with error recovery
+* Multiple interfaces – CLI, GraphQL, REST and code-first
+* Model & vendor agnostic – integrate any LLM or database
+* Artifact tracking – reproducible runs with full history
+* Extensible – create custom plugins or agents without core changes
+
+
+
+---
+
+## Architecture
+
+A high-level overview of components and data flow lives in [`backend/docs/hierarchical-breakdown.md`](backend/docs/hierarchical-breakdown.md).
+
+---
+
+## Usage snippets
+
+| Task                      | Command                                          |
+| ------------------------- | ------------------------------------------------ |
+| Run a local video pipeline| `praxis pipeline run local_video_transcribe.yaml` |
+| Summarise a web URL       | `praxis pipeline run url_processor.yaml`          |
+
+---
 
 ## Contributing
 
-Contributions are welcome! Please feel free to submit a Pull Request.
+1. Fork this repo and branch from `main`.
+2. Run `scripts/dev_setup.sh` to install tooling and pre-commit hooks.
+3. Follow [conventional commits](https://www.conventionalcommits.org/) for commit messages.
+4. Ensure `make test` stays green.
+
+We welcome issues and pull requests!
+
+---
 
 ## License
 
-This project is licensed under the MIT License - see the LICENSE file for details.
+Praxis is released under the [GPLv3](LICENSE).
 
-
-## Future Enhancements
-
-[TODO]
-
-
-## Quick Start with Docker Compose
-
-### Prerequisites
-- Docker and Docker Compose installed
-- OpenAI API key
-
-### 1. Environment Setup
-Create a `.env` file in the project root:
-
-```bash
-OPENAI_API_KEY=your_api_key_here
-```
-
-### 2. Build and Run
-
-First time build (will take several minutes)
-```bash
-make docker-build
-make run-backend
-```
-
-Start the services
-```bash
-docker compose up
-```
-Or run in detached mode
-```bash
-docker compose up -d
-```
-
-The services will be available at:
-- Frontend: http://localhost:3000
-- Backend API: http://localhost:8888
-
-
-View logs from all services
-```bash
-docker compose logs -f
-```
+> © 2025 Praxis contributors
