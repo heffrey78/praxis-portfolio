@@ -1,10 +1,4 @@
-import React, {
-  useCallback,
-  useRef,
-  useState,
-  useMemo,
-  useEffect,
-} from "react";
+import React, { useCallback, useRef, useState, useMemo, useEffect } from 'react';
 import ReactFlow, {
   Background,
   Controls,
@@ -23,19 +17,19 @@ import ReactFlow, {
   // NodePositionChange,
   // NodeDimensionChange,
   // NodeRemoveChange,
-} from "reactflow";
-import "reactflow/dist/style.css";
+} from 'reactflow';
+import 'reactflow/dist/style.css';
 
-import { PluginNode } from "./components/PluginNode";
-import { PluginPanel } from "./components/PluginPanel";
-import { ImportModal } from "./components/ImportModal";
-import { Plugin, NodeType, NODE_COLORS, ConnectionStatus } from "./types";
-import { useWorkflowStore } from "./store/workflowStore";
-import { convertReactFlowToYaml } from "./utils/workflowConverter";
-import { saveYamlFile } from "./utils/fileUtils";
-import { canConnectTypes } from "./utils/compatibilityUtils";
-import { fetchPluginsFromGraphQL } from "./utils/pluginFetcher";
-import { hardcodedPluginData } from "./data/hardcodedPlugins";
+import { PluginNode } from './components/PluginNode';
+import { PluginPanel } from './components/PluginPanel';
+import { ImportModal } from './components/ImportModal';
+import { Plugin, NodeType, NODE_COLORS, ConnectionStatus } from './types';
+import { useWorkflowStore } from './store/workflowStore';
+import { convertReactFlowToYaml } from './utils/workflowConverter';
+import { saveYamlFile } from './utils/fileUtils';
+import { canConnectTypes } from './utils/compatibilityUtils';
+import { fetchPluginsFromGraphQL } from './utils/pluginFetcher';
+import { hardcodedPluginData } from './data/hardcodedPlugins';
 
 // Define node types for the flow
 const nodeTypes = {
@@ -44,7 +38,7 @@ const nodeTypes = {
 
 // Set default edge options
 const defaultEdgeOptions: DefaultEdgeOptions = {
-  type: "smoothstep",
+  type: 'smoothstep',
   animated: true,
   style: {
     strokeWidth: 2,
@@ -52,14 +46,14 @@ const defaultEdgeOptions: DefaultEdgeOptions = {
   labelShowBg: true,
   labelBgPadding: [4, 2] as [number, number],
   labelBgBorderRadius: 4,
-  labelBgStyle: { fill: "rgba(255, 255, 255, 0.8)", fillOpacity: 0.8 },
-  labelStyle: { fill: "#333", fontSize: 10 },
+  labelBgStyle: { fill: 'rgba(255, 255, 255, 0.8)', fillOpacity: 0.8 },
+  labelStyle: { fill: '#333', fontSize: 10 },
 };
 
 // Control whether to fetch from GraphQL or use hardcoded data
 // Read from Vite environment variable, default to true if not set or invalid
 const USE_GRAPHQL_DATA = import.meta.env.VITE_USE_GRAPHQL_DATA
-  ? import.meta.env.VITE_USE_GRAPHQL_DATA.toLowerCase() === "true"
+  ? import.meta.env.VITE_USE_GRAPHQL_DATA.toLowerCase() === 'true'
   : true;
 
 function WorkflowBuilder() {
@@ -76,7 +70,7 @@ function WorkflowBuilder() {
     addConnection,
     clearWorkflow,
     toggleSmartBuilder,
-  } = useWorkflowStore((state) => ({
+  } = useWorkflowStore(state => ({
     nodes: state.nodes,
     edges: state.edges,
     selectedNodeId: state.selectedNodeId,
@@ -88,7 +82,7 @@ function WorkflowBuilder() {
     clearWorkflow: state.clearWorkflow,
     toggleSmartBuilder: state.toggleSmartBuilder,
   }));
-  const { workflowName } = useWorkflowStore((state) => ({
+  const { workflowName } = useWorkflowStore(state => ({
     workflowName: state.workflowName,
   }));
 
@@ -111,22 +105,15 @@ function WorkflowBuilder() {
           if (plugins.length === 0) {
             // Fallback if fetch returns empty (e.g., server error handled in fetcher)
             console.warn(
-              "[WorkflowBuilder] GraphQL fetch returned no plugins, falling back to hardcoded data."
+              '[WorkflowBuilder] GraphQL fetch returned no plugins, falling back to hardcoded data.'
             );
             plugins = hardcodedPluginData.plugins;
-            setPluginFetchError(
-              "Failed to fetch plugins from server, using fallback data."
-            );
+            setPluginFetchError('Failed to fetch plugins from server, using fallback data.');
           } else {
-            console.log(
-              "[WorkflowBuilder] Successfully fetched plugins from GraphQL."
-            );
+            console.log('[WorkflowBuilder] Successfully fetched plugins from GraphQL.');
           }
         } catch (error) {
-          console.error(
-            "[WorkflowBuilder] Error fetching plugins from GraphQL:",
-            error
-          );
+          console.error('[WorkflowBuilder] Error fetching plugins from GraphQL:', error);
           plugins = hardcodedPluginData.plugins; // Fallback on error
           setPluginFetchError(
             `Error fetching plugins: ${
@@ -135,7 +122,7 @@ function WorkflowBuilder() {
           );
         }
       } else {
-        console.log("[WorkflowBuilder] Using hardcoded plugin data.");
+        console.log('[WorkflowBuilder] Using hardcoded plugin data.');
         plugins = hardcodedPluginData.plugins;
       }
 
@@ -153,14 +140,14 @@ function WorkflowBuilder() {
 
   // --- Process Edges for Selection Styling --- //
   const processedEdges = useMemo(() => {
-    return edges.map((edge) => {
+    return edges.map(edge => {
       if (edge.selected) {
         return {
           ...edge,
           style: {
             ...edge.style, // Keep original style (like color from onConnect)
             strokeWidth: parseFloat(String(edge.style?.strokeWidth ?? 2)) + 1.5,
-            stroke: "#3b82f6", // Apply a distinct blue selection color
+            stroke: '#3b82f6', // Apply a distinct blue selection color
           },
           // zIndex: 1000, // Optional: Bring selected edges to the front
         };
@@ -175,7 +162,7 @@ function WorkflowBuilder() {
     id: string;
     top: number;
     left: number;
-    type: "node" | "edge";
+    type: 'node' | 'edge';
   } | null>(null);
   // --- End Context Menu State --- //
 
@@ -185,25 +172,16 @@ function WorkflowBuilder() {
 
   const isValidConnection = useCallback((connection: Connection): boolean => {
     const currentNodes = useWorkflowStore.getState().nodes;
-    const sourceNode = currentNodes.find(
-      (node) => node.id === connection.source
-    );
-    const targetNode = currentNodes.find(
-      (node) => node.id === connection.target
-    );
+    const sourceNode = currentNodes.find(node => node.id === connection.source);
+    const targetNode = currentNodes.find(node => node.id === connection.target);
 
-    if (!sourceNode || !targetNode || !sourceNode.data || !targetNode.data)
-      return false;
+    if (!sourceNode || !targetNode || !sourceNode.data || !targetNode.data) return false;
 
-    const sourceHandle = connection.sourceHandle?.replace("output-", "") || "";
-    const targetHandle = connection.targetHandle?.replace("input-", "") || "";
+    const sourceHandle = connection.sourceHandle?.replace('output-', '') || '';
+    const targetHandle = connection.targetHandle?.replace('input-', '') || '';
 
-    const sourceOutput = sourceNode.data.outputTypes.find(
-      (output) => output.name === sourceHandle
-    );
-    const targetInput = targetNode.data.inputTypes.find(
-      (input) => input.name === targetHandle
-    );
+    const sourceOutput = sourceNode.data.outputTypes.find(output => output.name === sourceHandle);
+    const targetInput = targetNode.data.inputTypes.find(input => input.name === targetHandle);
 
     if (!sourceOutput || !targetInput) return false;
 
@@ -216,7 +194,7 @@ function WorkflowBuilder() {
 
   const onDragOver = useCallback((event: React.DragEvent) => {
     event.preventDefault();
-    event.dataTransfer.dropEffect = "move";
+    event.dataTransfer.dropEffect = 'move';
   }, []);
 
   const onDrop = useCallback(
@@ -226,9 +204,7 @@ function WorkflowBuilder() {
       if (!reactFlowWrapper.current) return;
 
       const reactFlowBounds = reactFlowWrapper.current.getBoundingClientRect();
-      const plugin: Plugin = JSON.parse(
-        event.dataTransfer.getData("application/reactflow")
-      );
+      const plugin: Plugin = JSON.parse(event.dataTransfer.getData('application/reactflow'));
 
       const position = project({
         x: event.clientX - reactFlowBounds.left,
@@ -252,14 +228,11 @@ function WorkflowBuilder() {
       const currentNodes = currentStoreState.nodes;
 
       const actualTargetNode =
-        currentNodes.find((n) => n.id === newNodeId) ??
-        currentNodes[currentNodes.length - 1];
+        currentNodes.find(n => n.id === newNodeId) ?? currentNodes[currentNodes.length - 1];
 
       // --- Smart Builder Auto-Connect (Requires previous node) ---
       if (activeSmartBuilder && previouslySelectedNodeId && actualTargetNode) {
-        const sourceNode = currentNodes.find(
-          (n) => n.id === previouslySelectedNodeId
-        );
+        const sourceNode = currentNodes.find(n => n.id === previouslySelectedNodeId);
         // Ensure source and target are valid and different before trying to connect
         if (sourceNode && sourceNode.id !== actualTargetNode.id) {
           let connectionMade = false;
@@ -282,16 +255,15 @@ function WorkflowBuilder() {
                     target: actualTargetNode.id,
                     sourceHandle,
                     targetHandle,
-                    type: "smoothstep",
+                    type: 'smoothstep',
                     animated: true,
                     label: output.name,
                     style: {
                       strokeWidth: 2,
-                      stroke:
-                        NODE_COLORS[sourceNode.data.type as NodeType] || "#888",
+                      stroke: NODE_COLORS[sourceNode.data.type as NodeType] || '#888',
                     },
                   };
-                  console.log("[Smart Builder] Auto-connecting:", newEdge);
+                  console.log('[Smart Builder] Auto-connecting:', newEdge);
                   addConnection(newEdge);
                   connectionMade = true;
                   break;
@@ -308,24 +280,21 @@ function WorkflowBuilder() {
       if (activeSmartBuilder && actualTargetNode) {
         const changes: NodeChange[] = [];
         // Deselect previous node ONLY if it's different from the new node
-        if (
-          previouslySelectedNodeId &&
-          previouslySelectedNodeId !== actualTargetNode.id
-        ) {
+        if (previouslySelectedNodeId && previouslySelectedNodeId !== actualTargetNode.id) {
           changes.push({
-            type: "select",
+            type: 'select',
             id: previouslySelectedNodeId,
             selected: false,
           });
         }
         // Select the new node (even if it's the same as the previous one, ensures it's selected)
         changes.push({
-          type: "select",
+          type: 'select',
           id: actualTargetNode.id,
           selected: true,
         });
 
-        console.log("[Smart Builder] Applying selection changes:", changes);
+        console.log('[Smart Builder] Applying selection changes:', changes);
         if (changes.length > 0) {
           onNodesChange(changes);
         }
@@ -361,17 +330,16 @@ function WorkflowBuilder() {
       if (!isValidConnection(params)) {
         setConnectionStatus(ConnectionStatus.Invalid);
         setTimeout(() => setConnectionStatus(ConnectionStatus.Valid), 1000);
-        console.warn("Invalid connection: type mismatch");
+        console.warn('Invalid connection: type mismatch');
         return;
       }
 
       if (!params.source || !params.target) return;
 
       const currentNodes = useWorkflowStore.getState().nodes;
-      const sourceNode = currentNodes.find((node) => node.id === params.source);
-      const sourceType = sourceNode?.data.type || "default";
-      const sourceHandleName =
-        params.sourceHandle?.replace("output-", "") || "";
+      const sourceNode = currentNodes.find(node => node.id === params.source);
+      const sourceType = sourceNode?.data.type || 'default';
+      const sourceHandleName = params.sourceHandle?.replace('output-', '') || '';
 
       const newConnection: Edge = {
         id: `${params.source}-${params.sourceHandle}-${params.target}-${params.targetHandle}`,
@@ -379,12 +347,12 @@ function WorkflowBuilder() {
         target: params.target,
         sourceHandle: params.sourceHandle,
         targetHandle: params.targetHandle,
-        type: "smoothstep",
+        type: 'smoothstep',
         animated: true,
         label: sourceHandleName, // Use the cleaned handle name for the label
         style: {
           strokeWidth: 2,
-          stroke: NODE_COLORS[sourceType as NodeType] || "#888",
+          stroke: NODE_COLORS[sourceType as NodeType] || '#888',
         },
       };
 
@@ -403,7 +371,7 @@ function WorkflowBuilder() {
         id: node.id,
         top: event.clientY - pane.top,
         left: event.clientX - pane.left,
-        type: "node",
+        type: 'node',
       });
     },
     [setMenu]
@@ -418,7 +386,7 @@ function WorkflowBuilder() {
         id: edge.id,
         top: event.clientY - pane.top,
         left: event.clientX - pane.left,
-        type: "edge",
+        type: 'edge',
       });
     },
     [setMenu]
@@ -432,49 +400,45 @@ function WorkflowBuilder() {
     const currentNodes = useWorkflowStore.getState().nodes;
     const currentEdges = useWorkflowStore.getState().edges;
     if (currentNodes.length === 0) {
-      alert("Cannot export an empty workflow."); // Or use a more sophisticated notification
+      alert('Cannot export an empty workflow.'); // Or use a more sophisticated notification
       return;
     }
     try {
       const yamlString = convertReactFlowToYaml(currentNodes, currentEdges);
-      const filename = `${workflowName || "workflow"}.yaml`;
+      const filename = `${workflowName || 'workflow'}.yaml`;
       saveYamlFile(yamlString, filename);
     } catch (error) {
-      console.error("Export failed:", error);
-      alert(
-        `Export failed: ${
-          error instanceof Error ? error.message : String(error)
-        }`
-      );
+      console.error('Export failed:', error);
+      alert(`Export failed: ${error instanceof Error ? error.message : String(error)}`);
     }
   }, [workflowName]); // Dependency on workflowName for filename
   // --- End Export Handler --- //
 
   const handleClearWorkflow = useCallback(() => {
     if (nodes.length === 0 && edges.length === 0) {
-      alert("Workflow is already empty.");
+      alert('Workflow is already empty.');
       return;
     }
     if (
       window.confirm(
-        "Are you sure you want to clear the entire workflow? This action cannot be undone."
+        'Are you sure you want to clear the entire workflow? This action cannot be undone.'
       )
     ) {
       clearWorkflow();
-      console.log("Workflow cleared by user.");
+      console.log('Workflow cleared by user.');
     }
   }, [nodes.length, edges.length, clearWorkflow]);
 
   const getConnectionLineStyle = () => {
     switch (connectionStatus) {
       case ConnectionStatus.Valid:
-        return { stroke: "#4CAF50" };
+        return { stroke: '#4CAF50' };
       case ConnectionStatus.Invalid:
-        return { stroke: "#F44336" };
+        return { stroke: '#F44336' };
       case ConnectionStatus.Dragging:
-        return { stroke: "#2196F3", strokeDasharray: "5,5" };
+        return { stroke: '#2196F3', strokeDasharray: '5,5' };
       default:
-        return { stroke: "#888" };
+        return { stroke: '#888' };
     }
   };
 
@@ -483,15 +447,11 @@ function WorkflowBuilder() {
       <PluginPanel
         plugins={availablePlugins}
         isSmartBuilderActive={isSmartBuilderActive}
-        selectedNode={nodes.find((node) => node.id === selectedNodeId)}
+        selectedNode={nodes.find(node => node.id === selectedNodeId)}
         isLoading={isLoadingPlugins}
         error={pluginFetchError}
       />
-      <div
-        ref={reactFlowWrapper}
-        className="flex-1"
-        style={{ height: "100vh" }}
-      >
+      <div ref={reactFlowWrapper} className="flex-1" style={{ height: '100vh' }}>
         <ReactFlow
           nodes={nodes}
           edges={processedEdges}
@@ -521,22 +481,17 @@ function WorkflowBuilder() {
           <Background color="#aaa" gap={12} size={1} />
           <Controls showInteractive={false} />
           <MiniMap
-            nodeColor={(node) => {
+            nodeColor={node => {
               const nodeType = node.data?.type as NodeType;
-              return NODE_COLORS[nodeType] || "#d9d9d9";
+              return NODE_COLORS[nodeType] || '#d9d9d9';
             }}
             style={{ height: 120 }}
             zoomable
             pannable
           />
 
-          <Panel
-            position="top-left"
-            className="p-3 m-4 bg-white rounded shadow"
-          >
-            <h3 className="font-semibold text-gray-700 text-md">
-              Workflow Workbench
-            </h3>
+          <Panel position="top-left" className="p-3 m-4 bg-white rounded shadow">
+            <h3 className="font-semibold text-gray-700 text-md">Workflow Workbench</h3>
             <div className="mt-1 text-xs text-gray-500">
               Drag plugins from the sidebar to build your workflow
             </div>
@@ -607,22 +562,22 @@ function WorkflowBuilder() {
               <div
                 className="flex items-center p-1 rounded"
                 style={{
-                  backgroundColor: `${NODE_COLORS["flow-conditional"]}20`,
+                  backgroundColor: `${NODE_COLORS['flow-conditional']}20`,
                 }}
               >
                 <div
                   className="w-3 h-3 mr-1 rounded-full"
-                  style={{ backgroundColor: NODE_COLORS["flow-conditional"] }}
+                  style={{ backgroundColor: NODE_COLORS['flow-conditional'] }}
                 ></div>
                 <span>Conditional</span>
               </div>
               <div
                 className="flex items-center p-1 rounded"
-                style={{ backgroundColor: `${NODE_COLORS["flow-loop"]}20` }}
+                style={{ backgroundColor: `${NODE_COLORS['flow-loop']}20` }}
               >
                 <div
                   className="w-3 h-3 mr-1 rounded-full"
-                  style={{ backgroundColor: NODE_COLORS["flow-loop"] }}
+                  style={{ backgroundColor: NODE_COLORS['flow-loop'] }}
                 ></div>
                 <span>Loop</span>
               </div>
@@ -639,22 +594,17 @@ function WorkflowBuilder() {
             </div>
           </Panel>
 
-          <Panel
-            position="bottom-center"
-            className="p-2 mb-4 bg-white rounded shadow"
-          >
+          <Panel position="bottom-center" className="p-2 mb-4 bg-white rounded shadow">
             <div className="text-xs text-gray-500">
-              <kbd className="px-1 py-0.5 bg-gray-100 border border-gray-300 rounded">
-                Delete
-              </kbd>{" "}
+              <kbd className="px-1 py-0.5 bg-gray-100 border border-gray-300 rounded">Delete</kbd>{' '}
               to remove node •
               <kbd className="ml-2 px-1 py-0.5 bg-gray-100 border border-gray-300 rounded">
                 Shift
-              </kbd>{" "}
+              </kbd>{' '}
               + click to select •
               <kbd className="ml-2 px-1 py-0.5 bg-gray-100 border border-gray-300 rounded">
                 Ctrl
-              </kbd>{" "}
+              </kbd>{' '}
               + drag to select multiple
             </div>
           </Panel>
@@ -691,29 +641,23 @@ interface ContextMenuProps {
   id: string;
   top: number;
   left: number;
-  type: "node" | "edge";
+  type: 'node' | 'edge';
   onClose: () => void;
 }
 
-const ContextMenu: React.FC<ContextMenuProps> = ({
-  id,
-  top,
-  left,
-  type,
-  onClose,
-}) => {
-  const { removeNode, onEdgesChange } = useWorkflowStore((state) => ({
+const ContextMenu: React.FC<ContextMenuProps> = ({ id, top, left, type, onClose }) => {
+  const { removeNode, onEdgesChange } = useWorkflowStore(state => ({
     removeNode: state.removeNode,
     onEdgesChange: state.onEdgesChange,
   }));
 
   const handleDelete = () => {
     console.log(`[ContextMenu] Deleting ${type} with id: ${id}`);
-    if (type === "node") {
+    if (type === 'node') {
       removeNode(id);
-    } else if (type === "edge") {
+    } else if (type === 'edge') {
       // Trigger edge removal via onEdgesChange, standard React Flow way
-      onEdgesChange([{ type: "remove", id }]);
+      onEdgesChange([{ type: 'remove', id }]);
     }
     onClose();
   };
@@ -728,7 +672,7 @@ const ContextMenu: React.FC<ContextMenuProps> = ({
         onClick={handleDelete}
         className="block w-full px-4 py-2 text-sm text-left text-red-600 hover:bg-red-50"
       >
-        Delete {type === "node" ? "Node" : "Edge"}
+        Delete {type === 'node' ? 'Node' : 'Edge'}
       </button>
       {/* Add other context menu items here if needed */}
     </div>

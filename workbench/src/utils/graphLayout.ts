@@ -1,5 +1,5 @@
-import { Node, Edge } from "reactflow";
-import dagre from "dagre";
+import { Node, Edge } from 'reactflow';
+import dagre from 'dagre';
 
 const dagreGraph = new dagre.graphlib.Graph();
 dagreGraph.setDefaultEdgeLabel(() => ({}));
@@ -9,19 +9,19 @@ const NODE_WIDTH = 200; // Adjust based on your node component's average width
 const NODE_HEIGHT = 100; // Adjust based on your node component's average height
 
 export function layoutWorkflow(nodes: Node[], edges: Edge[]): Node[] {
-  dagreGraph.setGraph({ rankdir: "LR" }); // Left-to-right layout
+  dagreGraph.setGraph({ rankdir: 'LR' }); // Left-to-right layout
 
-  nodes.forEach((node) => {
+  nodes.forEach(node => {
     dagreGraph.setNode(node.id, { width: NODE_WIDTH, height: NODE_HEIGHT });
   });
 
-  edges.forEach((edge) => {
+  edges.forEach(edge => {
     dagreGraph.setEdge(edge.source, edge.target);
   });
 
   dagre.layout(dagreGraph);
 
-  return nodes.map((node) => {
+  return nodes.map(node => {
     const nodeWithPosition = dagreGraph.node(node.id);
     return {
       ...node,

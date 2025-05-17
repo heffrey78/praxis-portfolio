@@ -1,3 +1,4 @@
+import React from 'react';
 import { render as rtlRender, cleanup } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, afterEach } from 'vitest';

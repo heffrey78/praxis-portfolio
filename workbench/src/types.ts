@@ -1,36 +1,36 @@
-import { Node } from "reactflow";
+import { Node } from 'reactflow';
 
 export enum NodeType {
-  Source = "source",
-  Transform = "transform",
-  Interaction = "interaction",
-  FlowLoop = "flow-loop",
-  FlowConditional = "flow-conditional",
-  Composite = "composite",
+  Source = 'source',
+  Transform = 'transform',
+  Interaction = 'interaction',
+  FlowLoop = 'flow-loop',
+  FlowConditional = 'flow-conditional',
+  Composite = 'composite',
 }
 
 export const NODE_COLORS: Record<NodeType, string> = {
-  [NodeType.Source]: "#3b82f6", // Blue
-  [NodeType.Transform]: "#8b5cf6", // Purple
-  [NodeType.Interaction]: "#FF9800", // Orange
-  [NodeType.FlowLoop]: "#4CAF50", // Green
-  [NodeType.FlowConditional]: "#F44336", // Red
-  [NodeType.Composite]: "#78909C", // Grey
+  [NodeType.Source]: '#3b82f6', // Blue
+  [NodeType.Transform]: '#8b5cf6', // Purple
+  [NodeType.Interaction]: '#FF9800', // Orange
+  [NodeType.FlowLoop]: '#4CAF50', // Green
+  [NodeType.FlowConditional]: '#F44336', // Red
+  [NodeType.Composite]: '#78909C', // Grey
 };
 
 export const NODE_ICONS: Record<NodeType, string> = {
-  [NodeType.Source]: "📂",
-  [NodeType.Transform]: "🔄",
-  [NodeType.Interaction]: "💬",
-  [NodeType.FlowLoop]: "🔁",
-  [NodeType.FlowConditional]: "❓",
-  [NodeType.Composite]: "📋",
+  [NodeType.Source]: '📂',
+  [NodeType.Transform]: '🔄',
+  [NodeType.Interaction]: '💬',
+  [NodeType.FlowLoop]: '🔁',
+  [NodeType.FlowConditional]: '❓',
+  [NodeType.Composite]: '📋',
 };
 
 export enum ConnectionStatus {
-  Valid = "valid",
-  Invalid = "invalid",
-  Dragging = "dragging",
+  Valid = 'valid',
+  Invalid = 'invalid',
+  Dragging = 'dragging',
 }
 
 export interface IOType {
@@ -63,13 +63,7 @@ export interface PluginData {
 }
 
 export interface NodeStyle {
-  shape:
-    | "rectangle"
-    | "pill"
-    | "capsule"
-    | "diamond"
-    | "hexagon"
-    | "tabbed-rectangle";
+  shape: 'rectangle' | 'pill' | 'capsule' | 'diamond' | 'hexagon' | 'tabbed-rectangle';
   color: string;
   icon: string;
   resizable: boolean;

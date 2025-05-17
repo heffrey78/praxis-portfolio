@@ -1,4 +1,4 @@
-import { IOType } from "../types";
+import { IOType } from '../types';
 
 /**
  * Checks if an output type can connect to an input type based purely on their type strings.
@@ -23,15 +23,13 @@ export function canConnectTypes(output: IOType, input: IOType): boolean {
   }
 
   // 'unknown' type acts as a wildcard, accepting or providing any type
-  if (inputType === "unknown" || outputType === "unknown") {
+  if (inputType === 'unknown' || outputType === 'unknown') {
     return true;
   }
 
   // 'any' type (if used, though 'unknown' is preferred) also acts as a wildcard
-  if (inputType === "any" || outputType === "any") {
-    console.warn(
-      `Using 'any' type for ${output.name} or ${input.name}. Prefer 'unknown'.`
-    );
+  if (inputType === 'any' || outputType === 'any') {
+    console.warn(`Using 'any' type for ${output.name} or ${input.name}. Prefer 'unknown'.`);
     return true;
   }
 

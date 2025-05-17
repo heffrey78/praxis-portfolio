@@ -1,11 +1,11 @@
-import React, { useState, useRef, useCallback } from "react";
-import { useWorkflowStore } from "../store/workflowStore";
-import { parseAndValidateYaml } from "../utils/yamlParser";
-import { convertYamlToReactFlow } from "../utils/workflowConverter";
-import { layoutWorkflow } from "../utils/graphLayout";
-import { readFileContent } from "../utils/fileUtils";
-import { Plugin } from "../types";
-import { useReactFlow } from "reactflow";
+import React, { useState, useRef, useCallback } from 'react';
+import { useWorkflowStore } from '../store/workflowStore';
+import { parseAndValidateYaml } from '../utils/yamlParser';
+import { convertYamlToReactFlow } from '../utils/workflowConverter';
+import { layoutWorkflow } from '../utils/graphLayout';
+import { readFileContent } from '../utils/fileUtils';
+import { Plugin } from '../types';
+import { useReactFlow } from 'reactflow';
 
 interface ImportModalProps {
   isOpen: boolean;
@@ -13,21 +13,15 @@ interface ImportModalProps {
   availablePlugins: Plugin[]; // Pass available plugins for conversion
 }
 
-export const ImportModal: React.FC<ImportModalProps> = ({
-  isOpen,
-  onClose,
-  availablePlugins,
-}) => {
-  const [yamlInput, setYamlInput] = useState<string>("");
+export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, availablePlugins }) => {
+  const [yamlInput, setYamlInput] = useState<string>('');
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
-  const setWorkflow = useWorkflowStore((state) => state.setWorkflow);
+  const setWorkflow = useWorkflowStore(state => state.setWorkflow);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { fitView } = useReactFlow();
 
-  const handleFileChange = async (
-    event: React.ChangeEvent<HTMLInputElement>
-  ) => {
+  const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (file) {
       setError(null);
@@ -36,27 +30,27 @@ export const ImportModal: React.FC<ImportModalProps> = ({
         const content = await readFileContent(file);
         setYamlInput(content);
       } catch (err: unknown) {
-        let message = "Error reading file.";
+        let message = 'Error reading file.';
         if (err instanceof Error) {
           message = `Error reading file: ${err.message}`;
-        } else if (typeof err === "string") {
+        } else if (typeof err === 'string') {
           message = `Error reading file: ${err}`;
         }
         setError(message);
-        setYamlInput(""); // Clear input on file read error
+        setYamlInput(''); // Clear input on file read error
       } finally {
         setIsLoading(false);
       }
     }
     // Reset file input value so the same file can be selected again
     if (event.target) {
-      event.target.value = "";
+      event.target.value = '';
     }
   };
 
   const handleImport = useCallback(async () => {
     if (!yamlInput) {
-      setError("Please paste YAML content or select a file.");
+      setError('Please paste YAML content or select a file.');
       return;
     }
     setError(null);
@@ -67,14 +61,9 @@ export const ImportModal: React.FC<ImportModalProps> = ({
       const parsedYaml = parseAndValidateYaml(yamlInput);
 
       // 2. Convert to React Flow elements
-      const { nodes: rawNodes, edges } = convertYamlToReactFlow(
-        parsedYaml,
-        availablePlugins
-      );
+      const { nodes: rawNodes, edges } = convertYamlToReactFlow(parsedYaml, availablePlugins);
       if (rawNodes.length === 0 && parsedYaml.steps.length > 0) {
-        throw new Error(
-          "Conversion resulted in zero nodes, check plugin names in YAML."
-        );
+        throw new Error('Conversion resulted in zero nodes, check plugin names in YAML.');
       }
 
       // 3. Layout nodes
@@ -92,13 +81,13 @@ export const ImportModal: React.FC<ImportModalProps> = ({
       // 5. Fit view and close
       setTimeout(() => fitView({ padding: 0.1, duration: 300 }), 50); // Delay fitView slightly
       onClose(); // Close modal on success
-      setYamlInput(""); // Clear input after successful import
+      setYamlInput(''); // Clear input after successful import
     } catch (err: unknown) {
-      console.error("Import Error:", err);
-      let message = "Import failed.";
+      console.error('Import Error:', err);
+      let message = 'Import failed.';
       if (err instanceof Error) {
         message = `Import failed: ${err.message}`;
-      } else if (typeof err === "string") {
+      } else if (typeof err === 'string') {
         message = `Import failed: ${err}`;
       }
       setError(message);
@@ -123,9 +112,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
         >
           &times;
         </button>
-        <h2 className="text-xl font-semibold mb-4 text-gray-800">
-          Import Workflow from YAML
-        </h2>
+        <h2 className="text-xl font-semibold mb-4 text-gray-800">Import Workflow from YAML</h2>
 
         {error && (
           <div
@@ -138,10 +125,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
         )}
 
         <div className="mb-4">
-          <label
-            htmlFor="yaml-textarea"
-            className="block text-sm font-medium text-gray-700 mb-1"
-          >
+          <label htmlFor="yaml-textarea" className="block text-sm font-medium text-gray-700 mb-1">
             Paste YAML here:
           </label>
           <textarea
@@ -150,7 +134,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
             className="block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm font-mono"
             placeholder="id: my_workflow\nname: My Workflow\ndescription: ...\nsteps:\n  - name: ..."
             value={yamlInput}
-            onChange={(e) => {
+            onChange={e => {
               setYamlInput(e.target.value);
               setError(null); // Clear error when user types
             }}
@@ -174,9 +158,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
             className="w-full inline-flex justify-center py-2 px-4 border border-gray-300 rounded-md shadow-sm bg-white text-sm font-medium text-gray-700 hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 disabled:opacity-50"
             disabled={isLoading}
           >
-            {isLoading && !yamlInput
-              ? "Reading File..."
-              : "Browse for YAML File"}
+            {isLoading && !yamlInput ? 'Reading File...' : 'Browse for YAML File'}
           </button>
         </div>
 
@@ -195,7 +177,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
             className="inline-flex justify-center px-4 py-2 text-sm font-medium text-white bg-indigo-600 border border-transparent rounded-md shadow-sm hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 disabled:opacity-50 disabled:bg-indigo-300"
             disabled={isLoading || !yamlInput}
           >
-            {isLoading ? "Importing..." : "Import Workflow"}
+            {isLoading ? 'Importing...' : 'Import Workflow'}
           </button>
         </div>
       </div>
