@@ -5,7 +5,7 @@
 groups = ["default", "dev"]
 strategy = ["inherit_metadata"]
 lock_version = "4.5.0"
-content_hash = "sha256:043fbb5c01d51eae7771647cf009bf49fb3530ad1a33267e4027e89cab2cb0e1"
+content_hash = "sha256:0a3423134eaf19a2f69f51f362d718bb1eb86cb90a3a5d5ab00aa9d322aaa64f"
 
 [[metadata.targets]]
 requires_python = "~=3.11"
@@ -2386,7 +2386,7 @@ name = "nodeenv"
 version = "1.9.1"
 requires_python = "!=3.0.*,!=3.1.*,!=3.2.*,!=3.3.*,!=3.4.*,!=3.5.*,!=3.6.*,>=2.7"
 summary = "Node.js virtual environment builder"
-groups = ["default", "dev"]
+groups = ["dev"]
 files = [
     {file = "nodeenv-1.9.1-py2.py3-none-any.whl", hash = "sha256:ba11c9782d29c27c70ffbdda2d7415098754709be8a7056d79a737cd901155c9"},
     {file = "nodeenv-1.9.1.tar.gz", hash = "sha256:6ec12890a2dab7946721edbfbcd91f3319c6ccc9aec47be7c7e6b7011ee6645f"},
@@ -3015,44 +3015,6 @@ dependencies = [
 files = [
     {file = "pre_commit-3.8.0-py2.py3-none-any.whl", hash = "sha256:9a90a53bf82fdd8778d58085faf8d83df56e40dfe18f45b19446e26bf1b3a63f"},
     {file = "pre_commit-3.8.0.tar.gz", hash = "sha256:8bb6494d4a20423842e198980c9ecf9f96607a07ea29549e180eef9ae80fe7af"},
-]
-
-[[package]]
-name = "prisma"
-version = "0.15.0"
-requires_python = ">=3.8.0"
-summary = "Prisma Client Python is an auto-generated and fully type-safe database client"
-groups = ["default"]
-dependencies = [
-    "StrEnum; python_version < \"3.11\"",
-    "cached-property; python_version < \"3.8\"",
-    "click>=7.1.2",
-    "httpx>=0.19.0",
-    "jinja2>=2.11.2",
-    "nodeenv",
-    "pydantic<3,>=1.10.0",
-    "python-dotenv>=0.12.0",
-    "tomlkit",
-    "typing-extensions>=4.5.0",
-]
-files = [
-    {file = "prisma-0.15.0-py3-none-any.whl", hash = "sha256:de949cc94d3d91243615f22ff64490aa6e2d7cb81aabffce53d92bd3977c09a4"},
-    {file = "prisma-0.15.0.tar.gz", hash = "sha256:5cd6402aa8322625db3fc1152040404e7fc471fe7f8fa3a314fa8a99529ca107"},
-]
-
-[[package]]
-name = "prisma"
-version = "0.15.0"
-extras = ["recursive-types"]
-requires_python = ">=3.8.0"
-summary = "Prisma Client Python is an auto-generated and fully type-safe database client"
-groups = ["default"]
-dependencies = [
-    "prisma==0.15.0",
-]
-files = [
-    {file = "prisma-0.15.0-py3-none-any.whl", hash = "sha256:de949cc94d3d91243615f22ff64490aa6e2d7cb81aabffce53d92bd3977c09a4"},
-    {file = "prisma-0.15.0.tar.gz", hash = "sha256:5cd6402aa8322625db3fc1152040404e7fc471fe7f8fa3a314fa8a99529ca107"},
 ]
 
 [[package]]
