@@ -339,7 +339,7 @@ async def interactive_chat(provider: Optional[str] = None,
         await chat_session.async_setup() # This will raise typer.Exit on ConnectError
         
         welcome_text = f"""
-[bold]Welcome to Praxis Chat (Agno Agent Mode)![/bold]
+[bold]Welcome to Praxis Chat![/bold]
 
 Interacting with MCP Server at [cyan]{chat_session.mcp_url}[/cyan] via [cyan]{chat_session.mcp_transport}[/cyan].
 CLI Agent reasoning with: [cyan]{chat_session.cli_reasoning_provider_name or 'Default'} ({chat_session.cli_reasoning_model_name or 'Default'})[/cyan]. 

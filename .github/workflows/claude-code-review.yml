@@ -44,35 +44,39 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           PR_NUMBER=${{ github.event.pull_request.number }}
-          
-          # Get PR diff
+          echo "pr_number=$PR_NUMBER" >> $GITHUB_OUTPUT
+
+          echo "Fetching PR diff..."
           gh pr diff $PR_NUMBER > pr_diff.txt
           
-          # Get changed files
+          echo "Fetching changed files..."
           gh pr view $PR_NUMBER --json files -q '.files[].path' > changed_files.txt
           
-          # Get previous PR comments safely
-          echo "Getting previous PR comments..."
-          gh pr view $PR_NUMBER --json comments -q '.comments // [] | map(.body) | join("\n")' > previous_comments.txt || echo "" > previous_comments.txt
+          echo "Fetching previous PR comments..."
+          gh pr view $PR_NUMBER --json comments -q '.comments // [] | map(.body) | join(" ")' > previous_comments.txt || echo "" > previous_comments.txt
           
-          # Create empty review_prompt.txt file
-          touch review_prompt.txt
-          
-          # Check if previous comments exist and are not empty
-          PREVIOUS_COMMENTS=""
-          if [ -s previous_comments.txt ]; then
-            PREVIOUS_COMMENTS=$(cat previous_comments.txt)
-            if [ -n "$PREVIOUS_COMMENTS" ]; then
-              echo -e "\n\nPrevious PR comments for context:\n---\n$PREVIOUS_COMMENTS\n---" >> review_prompt.txt
-              echo "Added previous PR comments to the prompt for context."
-            else
-              echo "Previous comments file exists but is empty."
-            fi
+          # Verify files were created and provide feedback
+          if [ -s pr_diff.txt ]; then
+            echo "pr_diff.txt created successfully and is not empty."
           else
-            echo "No previous PR comments found."
+            echo "Warning: pr_diff.txt is empty or was not created."
+            # Create an empty file if it doesn't exist to prevent downstream errors
+            touch pr_diff.txt 
           fi
           
-          echo "pr_number=$PR_NUMBER" >> $GITHUB_OUTPUT
+          if [ -f changed_files.txt ]; then
+            echo "changed_files.txt created successfully."
+          else
+            echo "Warning: changed_files.txt was not created."
+            touch changed_files.txt
+          fi
+          
+          if [ -f previous_comments.txt ]; then
+            echo "previous_comments.txt created successfully."
+          else
+            echo "Warning: previous_comments.txt was not created."
+            touch previous_comments.txt
+          fi
       
       - name: Verify ANTHROPIC_API_KEY Secret
         env:
@@ -98,8 +102,8 @@ jobs:
               echo "Truncated PR diff to 10000 lines to prevent API limit issues"
             fi
           else
-            echo "Warning: No PR diff found"
-            echo "No changes detected in the PR diff" > pr_diff.txt
+            echo "Warning: No PR diff found. Ensuring pr_diff.txt exists for Claude."
+            echo "No changes detected in the PR diff. Please review the PR manually if this is unexpected." > pr_diff.txt
           fi
       
       - name: Run Claude Code Review
@@ -119,8 +123,9 @@ jobs:
             echo "ANTHROPIC_API_KEY is properly set with length: ${#ANTHROPIC_API_KEY}"
           fi
           
-          # Create review prompt file
-          cat > review_prompt.txt << 'EOF'
+          # Construct review_prompt.txt
+          echo "Constructing review_prompt.txt..."
+          cat > review_prompt.txt << EOF
           I need you to review the code changes in this pull request #${PR_NUMBER}: "${PR_TITLE}"
           
           Please analyze the changes and provide:
@@ -133,82 +138,60 @@ jobs:
           Focus on substantive issues rather than minor style points.
           EOF
           
-          # Replace variables in the prompt
-          sed -i "s|\\\${PR_NUMBER}|$PR_NUMBER|g" review_prompt.txt
-          sed -i "s|\\\${PR_TITLE}|$PR_TITLE|g" review_prompt.txt
-          
-          # Display prompt content for debugging
-          echo "Using the following prompt:"
-          cat review_prompt.txt
-          
-          # Ensure diff file exists and is not empty before including in prompt
-          PR_DIFF_CONTENT=""
-          if [ -s pr_diff.txt ]; then
-            PR_DIFF_CONTENT=$(cat pr_diff.txt)
-            echo "PR diff file found with $(wc -l < pr_diff.txt) lines"
+          # Append previous comments if they exist
+          if [ -s previous_comments.txt ]; then
+            PREVIOUS_COMMENTS_CONTENT=$(cat previous_comments.txt)
+            if [ -n "$PREVIOUS_COMMENTS_CONTENT" ]; then
+              echo -e "\n\nPrevious PR comments for context:\n---\n$PREVIOUS_COMMENTS_CONTENT\n---" >> review_prompt.txt
+              echo "Appended previous PR comments to review_prompt.txt"
+            else
+              echo "previous_comments.txt exists but is empty. No previous comments appended."
+            fi
           else
-            echo "Warning: pr_diff.txt is empty or does not exist."
-            # Create a minimal diff to avoid errors
-            echo "No changes detected in the PR diff" > pr_diff.txt
-            PR_DIFF_CONTENT="No changes detected in the PR diff"
+            echo "No previous_comments.txt found or it is empty. No previous comments appended."
           fi
           
-          # Append diff to the prompt
+          # Append PR diff
+          # Ensure pr_diff.txt exists from the previous step, even if it's just a placeholder message
+          PR_DIFF_CONTENT=$(cat pr_diff.txt)
           echo -e "\n\nCode changes (diff):\n---\n$PR_DIFF_CONTENT\n---" >> review_prompt.txt
+          echo "Appended PR diff to review_prompt.txt. Diff size: $(echo "$PR_DIFF_CONTENT" | wc -l) lines."
           
-          # Create a default review in case Claude fails
-          echo "# Code Review Summary\n\nUnable to generate a detailed review at this time. Please check the logs for more information." > review_output.md
+          # Display final prompt content for debugging
+          echo "Final review_prompt.txt content:"
+          cat review_prompt.txt
           
-          # Create a simple review that doesn't require Claude
-          cat > manual_review.md << EOF
-          # PR Review Summary
+          # Create a default review in case Claude fails completely
+          DEFAULT_REVIEW_MESSAGE="# Claude Code Review\n\nUnable to generate a detailed review at this time. Please check the logs for more information, or if the PR is very large, this might be the cause."
+          echo "$DEFAULT_REVIEW_MESSAGE" > review_output.md
           
-          This PR adds comprehensive linting and code quality tools to the workbench project:
-          
-          - Adds ESLint with TypeScript and React support
-          - Configures Prettier for consistent code formatting
-          - Sets up Husky for pre-commit hooks
-          - Configures lint-staged to run linting only on changed files
-          - Adds support for Vitest for testing
-          - Includes documentation on the linting setup
-          
-          These changes will help maintain code quality and consistency across the project.
-          EOF
-          
-          # Try running Claude Code with proper error handling
+          MANUAL_FALLBACK_REVIEW_MESSAGE="# PR Review Summary\n\nThis PR adds comprehensive linting and code quality tools to the workbench project: ... (manual content)"
+          # Note: manual_review.md is created here but its content isn't used as the primary fallback in this revised logic yet.
+          # We rely on DEFAULT_REVIEW_MESSAGE first.
+
           echo "Running Claude Code review..."
           set +e  # Don't exit on error
           
-          # First try using Claude directly
           cat review_prompt.txt | claude -p - --allowedTools "Bash,Read,Create,Edit,Write" > claude_output.txt 2>claude_error.txt
           CLAUDE_EXIT_CODE=$?
           
-          # If that fails, try with a simplified prompt
-          if [ $CLAUDE_EXIT_CODE -ne 0 ]; then
-            echo "First attempt failed with exit code $CLAUDE_EXIT_CODE. Trying with simplified prompt..."
-            # Create a simpler prompt without the diff
-            head -n 10 review_prompt.txt > simple_prompt.txt
-            echo -e "\n\nPlease provide a general review of linting and code quality tools being added to a project." >> simple_prompt.txt
-            
-            # Try again with simplified prompt
-            cat simple_prompt.txt | claude -p - > claude_output.txt 2>claude_error.txt
-            CLAUDE_EXIT_CODE=$?
-          fi
-          
-          set -e  # Re-enable exit on error
+          set -e # Re-enable exit on error
           
           if [ $CLAUDE_EXIT_CODE -ne 0 ]; then
             echo "ERROR: Claude command failed with exit code $CLAUDE_EXIT_CODE"
             echo "Claude stderr output:"
             cat claude_error.txt
-            
-            # Use the manual review instead
-            cat manual_review.md > review_output.md
-            echo "Using manual review as fallback since Claude failed"
+            # The review_output.md already contains DEFAULT_REVIEW_MESSAGE
+            echo "Using default review message as fallback since Claude failed."
           else
             # Claude succeeded, use its output
-            cat claude_output.txt > review_output.md
-            echo "Claude review generated successfully"
+            if [ -s claude_output.txt ]; then
+              cat claude_output.txt > review_output.md
+              echo "Claude review generated successfully."
+            else
+              echo "Claude command succeeded but output is empty. Using default review message."
+              # review_output.md already has the default message
+            fi
           fi
       
       - name: Post Review Comment
