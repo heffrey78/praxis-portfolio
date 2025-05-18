@@ -58,17 +58,44 @@ class DependencyContainer(ContainerBase):
         
     async def _load_pipeline_definitions_async(self) -> None:
         """Load pipeline definitions from YAML files in the pipelines directory."""
-        # Get the absolute path to the pipelines directory
+        import logging # Ensure logging is imported for this method
+        import json # Ensure json is imported for this method
+        logger = logging.getLogger(__name__) # Use the same logger pattern
+        
         pipelines_dir = Path(os.getcwd()) / "src" / "pipelines"
         if not pipelines_dir.exists():
+            logger.warning(f"Pipelines directory not found: {pipelines_dir}")
             return
             
         registry = self.get_pipeline_registry()
+        logger.info(f"Asynchronously loading pipeline definitions from {pipelines_dir}")
         for yaml_file in pipelines_dir.glob("*.yaml"):
             try:
+                logger.debug(f"Async processing pipeline file: {yaml_file}")
                 with open(yaml_file, "r") as f:
-                    # Use safe_load which is less prone to arbitrary code execution
                     data = yaml.safe_load(f)
+
+                # DIAGNOSTIC START for url_processor (in async)
+                if "url_processor.yaml" in str(yaml_file):
+                    logger.debug(f"DIAGNOSTIC ASYNC (url_processor): Raw data loaded from YAML: {data}")
+                    first_step_config_data = None
+                    if isinstance(data, dict) and "steps" in data and isinstance(data["steps"], list) and len(data["steps"]) > 0:
+                        if isinstance(data["steps"][0], dict):
+                            first_step_config_data = data["steps"][0].get("config")
+                            logger.debug(f"DIAGNOSTIC ASYNC (url_processor): Config for first step (extract_urls_from_text): {first_step_config_data}")
+                        else:
+                            logger.debug(f"DIAGNOSTIC ASYNC (url_processor): First step data is not a dictionary: {data['steps'][0]}")
+                        
+                        try:
+                            diag_yaml_path = f"/tmp/url_processor_parsed_step0_config_ASYNC.json"
+                            with open(diag_yaml_path, "w") as f_diag_yaml:
+                                json.dump(first_step_config_data, f_diag_yaml, indent=2)
+                            logger.debug(f"DIAGNOSTIC ASYNC (url_processor): Saved first step config to {diag_yaml_path}")
+                        except Exception as diag_yaml_e:
+                            logger.debug(f"DIAGNOSTIC ASYNC (url_processor): Error saving first step config: {diag_yaml_e}")
+                    else:
+                        logger.debug(f"DIAGNOSTIC ASYNC (url_processor): 'steps' key not found or not as expected. Data type: {type(data)}, Keys: {list(data.keys()) if isinstance(data, dict) else 'N/A'}")
+                # DIAGNOSTIC END (in async)
                 
                 # Load params if defined
                 params = [
@@ -93,10 +120,9 @@ class DependencyContainer(ContainerBase):
                 )
                 
                 registry.register(pipeline)
+                logger.debug(f"Loaded pipeline: {pipeline.id} from {yaml_file}")
             except Exception as e:
-                # Log but don't crash on pipeline loading errors
-                import logging
-                logging.getLogger(__name__).error(f"Error loading pipeline from {yaml_file}: {e}")
+                logger.error(f"Error loading pipeline from {yaml_file}: {e}")
     
     # For backwards compatibility, maintain a sync version that calls the async one if needed
     def _load_pipeline_definitions(self) -> None:
@@ -140,6 +166,31 @@ class DependencyContainer(ContainerBase):
                     # Use safe_load which is less prone to arbitrary code execution
                     data = yaml.safe_load(f)
                 
+                # DIAGNOSTIC START for url_processor
+                if "url_processor.yaml" in str(yaml_file):
+                    logger.debug(f"DIAGNOSTIC (url_processor): Raw data loaded from YAML: {data}")
+                    first_step_config_data = None
+                    if isinstance(data, dict) and "steps" in data and isinstance(data["steps"], list) and len(data["steps"]) > 0:
+                        # Ensure step is a dictionary before calling .get()
+                        if isinstance(data["steps"][0], dict):
+                            first_step_config_data = data["steps"][0].get("config")
+                            logger.debug(f"DIAGNOSTIC (url_processor): Config for first step (extract_urls_from_text): {first_step_config_data}")
+                        else:
+                            logger.debug(f"DIAGNOSTIC (url_processor): First step data is not a dictionary: {data['steps'][0]}")
+                        
+                        # Also dump this to a file for detailed inspection
+                        try:
+                            import json # Ensure json is imported here if not globally
+                            diag_yaml_path = f"/tmp/url_processor_parsed_step0_config.json"
+                            with open(diag_yaml_path, "w") as f_diag_yaml:
+                                json.dump(first_step_config_data, f_diag_yaml, indent=2)
+                            logger.debug(f"DIAGNOSTIC (url_processor): Saved first step config to {diag_yaml_path}")
+                        except Exception as diag_yaml_e:
+                            logger.debug(f"DIAGNOSTIC (url_processor): Error saving first step config: {diag_yaml_e}")
+                    else:
+                        logger.debug(f"DIAGNOSTIC (url_processor): 'steps' key not found or not as expected in parsed data. Data type: {type(data)}, Keys: {list(data.keys()) if isinstance(data, dict) else 'N/A'}")
+                # DIAGNOSTIC END
+                
                 # Load params if defined
                 params = [
                     ParamDefinition(
@@ -177,9 +228,25 @@ class DependencyContainer(ContainerBase):
         Returns:
             List of StepConfig objects with properly parsed loop_config
         """
+        import logging # Ensure logging is imported for this method scope
+        import json # Ensure json is imported for this method scope
+        logger = logging.getLogger(__name__) # Use the same logger pattern
         steps = []
         
-        for step in step_data:
+        for step_index, step in enumerate(step_data):
+            # DIAGNOSTIC for specific step config within _parse_step_configs
+            if step.get("name") == "extract_urls_from_text":
+                parsed_config_for_step = step.get("config", {})
+                logger.debug(f"DIAGNOSTIC (_parse_step_configs for 'extract_urls_from_text'): Step data: {step}")
+                logger.debug(f"DIAGNOSTIC (_parse_step_configs for 'extract_urls_from_text'): Config obtained by step.get('config', {{}}): {parsed_config_for_step}")
+                try:
+                    diag_path = f"/tmp/parse_step_configs_extract_urls_from_text_config.json"
+                    with open(diag_path, "w") as f_diag_psc:
+                        json.dump(parsed_config_for_step, f_diag_psc, indent=2)
+                    logger.debug(f"DIAGNOSTIC (_parse_step_configs for 'extract_urls_from_text'): Saved config to {diag_path}")
+                except Exception as e_diag_psc:
+                    logger.debug(f"DIAGNOSTIC (_parse_step_configs for 'extract_urls_from_text'): Error saving config: {e_diag_psc}")
+
             # Parse loop_config if present
             loop_config = None
             if "loop_config" in step:

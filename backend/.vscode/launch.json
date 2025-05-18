@@ -9,9 +9,11 @@
         "args": [
           "pipeline",
           "run",
-          "commit_message_generation"
+          "url_processor",
+          // "commit_message_generation"
           // "youtube_full_analysis",
-          // "-p",
+          "-p",
+          "text_input=\"Test with https://example.com and http://cnbc.com\""
           // "video_url=https://www.youtube.com/watch?v=dQw4w9WgXcQ"
         ],
         "console": "integratedTerminal",
