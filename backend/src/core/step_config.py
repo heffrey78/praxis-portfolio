@@ -58,9 +58,21 @@ class StepConnections:
                     else:
                         raise ValueError(f"Invalid connection format: {source}. Expected format: ${{step_name.field_name}}")
                 else:
-                    raise ValueError(f"Invalid connection format: {source}. Expected format: ${{step_name.field_name}}")
-            else:
+                    # Treat as a direct context key lookup
+                    processed_inputs[target_field] = ConnectionInput(
+                        source_step="__CONTEXT_KEY__", # Special marker for context lookup
+                        source_field=source
+                    )
+            elif isinstance(source, ConnectionInput): # Ensure ConnectionInput objects are passed through
                 processed_inputs[target_field] = source
+            elif isinstance(source, dict): # Handle cases where ConnectionInput might be provided as a dict
+                try:
+                    processed_inputs[target_field] = ConnectionInput(**source)
+                except TypeError as e:
+                    raise ValueError(f"Invalid dictionary for ConnectionInput for target_field '{target_field}': {source}. Error: {e}")
+            else:
+                # If it's not a string, not a ConnectionInput, and not a dict, it's an invalid type.
+                raise ValueError(f"Invalid source type for connection '{target_field}': {type(source)}. Expected str, ConnectionInput, or dict.")
         
         self.inputs = processed_inputs
 
