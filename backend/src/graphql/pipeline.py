@@ -31,7 +31,7 @@ class PipelineRunInput:
     section_summaries: bool = strawberry.field(default=False)
     overwrite_existing: bool = strawberry.field(default=False)
     whisper_model: str = strawberry.field(default="tiny")
-    language_model: str = strawberry.field(default="gpt-4")
+    language_model: str = strawberry.field(default="gpt-4o-mini")
 
 @strawberry.type
 @dataclass

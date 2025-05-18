@@ -320,7 +320,7 @@ class ContentOverviewPlugin(PluginBase):
                         {"role": "user", "content": f"Please analyze and combine this information into a final overview:\n\nSummaries:\n{all_summaries}\n\nKey Points:\n{', '.join(all_points)}"}
                     ],
                     temperature=0.2,
-                    model="gpt-4-turbo",  # More capable model for reduce step
+                    model="gpt-4o-mini",  # More capable model for reduce step
                     response_format={"type": "json_object"}
                 )
             )
