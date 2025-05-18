@@ -1,4 +1,4 @@
-from typing import Dict, Any, List
+from typing import Dict, Any, List, Optional
 from dataclasses import dataclass, field
 # Import the Pydantic model
 from src.plugins.transform.content_summarize.models import Theme as ThemeModel
@@ -10,6 +10,7 @@ class SummarizeConfig:
     output_dir: str
     temperature: float = 0.3
     max_themes: int = 5
+    model: Optional[str] = None
 
 @dataclass
 class SummarizeResult:

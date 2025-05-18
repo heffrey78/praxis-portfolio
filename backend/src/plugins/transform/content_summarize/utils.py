@@ -2,7 +2,7 @@ import json
 import logging
 import time
 import asyncio
-from typing import Dict, Any, List, Coroutine, TypeVar
+from typing import Dict, Any, List, Coroutine, TypeVar, Optional
 
 from src.core.context import PipelineContext
 from src.plugins.transform.content_summarize.types import SummarizeConfig, SummarizeResult
@@ -77,7 +77,7 @@ async def _run_with_timeout(coro: Coroutine[Any, Any, T], timeout: int, task_nam
                 pass
 
 
-async def _generate_summary(context: PipelineContext, text: str, plugin) -> str:
+async def _generate_summary(context: PipelineContext, text: str, plugin, model_name: Optional[str] = None) -> str:
     """Generate a concise summary of the text."""
     try:
         response = await plugin.chat(
@@ -91,6 +91,7 @@ async def _generate_summary(context: PipelineContext, text: str, plugin) -> str:
             ],
             temperature=0.3,
             response_format={"type": "json_object"},
+            model_name=model_name
         )
 
         if not response or "content" not in response:
@@ -102,7 +103,7 @@ async def _generate_summary(context: PipelineContext, text: str, plugin) -> str:
         return ""
 
 
-async def _generate_key_points(context: PipelineContext, text: str, plugin) -> List[str]:
+async def _generate_key_points(context: PipelineContext, text: str, plugin, model_name: Optional[str] = None) -> List[str]:
     """Extract key points from the text."""
     try:
         response = await plugin.chat(
@@ -119,6 +120,7 @@ async def _generate_key_points(context: PipelineContext, text: str, plugin) -> L
             ],
             temperature=0.3,
             response_format={"type": "json_object"},
+            model_name=model_name
         )
 
         if not response or "content" not in response:
@@ -131,7 +133,7 @@ async def _generate_key_points(context: PipelineContext, text: str, plugin) -> L
         return []
 
 
-async def _generate_themes(context: PipelineContext, text: str, plugin, max_themes: int = 5) -> List[ThemeModel]:
+async def _generate_themes(context: PipelineContext, text: str, plugin, max_themes: int = 5, model_name: Optional[str] = None) -> List[ThemeModel]:
     """Identify main themes in the text using direct JSON response."""
     try:
         response = await plugin.chat(
@@ -147,6 +149,7 @@ async def _generate_themes(context: PipelineContext, text: str, plugin, max_them
             # Use response_format for direct JSON output
             response_format={"type": "json_object"},
             temperature=0.2,
+            model_name=model_name
         )
 
         # Check if response content is valid
@@ -201,9 +204,9 @@ async def _process_single_content(context: PipelineContext, config: SummarizeCon
     completion_status: Dict[str, str] = {}
 
     tasks = [
-        ("summary", _run_with_timeout(_generate_summary(context, config.text, plugin), 60, "summary")),
-        ("key_points", _run_with_timeout(_generate_key_points(context, config.text, plugin), 60, "key_points")),
-        ("themes", _run_with_timeout(_generate_themes(context, config.text, plugin, config.max_themes), 60, "themes")),
+        ("summary", _run_with_timeout(_generate_summary(context, config.text, plugin, model_name=config.model), 60, "summary")),
+        ("key_points", _run_with_timeout(_generate_key_points(context, config.text, plugin, model_name=config.model), 60, "key_points")),
+        ("themes", _run_with_timeout(_generate_themes(context, config.text, plugin, config.max_themes, model_name=config.model), 60, "themes")),
     ]
 
     for name, task_coro in tasks:

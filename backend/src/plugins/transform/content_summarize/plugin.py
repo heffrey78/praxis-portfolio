@@ -59,7 +59,8 @@ class ContentSummarizePlugin(PluginBase):
         self.cfg = ContentSummarizeConfig(
             temperature=config.get("temperature", 0.3),
             max_themes=config.get("max_themes", 5),
-            mock_mode=config.get("mock_mode", False)
+            mock_mode=config.get("mock_mode", False),
+            model=config.get("model", None)
         )
 
     async def run(self, inputs: ContentSummarizeInput, context: PipelineContext) -> ContentSummarizeOutput:
@@ -77,7 +78,8 @@ class ContentSummarizePlugin(PluginBase):
                 text=input_text,
                 output_dir=context.artifacts_dir,
                 temperature=self.cfg.temperature,
-                max_themes=self.cfg.max_themes
+                max_themes=self.cfg.max_themes,
+                model=self.cfg.model
             )
             
             # Process content
