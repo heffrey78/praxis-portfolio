@@ -1187,3 +1187,53 @@ The refactoring of `dag_executor.py` has successfully modularized significant po
 
 -   Consider addressing the pre-existing `RuntimeWarning`s in `src/cli/pipeline.py` in a separate task if deemed necessary.
 -   Monitor plugin performance with diverse and lengthy content to ensure continued stability.
+
+**Further Investigation Needed (if direct code modification were possible):**
+
+### Identified Legacy Plugins
+- **Date:** $(date +%Y-%m-%d)
+- **Status:** Completed
+
+**Description:**
+Analyzed the codebase to identify plugins that follow the older "legacy" pattern (using `requirements` and `outputs` lists, and not defining Pydantic `InputModel`, `OutputModel`, `ConfigModel` class attributes) versus "modern" plugins that utilize Pydantic models for their interface.
+
+**Legacy Plugins Found:**
+*   `src/plugins/source/video_open.py` (VideoOpenPlugin)
+*   `src/plugins/source/multi_feed_reader.py` (MultiFeedReaderPlugin)
+*   `src/plugins/source/multi_video_download.py` (MultiVideoDownloadPlugin)
+*   `src/plugins/source/pdf_to_markdown.py` (PdfToMarkdownPlugin)
+*   `src/plugins/source/video_download.py` (VideoDownloadPlugin)
+*   `src/plugins/source/audio_open.py` (AudioOpenPlugin)
+*   `src/plugins/source/git_diff_handling.py` (GitDiffHandlingPlugin)
+*   `src/plugins/source/load_transcript.py` (LoadTranscriptPlugin)
+*   `src/plugins/transform/chapter_detect.py` (ChapterDetectPlugin)
+*   `src/plugins/transform/content_overview.py` (ContentOverviewPlugin)
+*   `src/plugins/transform/multi_audio_transcribe.py` (MultiAudioTranscribePlugin)
+*   `src/plugins/transform/nano_editor.py` (NanoEditorPlugin)
+*   `src/plugins/transform/text_categorizer.py` (TextCategorizerPlugin)
+*   `src/plugins/transform/transcripts_merge.py` (TranscriptsMergePlugin)
+*   `src/plugins/transform/multi_audio_extract.py` (MultiAudioExtractPlugin)
+*   `src/plugins/transform/documentation_updater.py` (DocumentationUpdaterPlugin)
+*   `src/plugins/transform/commit_message_generation.py` (CommitMessageGenerationPlugin)
+*   `src/plugins/transform/commit_confirmation.py` (CommitConfirmationPlugin)
+*   `src/plugins/transform/madlibs_generator/plugin.py` (MadlibsGeneratorPlugin)
+*   `src/plugins/transform/madlibs_processor/plugin.py` (MadlibsProcessorPlugin)
+*   `src/plugins/flow/loop_controller/plugin.py` (LoopControllerPlugin)
+*   `src/plugins/interaction/display_message.py` (DisplayMessagePlugin)
+
+**Modern Plugins (Examples of non-legacy):**
+*   `src/plugins/source/web_scrape/plugin.py` (WebScrapePlugin)
+*   `src/plugins/transform/audio_extract.py` (AudioExtractPlugin)
+*   `src/plugins/transform/content_summarize/plugin.py` (ContentSummarizePlugin)
+*   `src/plugins/transform/vector_store/plugin.py` (MilvusVectorStorePlugin)
+*   `src/plugins/transform/data_extractor/plugin.py` (DataExtractorPlugin)
+*   `src/plugins/transform/content_qa/plugin.py` (ContentQAPlugin)
+*   `src/plugins/transform/code_structure/plugin.py` (CodeStructurePlugin)
+*   `src/plugins/transform/audio_transcribe/plugin.py` (AudioTranscribePlugin)
+*   `src/plugins/utility/log_view/plugin.py` (LogViewPlugin)
+*   `src/plugins/flow/condition_if/plugin.py` (ConditionIfPlugin)
+*   `src/plugins/interaction/interactive_prompt/plugin.py` (InteractivePromptPlugin)
+
+**Next Steps:**
+- Review and potentially refactor legacy plugins to the modern Pydantic-based approach for consistency and improved type safety.
+- Ensure all plugins correctly adhere to the expected interface patterns for input, output, and configuration.
