@@ -168,7 +168,7 @@ class PipelineExecutor:
                 logger.debug("Finished async provider cleanup.")
                 
             except Exception as e:
-                logger.error(f"Error during async provider cleanup: {e}", exc_info=True)
+                logger.error(f"Error during async provider cleanup: TYPE={type(e).__name__}, MSG={str(e)}", exc_info=True)
             finally:
                 # If we created a new loop (i.e., there wasn't a running one),
                 # and it's not the main policy loop, close it.
