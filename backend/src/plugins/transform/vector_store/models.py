@@ -1,6 +1,9 @@
 from typing import Dict, Any, List, Optional, Union
 from pathlib import Path
 from pydantic import BaseModel, Field, ConfigDict, model_validator, root_validator
+import logging # Import logging
+
+logger = logging.getLogger(__name__) # Initialize logger
 
 class MilvusVectorStoreInput(BaseModel):
     """Input for Milvus vector store creation."""
@@ -34,12 +37,48 @@ class MilvusVectorStoreInput(BaseModel):
         description="Additional metadata to store with the vector embeddings"
     )
     
-    @model_validator(mode='after')
-    def check_text_fields(self) -> 'MilvusVectorStoreInput':
-        """Validate that at least one text field is provided."""
-        if not any([self.text, self.transcript, self.text_content, self.content]):
-            raise ValueError("At least one of 'text', 'transcript', 'text_content', or 'content' must be provided")
-        return self
+    @model_validator(mode='before')
+    @classmethod
+    def consolidate_text_inputs(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+
+        # If 'text' is explicitly provided and is a string, prioritize it.
+        # Clear other potential text fields to avoid type conflicts from context fallback.
+        if 'text' in data and isinstance(data.get('text'), str):
+            logger.debug("MilvusVectorStoreInput: Prioritizing 'text' field from explicit input/connection.")
+            final_text = data['text']
+            # Remove other text fields to prevent them from being processed if they came from context
+            # and might have wrong types.
+            for key in ['transcript', 'text_content', 'content']:
+                if key in data and key != 'text': # don't delete 'text' itself if it was one of these
+                    logger.debug(f"MilvusVectorStoreInput: Removing conflicting text field '{key}' from input data due to 'text' field priority.")
+                    del data[key]
+            data['text'] = final_text # Ensure the primary 'text' field has the value
+        
+        # After potential consolidation, perform the original validation:
+        # Ensure at least one of the primary text fields is provided and is a string.
+        # Since we prioritize 'text', we mainly check that.
+        current_text_value = data.get('text') # Check the potentially consolidated 'text' field
+        
+        if not current_text_value: # If 'text' is not present or is None/empty after consolidation
+            # Fallback: check if any of the other original text fields were provided as strings
+            # This path is less likely if 'text' was explicitly connected.
+            found_fallback = False
+            for field_name in ['transcript', 'text_content', 'content']: # Original fields to check
+                if field_name in data and isinstance(data.get(field_name), str):
+                    data['text'] = data[field_name] # Promote it to 'text'
+                    # Optionally remove the original field_name if it's different from 'text'
+                    if field_name != 'text': del data[field_name]
+                    logger.debug(f"MilvusVectorStoreInput: Using '{field_name}' as text input, promoted to 'text' field.")
+                    found_fallback = True
+                    break
+            if not found_fallback:
+                 raise ValueError("MilvusVectorStoreInput: No valid string input found for 'text', 'transcript', 'text_content', or 'content'.")
+        elif not isinstance(current_text_value, str):
+            raise ValueError(f"MilvusVectorStoreInput: Field 'text' must be a string, received type {type(current_text_value)}.")
+            
+        return data
     
     model_config = ConfigDict(
         json_schema_extra={

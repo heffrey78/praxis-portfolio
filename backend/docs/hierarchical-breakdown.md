@@ -41,7 +41,14 @@
 ## C. 1000-Foot View
 
 1. **Architecture**  
-   - The system uses a **DAG Executor** (`src/core/dag_executor.py`) to parse each step's dependencies, build a graph, and execute them in topological order.  
+   - The system's core execution is orchestrated by the **`DAGExecutor`** (`src/core/dag_executor.py`). It works in conjunction with several specialized components:
+        *   **`DAGValidator`** (`src/core/dag_validator.py`): Parses step dependencies, validates the pipeline structure, and detects cycles.
+        *   **`DAGState`** (`src/core/dag_state.py`): Manages the real-time execution state of the pipeline (e.g., pending, running, completed, failed steps).
+        *   **`PluginInputResolver`** (`src/core/plugin_input_resolver.py`): Prepares the necessary input data for each plugin, resolving connections and context fallbacks.
+        *   **`PluginInvoker`** (`src/core/plugin_invoker.py`): Executes the actual `run` method of a plugin instance with the prepared inputs.
+        *   **`PluginOutputHandler`** (`src/core/plugin_output_handler.py`): Processes the output from a plugin and merges it back into the pipeline context.
+        *   **`LoopExecutionStrategy`** (`src/core/loop_execution_strategy.py`): Manages the execution of loop constructs (collection, count, condition-based) within the pipeline.
+    The `DAGExecutor` itself focuses on scheduling steps in topological order based on information from these components.
    - Each *plugin* extends a base class `PluginBase` (in `src/plugins/plugin_base.py`) and implements a `run(context)` method.  
 
 2. **Workflow**  
@@ -49,7 +56,13 @@
    - **Context** (`src/core/context.py`) is shared so steps can pass data between plugins.
 
 3. **Key Modules**  
-   - **`dag_executor.py`**: Contains concurrency logic, parallel scheduling, progress callbacks.  
+   - **`dag_executor.py`**: Orchestrates pipeline execution by coordinating `DAGValidator`, `DAGState`, `LoopExecutionStrategy`, `PluginInputResolver`, `PluginInvoker`, and `PluginOutputHandler`. Manages concurrency (via an `asyncio` Semaphore and task scheduling), and progress callbacks.
+   - **`dag_validator.py`**: Responsible for validating pipeline structure, checking dependencies, and detecting cycles.
+   - **`dag_state.py`**: Tracks the detailed state of each step and the overall pipeline execution.
+   - **`loop_execution_strategy.py`**: Encapsulates the logic for executing different types of loops within a pipeline.
+   - **`plugin_input_resolver.py`**: Focuses on preparing the input data required by each plugin, resolving any defined connections.
+   - **`plugin_invoker.py`**: Handles the direct invocation of a plugin's `run` method, managing modern vs. legacy plugin signatures.
+   - **`plugin_output_handler.py`**: Processes plugin results and updates the shared pipeline context.
    - **`artifact_manager.py`**: Saves files (like transcripts or downloaded videos) in a structured folder.  
    - **`task_manager.py`**: Creates unique task IDs, so each pipeline run is separate.
    - **`service_registry.py`**: Manages AI service providers (OpenAI, Azure, etc.).
@@ -114,12 +127,12 @@
 ## E. Ground-Level Explanation
 
 1. **Detailed Concurrency Model**  
-   - The DAG executor's concurrency is built around Python's `asyncio`. A **Semaphore** limits concurrent tasks to avoid resource exhaustion. See `dag_executor.py` for how tasks are created (`asyncio.create_task(...)`) and awaited with `asyncio.wait(...)`.
+   - The **`DAGExecutor`**'s concurrency is built around Python's `asyncio`. A **Semaphore** limits concurrent tasks to avoid resource exhaustion. The `DAGExecutor` creates and manages `asyncio.Task`s for step execution, awaiting them with `asyncio.wait(...)`. Loop execution, managed by `LoopExecutionStrategy`, may also involve creating nested `DAGExecutor` instances, which similarly manage their own tasks.
    - The `PipelineExecutor` in `pipeline.py` bridges synchronous CLI calls with asynchronous execution by using a ThreadPoolExecutor and event loop management.
 
 2. **Formal DAG Representation**  
-   - Under the hood, `StepConfig` objects (in `src/core/step_config.py`) reference `depends_on` to build adjacency lists. The system checks for cycles with a DFS to ensure the pipeline is indeed acyclic.
-   - Loop constructs are supported via `LoopConfig`, enabling iteration over collections or condition-based loops.
+   - `StepConfig` objects (in `src/core/step_config.py`) define step dependencies. The **`DAGValidator`** component is responsible for parsing these dependencies (including conditional ones), building an internal graph representation, and checking for cycles using DFS to ensure the pipeline is a valid DAG.
+   - Loop constructs, defined by `LoopConfig`, are managed by the **`LoopExecutionStrategy`**. This component handles the iteration logic (collection, count, or condition-based), prepares the context for each iteration, and orchestrates the execution of the loop body, typically by invoking a `DAGExecutor` for the body steps.
 
 3. **Plugin System Architecture**  
    - Each plugin is effectively a "**command**" in the Command Pattern, but also part of a **parallel** or **map-reduce** flow if steps are repeated.

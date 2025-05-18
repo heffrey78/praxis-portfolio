@@ -32,21 +32,34 @@ steps:
     depends_on: [transcribe]
     fail_on_error: false
     critical: false
+    connections:
+      inputs:
+        text: "${transcribe.transcript}"
     
   - name: overview
     plugin: content_overview
     depends_on: [transcribe]
     fail_on_error: false
     critical: false
+    connections:
+      inputs:
+        text: "${transcribe.transcript}"
     
   - name: chapters
     plugin: chapter_detect
     depends_on: [transcribe]
     fail_on_error: false
     critical: false
+    connections:
+      inputs:
+        transcript: "${transcribe.timestamped_transcript}"
     
   - name: qa
     plugin: content_qa
-    depends_on: [chapters]
+    depends_on: [transcribe, chapters]
     fail_on_error: false
-    critical: false 
+    critical: false
+    connections:
+      inputs:
+        text: "${transcribe.transcript}"
+        chapters: "${chapters.chapters}" 

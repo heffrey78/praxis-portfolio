@@ -1,8 +1,12 @@
 import pytest
 import os
+from pydantic import ValidationError
+from pathlib import Path
+
 from src.core.context import PipelineContext
 from src.core.dependency_container import DependencyContainer
 from src.plugins.source.web_scrape import WebScrapePlugin
+from src.plugins.source.web_scrape.models import WebScrapeInput
 
 @pytest.mark.asyncio
 async def test_web_scrape_plugin(temp_artifacts_dir):
@@ -11,11 +15,11 @@ async def test_web_scrape_plugin(temp_artifacts_dir):
         task_id="test_task",
         artifact_manager=container.get_artifact_manager()
     )
-    context["url"] = "https://example.com"
     
     config = {"mock_mode": True}
     plugin = WebScrapePlugin(config=config)
-    await plugin.run(context)
+    scrape_input = WebScrapeInput(url="https://example.com")
+    await plugin.run(scrape_input, context)
     
     # Verify outputs
     assert "transcript_path" in context
@@ -24,8 +28,10 @@ async def test_web_scrape_plugin(temp_artifacts_dir):
     assert "metadata" in context
     
     # Verify file contents
-    assert os.path.exists(context["transcript_path"])
-    assert os.path.exists(context["metadata_path"])
+    transcript_full_path = Path(context.artifacts_dir) / context["transcript_path"]
+    metadata_full_path = Path(context.artifacts_dir) / context["metadata_path"]
+    assert transcript_full_path.exists()
+    assert metadata_full_path.exists()
     
     # Verify metadata structure
     metadata = context["metadata"]
@@ -37,20 +43,11 @@ async def test_web_scrape_plugin(temp_artifacts_dir):
 
 @pytest.mark.asyncio
 async def test_web_scrape_missing_url(temp_artifacts_dir):
-    container = DependencyContainer({"artifacts_dir": str(temp_artifacts_dir)})
-    context = PipelineContext(
-        task_id="test_task",
-        artifact_manager=container.get_artifact_manager()
-    )
-    
-    config = {"mock_mode": True}
-    plugin = WebScrapePlugin(config=config)
-    
-    with pytest.raises(ValueError) as exc_info:
-        await plugin.run(context)
+    with pytest.raises(ValidationError) as exc_info:
+        WebScrapeInput()
         
-    # Update assertion to match the actual error message from WebScrapePlugin
-    assert "Missing required URL input" in str(exc_info.value)
+    assert "url" in str(exc_info.value).lower()
+    assert "field required" in str(exc_info.value).lower()
 
 @pytest.mark.asyncio
 async def test_web_scrape_with_url(temp_artifacts_dir):
@@ -62,4 +59,18 @@ async def test_web_scrape_saves_artifact(temp_artifacts_dir):
 
 @pytest.mark.asyncio
 async def test_web_scrape_invalid_url(temp_artifacts_dir):
-    pass # Add pass statement for valid syntax 
+    container = DependencyContainer({"artifacts_dir": str(temp_artifacts_dir)})
+    context = PipelineContext(
+        task_id="test_task",
+        artifact_manager=container.get_artifact_manager()
+    )
+    test_url = "invalid-url-format"
+    config = {"mock_mode": False}
+    plugin = WebScrapePlugin(config=config)
+    scrape_input = WebScrapeInput(url=test_url)
+
+    with pytest.raises(Exception) as exc_info:
+        await plugin.run(scrape_input, context)
+
+    print(f"Caught exception: {exc_info.value}")
+    assert exc_info is not None 

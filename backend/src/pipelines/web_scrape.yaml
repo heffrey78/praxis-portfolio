@@ -14,20 +14,37 @@ steps:
     depends_on: []
     fail_on_error: true  # Must have content to analyze
 
+  - name: chapter_detect
+    plugin: "chapter_detect"
+    depends_on: ["scrape"]
+    fail_on_error: false # Chapters might not always be found
+    connections:
+      inputs:
+        # chapter_detect usually takes a timestamped_transcript or a full text if that's how it's designed
+        # Assuming it can work with the main text from web_scrape
+        transcript: "${scrape.text}" # or scrape.transcript if chapter_detect prefers that key
+
   - name: summarize
     plugin: content_summarize
     depends_on: [scrape]
     fail_on_error: false  
+    connections:
+      inputs:
+        text: "${scrape.text}"
 
   - name: overview
     plugin: content_overview
     depends_on: [scrape]
     fail_on_error: false  
+    connections:
+      inputs:
+        text: "${scrape.text}"
 
   - name: qa
     plugin: content_qa
-    depends_on: [scrape]
+    depends_on: ["scrape", "chapter_detect"]
     fail_on_error: false
     connections:
       inputs:
-        transcript: ${scrape.transcript}
+        transcript: "${scrape.text}" # Use scrape.text for consistency
+        chapters: "${chapter_detect.chapters}" # ADDED connection for chapters

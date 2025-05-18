@@ -84,7 +84,8 @@ async def test_dag_executor_multi_step(dependency_container):
         TYPE_DESCRIPTIONS = {"step2": "Step 2 output"}
         
         async def run(self, context):
-            assert context["step1"] == "done"
+            assert isinstance(context["step1"], dict)
+            assert context["step1"]["step1"] == "done"
             context["step2"] = "done"
             
     registry.register_plugin("step1", Step1Plugin)
@@ -99,8 +100,8 @@ async def test_dag_executor_multi_step(dependency_container):
     ]
     
     await executor.executeDAG(context, steps)
-    assert context["step1"] == "done"
-    assert context["step2"] == "done"
+    assert context["step1"]["step1"] == "done"
+    assert context["step2"]["step2"] == "done"
 
 @pytest.mark.asyncio
 async def test_dag_executor_cycle_detection(cleanup_tasks):

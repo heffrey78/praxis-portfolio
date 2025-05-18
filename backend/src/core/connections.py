@@ -7,6 +7,7 @@ from typing import Dict, Any, List, Tuple, Optional, Set, Union, cast
 import re
 import logging
 from pathlib import Path
+from copy import deepcopy
 
 from src.core.step_config import StepConfig, ConnectionInput
 from src.core.context import PipelineContext
@@ -248,13 +249,24 @@ class ConnectionResolver:
             target_step: The step with the input
             target_field: The input field name
             target_field_def: The input field definition
-            source_step_name: The source step name
-            source_field: The source field name
+            source_step_name: The source step name (or '__CONTEXT_KEY__')
+            source_field: The source field name (context key or output field)
             pipeline_def: The pipeline definition
             
         Raises:
             ValueError: If the connection is invalid
         """
+        # If source_step_name is __CONTEXT_KEY__, it's a direct context lookup.
+        # Validation is minimal here; we assume the key will exist at runtime.
+        if source_step_name == "__CONTEXT_KEY__":
+            logger.debug(
+                f"Validating explicit connection from context: context['{source_field}'] -> {target_step.name}.{target_field}"
+            )
+            # No further validation needed for context keys at this stage.
+            # We could potentially check if target_step is inside a loop and source_field
+            # matches loop_config.item_name or index_name, but that adds complexity here.
+            return
+
         # Check source step exists
         source_step = next((s for s in pipeline_def.steps if s.name == source_step_name), None)
         if not source_step:
@@ -560,40 +572,86 @@ class EnhancedContext(PipelineContext):
         Returns:
             Dictionary of input values for the step
         """
-        # Get base input from context data
-        step_input = self.get(step_name, {})
-        if not isinstance(step_input, dict):
-            step_input = {}
+        # DIAGNOSTIC LOGGING START for EnhancedContext.get_step_input instance
+        logger.debug(f"DIAGNOSTIC (EnhancedContext.get_step_input for {step_name}): ENTERING, self id = {id(self)}")
+        # DIAGNOSTIC LOGGING END
+
+        base_data = self.get(step_name) 
+        if isinstance(base_data, dict):
+            step_input = base_data.copy() 
+        else:
+            step_input = {} 
         
-        # If this step has connections, resolve them
+        # DIAGNOSTIC LOGGING START for EnhancedContext.get_step_input
+        logger.debug(f"DIAGNOSTIC (EnhancedContext.get_step_input for {step_name}): self.connection_map.get(step_name) = {self.connection_map.get(step_name)}")
+        logger.debug(f"DIAGNOSTIC (EnhancedContext.get_step_input for {step_name}): initial step_input = {step_input}")
+        logger.debug(f"DIAGNOSTIC (EnhancedContext.get_step_input for {step_name}): self._data.keys() = {list(self._data.keys())}")
+        # DIAGNOSTIC LOGGING END
+
         if step_name in self.connection_map:
-            for input_field, (source_step, source_field) in self.connection_map[step_name].items():
-                # Get the value from the source step's output
-                source_output = self.get_step_output(source_step)
-                
-                # Track that this output was accessed
-                if source_step not in self.accessed_outputs:
-                    self.accessed_outputs[source_step] = set()
-                self.accessed_outputs[source_step].add(source_field)
-                
-                if source_output is None:
-                    logger.warning(f"Source step {source_step} has no output, but is connected to {step_name}.{input_field}")
-                    continue
-                    
-                if source_field not in source_output:
-                    logger.warning(
-                        f"Source field {source_field} not found in output of step {source_step}. "
-                        f"Available fields: {', '.join(source_output.keys())}"
-                    )
-                    continue
-                
-                # Set the value in the input
-                step_input[input_field] = source_output[source_field]
-                
-        return step_input
+            for input_field, (source_step_name, source_field_name) in self.connection_map[step_name].items():
+                logger.debug(f"DIAGNOSTIC (EnhancedContext.get_step_input loop for {step_name}): processing input_field='{input_field}', source_step='{source_step_name}', source_field='{source_field_name}'")
+                if source_step_name == "__CONTEXT_KEY__":
+                    if source_field_name in self._data: 
+                        value_from_context = self._data[source_field_name]
+                        step_input[input_field] = value_from_context
+                        logger.debug(f"DIAGNOSTIC (EnhancedContext.get_step_input loop for {step_name}): CONTEXT_KEY branch: set step_input['{input_field}'] = {value_from_context}")
+                    else:
+                        logger.warning(
+                            f"Context key '{source_field_name}' not found for direct connection to {step_name}.{input_field}. Input will be missing."
+                        )
+                else:
+                    # Revised logic: Look for source_step_name directly in self._data
+                    if source_step_name in self._data:
+                        source_step_output_data = self._data[source_step_name]
+                        
+                        # Track that this step's output was attempted to be accessed (for connection validation)
+                        # This tracking can be simplified as we are now directly looking at context data
+                        if source_step_name not in self.accessed_outputs:
+                            self.accessed_outputs[source_step_name] = set()
+                        # We can't know for sure which fields of source_step_output_data are actual "output fields"
+                        # vs other data. For now, just mark the source_field_name we are trying to access.
+                        self.accessed_outputs[source_step_name].add(source_field_name)
+
+                        if isinstance(source_step_output_data, dict):
+                            if source_field_name in source_step_output_data:
+                                step_input[input_field] = source_step_output_data[source_field_name]
+                                logger.debug(f"DIAGNOSTIC (EnhancedContext.get_step_input loop for {step_name}): step-to-step branch (dict): set step_input['{input_field}'] from {source_step_name}['{source_field_name}']")
+                            else:
+                                logger.warning(
+                                    f"Source field '{source_field_name}' not found in output dict of step '{source_step_name}'. "
+                                    f"Available keys in '{source_step_name}' output: {list(source_step_output_data.keys())}. "
+                                    f"Connection to {step_name}.{input_field} will be missing."
+                                )
+                        # If the output of the source step is not a dict, but the connection expects a specific field,
+                        # this is usually an issue unless the source_field_name implies a direct use of the scalar value.
+                        # A common convention could be connecting to `source_step_name.value` or `source_step_name.output`
+                        # or if source_field_name matches source_step_name (implying direct use of scalar output)
+                        elif source_field_name == source_step_name or source_field_name == 'output' or source_field_name == 'value':
+                            step_input[input_field] = source_step_output_data
+                            logger.debug(f"DIAGNOSTIC (EnhancedContext.get_step_input loop for {step_name}): step-to-step branch (scalar): set step_input['{input_field}'] directly from {source_step_name}'s scalar output (connected as {source_field_name}).")
+                        else:
+                            logger.warning(
+                                f"Output of step '{source_step_name}' is not a dictionary (type: {type(source_step_output_data)}), "
+                                f"and connected field '{source_field_name}' is not a standard direct access keyword (e.g., 'value', 'output', or step name). "
+                                f"Connection to {step_name}.{input_field} will be missing. Output: {str(source_step_output_data)[:100]}"
+                            )
+                    else:
+                        logger.warning(
+                            f"Source step '{source_step_name}' has no output data in context (_data). "
+                            f"Connection to {step_name}.{input_field} will be missing."
+                        )
+        
+        logger.debug(f"DIAGNOSTIC (EnhancedContext.get_step_input for {step_name}): final step_input content = {step_input}")
+        final_val_to_return = step_input.copy() # Explicitly copy before logging and returning
+        logger.debug(f"DIAGNOSTIC (EnhancedContext.get_step_input for {step_name}): final_val_to_return before return = {final_val_to_return}")
+        # DIAGNOSTIC LOGGING END
+        
+        return final_val_to_return # Return the copy
         
     def get_step_output(self, step_name: str) -> Optional[Dict[str, Any]]:
-        """Get output from a completed step.
+        """DEPRECATED: Step outputs are now directly in context._data[step_name].
+        This method might not reflect the true output structure anymore.
         
         Args:
             step_name: Name of the step
@@ -601,6 +659,7 @@ class EnhancedContext(PipelineContext):
         Returns:
             Dictionary of output values from the step or None if not available
         """
+        logger.warning("EnhancedContext.get_step_output is DEPRECATED. Access context._data[step_name] directly.")
         # Retrieve step outputs from the outputs dictionary
         if not self.outputs or step_name not in self.outputs:
             return None
@@ -608,12 +667,14 @@ class EnhancedContext(PipelineContext):
         return self.outputs.get(step_name)
     
     def set_step_output(self, step_name: str, output: Dict[str, Any]) -> None:
-        """Set the output for a step.
+        """DEPRECATED: Step outputs are now set via PluginOutputHandler into context._data.
+        This method should no longer be used by DAGExecutor.
         
         Args:
             step_name: Name of the step
             output: Dictionary of output values
         """
+        logger.warning("EnhancedContext.set_step_output is DEPRECATED. Outputs are managed in context._data by PluginOutputHandler.")
         self.outputs[step_name] = output
         
     def validate_all_connections_used(self) -> List[str]:
@@ -641,6 +702,32 @@ class EnhancedContext(PipelineContext):
                 )
                 
         return warnings
+
+    def prepare_context_for_plugin(self, step_name: str) -> PipelineContext:
+        """Prepares a new PipelineContext instance with resolved inputs for a plugin run."""
+        logger.debug(f"DIAGNOSTIC (EnhancedContext.prepare_context_for_plugin for {step_name}): ENTERING, self id = {id(self)}")
+
+        # Get resolved inputs using the existing get_step_input method
+        # self.get_step_input already logs its return value internally.
+        resolved_inputs = self.get_step_input(step_name)
+        logger.debug(f"DIAGNOSTIC (EnhancedContext.prepare_context_for_plugin for {step_name}): resolved_inputs received = {resolved_inputs}")
+
+        # Create a new, plain PipelineContext. Copy base data from self (EnhancedContext).
+        # This ensures loop variables like 'current_url' are present.
+        plugin_run_ctx = PipelineContext(self.task_id, self.artifact_manager)
+        plugin_run_ctx._data = deepcopy(self._data) # Start with a deepcopy of EnhancedContext's data
+        
+        # Merge/overwrite with specifically resolved inputs for the step
+        if resolved_inputs: # Ensure resolved_inputs is not None and is a dict
+            for key, value in resolved_inputs.items():
+                plugin_run_ctx._data[key] = value
+                logger.debug(f"DIAGNOSTIC (EnhancedContext.prepare_context_for_plugin for {step_name}): Merged resolved_input: {key} = {value}")
+        
+        # Ensure it has a clean _saved_artifacts list
+        plugin_run_ctx._saved_artifacts = []
+
+        logger.debug(f"DIAGNOSTIC (EnhancedContext.prepare_context_for_plugin for {step_name}): final plugin_run_ctx._data.keys() = {list(plugin_run_ctx._data.keys())}")
+        return plugin_run_ctx
 
 def suggest_connections(plugin_registry, pipeline_def):
     """Analyze a pipeline and suggest explicit connections.

@@ -4,6 +4,7 @@ import logging
 from src.core.pipeline_definition import PipelineDefinition, ParamDefinition, StepConfig
 from src.core.dag_executor import DAGExecutor, DAGExecutionError, StepProgress, StepStatus
 from src.core.context import PipelineContext
+from src.plugins.plugin_base import PluginBase
 import yaml
 
 if TYPE_CHECKING:
@@ -225,3 +226,9 @@ class PipelineOrchestrator:
         """Load pipeline definitions from the pipeline registry."""
         pipeline_registry = self._container.get_pipeline_registry()
         self.pipeline_definitions = pipeline_registry.get_all()
+
+    async def cleanup_providers(self) -> None:
+        """Safely cleans up all registered providers."""
+        self.logger.info("Orchestrator initiating provider cleanup.")
+        await PluginBase.cleanup_all_providers()
+        self.logger.info("Orchestrator provider cleanup complete.")

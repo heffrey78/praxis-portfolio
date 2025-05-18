@@ -245,10 +245,10 @@ async def test_youtube_batch_pipeline_partial_failure(container, mock_whisper_re
          patch("src.plugins.transform.chapter_detect.ChapterDetectPlugin.run") as mock_chapter_plugin:
         
         # Setup mock download plugin
-        async def mock_download_run(ctx):
+        async def mock_download_run(context):
             # Align with MultiVideoDownloadPlugin outputs
-            ctx["video_files"] = [str(artifacts_dir / "video_0.mp4")] 
-            ctx["video_metadata"] = [{
+            context["video_files"] = [str(artifacts_dir / "video_0.mp4")]
+            context["video_metadata"] = [{
                 "title": "Test Video",
                 "duration": 120,
                 "view_count": 1000,
@@ -257,10 +257,10 @@ async def test_youtube_batch_pipeline_partial_failure(container, mock_whisper_re
         mock_download_plugin.side_effect = mock_download_run
         
         # Setup mock audio plugin
-        async def mock_audio_run(ctx):
+        async def mock_audio_run(context):
             # Align with MultiAudioExtractPlugin outputs
-            ctx["audio_files"] = [str(artifacts_dir / "audio_0.mp3")] 
-            ctx["audio_metadata"] = [{
+            context["audio_files"] = [str(artifacts_dir / "audio_0.mp3")]
+            context["audio_metadata"] = [{
                 "format": "mp3",
                 "duration": 120,
                 "source": str(artifacts_dir / "video_0.mp4")
@@ -268,11 +268,11 @@ async def test_youtube_batch_pipeline_partial_failure(container, mock_whisper_re
         mock_audio_plugin.side_effect = mock_audio_run
         
         # Setup mock transcribe plugin
-        async def mock_transcribe_run(ctx):
+        async def mock_transcribe_run(context):
             transcript_file = artifacts_dir / "transcript_0.txt"
             transcript_file.write_text("Test transcript content")
             # Align with MultiAudioTranscribePlugin outputs
-            ctx["transcripts"] = [ 
+            context["transcripts"] = [
                 {
                     "text": "Test transcript content",
                     "audio_file": str(artifacts_dir / "audio_0.mp3"),
@@ -280,38 +280,38 @@ async def test_youtube_batch_pipeline_partial_failure(container, mock_whisper_re
                 }
             ]
             # Set the metadata output key
-            ctx["metadata"] = {"model": "mock_whisper", "language": None}
+            context["metadata"] = {"model": "mock_whisper", "language": None}
             # Remove partial_transcripts as it's not in outputs
-            # ctx["partial_transcripts"] = ctx["transcripts"]
+            # context["partial_transcripts"] = context["transcripts"]
         mock_transcribe_plugin.side_effect = mock_transcribe_run
         
         # Setup mock merge plugin
-        async def mock_merge_run(ctx):
+        async def mock_merge_run(context):
             # Align with TranscriptsMergePlugin outputs
-            ctx["transcript"] = "Combined transcript content"
-            ctx["transcript_path"] = str(artifacts_dir / "combined_transcript.txt")
-            ctx["merge_metadata"] = {"source_count": 1, "timestamp": "2023-01-01T00:00:00"}
+            context["transcript"] = "Combined transcript content"
+            context["transcript_path"] = str(artifacts_dir / "combined_transcript.txt")
+            context["merge_metadata"] = {"source_count": 1, "timestamp": "2023-01-01T00:00:00"}
             # Remove extra 'text' key if not needed downstream or handled by compatibility
-            # ctx["text"] = ctx["transcript"]
+            # context["text"] = context["transcript"]
         mock_merge_plugin.side_effect = mock_merge_run
         
-        # Setup summarize plugin
-        async def mock_summarize_run(ctx):
-            ctx["summary"] = "This is a test summary of the content."
-            ctx["key_points"] = ["Point 1", "Point 2"]
+        # Setup summarize plugin - fix signature to match what PluginInvoker expects
+        async def mock_summarize_run(context, **kwargs):
+            context["summary"] = "This is a test summary of the content."
+            context["key_points"] = ["Point 1", "Point 2"]
         mock_summarize_plugin.side_effect = mock_summarize_run
         
-        # Setup overview plugin
-        async def mock_overview_run(ctx):
-            ctx["overview"] = {
+        # Setup overview plugin - fix signature to match what PluginInvoker expects
+        async def mock_overview_run(context, **kwargs):
+            context["overview"] = {
                 "title": "Test Title",
                 "sections": [{"title": "Section 1", "content": "Section 1 content"}]
             }
         mock_overview_plugin.side_effect = mock_overview_run
         
-        # Setup chapter detection plugin
-        async def mock_chapter_run(ctx):
-            ctx["chapters"] = [
+        # Setup chapter detection plugin - fix signature to match what PluginInvoker expects
+        async def mock_chapter_run(context, **kwargs):
+            context["chapters"] = [
                 {"title": "Chapter 1", "start": 0, "end": 60},
                 {"title": "Chapter 2", "start": 60, "end": 120}
             ]

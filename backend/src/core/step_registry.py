@@ -6,6 +6,8 @@ from src.core.plugin_discovery import PluginDiscovery
 from pydantic import BaseModel, create_model
 from src.core.legacy_plugin_adapter import LegacyPluginAdapter
 import logging
+import json
+import copy
 
 logger = logging.getLogger(__name__)
 
@@ -55,31 +57,63 @@ class StepRegistry:
         input_attr = getattr(plugin_class, 'InputModel', None)
         output_attr = getattr(plugin_class, 'OutputModel', None)
 
-        is_modern_input = isinstance(input_attr, type) and issubclass(input_attr, BaseModel)
-        is_modern_output = isinstance(output_attr, type) and issubclass(output_attr, BaseModel)
+        is_modern_input_pascal = False
+        if input_attr is not None:
+            is_modern_input_pascal = isinstance(input_attr, type) and issubclass(input_attr, BaseModel)
 
-        if is_modern_input and is_modern_output:
-            input_model = input_attr
-            output_model = output_attr
-            logger.debug(f"Registered MODERN plugin '{name}' (using PascalCase attrs)")
-        else:
-            # Fallback check for lowercase 'input'/'output' attributes
-            input_attr_lower = getattr(plugin_class, 'input', None)
-            output_attr_lower = getattr(plugin_class, 'output', None)
-            
+        is_modern_output_pascal = False
+        if output_attr is not None:
+            is_modern_output_pascal = isinstance(output_attr, type) and issubclass(output_attr, BaseModel)
+
+        # Fallback check for lowercase 'input'/'output' attributes
+        input_attr_lower = getattr(plugin_class, 'input', None)
+        output_attr_lower = getattr(plugin_class, 'output', None)
+
+        is_modern_input_lower = False
+        if input_attr_lower is not None:
             is_modern_input_lower = isinstance(input_attr_lower, type) and issubclass(input_attr_lower, BaseModel)
-            is_modern_output_lower = isinstance(output_attr_lower, type) and issubclass(output_attr_lower, BaseModel)
             
-            if is_modern_input_lower and is_modern_output_lower:
-                input_model = input_attr_lower
-                output_model = output_attr_lower
-                logger.debug(f"Registered MODERN plugin '{name}' (using lowercase attrs)")
-            else:
-                # Only if NEITHER PascalCase NOR lowercase models are found, treat as legacy
-                is_legacy = True
-                logger.debug(f"Registering LEGACY plugin '{name}', creating dynamic models.")
-                input_model = self._create_dynamic_input_model(name, plugin_class)
+        is_modern_output_lower = False
+        if output_attr_lower is not None:
+            is_modern_output_lower = isinstance(output_attr_lower, type) and issubclass(output_attr_lower, BaseModel)
+
+        # Determine final input_model and output_model
+        if is_modern_input_pascal:
+            input_model = input_attr
+        elif is_modern_input_lower:
+            input_model = input_attr_lower
+        # else: input_model remains None initially, legacy builder might populate it
+
+        if is_modern_output_pascal:
+            output_model = output_attr
+        elif is_modern_output_lower:
+            output_model = output_attr_lower
+        # else: output_model remains None initially, legacy builder might populate it
+        
+        # Refined logic for is_legacy and dynamic model creation:
+        resolved_as_modern_input = input_model is not None
+        resolved_as_modern_output = output_model is not None
+
+        if resolved_as_modern_input and resolved_as_modern_output:
+            logger.debug(f"Plugin '{name}' fully modern (both input and output models resolved). is_legacy=False")
+            is_legacy = False
+        elif resolved_as_modern_input: 
+            logger.debug(f"Plugin '{name}' has modern input. Output model resolution: {'resolved' if resolved_as_modern_output else 'not resolved/dynamic'}. is_legacy=False")
+            is_legacy = False 
+            if not resolved_as_modern_output: 
+                logger.debug(f"  Attempting to create dynamic output model for '{name}' as it has modern input but no explicit output model.")
                 output_model = self._create_dynamic_output_model(name, plugin_class)
+        elif resolved_as_modern_output: 
+            logger.debug(f"Plugin '{name}' has modern output. Input model resolution: {'resolved' if resolved_as_modern_input else 'not resolved/dynamic'}. is_legacy=False")
+            is_legacy = False 
+            if not resolved_as_modern_input: 
+                logger.debug(f"  Attempting to create dynamic input model for '{name}' as it has modern output but no explicit input model.")
+                input_model = self._create_dynamic_input_model(name, plugin_class)
+        else: 
+            is_legacy = True
+            logger.debug(f"Plugin '{name}' has no explicit modern input/output models. Treating as legacy. Creating dynamic models.")
+            input_model = self._create_dynamic_input_model(name, plugin_class)
+            output_model = self._create_dynamic_output_model(name, plugin_class)
 
         self._plugin_info[name] = PluginInfo(
             plugin_class=plugin_class,
@@ -126,6 +160,17 @@ class StepRegistry:
         
     def get_plugin(self, name: str, config: Optional[Dict[str, Any]] = None) -> PluginBase:
         """Get an instantiated plugin by name, adapting legacy plugins if necessary."""
+        # DIAGNOSTIC: Log received config in StepRegistry.get_plugin
+        if name == "data_extractor":
+            logger.debug(f"DIAGNOSTIC (StepRegistry.get_plugin for '{name}'): Received config: {config}")
+            try:
+                with open(f"/tmp/step_registry_data_extractor_received_config.json", "w") as f_diag_sr:
+                    json.dump(config, f_diag_sr, indent=2) # Log the config it received
+                logger.debug(f"DIAGNOSTIC (StepRegistry.get_plugin for '{name}'): Saved received config to /tmp/step_registry_data_extractor_received_config.json")
+            except Exception as e_diag_sr:
+                logger.debug(f"DIAGNOSTIC (StepRegistry.get_plugin for '{name}'): Error saving received config: {e_diag_sr}")
+        # END DIAGNOSTIC
+
         plugin_info = self._plugin_info.get(name)
         if not plugin_info:
             raise ValueError(f"Plugin '{name}' not found")
@@ -134,9 +179,30 @@ class StepRegistry:
         service_registry = self._container.get_service_registry()
         
         try:
+            # DIAGNOSTIC: Log config being passed to plugin constructor
+            config_to_pass = config # Default to original
+            if name == "data_extractor":
+                logger.debug(f"DIAGNOSTIC (StepRegistry.get_plugin for '{name}'): Original config BEFORE potential copy: {config}")
+                try:
+                    config_to_pass = copy.deepcopy(config) # Force a deep copy
+                    logger.debug(f"DIAGNOSTIC (StepRegistry.get_plugin for '{name}'): DEEPCOPIED config BEING PASSED to {plugin_info.plugin_class.__name__}.__init__: {config_to_pass}")
+                except Exception as e_copy:
+                    logger.error(f"DIAGNOSTIC (StepRegistry.get_plugin for '{name}'): Error deepcopying config, passing original: {e_copy}")
+                    config_to_pass = config # Fallback to original if copy fails
+                
+                # Logging the config that will actually be passed, whether original or copy
+                try:
+                    diag_sr_pass_path = f"/tmp/step_registry_data_extractor_ACTUALLY_passed_config.json"
+                    with open(diag_sr_pass_path, "w") as f_diag_sr_pass:
+                        json.dump(config_to_pass, f_diag_sr_pass, indent=2)
+                    logger.debug(f"DIAGNOSTIC (StepRegistry.get_plugin for '{name}'): Saved config_to_pass to {diag_sr_pass_path}")
+                except Exception as e_diag_sr_pass:
+                    logger.debug(f"DIAGNOSTIC (StepRegistry.get_plugin for '{name}'): Error saving config_to_pass: {e_diag_sr_pass}")
+            # END DIAGNOSTIC FOR DATA_EXTRACTOR
+
             plugin_instance = plugin_info.plugin_class(
                 artifact_manager=artifact_manager,
-                config=config,
+                config=config_to_pass, # Pass the (potentially copied) config
                 provider_manager=service_registry
             )
         except Exception as e:

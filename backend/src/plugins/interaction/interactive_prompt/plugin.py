@@ -1,5 +1,5 @@
 import logging
-from typing import Dict, Any, Optional, Type
+from typing import Dict, Any, Optional, Type, ClassVar, List
 from prompt_toolkit import PromptSession
 from prompt_toolkit.styles import Style
 from prompt_toolkit.formatted_text import HTML
@@ -15,9 +15,9 @@ logger = logging.getLogger(__name__)
 class InteractivePromptPlugin(PluginBase):
     """Enhanced interactive prompt plugin with rich terminal features."""
     
-    name = "interactive_prompt"
-    requirements = ["current_question"]
-    outputs = ["user_response"]
+    NAME: ClassVar[str] = "interactive_prompt"
+    REQUIREMENTS: ClassVar[List[str]] = ["current_question"]
+    OUTPUTS: ClassVar[List[str]] = ["user_response"]
     
     # Pydantic models
     InputModel = InteractivePromptInput
@@ -41,7 +41,7 @@ class InteractivePromptPlugin(PluginBase):
         })
         logger.info(f"Initialized InteractivePromptPlugin with config: {config}")
         
-    async def run(self, context: PipelineContext) -> None:
+    async def run(self, inputs: InteractivePromptInput, context: PipelineContext) -> None:
         """Run the interactive prompt."""
         try:
             # Log context keys
@@ -53,14 +53,8 @@ class InteractivePromptPlugin(PluginBase):
                          f"question_index: {context.get('question_index')}, " +
                          f"total_questions: {context.get('total_questions')}")
             
-            # Create input model
-            input_model = InteractivePromptInput(
-                current_question=context["current_question"],
-                prompt=self.get_config("prompt", "Please enter a {current_question}: "),
-                question_index=context.get("question_index", 0),
-                total_questions=context.get("total_questions", 0),
-                answers=context.get("answers", {})
-            )
+            # Use the input model directly instead of creating it
+            input_model = inputs
             
             # Format prompt with progress
             current_index = input_model.question_index + 1

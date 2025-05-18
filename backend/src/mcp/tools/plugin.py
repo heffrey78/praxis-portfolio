@@ -6,6 +6,7 @@ from typing import Any, Dict, List, Optional
 from pathlib import Path
 from dataclasses import asdict
 import logging
+import inspect
 
 from mcp.server.fastmcp import FastMCP, Context
 
@@ -87,7 +88,76 @@ def register_plugin_tools(server: FastMCP) -> None:
             # Import BaseModel for isinstance check
             from pydantic import BaseModel
 
-            plugin_output_model = await plugin.run(context) # Capture the returned model
+            # --- Logic to handle modern Pydantic plugins ---
+            input_model_attr = None
+            if hasattr(plugin_class, 'InputModel') and isinstance(getattr(plugin_class, 'InputModel', None), type) and issubclass(getattr(plugin_class, 'InputModel'), BaseModel):
+                input_model_attr = getattr(plugin_class, 'InputModel')
+            elif hasattr(plugin_class, 'input') and isinstance(getattr(plugin_class, 'input', None), type) and issubclass(getattr(plugin_class, 'input'), BaseModel):
+                input_model_attr = getattr(plugin_class, 'input')
+            
+            is_modern_by_input_attr = input_model_attr is not None
+            expects_modern_signature = False
+            run_signature_details = "unknown"
+
+            if hasattr(plugin_class, 'run') and callable(plugin_class.run):
+                try:
+                    sig = inspect.signature(plugin_class.run)
+                    run_params = list(sig.parameters.values())
+                    run_signature_details = str(sig)
+
+                    # Modern signature: def run(self, inputs: Model, context: Context) -> OutputModel
+                    # inspect.signature on unbound method (plugin_class.run) includes 'self'
+                    if len(run_params) >= 3: # self, inputs, context
+                        inputs_param = run_params[1]
+                        context_param = run_params[2]
+
+                        inputs_annotated_correctly = False
+                        if inputs_param.annotation != inspect.Parameter.empty and \
+                           isinstance(inputs_param.annotation, type) and \
+                           issubclass(inputs_param.annotation, BaseModel):
+                            inputs_annotated_correctly = True
+                        
+                        context_annotated_correctly = False
+                        if context_param.annotation != inspect.Parameter.empty and \
+                           isinstance(context_param.annotation, type) and \
+                           issubclass(context_param.annotation, PipelineContext):
+                            context_annotated_correctly = True
+                        
+                        if inputs_annotated_correctly and context_annotated_correctly:
+                            expects_modern_signature = True
+                except Exception as e_inspect:
+                    logger.debug(f"Could not robustly determine run signature for {plugin_id} via MCP: {e_inspect}")
+                    run_signature_details = f"Error inspecting: {e_inspect}"
+
+            logger.debug(
+                f"MCP run_plugin decision for {plugin_id}: "
+                f"is_modern_by_input_attr={is_modern_by_input_attr}, "
+                f"expects_modern_signature={expects_modern_signature}, "
+                f"run_signature='{run_signature_details}'"
+            )
+
+            if is_modern_by_input_attr and expects_modern_signature:
+                logger.debug(f"MCP tool: Plugin {plugin_id} detected as modern. Instantiating input model.")
+                InputModel = input_model_attr
+                try:
+                    # Pydantic v2 uses model_fields, v1 used __fields__
+                    input_model_fields = getattr(InputModel, 'model_fields', getattr(InputModel, '__fields__', {}))
+                    relevant_params_for_model = { 
+                        k: v for k, v in params.items() if k in input_model_fields
+                    }
+                    logger.debug(f"MCP tool: Relevant params for {InputModel.__name__}: {relevant_params_for_model}")
+                    input_model_instance = InputModel(**relevant_params_for_model)
+                    logger.debug(f"MCP tool: Calling {plugin_id}.run(inputs, context)")
+                    plugin_output_model = await plugin.run(inputs=input_model_instance, context=context)
+                except Exception as e_modern_call:
+                    logger.error(f"MCP tool: Error preparing inputs or calling modern plugin {plugin_id}: {e_modern_call}", exc_info=True)
+                    raise
+            else:
+                logger.debug(f"MCP tool: Plugin {plugin_id} (modern_attr: {is_modern_by_input_attr}, modern_sig: {expects_modern_signature}) detected as legacy or signature mismatch. Calling {plugin_id}.run(context). params were: {params}")
+                # Ensure legacy plugins still get their params from context if they expect them there.
+                # The context object already has params loaded into its _data.
+                plugin_output_model = await plugin.run(context) # Capture the returned model
+            # --- End of modern plugin handling ---
             
             # Initialize result
             result = {"success": True}

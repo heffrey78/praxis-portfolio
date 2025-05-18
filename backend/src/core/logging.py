@@ -28,6 +28,10 @@ def setup_logging(debug: bool = False, log_format: Optional[str] = None) -> None
     praxis_logger = logging.getLogger('praxis')
     praxis_logger.setLevel(logging.DEBUG if debug else logging.WARNING)
     
+    # Ensure plugin-specific loggers also get the debug level
+    plugins_logger = logging.getLogger('praxis.plugins')
+    plugins_logger.setLevel(logging.DEBUG if debug else logging.WARNING)
+    
     # Remove any existing handlers from praxis logger
     for handler in praxis_logger.handlers[:]:
         praxis_logger.removeHandler(handler)

@@ -146,13 +146,12 @@ class AudioExtractPlugin(PluginBase):
         # Remove the simple type hint as we are assigning the instance now
         # self.cfg: AudioExtractConfig 
 
-    async def run(self, context: PipelineContext) -> AudioExtractOutput:
+    async def run(self, inputs: AudioExtractInput, context: PipelineContext) -> AudioExtractOutput:
         """Run the audio extract plugin."""
         self.validate_requirements(context)
 
-        # Get video path from validated context (using input model field name)
-        video_path_field_name = self.input.model_fields['video_path'].alias or 'video_path'
-        video_path = context[video_path_field_name]
+        # Get video path directly from inputs
+        video_path = inputs.video_path
         
         # Use self.cfg directly (populated by PluginBase)
         internal_config = ExtractConfig(

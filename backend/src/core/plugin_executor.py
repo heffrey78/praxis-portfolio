@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import asyncio
 from pydantic import BaseModel
+import inspect
 
 from .context import PipelineContext
 from .artifact_manager import ArtifactManager
@@ -201,25 +202,92 @@ class PluginExecutor:
         plugin_class = self.plugins[plugin_name]
         
         try:
-            # Process and validate parameters
+            # Process and validate parameters based on plugin_class.input model if available
             processed_params = self._process_parameters(plugin_class, params)
             
-            # Create context
+            # Create context (already includes processed_params if legacy)
             context = self._create_context(processed_params, artifacts_dir)
             
-            # Initialize and run plugin
+            # Initialize plugin instance
             plugin = plugin_class(
                 artifact_manager=context.artifact_manager,
-                config=config
+                config=config,
+                # provider_manager=self.service_registry # Pass service_registry if plugin expects it
             )
             
             logger.info(f"Executing plugin {plugin_name}")
-            plugin_output_model = await plugin.run(context) # plugin.run() now returns a Pydantic model
+
+            # Determine if the plugin is modern and if its signature matches the modern pattern
+            
+            # Check for InputModel or input attribute that is a Pydantic BaseModel
+            input_model_attr = None
+            if hasattr(plugin_class, 'InputModel') and isinstance(getattr(plugin_class, 'InputModel', None), type) and issubclass(getattr(plugin_class, 'InputModel'), BaseModel):
+                input_model_attr = getattr(plugin_class, 'InputModel')
+            elif hasattr(plugin_class, 'input') and isinstance(getattr(plugin_class, 'input', None), type) and issubclass(getattr(plugin_class, 'input'), BaseModel):
+                input_model_attr = getattr(plugin_class, 'input')
+            
+            is_modern_by_input_attr = input_model_attr is not None
+            
+            expects_modern_signature = False
+            run_signature_details = "unknown"
+            try:
+                class_run_method = plugin_class.run
+                sig = inspect.signature(class_run_method)
+                run_params = list(sig.parameters.values())
+                run_signature_details = str(sig)
+
+                if len(run_params) >= 3:  # Expects self, inputs, context
+                    inputs_param = run_params[1]
+                    context_param = run_params[2]
+
+                    inputs_annotated_correctly = False
+                    if inputs_param.annotation != inspect.Parameter.empty and \
+                       isinstance(inputs_param.annotation, type) and \
+                       issubclass(inputs_param.annotation, BaseModel):
+                        inputs_annotated_correctly = True
+                    
+                    context_annotated_correctly = False
+                    if context_param.annotation != inspect.Parameter.empty and \
+                       isinstance(context_param.annotation, type) and \
+                       issubclass(context_param.annotation, PipelineContext):
+                        context_annotated_correctly = True
+                    
+                    if inputs_annotated_correctly and context_annotated_correctly:
+                        expects_modern_signature = True
+            except Exception as e_inspect:
+                logger.debug(f"Could not robustly determine run signature for {plugin_name}: {e_inspect}")
+                run_signature_details = f"Error inspecting: {e_inspect}"
+
+            # Log the decision factors
+            logger.debug(
+                f"PluginExecutor decision for {plugin_name}: "
+                f"is_modern_by_input_attr={is_modern_by_input_attr}, "
+                f"expects_modern_signature={expects_modern_signature}, "
+                f"run_signature='{run_signature_details}'"
+            )
+
+            if is_modern_by_input_attr and expects_modern_signature:
+                logger.debug(f"Plugin {plugin_name} detected as modern with input model and matching signature.")
+                InputModel = input_model_attr
+                try:
+                    input_model_fields = get_model_fields(InputModel)
+                    relevant_params_for_model = { 
+                        k: v for k, v in processed_params.items() if k in input_model_fields
+                    }
+                    input_model_instance = InputModel(**relevant_params_for_model)
+                    logger.debug(f"Calling {plugin_name}.run(inputs, context)")
+                    plugin_output_model = await plugin.run(inputs=input_model_instance, context=context)
+                except Exception as e:
+                    logger.error(f"Error preparing inputs or calling modern plugin {plugin_name}: {e}", exc_info=True)
+                    raise
+            else:
+                logger.debug(f"Plugin {plugin_name} (modern_attr: {is_modern_by_input_attr}, modern_sig: {expects_modern_signature}) detected as legacy or signature mismatch. Calling {plugin_name}.run(context).")
+                plugin_output_model = await plugin.run(context=context)
             
             final_outputs = {}
             if isinstance(plugin_output_model, BaseModel):
-                logger.debug(f"Plugin {plugin_name} returned a Pydantic model. Using model_dump().")
-                final_outputs = plugin_output_model.model_dump()
+                logger.debug(f"Plugin {plugin_name} returned a Pydantic model. Using model_dump(mode='json').")
+                final_outputs = plugin_output_model.model_dump(mode='json')
             elif plugin_class.outputs: # Fallback for legacy plugins or if run returns None but plugin_class.outputs is defined
                 logger.debug(f"Plugin {plugin_name} did not return a Pydantic model or returned None. Extracting from context via plugin_class.outputs.")
                 final_outputs = {key: context.get(key) for key in plugin_class.outputs if key in context}

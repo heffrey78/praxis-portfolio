@@ -265,13 +265,13 @@ class CodeStructurePlugin(PluginBase):
             mock_mode=config_dict.get("mock_mode", False)
         )
     
-    async def run(self, context: PipelineContext) -> None:
+    async def run(self, inputs: CodeStructureInput, context: PipelineContext) -> CodeStructureOutput:
         """Run the code structure extraction."""
         self.validate_requirements(context)
         
-        # Get input parameters from context
-        root_dir = context["root_dir"]
-        output_dir = context["output_dir"]
+        # Get input parameters from inputs model
+        root_dir = inputs.root_dir
+        output_dir = inputs.output_dir
         
         # Create output directory if it doesn't exist
         output_dir_path = Path(output_dir)
@@ -302,4 +302,10 @@ class CodeStructurePlugin(PluginBase):
         context.update({
             "uml_file": str(uml_file),
             "json_file": str(json_file)
-        }) 
+        })
+        
+        # Return output model
+        return CodeStructureOutput(
+            uml_file=str(uml_file),
+            json_file=str(json_file)
+        ) 

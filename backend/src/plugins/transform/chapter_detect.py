@@ -273,8 +273,7 @@ async def save_artifacts(context: PipelineContext, result: ChapterResult) -> Non
     await context.save_artifact(
         "chapters.json",
         json.dumps(chapters_json, indent=2),
-        subdir="json",
-        artifact_name="chapters"
+        subdir="json"
     )
     
     # Generate readable chapter list
@@ -288,15 +287,16 @@ async def save_artifacts(context: PipelineContext, result: ChapterResult) -> Non
     logger.debug(f"ChapterDetectPlugin: Prepared chapters.txt content with length {len(full_chapter_text)}.")
 
     # Save the text artifact
-    save_path = None
+    save_path_str = None
     try:
-        save_path = await context.save_artifact(
+        relative_save_path = await context.save_artifact(
             "chapters.txt",
             full_chapter_text,
-            subdir="text",
-            artifact_name="chapters"
+            subdir="text"
         )
-        logger.info(f"ChapterDetectPlugin: save_artifact for chapters.txt finished.")
+        save_path = context.artifacts_dir / relative_save_path
+
+        logger.info(f"ChapterDetectPlugin: save_artifact for chapters.txt finished, path: {relative_save_path}")
         
         # ADDED: Verify file content immediately after save
         if save_path and save_path.exists():
@@ -530,7 +530,7 @@ class ChapterDetectPlugin(PluginBase):
             "errors": [],
             "has_timestamps": False
         }
-        chapters = []
+        chapters_data_from_llm = [] # Renamed to avoid confusion with List[Chapter]
         processing_errors = [] # List to track chunk errors
 
         try:
@@ -542,21 +542,19 @@ class ChapterDetectPlugin(PluginBase):
             logger.info(f"Split transcript into {len(chunks)} chunks. Processing sequentially...")
 
             # --- Sequential Processing Loop --- 
-            for i, chunk in enumerate(chunks):
+            for i, chunk_text in enumerate(chunks):
                 try:
                     logger.info(f"Processing chunk {i+1}/{len(chunks)} sequentially.")
-                    # Directly await the processing function for the current chunk
-                    # Keep internal timeout for the LLM call itself within _process_chunk
-                    chapter_data = await self._process_chunk(
-                        context, chunk, i, len(chunks), config.temperature
+                    chapter_dict = await self._process_chunk(
+                        context, chunk_text, i, len(chunks), config.temperature
                     )
                     
-                    if chapter_data: # Should have data if no exception
-                        chapters.append(chapter_data)
+                    if chapter_dict: # Should have data if no exception
+                        chapter_dict['_original_chunk_text'] = chunk_text # Store the chunk text
+                        chapters_data_from_llm.append(chapter_dict)
                         metadata["processed_chunks"] += 1
                         logger.debug(f"Successfully processed and appended chapter for chunk {i+1}")
                     else:
-                         # This case should not happen if _process_chunk raises errors
                          logger.error(f"_process_chunk for chunk {i+1} returned None unexpectedly (sequential).")
                          processing_errors.append({ "chunk": i+1, "error": "Internal error: _process_chunk returned None" })
                          metadata["errors"].append(f"Internal error in chunk {i+1}: _process_chunk returned None")
@@ -565,27 +563,20 @@ class ChapterDetectPlugin(PluginBase):
                     logger.warning(f"Chunk {i+1} processing failed: {chunk_err}")
                     metadata["errors"].append(f"ChunkProcessingError in chunk {i+1}: {str(chunk_err)[:100]}...")
                     processing_errors.append({ "chunk": i+1, "error": str(chunk_err) })
-                    # Decide whether to continue or stop on error - let's continue for now
-                    # if config.fail_on_error: raise # Or re-raise based on step config?
                 except Exception as e:
                     logger.error(f"Unexpected error processing chunk {i+1} sequentially: {e}", exc_info=True)
                     metadata["errors"].append(f"Unexpected error in chunk {i+1}: {str(e)}")
                     processing_errors.append({ "chunk": i+1, "error": f"Unexpected error: {e}" })
-                    # Decide whether to continue or stop on error
-                    # if config.fail_on_error: raise
             # --- End Sequential Loop --- 
 
-            logger.info(f"Finished processing all chunks sequentially. Success: {len(chapters)}, Errors: {len(processing_errors)}")
+            logger.info(f"Finished processing all chunks sequentially. Success: {len(chapters_data_from_llm)}, Errors: {len(processing_errors)}")
 
-            # --- Check for processing errors --- 
             if processing_errors:
                  logger.warning(f"{len(processing_errors)} chunks failed processing out of {len(chunks)}.")
-                 # Log first few errors for quick diagnosis
                  for err_info in processing_errors[:3]:
                       logger.warning(f"  - Chunk {err_info['chunk']} failed: {str(err_info['error'])[:150]}...")
-                 # Proceeding with successfully processed chapters, but logged warnings.
 
-            if not chapters:
+            if not chapters_data_from_llm:
                 logger.warning("No chapters were successfully detected after processing chunks.")
                 metadata["chunk_processing_errors"] = processing_errors
                 return ChapterResult(
@@ -596,85 +587,91 @@ class ChapterDetectPlugin(PluginBase):
                         "success": False
                     }
                 )
-            # --- End Error Check --- 
 
             try:
-                # Process chapters based on whether they have timestamps
-                processed_chapters = await asyncio.wait_for(
-                    self._process_timestamped_chapters(chapters, config) if has_timestamps 
-                    else self._process_untimed_chapters(chapters, config),
+                processed_final_chapters = await asyncio.wait_for(
+                    self._process_timestamped_chapters(chapters_data_from_llm, config) if has_timestamps 
+                    else self._process_untimed_chapters(chapters_data_from_llm, config),
                     timeout=30  # Timeout for final processing
                 )
                 
                 return ChapterResult(
-                    chapters=processed_chapters,
+                    chapters=processed_final_chapters,
                     metadata={
                         **metadata,
                         "success": True,
-                        "chapters_detected": len(processed_chapters)
+                        "chapters_detected": len(processed_final_chapters)
                     }
                 )
             except asyncio.TimeoutError:
-                 # This timeout is for the final *post-processing* of chapters, not chunk processing
-                 logger.warning("Chapter post-processing timed out, returning raw chapters")
+                 logger.warning("Chapter post-processing timed out, returning raw chapters data from LLM")
                  metadata["errors"].append("Chapter post-processing timeout")
+                 # Fallback: create Chapter objects from the raw LLM dicts, using their original chunk text
+                 fallback_chapters = []
+                 for i, llm_chapter_data in enumerate(chapters_data_from_llm):
+                     fallback_chapters.append(Chapter(
+                         start=llm_chapter_data.get("start_time", float(i)),
+                         end=llm_chapter_data.get("end_time", float(i+1) if i < len(chapters_data_from_llm) -1 else None),
+                         title=llm_chapter_data.get("title", f"Chapter {i+1} (Raw/Timeout)"),
+                         summary=llm_chapter_data.get("summary", "Post-processing incomplete due to timeout"),
+                         text=llm_chapter_data.get("_original_chunk_text", "") # Use stored chunk text
+                     ))
                  return ChapterResult(
-                     chapters=[Chapter(
-                         start=c.get("start_time", 0.0), # Use .get for safety
-                         end=c.get("end_time", None),
-                         title=c.get("title", f"Chapter {i+1} (Raw)"),
-                         summary=c.get("summary", "Post-processing incomplete"),
-                         text=c.get("text", "") # Attempt to get text if available
-                     ) for i, c in enumerate(chapters)], # Use raw chapters list
+                     chapters=fallback_chapters,
                      metadata={
                          **metadata,
                          "success": "partial",
                          "error": "Chapter post-processing timed out",
-                         "chapters_detected": len(chapters)
+                         "chapters_detected": len(fallback_chapters)
                      }
                  )
 
         except Exception as e:
             logger.error(f"Chapter detection failed: {str(e)}", exc_info=True)
-            raise # Re-raise unexpected errors in the main function body
+            raise
 
-    async def _process_timestamped_chapters(self, chapters: List[Dict[str, Any]], config: ChapterConfig) -> List[Chapter]:
+    async def _process_timestamped_chapters(self, chapters_data_from_llm: List[Dict[str, Any]], config: ChapterConfig) -> List[Chapter]:
         """Process chapters with timestamps, including merging and text extraction."""
-        logger.info(f"Processing {len(chapters)} timestamped chapters with min_duration {config.min_chapter_duration}")
-        for ch in chapters:
-            logger.info(f"  - Chapter: '{ch.get('title', '')}' at {ch.get('start_time', 0)} seconds")
-            
-        merged = _merge_close_chapters(chapters, config.min_chapter_duration)
+        logger.info(f"Processing {len(chapters_data_from_llm)} timestamped chapters with min_duration {config.min_chapter_duration}")
+        for ch_data in chapters_data_from_llm:
+            logger.info(f"  - LLM Chapter: '{ch_data.get('title', '')}' at {ch_data.get('start_time', 0)} seconds")
+            # Add original chunk text if not already there (should be by _detect_chapters)
+            if '_original_chunk_text' not in ch_data: # Should not happen if _detect_chapters is correct
+                logger.warning("Missing '_original_chunk_text' in chapter_data for timestamped processing. Text extraction might be limited.")
+
+        merged_llm_data = _merge_close_chapters(chapters_data_from_llm, config.min_chapter_duration)
         processed = []
         
-        for i, chapter in enumerate(merged):
-            # Get end time from next chapter if available
-            end_time = merged[i + 1]["start_time"] if i < len(merged) - 1 else None
+        for i, chapter_llm_item in enumerate(merged_llm_data):
+            end_time = merged_llm_data[i + 1]["start_time"] if i < len(merged_llm_data) - 1 else None
+            actual_text = extract_chapter_text(config.transcript, chapter_llm_item["start_time"], end_time)
             
-            # Create Chapter object
             processed_chapter = Chapter(
-                start=chapter["start_time"],
+                start=chapter_llm_item["start_time"],
                 end=end_time,
-                title=chapter["title"],
-                summary=chapter["summary"],
-                text=extract_chapter_text(config.transcript, chapter["start_time"], end_time)
+                title=chapter_llm_item["title"],
+                summary=chapter_llm_item["summary"],
+                text=actual_text if actual_text else chapter_llm_item.get("_original_chunk_text", "") # Fallback to chunk text
             )
-            logger.info(f"Created chapter {i+1}: '{processed_chapter.title}' from {processed_chapter.start} to {processed_chapter.end or 'end'}")
+            logger.info(f"Created chapter {i+1}: '{processed_chapter.title}' from {processed_chapter.start} to {processed_chapter.end or 'end'} with text length {len(processed_chapter.text)}")
             processed.append(processed_chapter)
         
         return processed
 
-    async def _process_untimed_chapters(self, chapters: List[Dict[str, Any]], config: ChapterConfig) -> List[Chapter]:
-        """Process chapters without timestamps, using sequential indices."""
+    async def _process_untimed_chapters(self, chapters_data_from_llm: List[Dict[str, Any]], config: ChapterConfig) -> List[Chapter]:
+        """Process chapters without timestamps, using sequential indices and original chunk text."""
         processed = []
-        for i, chapter in enumerate(chapters):
+        for i, chapter_llm_item in enumerate(chapters_data_from_llm):
+            # For untimed chapters from chunked text, the text is the original chunk
+            chapter_text = chapter_llm_item.get("_original_chunk_text", "")
             processed_chapter = Chapter(
-                start=float(i),  # Use sequential float for consistency
-                end=float(i + 1),
-                title=chapter["title"],
-                summary=chapter["summary"],
-                text=extract_chapter_text(config.transcript, float(i), float(i + 1))
+                start=float(i),  # Use sequential float for consistency as a general ordering
+                end=float(i + 1), # This end time is conceptual for ordering
+                title=chapter_llm_item["title"],
+                summary=chapter_llm_item["summary"],
+                text=chapter_text 
             )
+            logger.info(f"Created untimed chapter {i+1}: '{processed_chapter.title}' with text length {len(processed_chapter.text)}")
             processed.append(processed_chapter)
         
         return processed

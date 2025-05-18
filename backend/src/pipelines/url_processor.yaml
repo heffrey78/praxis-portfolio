@@ -64,6 +64,9 @@ steps:
           plugin: "web_scrape"
           depends_on: ["check_url_format.true"]
           fail_on_error: false
+          connections:
+            inputs:
+              url: current_url
 
         - name: "check_content_exists"
           plugin: "condition_if"
@@ -71,9 +74,9 @@ steps:
           fail_on_error: false
           config:
             conditions:
-              - input_value_path: "transcript"
+              - input_value_path: "text"
                 operator: "exists"
-              - input_value_path: "transcript"
+              - input_value_path: "text"
                 operator: "is_not_empty"
             combine_with: "AND"
 
@@ -83,7 +86,7 @@ steps:
           fail_on_error: false
           connections:
             inputs:
-              text: ${scrape_web_content.transcript}
+              text: ${scrape_web_content.text}
 
 # Example command to run this pipeline:
 # pdm run praxis pipeline run url_processor --param 'text_input="Check out https://example.com and also http://anotherexample.org for more info."'

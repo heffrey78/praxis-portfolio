@@ -99,7 +99,7 @@ async def test_multi_feed_reader_missing_urls(artifact_manager):
         await plugin.run(context)
 
 @pytest.mark.asyncio
-async def test_multi_feed_reader_empty_urls(artifact_manager, context):
+async def test_multi_feed_reader_empty_urls(artifact_manager, context, caplog):
     """Test handling empty feed_urls list."""
     context["feed_urls"] = []
     plugin = MultiFeedReaderPlugin(
@@ -107,8 +107,18 @@ async def test_multi_feed_reader_empty_urls(artifact_manager, context):
         config={"mock_mode": True}
     )
     
-    with pytest.raises(ValueError, match="feed_urls cannot be empty"):
-        await plugin.run(context)
+    # The plugin should now handle this gracefully and not raise an error
+    await plugin.run(context)
+    
+    # Check for the warning log
+    assert "No valid feed URLs to process from input after parsing." in caplog.text
+    
+    # Check that the context reflects no items were processed
+    assert "feed_items" in context
+    assert len(context["feed_items"]) == 0
+    assert "feed_metadata" in context
+    assert context["feed_metadata"]["total_items"] == 0
+    assert context["feed_metadata"]["total_feeds"] == 0
 
 @pytest.mark.asyncio
 async def test_multi_feed_reader_max_items(artifact_manager, context):
