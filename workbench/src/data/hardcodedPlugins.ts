@@ -294,7 +294,7 @@ export const hardcodedPluginData = {
       category: 'Text Analysis',
       inputTypes: [
         {
-          name: 'transcript',
+          name: 'text',
           description: 'Single text transcript to analyze',
           type: 'string',
           jsonSchema: null,

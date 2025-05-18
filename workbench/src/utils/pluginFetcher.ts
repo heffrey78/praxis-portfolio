@@ -71,7 +71,13 @@ const parseDefaultValue = (valueString: string | null, fieldType: string): unkno
     }
   } catch (error) {
     console.error(`Failed to parse default value '${valueString}' for type '${fieldType}':`, error);
-    return valueString; // Return the original string if parsing fails
+    // Return a sensible fallback based on type if parsing fails
+    if (fieldType === 'array') {
+      return [];
+    } else if (fieldType === 'object') {
+      return {};
+    }
+    return valueString; // Return the original string for other types if parsing fails
   }
 };
 

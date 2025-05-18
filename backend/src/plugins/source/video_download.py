@@ -217,12 +217,12 @@ class VideoDownloadPlugin(PluginBase):
     
     # Data types for dynamic pipeline generation
     INPUT_TYPES = {"video_url"}  # Accepts video URLs (YouTube, etc.)
-    OUTPUT_TYPES = {"video_file", "video_metadata"}  # Produces video file and metadata
+    OUTPUT_TYPES = {"video_path", "video_metadata"}  # Produces video file and metadata
     
     # Type descriptions
     TYPE_DESCRIPTIONS = {
         "video_url": "Single video URL to process",
-        "video_file": "Single video file to process",
+        "video_path": "Single video file to process",
         "video_metadata": "Metadata about the downloaded video"
     }
 

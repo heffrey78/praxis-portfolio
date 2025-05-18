@@ -127,6 +127,12 @@ export const PluginPanel: React.FC<PluginPanelProps> = ({
         key={plugin.name}
         draggable
         onDragStart={e => {
+          console.log(
+            '[PluginPanel] DragStart for:',
+            plugin.name,
+            'Data to be stringified:',
+            JSON.parse(JSON.stringify(plugin))
+          ); // Deep clone for clean log
           e.dataTransfer.setData('application/reactflow', JSON.stringify(plugin));
         }}
         className={`

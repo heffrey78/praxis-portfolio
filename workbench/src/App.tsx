@@ -143,6 +143,179 @@ function WorkflowBuilder() {
   }, []); // Empty dependency array ensures this runs only once on mount
   // --- End Fetch Plugin Data --- //
 
+  // --- Effect to Validate/Update Edges from LocalStorage against Current Plugins ---
+  useEffect(() => {
+    if (isLoadingPlugins || availablePlugins.length === 0) {
+      return; // Wait until plugins are loaded
+    }
+
+    const currentStore = useWorkflowStore.getState();
+    const currentNodes = currentStore.nodes;
+    const currentEdges = currentStore.edges;
+    const { setEdges: storeSetEdges } = useWorkflowStore.getState(); // Get setEdges action
+
+    if (currentEdges.length === 0) {
+      return; // No edges to validate
+    }
+
+    console.log('[App.tsx] Validating/Updating loaded edges against current plugins...');
+
+    const validatedEdges: Edge[] = [];
+    let edgesChanged = false;
+
+    for (const edge of currentEdges) {
+      const sourceNode = currentNodes.find(n => n.id === edge.source);
+      const targetNode = currentNodes.find(n => n.id === edge.target);
+
+      if (!sourceNode || !targetNode) {
+        console.warn(
+          `[Edge Validation] Skipping edge ${edge.id} due to missing source/target node.`
+        );
+        validatedEdges.push(edge); // Keep edge if nodes are missing for now
+        continue;
+      }
+
+      const sourcePluginDef = availablePlugins.find(p => p.name === sourceNode.data.name);
+      const targetPluginDef = availablePlugins.find(p => p.name === targetNode.data.name);
+
+      if (!sourcePluginDef || !targetPluginDef) {
+        console.warn(
+          `[Edge Validation] Skipping edge ${edge.id} due to missing plugin definition for nodes.`
+        );
+        validatedEdges.push(edge); // Keep edge if definitions are missing
+        continue;
+      }
+
+      let currentSourceHandle = edge.sourceHandle;
+      let currentTargetHandle = edge.targetHandle;
+      let edgeNeedsUpdate = false;
+
+      const sourceHandleName = edge.sourceHandle?.replace('output-', '') || '';
+      const targetHandleName = edge.targetHandle?.replace('input-', '') || '';
+
+      const sourceOutputExists = sourcePluginDef.outputTypes.some(
+        ot => ot.name === sourceHandleName
+      );
+      const targetInputExists = targetPluginDef.inputTypes.some(it => it.name === targetHandleName);
+
+      if (!sourceOutputExists) {
+        console.log(
+          `[Edge Validation] Source handle ${edge.sourceHandle} not found on ${sourceNode.data.name}. Attempting to find alternative.`
+        );
+        // Attempt to find a compatible alternative for source
+        const originalTargetInputType = targetPluginDef.inputTypes.find(
+          it => it.name === targetHandleName
+        );
+        if (originalTargetInputType) {
+          for (const altOutput of sourcePluginDef.outputTypes) {
+            if (canConnectTypes(altOutput, originalTargetInputType)) {
+              console.log(
+                `[Edge Validation] Found compatible alternative source handle: output-${altOutput.name} for ${edge.id}`
+              );
+              currentSourceHandle = `output-${altOutput.name}`;
+              edgeNeedsUpdate = true;
+              break;
+            }
+          }
+        }
+      }
+
+      if (!targetInputExists && !edgeNeedsUpdate) {
+        // If already updated source, target might now be compatible or needs re-check
+        const currentSourceOutputName = currentSourceHandle?.replace('output-', '') || '';
+        const currentSourceOutputType = sourcePluginDef.outputTypes.find(
+          ot => ot.name === currentSourceOutputName
+        );
+        if (currentSourceOutputType) {
+          console.log(
+            `[Edge Validation] Target handle ${edge.targetHandle} not found on ${targetNode.data.name}. Attempting to find alternative.`
+          );
+          for (const altInput of targetPluginDef.inputTypes) {
+            if (canConnectTypes(currentSourceOutputType, altInput)) {
+              console.log(
+                `[Edge Validation] Found compatible alternative target handle: input-${altInput.name} for ${edge.id}`
+              );
+              currentTargetHandle = `input-${altInput.name}`;
+              edgeNeedsUpdate = true;
+              break;
+            }
+          }
+        }
+      } else if (edgeNeedsUpdate && targetInputExists) {
+        // If source was updated, re-check if original target is still the best fit
+        const updatedSourceOutputName = currentSourceHandle?.replace('output-', '') || '';
+        const updatedSourceOutputType = sourcePluginDef.outputTypes.find(
+          ot => ot.name === updatedSourceOutputName
+        );
+        const originalTargetInputType = targetPluginDef.inputTypes.find(
+          it => it.name === targetHandleName
+        );
+        if (
+          updatedSourceOutputType &&
+          originalTargetInputType &&
+          !canConnectTypes(updatedSourceOutputType, originalTargetInputType)
+        ) {
+          // Original target is no longer compatible with new source, find new target
+          console.log(
+            `[Edge Validation] Original target ${edge.targetHandle} no longer compatible with new source. Finding new target.`
+          );
+          edgeNeedsUpdate = false; // Reset and find new one
+          for (const altInput of targetPluginDef.inputTypes) {
+            if (canConnectTypes(updatedSourceOutputType, altInput)) {
+              console.log(
+                `[Edge Validation] Found compatible alternative target handle: input-${altInput.name} for ${edge.id}`
+              );
+              currentTargetHandle = `input-${altInput.name}`;
+              edgeNeedsUpdate = true;
+              break;
+            }
+          }
+        }
+      }
+
+      if (edgeNeedsUpdate) {
+        // Final check if the new pair is actually valid before pushing the change
+        const finalSourceOutput = sourcePluginDef.outputTypes.find(
+          ot => ot.name === (currentSourceHandle?.replace('output-', '') || '')
+        );
+        const finalTargetInput = targetPluginDef.inputTypes.find(
+          it => it.name === (currentTargetHandle?.replace('input-', '') || '')
+        );
+
+        if (
+          finalSourceOutput &&
+          finalTargetInput &&
+          canConnectTypes(finalSourceOutput, finalTargetInput)
+        ) {
+          validatedEdges.push({
+            ...edge,
+            sourceHandle: currentSourceHandle,
+            targetHandle: currentTargetHandle,
+          });
+          edgesChanged = true;
+          console.log(
+            `[Edge Validation] Updated edge ${edge.id}: SH=${currentSourceHandle}, TH=${currentTargetHandle}`
+          );
+        } else {
+          console.warn(
+            `[Edge Validation] Could not find valid compatible handles for edge ${edge.id} after attempting update. Keeping original.`
+          );
+          validatedEdges.push(edge); // Keep original if update fails validation
+        }
+      } else {
+        validatedEdges.push(edge); // Keep original if no update was attempted or needed
+      }
+    }
+
+    if (edgesChanged) {
+      console.log('[App.tsx] Applying validated/updated edges to the store.');
+      storeSetEdges(validatedEdges);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [availablePlugins, isLoadingPlugins, nodes.length]); // Rerun if plugins or nodes change (nodes.length to catch initial load)
+  // Note: `nodes` from useWorkflowStore is a dependency to ensure this runs after nodes are also loaded.
+  // `setEdges` from the store is stable and doesn't need to be a dependency.
+
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>(
     ConnectionStatus.Valid
   );
@@ -259,7 +432,7 @@ function WorkflowBuilder() {
 
                 if (isValidConnection(connectionParams)) {
                   const newEdge: Edge = {
-                    id: `${sourceNode.id}-${sourceHandle}-${actualTargetNode.id}-${targetHandle}`,
+                    id: `${sourceNode.id}-${sourceHandle}-${actualTargetNode.id}-${targetHandle}-${Date.now()}`,
                     source: sourceNode.id,
                     target: actualTargetNode.id,
                     sourceHandle,
@@ -351,7 +524,7 @@ function WorkflowBuilder() {
       const sourceHandleName = params.sourceHandle?.replace('output-', '') || '';
 
       const newConnection: Edge = {
-        id: `${params.source}-${params.sourceHandle}-${params.target}-${params.targetHandle}`,
+        id: `${params.source}-${params.sourceHandle}-${params.target}-${params.targetHandle}-${Date.now()}`,
         source: params.source,
         target: params.target,
         sourceHandle: params.sourceHandle,

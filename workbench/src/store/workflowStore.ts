@@ -41,6 +41,7 @@ interface WorkflowState {
   clearWorkflow: () => void; // Add the clearWorkflow action type
   isSmartBuilderActive: boolean; // Add smart builder state
   toggleSmartBuilder: () => void; // Add smart builder toggle action
+  setEdges: (edges: Edge[]) => void; // Action to forcibly set edges
 }
 
 // Helper functions for localStorage persistence
@@ -80,9 +81,18 @@ const loadFromLocalStorage = (): Partial<WorkflowState> => {
 // Initialize state from localStorage if available
 const persistedState = loadFromLocalStorage();
 
+// Ensure loaded edges have unique IDs
+const initialEdges = (persistedState.edges || []).map((edge, index) => ({
+  ...edge,
+  // If ID doesn't look like it has a timestamp (e.g., ends with a number after a dash),
+  // append one. This is a simple check; a more robust check might be needed
+  // depending on exact old ID formats.
+  id: edge.id.match(/.*-\d{13}$/) ? edge.id : `${edge.id}-${Date.now()}-${index}`,
+}));
+
 export const useWorkflowStore = create<WorkflowState>((set, get) => ({
   nodes: persistedState.nodes || [],
-  edges: persistedState.edges || [],
+  edges: initialEdges, // Use the processed edges with unique IDs
   selectedNodeId: null,
   configNodeId: null,
   nodeConfigurations: persistedState.nodeConfigurations || {},
@@ -90,6 +100,16 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
   workflowName: persistedState.workflowName || null,
   workflowDescription: persistedState.workflowDescription || null,
   isSmartBuilderActive: false, // Initialize smart builder state
+
+  setEdges: newEdges => {
+    // Definition for setEdges
+    set(state => {
+      const newState = { ...state, edges: newEdges };
+      saveToLocalStorage(newState); // Save updated state including new edges
+      return { edges: newEdges }; // Only return the changed part for Zustand
+    });
+    console.log('[WorkflowStore] Edges forcibly updated.');
+  },
 
   setSelectedNodeId: nodeId => set({ selectedNodeId: nodeId }),
 
@@ -103,13 +123,13 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
           [nodeId]: configuration,
         },
       };
-      saveToLocalStorage({...state, ...newState});
+      saveToLocalStorage({ ...state, ...newState });
       return newState;
     });
     console.log(`[WorkflowStore] Updated configuration for node: ${nodeId}`, configuration);
   },
 
-  getNodeConfiguration: (nodeId) => {
+  getNodeConfiguration: nodeId => {
     return get().nodeConfigurations[nodeId] || {};
   },
 
@@ -125,7 +145,7 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
       const newState = {
         nodes: [...state.nodes, newNode],
       };
-      saveToLocalStorage({...state, ...newState});
+      saveToLocalStorage({ ...state, ...newState });
       return newState;
     });
   },
@@ -135,7 +155,7 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
       const newState = {
         nodes: state.nodes.map(node => (node.id === nodeId ? { ...node, position } : node)),
       };
-      saveToLocalStorage({...state, ...newState});
+      saveToLocalStorage({ ...state, ...newState });
       return newState;
     });
   },
@@ -159,7 +179,7 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
       const newState = {
         edges: [...state.edges, connection],
       };
-      saveToLocalStorage({...state, ...newState});
+      saveToLocalStorage({ ...state, ...newState });
       return newState;
     });
   },
@@ -171,7 +191,7 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
         edges: state.edges.filter(edge => edge.source !== nodeId && edge.target !== nodeId),
         selectedNodeId: state.selectedNodeId === nodeId ? null : state.selectedNodeId,
       };
-      saveToLocalStorage({...state, ...newState});
+      saveToLocalStorage({ ...state, ...newState });
       return newState;
     });
   },
@@ -192,7 +212,7 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
       const newState = {
         nodes: applyNodeChanges(changes, state.nodes) as Node<Plugin>[],
       };
-      saveToLocalStorage({...state, ...newState});
+      saveToLocalStorage({ ...state, ...newState });
       return newState;
     });
     changes.forEach(change => {
@@ -219,7 +239,7 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
       const newState = {
         edges: applyEdgeChanges(changes, state.edges),
       };
-      saveToLocalStorage({...state, ...newState});
+      saveToLocalStorage({ ...state, ...newState });
       return newState;
     });
   },
@@ -236,7 +256,7 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
       selectedNodeId: null, // Reset selection
     };
     set(newState);
-    saveToLocalStorage({...get(), ...newState});
+    saveToLocalStorage({ ...get(), ...newState });
   },
 
   // Action to clear the entire workflow state
@@ -252,7 +272,7 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
       nodeConfigurations: {}, // Clear node configurations
     };
     set(newState);
-    saveToLocalStorage({...get(), ...newState});
+    saveToLocalStorage({ ...get(), ...newState });
     // Also clear localStorage
     localStorage.removeItem(STORAGE_KEY);
     console.log('[WorkflowStore] Workflow cleared.');

@@ -19,6 +19,12 @@ export const ConfigurationModal: React.FC<ConfigurationModalProps> = ({
   const [configValues, setConfigValues] = useState<Record<string, unknown>>({});
   const [error, setError] = useState<string | null>(null);
 
+  console.log('[ConfigurationModal] Props received:', { isOpen, plugin, nodeId });
+  if (plugin) {
+    console.log('[ConfigurationModal] Plugin data:', JSON.parse(JSON.stringify(plugin)));
+    console.log('[ConfigurationModal] Plugin configFields:', plugin.configFields);
+  }
+
   // Initialize form values whenever the plugin changes
   useEffect(() => {
     if (plugin && plugin.configFields) {
@@ -126,13 +132,29 @@ export const ConfigurationModal: React.FC<ConfigurationModalProps> = ({
           </div>
         )}
 
+        {/* DEBUGGING LOG BEFORE THE CHECK */}
+        {(() => {
+          if (plugin) {
+            console.log(
+              '[ConfigurationModal] Checking plugin.configFields.length. configFields:',
+              plugin.configFields,
+              'Length:',
+              plugin.configFields?.length
+            );
+          }
+          return null; // Ensure it's a valid ReactNode
+        })()}
+
         {plugin.configFields.length === 0 ? (
           <p className="text-gray-500 italic">This plugin has no configurable options.</p>
         ) : (
           <div className="space-y-4">
             {plugin.configFields.map(field => (
               <div key={field.name}>
-                <label htmlFor={`field-${field.name}`} className="block text-sm font-medium text-gray-700 mb-1">
+                <label
+                  htmlFor={`field-${field.name}`}
+                  className="block text-sm font-medium text-gray-700 mb-1"
+                >
                   {field.name} {field.required && <span className="text-red-500">*</span>}
                 </label>
                 {renderField(field)}
