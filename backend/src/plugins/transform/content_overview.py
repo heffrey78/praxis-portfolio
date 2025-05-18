@@ -17,7 +17,7 @@ class OverviewConfig:
     transcript: str
     output_dir: str
     temperature: float = 0.3
-    chunk_size: int = 8000  # Tokens per chunk for map-reduce
+    chunk_size: int = 4000  # Tokens per chunk for map-reduce
 
 @dataclass
 class OverviewResult:
@@ -30,7 +30,7 @@ class OverviewResult:
 class ContentOverviewPluginConfig:
     temperature: float = 0.3
     mock_mode: bool = False
-    chunk_size: int = 8000
+    chunk_size: int = 4000
 
 class ContentOverviewPlugin(PluginBase):
     """Plugin for generating high-level content overviews using AI.
@@ -48,7 +48,7 @@ class ContentOverviewPlugin(PluginBase):
     Config Options:
         - temperature: Temperature for AI API calls (default: 0.3)
         - mock_mode: If True, returns mock overview instead of processing (default: False)
-        - chunk_size: Size of chunks for map-reduce processing (default: 8000)
+        - chunk_size: Size of chunks for map-reduce processing (default: 4000)
     """
     
     requirements = ["transcript"]
@@ -77,7 +77,7 @@ class ContentOverviewPlugin(PluginBase):
         self.cfg = ContentOverviewPluginConfig(
             temperature=config.get("temperature", 0.3),
             mock_mode=config.get("mock_mode", False),
-            chunk_size=config.get("chunk_size", 8000)
+            chunk_size=config.get("chunk_size", 4000)
         )
 
     async def run(self, context: PipelineContext) -> None:
@@ -160,31 +160,17 @@ class ContentOverviewPlugin(PluginBase):
 
         return OverviewResult(overview)
 
-    def _split_transcript(self, text: str, chunk_size: int = 8000) -> List[str]:
+    def _split_transcript(self, text: str, chunk_size: int = 4000) -> List[str]:
         """Split content into manageable chunks."""
-        # Split into lines and filter empty ones
-        lines = [line.strip() for line in text.split('\n') if line.strip()]
+        # New simpler splitting logic with a very conservative char limit
+        max_chars_per_chunk = 6000  # Approx 1500-2000 tokens, should be safe
+        logger.info(f"_split_transcript: Using simplified splitting with max_chars_per_chunk = {max_chars_per_chunk}")
         
-        # Calculate rough chunk size based on characters
-        total_chars = sum(len(line) for line in lines)
-        chars_per_chunk = total_chars // max(1, (total_chars // chunk_size))
-        
-        chunks = []
-        current_chunk = []
-        current_size = 0
-        
-        for line in lines:
-            current_size += len(line)
-            current_chunk.append(line)
+        if not text:
+            return []
             
-            if current_size >= chars_per_chunk:
-                chunks.append('\n'.join(current_chunk))
-                current_chunk = []
-                current_size = 0
-        
-        if current_chunk:
-            chunks.append('\n'.join(current_chunk))
-        
+        chunks = [text[i : i + max_chars_per_chunk] for i in range(0, len(text), max_chars_per_chunk)]
+        logger.info(f"_split_transcript: Created {len(chunks)} chunks using simplified logic.")
         return chunks
 
     async def _generate_overview(self, context: PipelineContext, config: OverviewConfig) -> OverviewResult:
@@ -320,7 +306,7 @@ class ContentOverviewPlugin(PluginBase):
                         {"role": "user", "content": f"Please analyze and combine this information into a final overview:\n\nSummaries:\n{all_summaries}\n\nKey Points:\n{', '.join(all_points)}"}
                     ],
                     temperature=0.2,
-                    model="gpt-4-turbo",  # More capable model for reduce step
+                    model="gpt-4o-mini",  # More capable model for reduce step
                     response_format={"type": "json_object"}
                 )
             )

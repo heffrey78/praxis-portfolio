@@ -185,3 +185,4 @@ backend/diff.txt
 
 **/.claude/settings.local.json
 backend/debug.txt
+backend/patches/summarization_bug_fix.patch
