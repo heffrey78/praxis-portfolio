@@ -59,4 +59,5 @@ class ContentQAOutput(BaseModel):
 class ContentQAConfig(BaseModel):
     """Configuration for content QA plugin."""
     temperature: float = Field(0.3, description="Temperature for OpenAI API calls")
-    mock_mode: bool = Field(False, description="Use mock data instead of real processing") 
+    mock_mode: bool = Field(False, description="Use mock data instead of real processing")
+    model: Optional[str] = Field(None, description="The specific LLM model to use (e.g., 'gpt-4o-mini', 'claude-3-opus-20240229'). If None, uses a default model for the task.") 

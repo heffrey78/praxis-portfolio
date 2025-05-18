@@ -517,11 +517,50 @@ export function convertYamlToReactFlow(
     nodeMap.set(newNode.id, newNode);
   }
 
-  // Create Edges based on depends_on and handle matching
+  // Create Edges based on depends_on, connections, and handle matching
   for (const step of parsedYaml.steps) {
     const targetNode = nodeMap.get(step.name);
     if (!targetNode) continue;
 
+    // Process explicit connections if they exist
+    const connections = (step as any).connections?.inputs;
+    if (connections) {
+      // Handle explicit connections in YAML
+      for (const [targetInputName, sourceValue] of Object.entries(connections)) {
+        const sourceValueStr = String(sourceValue);
+        if (sourceValueStr.startsWith('${') && sourceValueStr.endsWith('}')) {
+          // Extract sourceName and outputName from ${sourceName.outputName}
+          const connectionPath = sourceValueStr.substring(2, sourceValueStr.length - 1);
+          const [sourceNodeName, sourceOutputName] = connectionPath.split('.');
+          
+          const sourceNode = nodeMap.get(sourceNodeName);
+          if (!sourceNode) {
+            console.warn(
+              `[WorkflowImport] Connection source step "${sourceNodeName}" not found for step "${step.name}". Skipping connection.`
+            );
+            continue;
+          }
+
+          const finalSourceHandle = `output-${sourceOutputName}`;
+          const finalTargetHandle = `input-${targetInputName}`;
+          const edgeId = `${sourceNode.id}-${finalSourceHandle}-${targetNode.id}-${finalTargetHandle}`;
+          
+          const newEdge: Edge = {
+            id: edgeId,
+            source: sourceNode.id,
+            target: targetNode.id,
+            sourceHandle: finalSourceHandle,
+            targetHandle: finalTargetHandle,
+            type: 'smoothstep',
+            animated: true,
+            label: sourceOutputName,
+          };
+          edges.push(newEdge);
+        }
+      }
+    }
+
+    // Process depends_on relationships (for backwards compatibility)
     for (const fullDependency of step.depends_on) {
       let dependencyName = fullDependency;
       let specifiedOutputHandleName: string | null = null;

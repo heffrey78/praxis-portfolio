@@ -8,6 +8,7 @@ class QAConfig:
     chapters: Optional[List[Dict[str, Any]]] = None
     output_dir: str = ""
     temperature: float = 0.3
+    model: Optional[str] = None
 
 @dataclass
 class Option:

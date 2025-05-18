@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 from typing import Optional, List, Dict, Any
 import typer
+import questionary
 from rich.console import Console
 from rich.table import Table
 from rich.panel import Panel
@@ -10,7 +11,6 @@ from rich.text import Text
 import asyncio
 
 from src.core.plugin_executor import PluginExecutor
-from src.core.context import PipelineContext
 from src.core.logging import setup_logging
 
 app = typer.Typer(
@@ -76,6 +76,19 @@ def _categorize_plugins(plugins: Dict[str, Dict[str, Any]]) -> Dict[str, Dict[st
     
     return categories
 
+def select_plugin() -> Optional[str]:
+    executor = PluginExecutor()
+    names = sorted(executor.plugins.keys())
+    if not names:
+        console.print("[red]No plugins found[/red]")
+        return None
+
+    choices = [{"name": n, "value": n} for n in names]
+    return questionary.select(
+        "Select a plugin to run:",
+        choices=choices,
+    ).ask()
+
 @app.command("list")
 def list_plugins():
     """List all available plugins with their requirements and outputs."""
@@ -113,7 +126,10 @@ def plugin_info(plugin_name: str):
 
 @app.command("run")
 def run_plugin(
-    plugin_name: str,
+    plugin_name: Optional[str] = typer.Argument(
+        None,
+        help="Name of the plugin to run. If not provided, shows an interactive selection menu."
+    ),
     params: List[str] = typer.Option(
         [], "--param", "-p",
         help="Input parameters in format key=value. Use @file to load from file."
@@ -140,6 +156,12 @@ def run_plugin(
     """
     # Setup logging
     setup_logging(debug)
+
+    if not plugin_name:
+        plugin_name = select_plugin()
+        if not plugin_name:
+            console.print("[red]No plugin selected[/red]")
+            raise typer.Exit(1)
 
     # Parse parameters
     param_dict = {}

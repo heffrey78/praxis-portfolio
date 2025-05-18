@@ -44,7 +44,7 @@ async def create_mock_qa(config: QAConfig) -> QAResult:
     
     return QAResult(qa_pairs=questions, metadata=metadata)
 
-async def generate_qa_for_text(context: PipelineContext, text: str, plugin, title: Optional[str] = None) -> List[Question]:
+async def generate_qa_for_text(context: PipelineContext, text: str, plugin, title: Optional[str] = None, model_name: Optional[str] = None) -> List[Question]:
     """Generate Q&A pairs for a text segment."""
     if not text:
         return []
@@ -93,7 +93,8 @@ For free-response questions:
                 {"role": "user", "content": prompt}
             ],
             temperature=0.3,
-            response_format={"type": "json_object"}
+            response_format={"type": "json_object"},
+            model_name=model_name
         )
         
         if response and "content" in response:
@@ -180,7 +181,7 @@ async def process_content(context: PipelineContext, config: QAConfig, plugin, ex
                             return
                             
                         chapter_questions = await asyncio.wait_for(
-                            generate_qa_for_text(context, chapter_text, plugin, chapter_title),
+                            generate_qa_for_text(context, chapter_text, plugin, chapter_title, model_name=config.model),
                             timeout=180  # Increased timeout per chapter for complex content (from 120 to 180)
                         )
                         
@@ -235,7 +236,7 @@ async def process_content(context: PipelineContext, config: QAConfig, plugin, ex
             try:
                 logger.info(f"Starting Q&A generation for full transcript ({len(config.transcript)} chars)")
                 questions = await asyncio.wait_for(
-                    generate_qa_for_text(context, config.transcript, plugin),
+                    generate_qa_for_text(context, config.transcript, plugin, model_name=config.model),
                     timeout=300  # Increased timeout for full transcript processing (from 180 to 300)
                 )
                 logger.info(f"Generated {len(questions) if questions else 0} questions for full transcript")

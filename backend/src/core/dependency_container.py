@@ -43,6 +43,8 @@ class DependencyContainer(ContainerBase):
         # Get OpenAI API key from environment or config
         if "openai_api_key" not in self._config:
             self._config["openai_api_key"] = os.environ.get("OPENAI_API_KEY", "")
+        elif self._config["openai_api_key"]:
+            os.environ.setdefault("OPENAI_API_KEY", self._config["openai_api_key"])
 
         # Initialize core components
         artifacts_dir = Path(self._config["artifacts_dir"])

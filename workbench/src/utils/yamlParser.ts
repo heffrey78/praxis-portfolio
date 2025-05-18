@@ -45,15 +45,21 @@ export function parseAndValidateYaml(yamlString: string): ParsedWorkflowYaml {
           `Invalid YAML: Step "${stepObj.name}" missing or invalid 'plugin' (string).`
         );
       }
-      if (!Array.isArray(stepObj.depends_on)) {
+      // Make depends_on optional - it's an empty array by default
+      if (stepObj.depends_on !== undefined && !Array.isArray(stepObj.depends_on)) {
         throw new Error(
-          `Invalid YAML: Step "${stepObj.name}" missing or invalid 'depends_on' (array).`
+          `Invalid YAML: Step "${stepObj.name}" has invalid 'depends_on' (must be an array).`
         );
       }
-      if (stepObj.depends_on.some((dep: unknown) => typeof dep !== 'string')) {
+      if (Array.isArray(stepObj.depends_on) && stepObj.depends_on.some((dep: unknown) => typeof dep !== 'string')) {
         throw new Error(
           `Invalid YAML: Step "${stepObj.name}" has non-string value in 'depends_on'.`
         );
+      }
+      
+      // Ensure depends_on is initialized if it's missing
+      if (stepObj.depends_on === undefined) {
+        (stepObj as any).depends_on = [];
       }
     });
 

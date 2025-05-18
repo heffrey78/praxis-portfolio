@@ -106,6 +106,17 @@ def create_server(**settings: Any) -> FastMCP:
         print(f"    (Your server command and its arguments should follow 'npx ... --cli ... --')")
         print("--- End MCP Inspector Connection Details ---\n")
 
+        # Pre-load plugin information to prevent race conditions
+        plugin_service = container.get_plugin_service()
+        try:
+            print("Pre-loading all plugin information...")
+            all_plugin_info = plugin_service.get_all_plugin_info() # This populates the cache
+            print(f"Successfully pre-loaded information for {len(all_plugin_info)} plugins.")
+        except Exception as e:
+            print(f"Error pre-loading plugin information during MCP server startup: {e}")
+            # Depending on severity, you might want to re-raise or handle differently
+            # For now, just log it and continue, though it might lead to issues later.
+
         # Make the container available in the lifespan context
         praxis_pipeline_context = PipelineContext(task_id="mcp_server_lifespan", artifact_manager=container.get_artifact_manager())
         praxis_pipeline_context.set_container(container)
