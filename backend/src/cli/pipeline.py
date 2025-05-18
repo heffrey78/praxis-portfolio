@@ -123,9 +123,9 @@ class PipelineExecutor:
                 instances = list(PipelineExecutor._instances)
                 for instance in instances:
                     try:
-                        instance.close()
+                        instance._synchronous_cleanup_on_exit()
                     except Exception as e:
-                        logger.error(f"Error during cleanup: {e}")
+                        logger.error(f"Error during synchronous_cleanup_on_exit: {e}")
                 PipelineExecutor._instances.clear()
 
             # Re-raise the signal if it was a signal handler
@@ -138,6 +138,33 @@ class PipelineExecutor:
 
         # Register atexit handler
         atexit.register(cleanup_handler)
+
+    def _synchronous_cleanup_on_exit(self):
+        """Perform only synchronous cleanup tasks suitable for atexit."""
+        logger.debug("PipelineExecutor._synchronous_cleanup_on_exit() called")
+        # --- Cancel Pending Pipeline Tasks (Synchronous part) --- 
+        cancelled_tasks = []
+        if hasattr(self, '_tasks') and self._tasks is not None:
+            for task in self._tasks:
+                if task and not task.done():
+                    # Cannot await task.cancel() here, just mark for cancellation
+                    # The loop running these tasks should handle actual cancellation
+                    task.cancel() # This is a synchronous call to request cancellation
+                    cancelled_tasks.append(task)
+            if cancelled_tasks:
+                logger.debug(f"Requested cancellation for {len(cancelled_tasks)} pending pipeline tasks during exit.")
+            # Do not clear self._tasks here as other parts of close() might need it if called separately.
+
+        # --- Shutdown Thread Pool Executor (Synchronous) --- 
+        if hasattr(self, '_executor'):
+            logger.debug("Shutting down ThreadPoolExecutor during exit.")
+            try:
+                self._executor.shutdown(wait=True) 
+                logger.debug("ThreadPoolExecutor shut down during exit.")
+            except Exception as e:
+                 logger.error(f"Error shutting down ThreadPoolExecutor during exit: {e}")
+        
+        logger.debug("PipelineExecutor._synchronous_cleanup_on_exit() finished.")
 
     def close(self):
         """Close the executor and clean up resources, including provider cleanup."""
