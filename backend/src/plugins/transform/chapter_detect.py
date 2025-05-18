@@ -7,6 +7,7 @@ from src.plugins.plugin_base import PluginBase
 from src.core.context import PipelineContext
 import time
 import sys  # For CLI debugging
+import re # Added import
 
 logger = logging.getLogger(__name__)
 # Set up more detailed logging for debugging
@@ -84,45 +85,90 @@ def format_timestamp(seconds: Optional[float]) -> str:
     
     hours = int(seconds // 3600)
     minutes = int((seconds % 3600) // 60)
-    seconds = int(seconds % 60)
-    return f"{hours:02d}:{minutes:02d}:{seconds:02d}"
+    seconds_val = int(seconds % 60) # Renamed to avoid conflict with module
+    return f"{hours:02d}:{minutes:02d}:{seconds_val:02d}"
 
-def parse_timestamp(timestamp: str) -> float:
-    """Parse timestamp string to seconds."""
-    if not timestamp or '[' not in timestamp or ']' not in timestamp:
-        logger.debug(f"Invalid timestamp format: {timestamp}")
+def parse_timestamp(timestamp_str_from_line_prefix: str) -> float:
+    """Parse timestamp string (e.g., '[00:12:34.567]' or '[12:34]') to seconds."""
+    if not timestamp_str_from_line_prefix:
+        return 0.0
+
+    # Attempt to extract content only from the first pair of square brackets
+    match = re.match(r"\s*\[(.*?)\]", timestamp_str_from_line_prefix)
+    if not match:
+        logger.debug(f"No bracket pattern found in: '{timestamp_str_from_line_prefix}'")
         return 0.0
     
-    # Extract time part
-    time_str = timestamp.strip('[]')
-    if not time_str:
-        logger.debug(f"Empty timestamp after stripping brackets: {timestamp}")
+    time_content = match.group(1).strip()
+
+    if not time_content:
+        logger.debug(f"Empty content inside brackets for: '{timestamp_str_from_line_prefix}'")
         return 0.0
-    
+
+    # Check if it remotely looks like a timestamp (contains digits)
+    if not any(char.isdigit() for char in time_content):
+        logger.debug(f"No digits in potential timestamp content '{time_content}' from '{timestamp_str_from_line_prefix}'")
+        return 0.0
+        
     try:
-        # Handle different timestamp formats
-        if '.' in time_str:
-            main_part, _ = time_str.split('.')
-        else:
-            main_part = time_str
-            
+        main_part = time_content
+        milliseconds_str = "0" # String for milliseconds
+
+        # Handle potential milliseconds, split by the LAST dot.
+        if '.' in time_content:
+            parts_dot = time_content.rsplit('.', 1)
+            # Check if the part after dot is all digits and there's something before the dot or the part before is empty (e.g. ".123")
+            if len(parts_dot) == 2 and parts_dot[1].isdigit():
+                # Check if the main part is empty (e.g. ".123") or contains digits/colons (e.g. "12:34.567" or "123.456")
+                # This avoids treating "some.text.123" as time if "some.text" is not time-like.
+                # A simple check: if main_part is empty, or contains a colon, or is all digits itself.
+                potential_main_part = parts_dot[0]
+                if potential_main_part == "" or ':' in potential_main_part or potential_main_part.replace(':','').isdigit():
+                     main_part = potential_main_part
+                     milliseconds_str = parts_dot[1]
+                # Else, the dot is not for milliseconds, keep main_part as full time_content
+
         parts = main_part.split(':')
-        if len(parts) == 3:
-            hours, minutes, seconds = map(float, parts)
-            result = hours * 3600 + minutes * 60 + seconds
-            logger.debug(f"Parsed timestamp {timestamp} to {result} seconds")
-            return result
-        elif len(parts) == 2:
-            minutes, seconds = map(float, parts)
-            result = minutes * 60 + seconds
-            logger.debug(f"Parsed timestamp {timestamp} to {result} seconds")
-            return result
+        total_seconds = 0.0
+
+        if len(parts) == 3: # HH:MM:SS
+            h_str, m_str, s_str = parts
+            # Ensure parts are valid numbers before float conversion
+            if not (h_str.replace('.','',1).isdigit() and m_str.replace('.','',1).isdigit() and s_str.replace('.','',1).isdigit()):
+                raise ValueError("Non-numeric parts in HH:MM:SS")
+            h, m, s = float(h_str), float(m_str), float(s_str)
+            if not (0 <= m < 60 and 0 <= s < 60):
+                raise ValueError("Minute or second out of range 0-59")
+            total_seconds = h * 3600 + m * 60 + s
+        elif len(parts) == 2: # MM:SS
+            m_str, s_str = parts
+            if not (m_str.replace('.','',1).isdigit() and s_str.replace('.','',1).isdigit()):
+                raise ValueError("Non-numeric parts in MM:SS")
+            m, s = float(m_str), float(s_str)
+            if not (0 <= m < 60 and 0 <= s < 60):
+                raise ValueError("Minute or second out of range 0-59")
+            total_seconds = m * 60 + s
+        elif len(parts) == 1: # SS or S (just seconds)
+            s_str = parts[0]
+            if not s_str.replace('.','',1).isdigit():
+                 raise ValueError("Non-numeric part for seconds")
+            total_seconds = float(s_str)
         else:
-            result = float(parts[0])
-            logger.debug(f"Parsed timestamp {timestamp} to {result} seconds")
-            return result
-    except Exception as e:
-        logger.warning(f"Error parsing timestamp {timestamp}: {e}")
+            logger.debug(f"Unexpected number of parts after splitting by ':' in '{main_part}' from '{timestamp_str_from_line_prefix}'")
+            return 0.0
+
+        # Add milliseconds if any
+        if milliseconds_str != "0":
+             total_seconds += float(f"0.{milliseconds_str}")
+
+        logger.debug(f"Parsed timestamp '{timestamp_str_from_line_prefix}' to {total_seconds} seconds (from content '{time_content}')")
+        return total_seconds
+
+    except ValueError as ve: 
+        logger.debug(f"ValueError parsing timestamp content '{time_content}' from '{timestamp_str_from_line_prefix}': {ve}")
+        return 0.0
+    except Exception as e: 
+        logger.warning(f"Generic error parsing timestamp content '{time_content}' from '{timestamp_str_from_line_prefix}': {e}", exc_info=True)
         return 0.0
 
 
