@@ -2,6 +2,7 @@ from typing import Dict, Any, List, Optional, cast
 from dataclasses import dataclass, field
 import json
 import logging
+import re
 from src.plugins.plugin_base import PluginBase
 from src.core.context import PipelineContext
 from src.core.artifact_manager import ArtifactManager
@@ -128,18 +129,31 @@ Ensure you only use the valid categories listed above and return proper numerica
                     content = response
                 
                 if isinstance(content, str):
+                    # Attempt to strip markdown code block fences
+                    # Regex to match ```json ... ``` or ``` ... ``` blocks
+                    match = re.match(r"^\s*```(?:json)?\s*(.*?)\s*```\s*$", content, re.DOTALL | re.IGNORECASE)
+                    if match:
+                        self.logger.debug(f"Stripped markdown code block from AI response. Original: '{content}', Extracted: '{match.group(1)}'")
+                        content = match.group(1) # Use the content within the fences
+                    
                     try:
                         result = json.loads(content)
                     except json.JSONDecodeError:
-                        result = content
+                        self.logger.error(f"Extracted string content from dict response is not valid JSON: {content}")
+                        return [], {}
                 else:
                     result = content
             elif isinstance(response, str):
-                content = response
+                content_str = response # Rename to avoid confusion with 'content' var from dict branch
+                # Attempt to strip markdown code block fences from direct string response
+                match = re.match(r"^\s*```(?:json)?\s*(.*?)\s*```\s*$", content_str, re.DOTALL | re.IGNORECASE)
+                if match:
+                    self.logger.debug(f"Stripped markdown code block from AI string response. Original: '{content_str}', Extracted: '{match.group(1)}'")
+                    content_str = match.group(1)
                 try:
-                    result = json.loads(content)
+                    result = json.loads(content_str)
                 except json.JSONDecodeError:
-                    self.logger.error(f"Error parsing content as JSON: {content}")
+                    self.logger.error(f"Error parsing content string as JSON: {content_str}")
                     return [], {}
             else:
                 self.logger.error(f"Unexpected response type: {type(response)}")

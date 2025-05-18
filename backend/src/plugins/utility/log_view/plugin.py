@@ -90,17 +90,17 @@ class LogViewPlugin(PluginBase):
         except IOError as e:
             raise IOError(f"IO error when reading log file {file_path}: {e}")
 
-    async def run(self, context: PipelineContext) -> LogViewOutput:
+    async def run(self, inputs: LogViewInput, context: PipelineContext) -> LogViewOutput:
         """Reads the tail of a specified log file based on input and configuration.
 
-        Retrieves `log_file_name` and `tail_lines` from the context (respecting
-        Pydantic aliases and defaults). Constructs the full log file path using the
-        `log_directory` from plugin configuration. Performs security checks to prevent
-        path traversal and then reads the tail of the file asynchronously.
+        Retrieves log file name and tail lines from the inputs model. Constructs the full 
+        log file path using the `log_directory` from plugin configuration. Performs 
+        security checks to prevent path traversal and then reads the tail of the file 
+        asynchronously.
 
         Args:
-            context: The pipeline context containing input parameters like
-                     `log_file_name` and `tail_lines`.
+            inputs: The input model containing parameters like log_file_name and tail_lines.
+            context: The pipeline context.
 
         Returns:
             A LogViewOutput Pydantic model instance containing the log content,
@@ -115,51 +115,9 @@ class LogViewPlugin(PluginBase):
         if not self.InputModel:
             raise PluginExecutionError(f"{self.NAME} plugin InputModel not defined.")
         
-        input_model_type = cast(Type[LogViewInput], self.InputModel)
-        input_model_fields = get_model_fields(input_model_type)
-        
-        log_file_name_field_info = input_model_fields.get('log_file_name')
-        tail_lines_field_info = input_model_fields.get('tail_lines')
-
-        log_file_name_key = 'log_file_name'
-        if log_file_name_field_info:
-            # Pydantic v2 uses .alias, v1 uses .alias or .name
-            log_file_name_key = getattr(log_file_name_field_info, 'alias', None) or log_file_name_key
-            if hasattr(log_file_name_field_info, 'name'): # Pydantic v1 specific
-                 log_file_name_key = getattr(log_file_name_field_info, 'alias', log_file_name_field_info.name)
-
-
-        tail_lines_key = 'tail_lines'
-        if tail_lines_field_info:
-            tail_lines_key = getattr(tail_lines_field_info, 'alias', None) or tail_lines_key
-            if hasattr(tail_lines_field_info, 'name'): # Pydantic v1 specific
-                 tail_lines_key = getattr(tail_lines_field_info, 'alias', tail_lines_field_info.name)
-        
-        log_file_name = context.get(log_file_name_key)
-        
-        # Get default from model if available, otherwise hardcode
-        tail_lines_default = 200 
-        if tail_lines_field_info:
-            # Pydantic v2: field_info.default, Pydantic v1: field.default
-            default_val = getattr(tail_lines_field_info, 'default', None) # V2
-            if default_val is None and hasattr(tail_lines_field_info, 'field_info'): # V1
-                 default_val = getattr(tail_lines_field_info.field_info, 'default', tail_lines_default)
-            if default_val is not None: # Check for PydanticUndefined
-                from pydantic_core import PydanticUndefined
-                if default_val is not PydanticUndefined:
-                    tail_lines_default = default_val
-        
-        tail_lines_str = context.get(tail_lines_key, str(tail_lines_default))
-        try:
-            tail_lines = int(tail_lines_str) # Convert to int
-        except ValueError:
-            self.logger.warning(f"Invalid value for tail_lines '{tail_lines_str}', using default {tail_lines_default}")
-            tail_lines = tail_lines_default
-        
-        if not log_file_name:
-            msg = "log_file_name is missing from the context."
-            self.logger.error(msg)
-            raise PluginExecutionError(msg)
+        # Get values directly from inputs model
+        log_file_name = inputs.log_file_name
+        tail_lines = inputs.tail_lines
         
         log_directory = self.typed_cfg.log_directory
         

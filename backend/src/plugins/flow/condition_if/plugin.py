@@ -64,7 +64,7 @@ class ConditionIfPlugin(PluginBase):
         super().__init__(artifact_manager, config, provider_manager)
         # Config parsing handled by PluginBase
 
-    async def run(self, context: PipelineContext) -> bool: # Changed return type hint
+    async def run(self, inputs: ConditionIfInput, context: PipelineContext) -> bool: 
         """Evaluates the configured conditions and returns the boolean result."""
         if not isinstance(self.cfg, ConditionIfConfig):
             raise TypeError(
@@ -73,6 +73,10 @@ class ConditionIfPlugin(PluginBase):
         cfg: ConditionIfConfig = self.cfg
         
         condition_results: List[bool] = []
+
+        # If inputs.input_data is provided (via CLI), add it to the context for evaluation
+        if inputs and inputs.input_data:
+            context["input_data"] = inputs.input_data
 
         for i, condition in enumerate(cfg.conditions):
             condition_results.append(self._evaluate_condition(context, condition, i))

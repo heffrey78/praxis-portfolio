@@ -53,7 +53,7 @@ class AudioTranscribePlugin(PluginBase):
                 raise RuntimeError(f"Failed to initialize Whisper model: {str(e)}")
         return self._whisper_model
 
-    async def run(self, context: PipelineContext) -> None:
+    async def run(self, inputs: AudioTranscribeInput, context: PipelineContext) -> AudioTranscribeOutput:
         """Run the audio transcribe plugin."""
         self.validate_requirements(context)
 
@@ -63,7 +63,7 @@ class AudioTranscribePlugin(PluginBase):
         mock_mode = getattr(self.cfg, "mock_mode", False)
 
         config = TranscribeConfig(
-            audio_path=context["audio_path"],
+            audio_path=inputs.audio_path,
             output_dir=context.artifacts_dir,
             model=model_name,
             language=language
@@ -103,20 +103,17 @@ class AudioTranscribePlugin(PluginBase):
             await context.save_artifact(
                 "transcript.txt", 
                 result.text,
-                subdir="text",
-                artifact_name="transcript"
+                subdir="text"
             )
             await context.save_artifact(
                 "timestamped_transcript.txt",
                 result.timestamped_transcript,
-                subdir="text",
-                artifact_name="timestamped_transcript"
+                subdir="text"
             )
             await context.save_artifact(
                 "segments.json",
                 json.dumps(result.segments, indent=2),
-                subdir="json",
-                artifact_name="segments"
+                subdir="json"
             )
             
             # Save metadata artifact
@@ -129,6 +126,17 @@ class AudioTranscribePlugin(PluginBase):
             logger.info("Transcription 100% - Transcription processing complete")
             
             logger.info(f"Audio transcription completed successfully: {result.transcript_path}")
+            
+            # Create and return an AudioTranscribeOutput model
+            output = AudioTranscribeOutput(
+                transcript=result.text,
+                timestamped_transcript=result.timestamped_transcript,
+                segments=result.segments,
+                transcript_path=result.transcript_path,
+                segments_path=result.segments_path or "",  # Ensure not None
+                metadata=result.metadata
+            )
+            return output
             
         except Exception as e:
             logger.error(f"Failed to transcribe audio: {str(e)}")

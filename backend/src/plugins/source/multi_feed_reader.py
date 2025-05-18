@@ -70,16 +70,36 @@ def parse_feed_item(entry: Dict[str, Any], feed_url: str) -> FeedItem:
 async def process_single_feed(session: aiohttp.ClientSession, url: str, max_items: int) -> List[FeedItem]:
     """Process a single RSS feed."""
     try:
+        logger.info(f"Processing single feed: {url}")
         content = await fetch_feed(session, url)
+        logger.debug(f"Fetched content for {url} (first 500 chars): {content[:500]}")
+        
         feed = feedparser.parse(content)
         
+        # Check for parsing errors (bozo bit)
+        if feed.bozo:
+            bozo_exception_details = str(feed.bozo_exception) if hasattr(feed, 'bozo_exception') else "Unknown parsing error"
+            logger.warning(f"Feedparser encountered an error (bozo) parsing {url}. Details: {bozo_exception_details}")
+            if not hasattr(feed, 'entries') or not isinstance(feed.entries, list):
+                logger.error(f"Feed.entries is not a valid list after bozo error for {url}. Returning empty list.")
+                return [] 
+        
+        if not hasattr(feed, 'entries') or not isinstance(feed.entries, list):
+            logger.error(f"Feed.entries is not a list or does not exist for {url} even after parsing. Parsed feed object: {feed}")
+            return []
+
         items = []
-        for entry in feed.entries[:max_items]:
+        logger.debug(f"Found {len(feed.entries)} entries in feed {url}. Processing max {max_items} items.")
+        for entry_idx, entry in enumerate(feed.entries[:max_items]):
+            if entry_idx >= max_items:
+                break
+            logger.debug(f"Processing entry {entry_idx + 1} for {url}: {entry.get('title', 'No Title')}")
             items.append(parse_feed_item(entry, url))
         
+        logger.info(f"Successfully processed {len(items)} items from {url}")
         return items
     except Exception as e:
-        logger.error(f"Error processing feed {url}: {str(e)}")
+        logger.error(f"Error processing feed {url}: {type(e).__name__} - {str(e)}", exc_info=True)
         return []
 
 async def create_mock_feed_items(url: str, max_items: int) -> List[FeedItem]:
@@ -165,9 +185,18 @@ class MultiFeedReaderPluginConfig:
     def from_dict(cls, config: Optional[Dict[str, Any]] = None) -> 'MultiFeedReaderPluginConfig':
         if config is None:
             config = {}
+        
+        # Ensure max_items_per_feed is an integer
+        raw_max_items = config.get("max_items_per_feed", 10)
+        try:
+            parsed_max_items = int(raw_max_items)
+        except (ValueError, TypeError):
+            logger.warning(f"Invalid value for max_items_per_feed: '{raw_max_items}'. Using default value 10.")
+            parsed_max_items = 10
+            
         return cls(
             mock_mode=config.get("mock_mode", False),
-            max_items_per_feed=config.get("max_items_per_feed", 10)
+            max_items_per_feed=parsed_max_items
         )
 
 class MultiFeedReaderPlugin(PluginBase):
@@ -235,22 +264,52 @@ class MultiFeedReaderPlugin(PluginBase):
         """Run the plugin to process multiple RSS feeds."""
         self.validate_requirements(context)
         
-        # Get URLs from context, handling both list and comma-separated string
-        urls = context["feed_urls"]
-        if isinstance(urls, str):
-            urls = [url.strip() for url in urls.split(",")]
-        elif not isinstance(urls, list):
-            raise ValueError("feed_urls must be a list or comma-separated string")
-            
-        if not urls:
-            raise ValueError("feed_urls cannot be empty")
+        feed_urls_input = context.get("feed_urls")
+        logger.debug(f"MultiFeedReader: Received feed_urls_input: {feed_urls_input} (type: {type(feed_urls_input)})" )
+
+        actual_urls: List[str] = []
+        if isinstance(feed_urls_input, list):
+            if all(isinstance(item, str) for item in feed_urls_input):
+                actual_urls = feed_urls_input
+            else:
+                logger.error(f"feed_urls list contains non-string elements: {feed_urls_input}")
+                raise ValueError("feed_urls, if a list, must contain only strings.")
+        elif isinstance(feed_urls_input, str):
+            try:
+                # Attempt to parse as JSON list
+                parsed_as_json = json.loads(feed_urls_input)
+                if isinstance(parsed_as_json, list) and all(isinstance(item, str) for item in parsed_as_json):
+                    actual_urls = parsed_as_json
+                    logger.info(f"Parsed feed_urls from JSON string to list: {actual_urls}")
+                elif isinstance(parsed_as_json, str): # JSON string was just a plain string e.g. \"http://url\"
+                    actual_urls = [parsed_as_json]
+                    logger.info(f"Parsed feed_urls from JSON string to single URL list: {actual_urls}")
+                else:
+                    logger.warning(f"feed_urls string '{feed_urls_input}' parsed as JSON but was not a list of strings or a single string. Type: {type(parsed_as_json)}. Treating as single URL.")
+                    actual_urls = [feed_urls_input.strip()]
+            except json.JSONDecodeError:
+                # Not JSON, assume comma-separated or just a single URL
+                logger.info(f"feed_urls string '{feed_urls_input}' not JSON. Assuming comma-separated or single URL.")
+                actual_urls = [url.strip() for url in feed_urls_input.split(',') if url.strip()]
+        else:
+            raise ValueError(f"feed_urls parameter must be a list of strings or a string. Got {type(feed_urls_input)}")
+
+        if not actual_urls:
+            logger.warning("No valid feed URLs to process from input after parsing.")
+            empty_result = RSSFeedResult(feed_items=[], metadata={"total_feeds": 0, "successful_feeds": 0, "failed_feeds": [], "total_items": 0, "processing_time": 0, "timestamp": datetime.now().isoformat()})
+            context.update(update_context(empty_result))
+            await context.save_artifact("multi_feed_metadata.json", json.dumps(empty_result.metadata, indent=2))
+            await context.save_artifact("feed_items.json", json.dumps({}, indent=2)) # Empty items
+            return
+
+        logger.info(f"MultiFeedReader: Final URLs to process: {actual_urls}")
             
         try:
-            logger.info(f"Starting processing of {len(urls)} feeds")
+            logger.info(f"Starting processing of {len(actual_urls)} feeds")
             
             # Process feeds using pure function
             config = RSSFeedConfig(
-                urls=urls,
+                urls=actual_urls,
                 output_dir=str(context.artifacts_dir),
                 max_items_per_feed=self.cfg.max_items_per_feed,
                 mock_mode=self.cfg.mock_mode

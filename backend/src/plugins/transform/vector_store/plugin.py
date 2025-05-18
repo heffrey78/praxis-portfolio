@@ -160,7 +160,7 @@ class MilvusVectorStorePlugin(PluginBase):
         # If no field found, raise error
         raise ValueError(f"No text content found in context. Available keys: {list(context._data.keys())}")
         
-    async def run(self, context: PipelineContext) -> None:
+    async def run(self, inputs: MilvusVectorStoreInput, context: PipelineContext) -> MilvusVectorStoreOutput:
         """Run the vector store creation plugin.
         
         This method:
@@ -172,25 +172,25 @@ class MilvusVectorStorePlugin(PluginBase):
         """
         self.validate_requirements(context)
         
-        # Extract text content from context based on field name and type
-        text_content = self._extract_text_content(context)
+        # Extract text content from inputs
+        text_content = ""
+        if inputs.text:
+            text_content = inputs.text
+        elif inputs.transcript:
+            text_content = inputs.transcript
+        elif inputs.text_content:
+            text_content = inputs.text_content
+        elif inputs.content:
+            text_content = inputs.content
+        
         logger.info(f"Successfully extracted text content ({len(text_content)} chars)")
         
         # Get collection name from input or generate a random one
-        collection_name = context.get("collection_name", f"collection_{uuid.uuid4().hex[:8]}")
+        collection_name = inputs.collection_name or f"collection_{uuid.uuid4().hex[:8]}"
         
-        # Get metadata from input or initialize as empty dict
-        metadata = context.get("metadata", {})
-        if isinstance(metadata, Path):
-            try:
-                with open(metadata, 'r', encoding='utf-8') as f:
-                    metadata = json.load(f)
-            except Exception:
-                metadata = {"source_path": str(metadata)}
-        elif not isinstance(metadata, dict):
-            # Ensure metadata is a dictionary
-            metadata = {"value": str(metadata)}
-            
+        # Get metadata from input
+        metadata = inputs.metadata or {}
+        
         # If we have a transcript object, extract any useful metadata
         for field in ["transcript", "text"]:
             if field in context and isinstance(context[field], dict):
@@ -306,6 +306,13 @@ class MilvusVectorStorePlugin(PluginBase):
             logger.info("Vector store creation 100% - Vector store creation complete")
             
             logger.info(f"Vector store creation completed successfully: {collection_name}")
+            
+            return MilvusVectorStoreOutput(
+                collection_name=result.collection_name,
+                chunk_count=result.chunk_count,
+                vector_count=result.vector_count,
+                artifact_path=metadata_filename
+            )
             
         except Exception as e:
             logger.error(f"Failed to create vector store: {str(e)}")

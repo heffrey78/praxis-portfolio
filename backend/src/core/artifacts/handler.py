@@ -51,15 +51,28 @@ class ArtifactCommandHandler:
         task_dir = self.base_dir / command.task_id
         if command.subdir:
             task_dir = task_dir / command.subdir
-        task_dir.mkdir(parents=True, exist_ok=True)
+        
+        logger.debug(f"PrepareDirs: command.filename='{command.filename}', command.subdir='{command.subdir}', target_dir='{task_dir}', type(target_dir)='{type(task_dir)}'")
+        logger.debug(f"PrepareDirs: target_dir='{task_dir}' exists before mkdir: {task_dir.exists()}")
+        try:
+            task_dir.mkdir(parents=True, exist_ok=True)
+            logger.debug(f"PrepareDirs: target_dir='{task_dir}' mkdir call completed. Exists after mkdir: {task_dir.exists()}")
+        except Exception as e:
+            logger.error(f"PrepareDirs: ERROR during mkdir for target_dir='{task_dir}': {e}", exc_info=True)
+            # Re-raise or handle as appropriate, for now, just log and let it proceed to see if save fails
+            raise # Or return command.with_status(CommandStatus.FAILED, str(e))
         return command
 
     @create_middleware_handler("save_to_disk")
     async def _save_to_disk_handler(self, command: ArtifactCommand) -> Optional[ArtifactCommand]:
         """Save artifact content to disk."""
+        file_path = self._get_artifact_path(command)
+        logger.debug(f"SaveToDisk: command.filename='{command.filename}', command.subdir='{command.subdir}', final_path='{file_path}'")
+        logger.debug(f"SaveToDisk: Directory for final_path='{file_path.parent}' exists: {file_path.parent.exists()}")
+
         try:
-            file_path = self._get_artifact_path(command)
-            
+            # Specific log before open
+            logger.debug(f"SaveToDisk: Attempting to open '{file_path}' for writing.")
             if isinstance(command.content, (dict, list)):
                 with open(file_path, 'w', encoding='utf-8') as f:
                     json.dump(command.content, f, indent=2)
@@ -70,11 +83,17 @@ class ArtifactCommandHandler:
                 with open(file_path, 'wb') as f:
                     f.write(command.content)
             else:
+                logger.error(f"SaveToDisk: Unsupported content type: {type(command.content)} for path '{file_path}'")
                 raise ValueError(f"Unsupported content type: {type(command.content)}")
-                
+            
+            logger.debug(f"SaveToDisk: Successfully wrote to '{file_path}'. Exists: {file_path.exists()}")
             return command.with_status(CommandStatus.COMPLETED)
             
+        except FileNotFoundError:
+            logger.error(f"SaveToDisk: FileNotFoundError for path '{file_path}'. Parent directory '{file_path.parent}' exists: {file_path.parent.exists()}", exc_info=True)
+            return command.with_status(CommandStatus.FAILED, f"FileNotFoundError: {file_path}. Parent dir exists: {file_path.parent.exists()}")
         except Exception as e:
+            logger.error(f"SaveToDisk: ERROR during saving to_disk for path '{file_path}': {e}", exc_info=True)
             return command.with_status(CommandStatus.FAILED, str(e))
 
     @create_middleware_handler("record_command")

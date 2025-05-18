@@ -101,20 +101,15 @@ class WebScrapePlugin(PluginBase):
             self.cfg: WebScrapeConfig = WebScrapeConfig() 
             self.logger.warning(f"Using default configuration for {self.NAME}")
 
-    async def run(self, context: PipelineContext) -> WebScrapeOutput:
+    async def run(self, inputs: WebScrapeInput, context: PipelineContext) -> WebScrapeOutput:
         """Run the web scraping plugin."""
-        # Input validation is automatically handled by the framework
-        # using the self.input model before this method is called.
-        # The validated input is available in the context dictionary.
-        # validated_input = context.get_inputs(self.input) # Assume method doesn't exist
-        # url_to_use = validated_input.url
-        
-        # Access validated URL directly from context (assuming framework puts it there)
-        # Use self.input.__fields__ to get the expected key name robustly
-        url_field_name = list(self.input.model_fields.keys())[0] # Assuming 'url' is the first field
-        if url_field_name not in context:
-             raise ValueError("Missing required URL input")
-        url_to_use = context[url_field_name]
+        # DIAGNOSTIC LOGGING IN PLUGIN
+        logger.debug(f"DIAGNOSTIC (WebScrapePlugin.run): Received context id = {id(context)}, context._data.keys() = {list(getattr(context, '_data', {}).keys())}")
+        logger.debug(f"DIAGNOSTIC (WebScrapePlugin.run): Received inputs: {inputs}")
+        logger.info(f"WebScrapePlugin effective config (self.cfg): {self.cfg.model_dump_json(indent=2)}")
+        # END DIAGNOSTIC
+
+        url_to_use = inputs.url
 
         logger.info(f"Starting web scraping for URL: {url_to_use}")
 
@@ -131,6 +126,9 @@ class WebScrapePlugin(PluginBase):
 
             # Perform scraping
             result = await scrape_webpage(scrape_config)
+
+            logger.info(f"WebScrapePlugin: Text content to save (length: {len(result.text)}): '{result.text[:200]}{'...' if len(result.text) > 200 else ''}'")
+            logger.info(f"WebScrapePlugin: Metadata to save: {json.dumps(result.metadata, indent=2)}")
 
             # Save artifacts using context helper
             text_file_path = await context.save_artifact("text.txt", result.text)

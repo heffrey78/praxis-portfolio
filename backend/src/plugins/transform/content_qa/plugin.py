@@ -67,13 +67,13 @@ class ContentQAPlugin(PluginBase):
             mock_mode=config.get("mock_mode", False)
         )
 
-    async def run(self, context: PipelineContext) -> None:
+    async def run(self, inputs: ContentQAInput, context: PipelineContext) -> ContentQAOutput:
         """Run the plugin to generate Q&A pairs from content."""
         self.validate_requirements(context)
         
-        # Get transcript and chapters from context
-        transcript = context["transcript"]
-        chapters = context.get("chapters", None)
+        # Get transcript and chapters from inputs
+        transcript = inputs.transcript
+        chapters = inputs.chapters
         
         # If chapters is a string, try to parse it as JSON
         if isinstance(chapters, str):
@@ -120,6 +120,11 @@ class ContentQAPlugin(PluginBase):
             await save_artifacts(context, result)
             
             logger.info(f"Generated {len(result.qa_pairs)} Q&A pairs in {processing_time:.2f} seconds")
+            
+            # Return ContentQAOutput
+            return ContentQAOutput(
+                qa_pairs=[pair.to_dict() for pair in result.qa_pairs] 
+            )
             
         except Exception as e:
             logger.error(f"Q&A generation failed: {str(e)}")

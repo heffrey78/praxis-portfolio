@@ -9,7 +9,8 @@ from src.core.artifact_manager import ArtifactManager
 from src.plugins.transform.content_summarize.models import (
     ContentSummarizeInput,
     ContentSummarizeOutput,
-    ContentSummarizeConfig
+    ContentSummarizeConfig,
+    Theme
 )
 from src.plugins.transform.content_summarize.types import (
     SummarizeConfig,
@@ -61,15 +62,19 @@ class ContentSummarizePlugin(PluginBase):
             mock_mode=config.get("mock_mode", False)
         )
 
-    async def run(self, context: PipelineContext) -> None:
+    async def run(self, inputs: ContentSummarizeInput, context: PipelineContext) -> ContentSummarizeOutput:
         """Run the content summarization plugin."""
         self.validate_requirements(context)
+        
+        input_text = inputs.text
+        logger.info(f"ContentSummarizePlugin: Effective config (self.cfg): {self.cfg.model_dump_json(indent=2)}")
+        logger.info(f"ContentSummarizePlugin: Input text (first 200 chars): '{input_text[:200]}{'...' if len(input_text) > 200 else ''}'")
         
         try:
             logger.info("Starting content summarization...")
             
             config = SummarizeConfig(
-                text=context["text"],
+                text=input_text,
                 output_dir=context.artifacts_dir,
                 temperature=self.cfg.temperature,
                 max_themes=self.cfg.max_themes
@@ -83,6 +88,8 @@ class ContentSummarizePlugin(PluginBase):
                 result = await process_content(context, config, self)
             processing_time = time.time() - start_time
             
+            logger.info(f"ContentSummarizePlugin: Generated result before saving: {result}")
+            
             # Update context with results
             context.update(update_context(result))
             
@@ -90,6 +97,15 @@ class ContentSummarizePlugin(PluginBase):
             await save_artifacts(context, result)
             
             logger.info(f"Content summarization completed in {processing_time:.2f} seconds")
+            
+            # Create and return output model
+            output = ContentSummarizeOutput(
+                summary=result.summary,
+                key_points=result.key_points,
+                themes=result.themes,
+                metadata=result.metadata
+            )
+            return output
             
         except Exception as e:
             logger.error(f"Content summarization failed: {str(e)}")
