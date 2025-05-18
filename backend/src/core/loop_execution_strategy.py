@@ -1,0 +1,232 @@
+from typing import Any, Callable, Dict, List, Optional, Union, TYPE_CHECKING
+import asyncio
+import logging
+
+from src.core.step_config import StepConfig, LoopConfig
+from src.core.context import PipelineContext
+# from src.core.dag_executor import DAGExecutor # Moved to TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from src.core.dependency_container import DependencyContainer
+    from src.core.step_registry import StepRegistry
+    from src.core.dag_executor import DAGExecutor # Import DAGExecutor here for type hinting
+
+logger = logging.getLogger(__name__)
+
+class LoopExecutionStrategy:
+    """
+    Manages the execution of loop bodies within a DAG.
+
+    This class handles iterating over collections, counts, or conditions,
+    setting up the iteration-specific context, and invoking the execution
+    of the loop body using a DAGExecutor instance.
+    """
+
+    def __init__(
+        self,
+        parent_executor_container: Union["DependencyContainer", "StepRegistry"],
+        parent_executor_max_workers: int,
+        parent_executor_use_connections: bool,
+        progress_callback: Optional[Callable[[Any], None]] = None,
+    ):
+        self.parent_executor_container = parent_executor_container
+        self.parent_executor_max_workers = parent_executor_max_workers
+        self.parent_executor_use_connections = parent_executor_use_connections
+        self.progress_callback = progress_callback
+
+    async def execute_loop(
+        self, parent_context: PipelineContext, step: StepConfig
+    ) -> None:
+        """Main entry point to execute a loop step."""
+        if not hasattr(step, "loop_config") or step.loop_config is None:
+            logger.error(f"Loop step {step.name} missing loop_config")
+            raise ValueError(f"Loop step {step.name} is missing loop configuration")
+
+        loop_config = step.loop_config
+        loop_context = parent_context.copy()
+        if hasattr(loop_context, "_saved_artifacts"):
+            loop_context._saved_artifacts = []
+
+        any_iteration_failed = False
+
+        try:
+            if loop_config.condition:
+                any_iteration_failed = await self._execute_condition_based_loop(
+                    parent_context, step, loop_context, loop_config
+                )
+            else:
+                any_iteration_failed = await self._execute_collection_or_count_loop(
+                    parent_context, step, loop_context, loop_config
+                )
+
+            # Merge final loop_context state back to parent context
+            logger.debug(
+                f"Merging final loop context state back into parent context for loop '{step.name}'"
+            )
+            parent_context.update(loop_context._data)
+
+        except Exception as e:
+            logger.error(f"Error executing loop step {step.name}: {str(e)}", exc_info=True)
+            # The DAGState in DAGExecutor will handle marking the step as failed.
+            # We re-raise here so the DAGExecutor can catch it and update its state.
+            raise
+
+        if any_iteration_failed:
+            # This exception will be caught by DAGExecutor and used to mark the loop step as FAILED.
+            raise Exception(f"One or more iterations failed in loop step {step.name}")
+
+    async def _execute_collection_or_count_loop(
+        self,
+        parent_context: PipelineContext,
+        step: StepConfig,
+        loop_context: PipelineContext,
+        loop_config: LoopConfig,
+    ) -> bool:
+        any_iteration_failed = False
+        items = []
+        if loop_config.collection:
+            collection_name = loop_config.collection
+            # Ensure collection_name is a string and not potentially a complex object
+            if not isinstance(collection_name, str):
+                logger.error(f"Loop {step.name}: collection name must be a string, got {type(collection_name)}: {collection_name}")
+                raise ValueError(f"Loop {step.name}: collection name in loop_config must be a string.")
+            items = parent_context.get(collection_name, []) # Use parent_context to get initial collection
+            logger.info(f"Loop {step.name}: Iterating over collection '{collection_name}'. Items found: {len(items)}.")
+        
+        if not items and loop_config.count is not None:
+            logger.info(f"Loop {step.name}: Iterating {loop_config.count} times (count-based).")
+            items = list(range(loop_config.count))
+
+        if not items:
+            logger.warning(f"Loop step {step.name}: No items to iterate over.")
+            return False # No iterations, so no failures
+
+        for i, item_data in enumerate(items):
+            logger.info(f"Starting loop iteration {i + 1}/{len(items)} for step {step.name}")
+            iteration_context = loop_context.copy() # Use a copy of loop_context for each iteration
+
+            if loop_config.item_name:
+                iteration_context[loop_config.item_name] = item_data
+            if loop_config.index_name:
+                iteration_context[loop_config.index_name] = i
+            iteration_context._loop_iteration_index = i
+
+            try:
+                await self._run_loop_body(iteration_context, loop_config.body)
+                logger.info(f"Completed loop iteration {i + 1} of {step.name}")
+            except Exception as e:
+                logger.error(
+                    f"Error in loop iteration {i + 1} for {step.name}: {str(e)}", exc_info=True
+                )
+                any_iteration_failed = True
+                if loop_config.fail_fast:
+                    logger.warning(
+                        f"Fail-fast enabled, stopping loop execution for {step.name} after iteration {i+1} failure."
+                    )
+                    raise  # Re-raise to stop the loop immediately
+            
+            if loop_config.delay and i < len(items) - 1:
+                logger.info(f"Delaying {loop_config.delay}ms before next iteration of {step.name}")
+                await asyncio.sleep(loop_config.delay / 1000)
+        
+        # Update the main loop_context with results if a result_name is specified
+        # This typically happens if loop body steps are designed to populate a specific key
+        if loop_config.result_name and loop_config.result_name in loop_context:
+             # The parent_context will be updated with loop_context._data at the end of execute_loop
+            logger.info(f"Loop {step.name}: Result '{loop_config.result_name}' will be available in parent context.")
+        elif loop_config.result_name:
+            logger.warning(f"Loop {step.name}: result_name '{loop_config.result_name}' was specified, but not found in the final loop context.")
+
+        return any_iteration_failed
+
+    async def _execute_condition_based_loop(
+        self,
+        parent_context: PipelineContext, # parent_context for initial condition check if needed
+        step: StepConfig,
+        loop_context: PipelineContext, # loop_context is mutated and carries state between iterations
+        loop_config: LoopConfig,
+    ) -> bool:
+        any_iteration_failed = False
+        loop_counter = 0
+        max_iterations = loop_config.max_iterations
+
+        while loop_counter < max_iterations:
+            # Condition should be evaluated against the current state of loop_context
+            condition_value = loop_context.get(loop_config.condition)
+            logger.info(
+                f"Condition-based loop {step.name} (iteration {loop_counter + 1}/{max_iterations}): "
+                f"Condition '{loop_config.condition}' evaluated to: {condition_value}"
+            )
+
+            if not condition_value:
+                logger.info(f"Loop {step.name}: Condition '{loop_config.condition}' is false. Exiting loop.")
+                break
+
+            logger.info(f"Starting condition-based loop iteration {loop_counter + 1} for step {step.name}")
+            iteration_context = loop_context.copy() # Fresh context copy for this iteration's execution
+            iteration_context._loop_iteration_index = loop_counter
+
+            try:
+                await self._run_loop_body(iteration_context, loop_config.body)
+                # IMPORTANT: Update loop_context with the results from this iteration's execution,
+                # so the condition for the *next* iteration is evaluated on the updated state.
+                loop_context.update(iteration_context._data)
+                logger.info(f"Completed condition-based loop iteration {loop_counter + 1} of {step.name}")
+            except Exception as e:
+                logger.error(
+                    f"Error in condition-based loop iteration {loop_counter + 1} for {step.name}: {str(e)}",
+                    exc_info=True,
+                )
+                any_iteration_failed = True
+                # Update loop_context even on failure, in case partial results are important for condition
+                loop_context.update(iteration_context._data) 
+                if loop_config.fail_fast:
+                    logger.warning(
+                        f"Fail-fast enabled for {step.name}, stopping loop after iteration {loop_counter + 1} failure."
+                    )
+                    raise # Re-raise to stop the loop
+            
+            loop_counter += 1
+            if loop_config.delay and loop_counter < max_iterations:
+                # Check condition again before sleeping if it's the last possible iteration
+                next_condition_value = loop_context.get(loop_config.condition)
+                if next_condition_value: # Only delay if we might continue
+                    logger.info(f"Delaying {loop_config.delay}ms before next iteration of {step.name}")
+                    await asyncio.sleep(loop_config.delay / 1000)
+
+        if loop_counter >= max_iterations:
+            logger.warning(f"Loop '{step.name}' reached max iterations ({max_iterations}). Condition: {loop_config.condition}={loop_context.get(loop_config.condition)}")
+
+        if loop_config.result_name and loop_config.result_name in loop_context:
+            logger.info(f"Loop {step.name}: Result '{loop_config.result_name}' will be available in parent context.")
+        elif loop_config.result_name:
+            logger.warning(f"Loop {step.name}: result_name '{loop_config.result_name}' was specified, but not found in the final loop context.")
+            
+        return any_iteration_failed
+
+    async def _run_loop_body(self, context_for_body: PipelineContext, body_steps: List[StepConfig]) -> None:
+        """Executes the body of a loop using a new DAGExecutor instance."""
+        # This import needs to be here to avoid circular dependency at module load time.
+        # It's safe because this method is only called at runtime after all modules are loaded.
+        from src.core.dag_executor import DAGExecutor
+
+        logger.debug(f"Loop Body Execution: Creating new DAGExecutor for loop body. Context ID: {id(context_for_body)}")
+        
+        # Ensure the container reference is valid
+        if not self.parent_executor_container:
+            raise RuntimeError("LoopExecutionStrategy is missing a valid container reference from parent DAGExecutor.")
+
+        body_executor = DAGExecutor(
+            container=self.parent_executor_container,
+            max_workers=self.parent_executor_max_workers,
+            use_connections=self.parent_executor_use_connections,
+        )
+        if self.progress_callback:
+            body_executor.set_progress_callback(self.progress_callback)
+
+        # The context_for_body already has loop-specific variables (_loop_iteration_index, item_name, index_name)
+        # and is a copy of the main loop_context, which itself is a copy of the parent_context.
+        # The DAGExecutor's executeDAG method will further process this context, potentially creating
+        # a new EnhancedContext if connections are enabled for the body steps.
+        await body_executor.executeDAG(context_for_body, body_steps)
+        logger.debug("Loop Body Execution: Finished executing loop body with new DAGExecutor.") 
