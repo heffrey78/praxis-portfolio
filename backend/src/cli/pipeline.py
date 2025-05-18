@@ -141,48 +141,46 @@ class PipelineExecutor:
 
     def close(self):
         """Close the executor and clean up resources, including provider cleanup."""
-        # Check PluginBase shutdown flag first to avoid awaiting an already completed/no-op coroutine
         if PluginBase._is_shutting_down:
             logger.debug("PluginBase is already shutting down, skipping provider cleanup in Executor.close.")
-            # Proceed with other executor cleanup if any
-        elif not PipelineExecutor._is_shutting_down: # Check executor's own shutdown flag too
+        elif not PipelineExecutor._is_shutting_down:
             logger.debug("PipelineExecutor.close() called, attempting async provider cleanup.")
+            
+            original_event_loop_policy_loop = None
             try:
-                logger.debug("Attempting async provider cleanup via PluginBase.cleanup_all_providers")
-                
-                current_loop = None
-                try:
-                    current_loop = asyncio.get_running_loop()
-                    logger.debug("Using existing running loop for cleanup.")
-                except RuntimeError: # No running loop
-                    logger.debug("No running loop, creating new one for cleanup.")
-                    current_loop = asyncio.new_event_loop()
-                    asyncio.set_event_loop(current_loop)
-                
-                if current_loop.is_running():
-                    current_loop.run_until_complete(PluginBase.cleanup_all_providers())
+                original_event_loop_policy_loop = asyncio.get_event_loop_policy().get_event_loop()
+            except RuntimeError:
+                pass # It's okay if no loop is set on the policy initially
+
+            loop_to_use = None
+            we_created_loop = False
+            try:
+                loop_to_use = asyncio.get_running_loop()
+                logger.debug("Using existing running loop for provider cleanup.")
+            except RuntimeError: # No running loop
+                logger.debug("No running loop; creating new temporary loop for provider cleanup.")
+                loop_to_use = asyncio.new_event_loop()
+                asyncio.set_event_loop(loop_to_use) # Set as current loop for this thread
+                we_created_loop = True
+            
+            try:
+                if loop_to_use:
+                    logger.debug(f"Calling run_until_complete for PluginBase.cleanup_all_providers() on loop {id(loop_to_use)}")
+                    loop_to_use.run_until_complete(PluginBase.cleanup_all_providers())
+                    logger.debug("Finished async provider cleanup call.")
                 else:
-                    # If we created a new loop, it won't be "running" until run_until_complete is called.
-                    current_loop.run_until_complete(PluginBase.cleanup_all_providers())
-                
-                logger.debug("Finished async provider cleanup.")
-                
+                    logger.error("Logic error: loop_to_use was not set for provider cleanup.") # Should not happen
             except Exception as e:
-                logger.error(f"Error during async provider cleanup: TYPE={type(e).__name__}, MSG={str(e)}", exc_info=True)
+                logger.error(f"Error during async provider cleanup execution: TYPE={type(e).__name__}, MSG={str(e)}", exc_info=True)
             finally:
-                # If we created a new loop (i.e., there wasn't a running one),
-                # and it's not the main policy loop, close it.
-                if 'current_loop' in locals() and current_loop is not None and \
-                   not current_loop.is_running() and \
-                   (hasattr(asyncio, 'get_event_loop_policy') and current_loop is not asyncio.get_event_loop_policy().get_event_loop()):
-                    try:
-                        if not current_loop.is_closed():
-                            current_loop.close()
-                            logger.debug("Closed newly created cleanup loop.")
-                    except Exception as e_close:
-                        logger.error(f"Error closing newly created cleanup loop: {e_close}")
+                if we_created_loop and loop_to_use:
+                    logger.debug(f"Closing temporary loop {id(loop_to_use)} and restoring original event loop policy.")
+                    asyncio.set_event_loop(original_event_loop_policy_loop) # Restore old policy's loop (or None)
+                    if not loop_to_use.is_closed():
+                        loop_to_use.close()
+                        logger.debug(f"Temporary loop {id(loop_to_use)} closed.")
         else:
-            logger.debug("Executor close called during shutdown, or PluginBase already shut down, skipping provider cleanup.")
+            logger.debug("Executor close called during its own shutdown, or PluginBase already shut down, skipping provider cleanup.")
 
         # --- Cancel Pending Pipeline Tasks --- 
         cancelled_tasks = []
