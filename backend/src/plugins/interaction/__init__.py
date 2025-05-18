@@ -1,4 +1,4 @@
-from .interactive_prompt import InteractivePromptPlugin
+from .interactive_prompt.plugin import InteractivePromptPlugin
 from .display_message import DisplayMessagePlugin
 
 __all__ = [

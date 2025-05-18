@@ -1,10 +1,11 @@
 from abc import ABC, abstractmethod
-from typing import List, Dict, Any, Optional, Set, TYPE_CHECKING, ClassVar, Type, get_type_hints
+from typing import List, Dict, Any, Optional, Set, TYPE_CHECKING, ClassVar, Type, get_type_hints, Union
 from src.core.context import PipelineContext
 from src.core.artifact_manager import ArtifactManager
 import logging
 import asyncio
 import inspect
+import json
 
 # Pydantic compatibility helpers
 def get_model_fields(model_class) -> Dict:
@@ -147,6 +148,27 @@ class PluginBase(ABC):
             config: Configuration dictionary that overrides constructor parameters
             provider_manager: Optional provider manager for AI services
         """
+        # DIAGNOSTIC: Log the raw 'config' parameter upon entry to __init__
+        raw_config_at_init_entry = config
+        # Use a different logger to ensure it stands out or is not filtered by plugin's own logger level
+        init_entry_logger = logging.getLogger("PluginBaseInitEntry") 
+        init_entry_logger.debug(f"DIAGNOSTIC (PluginBase.__init__ ENTRY for {self.__class__.__name__}): RAW config param TYPE: {type(raw_config_at_init_entry)}, IS NONE: {raw_config_at_init_entry is None}")
+        # Avoid logging the full content of raw_config_at_init_entry directly if it could be large or sensitive in some contexts
+        # Instead, log its type and if it's None. The file dump will have the content.
+
+        try:
+            # Attempt to save this raw config as well
+            if self.__class__.__name__ == "DataExtractorPlugin": # Only for the problematic plugin
+                import json # Ensure json is available
+                diag_raw_path = f"/tmp/{self.__class__.__name__}_INIT_RAW_config.json"
+                with open(diag_raw_path, "w") as f_diag_raw:
+                    # Handle if raw_config_at_init_entry is None before dumping, ensure fallback is an empty dict for json.dump
+                    json.dump(raw_config_at_init_entry if raw_config_at_init_entry is not None else {}, f_diag_raw, indent=2)
+                init_entry_logger.debug(f"DIAGNOSTIC (PluginBase.__init__ ENTRY for {self.__class__.__name__}): Saved RAW config to {diag_raw_path}")
+        except Exception as e_diag_raw:
+            init_entry_logger.debug(f"DIAGNOSTIC (PluginBase.__init__ ENTRY for {self.__class__.__name__}): Error saving RAW config: {e_diag_raw}")
+        # END DIAGNOSTIC
+
         self.artifact_manager = artifact_manager
         self._config = config or {}
         self.provider_manager = provider_manager
@@ -162,6 +184,18 @@ class PluginBase(ABC):
                 # The real validation happens when the DAGExecutor instantiates.
                 # Add exc_info=True to log the full traceback
                 self.logger.debug(f"Failed to parse config with {self.__class__.ConfigModel.__name__}: {e}", exc_info=True)
+                # DIAGNOSTIC START
+                try:
+                    # Ensure the /tmp directory exists or use a known writable path
+                    # For simplicity, assuming /tmp is writable.
+                    # Consider making the path more robust if /tmp isn't guaranteed.
+                    diag_file_path = f"/tmp/{self.__class__.__name__}_received_config.json"
+                    with open(diag_file_path, "w") as f_diag:
+                        json.dump(self._config, f_diag)
+                    self.logger.debug(f"DIAGNOSTIC: Saved received self._config to {diag_file_path}. Keys: {list(self._config.keys()) if isinstance(self._config, dict) else 'Not a dict'}") # Safely get keys
+                except Exception as diag_e:
+                    self.logger.debug(f"DIAGNOSTIC: Error saving/logging self._config: {diag_e}")
+                # DIAGNOSTIC END
                 self.cfg = self._config
         else:
             self.cfg = self._config
@@ -186,55 +220,70 @@ class PluginBase(ABC):
             
         cls = self.__class__
         
-        # Skip if models aren't defined
-        has_input_model = hasattr(cls, 'InputModel') and cls.InputModel is not None
-        has_output_model = hasattr(cls, 'OutputModel') and cls.OutputModel is not None
+        actual_input_model_class: Optional[Type[BaseModel]] = None # Ensure it's always defined
+        input_model_on_class = getattr(cls, 'InputModel', None)
+        input_attr_on_class = getattr(cls, 'input', None)
+
+        if input_model_on_class and isinstance(input_model_on_class, type) and issubclass(input_model_on_class, BaseModel):
+            actual_input_model_class = input_model_on_class
+        elif input_attr_on_class and isinstance(input_attr_on_class, type) and issubclass(input_attr_on_class, BaseModel):
+            actual_input_model_class = input_attr_on_class
+
+        output_model_on_class = getattr(cls, 'OutputModel', None)
+        has_output_model = output_model_on_class and isinstance(output_model_on_class, type) and issubclass(output_model_on_class, BaseModel)
         
-        if not (has_input_model or has_output_model):
+        if not (actual_input_model_class or has_output_model):
             return
             
         try:
-            # Register models with type registry
             from src.core.type_registry import get_type_registry
             registry = get_type_registry()
             
-            # Process InputModel
-            if has_input_model and hasattr(cls.InputModel, '__annotations__'):
-                registry.register_model_class(cls.InputModel)
+            if actual_input_model_class:
+                registry.register_model_class(actual_input_model_class)
+                model_fields_info = get_model_fields(actual_input_model_class)
                 
-                # Update requirements based on InputModel
-                model_fields = set(cls.InputModel.__annotations__.keys())
-                if not cls.requirements:
-                    cls.requirements = list(model_fields)
+                if not cls.requirements: # Only if not explicitly set
+                    required_model_fields = []
+                    for field_name, field_info in model_fields_info.items():
+                        is_required = False
+                        if hasattr(field_info, 'is_required') and callable(field_info.is_required):
+                            is_required = field_info.is_required()
+                        elif field_info.default is inspect.Parameter.empty and field_info.default_factory is None:
+                            from typing import Union, get_origin, get_args # Ensure Union is imported for get_origin
+                            outer_type = field_info.annotation
+                            if get_origin(outer_type) is Union and type(None) in get_args(outer_type):
+                                pass 
+                            else:
+                                is_required = True
+                        
+                        if is_required:
+                             required_model_fields.append(field_name)
+                    cls.requirements = required_model_fields
+                    self.logger.debug(f"Derived requirements for {cls.__name__} from InputModel: {cls.requirements}")
+
                 if not cls.INPUT_TYPES:
-                    cls.INPUT_TYPES = model_fields
+                    cls.INPUT_TYPES = set(model_fields_info.keys())
                     
-                # Get field descriptions
-                fields_dict = get_model_fields(cls.InputModel)
-                for field_name, field in fields_dict.items():
+                for field_name, field_info in model_fields_info.items():
                     try:
-                        description = get_field_description(field)
+                        description = get_field_description(field_info)
                         if description:
                             cls.TYPE_DESCRIPTIONS[field_name] = description
                     except (AttributeError, TypeError):
                         pass
             
-            # Process OutputModel
-            if has_output_model and hasattr(cls.OutputModel, '__annotations__'):
-                registry.register_model_class(cls.OutputModel)
-                
-                # Update outputs based on OutputModel
-                model_fields = set(cls.OutputModel.__annotations__.keys())
+            if has_output_model and output_model_on_class: # Use the fetched attribute
+                registry.register_model_class(output_model_on_class)
+                model_fields_info = get_model_fields(output_model_on_class)
                 if not cls.outputs:
-                    cls.outputs = list(model_fields)
+                    cls.outputs = list(model_fields_info.keys())
                 if not cls.OUTPUT_TYPES:
-                    cls.OUTPUT_TYPES = model_fields
+                    cls.OUTPUT_TYPES = set(model_fields_info.keys())
                     
-                # Get field descriptions
-                fields_dict = get_model_fields(cls.OutputModel)
-                for field_name, field in fields_dict.items():
+                for field_name, field_info in model_fields_info.items():
                     try:
-                        description = get_field_description(field)
+                        description = get_field_description(field_info)
                         if description:
                             cls.TYPE_DESCRIPTIONS[field_name] = description
                     except (AttributeError, TypeError):
@@ -468,3 +517,62 @@ class PluginBase(ABC):
         """Clean up resources on deletion."""
         if self._active_provider:
             PluginBase._providers.discard(self._active_provider)
+
+    def _prepare_input_data(self, context: PipelineContext, **kwargs) -> Optional[Union[BaseModel, Dict[str, Any]]]:
+        """DEPRECATED: This method is no longer the primary way inputs are prepared.
+        
+        The core logic for input preparation and Pydantic model instantiation 
+        has been moved to `src.core.plugin_input_resolver.PluginInputResolver`.
+        This method is kept for potential backward compatibility or internal calls
+        but should not be relied upon for new development or by DAGExecutor.
+        Consider removing or fully refactoring if no longer essential.
+        """
+        self.logger.warning(
+            f"PluginBase._prepare_input_data for {self.__class__.__name__} was called. "
+            f"This method is DEPRECATED in favor of PluginInputResolver. Called with kwargs: {list(kwargs.keys())}"
+        )
+        
+        # Simplified behavior: If it's a modern plugin, attempt to build its InputModel from kwargs directly.
+        # This mimics a subset of its old behavior without full context fallback, 
+        # as full resolution is now PluginInputResolver's job.
+        if self._is_modern_pydantic_plugin():
+            actual_input_model_cls = getattr(self.__class__, 'InputModel', None)
+            if actual_input_model_cls is None:
+                actual_input_model_cls = getattr(self.__class__, 'input', None)
+            
+            if actual_input_model_cls:
+                try:
+                    self.logger.debug(f"PluginBase._prepare_input_data (DEPRECATED): Attempting to instantiate {actual_input_model_cls} with {kwargs}")
+                    return actual_input_model_cls(**kwargs)
+                except Exception as e:
+                    self.logger.error(
+                        f"PluginBase._prepare_input_data (DEPRECATED): Pydantic validation failed for {self.__class__.__name__} "
+                        f"with {kwargs}. Error: {e}"
+                    )
+                    return None # Mimic old failure behavior
+            return kwargs # Fallback to kwargs if no InputModel found despite being modern (unlikely)
+        else: # Legacy plugin
+            # For legacy, return kwargs as they are likely the resolved inputs.
+            return kwargs
+
+    def _is_modern_pydantic_plugin(self) -> bool:
+        """Check if the plugin is a modern Pydantic plugin."""
+        cls = self.__class__
+        base_model_type = type(None)
+        if PYDANTIC_AVAILABLE:
+            from pydantic import BaseModel as PydanticBaseModel_local # type: ignore
+            base_model_type = PydanticBaseModel_local
+
+        # Check if cls.InputModel is a Pydantic model class
+        has_InputModel_attr = False
+        actual_InputModel_attr = getattr(cls, 'InputModel', None)
+        if actual_InputModel_attr is not None and isinstance(actual_InputModel_attr, type) and issubclass(actual_InputModel_attr, base_model_type):
+            has_InputModel_attr = True
+                              
+        # Check if cls.input is a Pydantic model class
+        has_input_attr_as_model = False
+        actual_input_attr = getattr(cls, 'input', None)
+        if actual_input_attr is not None and isinstance(actual_input_attr, type) and issubclass(actual_input_attr, base_model_type):
+            has_input_attr_as_model = True
+                                  
+        return PYDANTIC_AVAILABLE and (has_InputModel_attr or has_input_attr_as_model)
