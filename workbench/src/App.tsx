@@ -23,6 +23,7 @@ import 'reactflow/dist/style.css';
 import { PluginNode } from './components/PluginNode';
 import { PluginPanel } from './components/PluginPanel';
 import { ImportModal } from './components/ImportModal';
+import { ConfigurationModal } from './components/ConfigurationModal';
 import { Plugin, NodeType, NODE_COLORS, ConnectionStatus } from './types';
 import { useWorkflowStore } from './store/workflowStore';
 import { convertReactFlowToYaml } from './utils/workflowConverter';
@@ -63,6 +64,7 @@ function WorkflowBuilder() {
     nodes,
     edges,
     selectedNodeId,
+    configNodeId,
     isSmartBuilderActive,
     onNodesChange,
     onEdgesChange,
@@ -70,10 +72,14 @@ function WorkflowBuilder() {
     addConnection,
     clearWorkflow,
     toggleSmartBuilder,
+    setConfigNodeId,
+    updateNodeConfiguration,
+    getNodeConfiguration,
   } = useWorkflowStore(state => ({
     nodes: state.nodes,
     edges: state.edges,
     selectedNodeId: state.selectedNodeId,
+    configNodeId: state.configNodeId,
     isSmartBuilderActive: state.isSmartBuilderActive,
     onNodesChange: state.onNodesChange,
     onEdgesChange: state.onEdgesChange,
@@ -81,6 +87,9 @@ function WorkflowBuilder() {
     addConnection: state.addConnection,
     clearWorkflow: state.clearWorkflow,
     toggleSmartBuilder: state.toggleSmartBuilder,
+    setConfigNodeId: state.setConfigNodeId,
+    updateNodeConfiguration: state.updateNodeConfiguration,
+    getNodeConfiguration: state.getNodeConfiguration,
   }));
   const { workflowName } = useWorkflowStore(state => ({
     workflowName: state.workflowName,
@@ -92,7 +101,7 @@ function WorkflowBuilder() {
   const [pluginFetchError, setPluginFetchError] = useState<string | null>(null);
   // --- End Plugin Data State --- //
 
-  // --- Fetch Plugin Data --- //
+  // --- Fetch Plugin Data and Import Default Workflow --- //
   useEffect(() => {
     const loadPlugins = async () => {
       setIsLoadingPlugins(true);
@@ -632,6 +641,18 @@ function WorkflowBuilder() {
         />
       )}
       {/* --- End Import Modal Component --- */}
+
+      {/* --- Configuration Modal Component --- */}
+      {configNodeId && (
+        <ConfigurationModal
+          isOpen={!!configNodeId}
+          onClose={() => setConfigNodeId(null)}
+          plugin={nodes.find(node => node.id === configNodeId)?.data || null}
+          nodeId={configNodeId}
+          onSave={updateNodeConfiguration}
+        />
+      )}
+      {/* --- End Configuration Modal Component --- */}
     </div>
   );
 }

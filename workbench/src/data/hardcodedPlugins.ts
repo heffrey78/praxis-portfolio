@@ -112,7 +112,35 @@ export const hardcodedPluginData = {
           jsonSchema: null,
         },
       ],
-      configFields: [],
+      configFields: [
+        {
+          name: 'model',
+          description: 'Transcription model to use',
+          type: 'string',
+          required: true,
+          default: 'whisper-large-v3',
+        },
+        {
+          name: 'language',
+          description: 'Language of audio (leave blank for auto-detection)',
+          type: 'string',
+          required: false,
+        },
+        {
+          name: 'temperature',
+          description: 'Temperature for model sampling',
+          type: 'number',
+          required: false,
+          default: 0,
+        },
+        {
+          name: 'include_timestamps',
+          description: 'Include word-level timestamps',
+          type: 'boolean',
+          required: false,
+          default: true,
+        },
+      ],
     },
     {
       type: 'transform' as NodeType,
