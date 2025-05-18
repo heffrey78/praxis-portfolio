@@ -75,7 +75,7 @@ class OpenAIChatProvider(ChatProvider):
 
     def __del__(self):
         """Ensure cleanup runs on deletion."""
-        if not self._shutdown.is_set():
+        if hasattr(self, "_shutdown") and not self._shutdown.is_set():
             try:
                 loop = self._get_loop()
                 if loop.is_running():
@@ -346,7 +346,7 @@ class OpenAIEmbeddingService(EmbeddingService):
 
     def __del__(self):
         """Ensure cleanup runs on deletion."""
-        if not self._shutdown.is_set():
+        if hasattr(self, "_shutdown") and not self._shutdown.is_set():
             try:
                 loop = self._get_loop()
                 if loop.is_running():
