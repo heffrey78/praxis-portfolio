@@ -1130,3 +1130,60 @@ The refactoring of `dag_executor.py` has successfully modularized significant po
 
 *   Await further user feedback or specific classes/files to investigate for disuse if the initial analysis is insufficient.
 *   If no further investigation is needed for unused classes, proceed to other development tasks.
+
+## Content Summarization Plugin Enhancement
+
+**Date:** 2025-05-18
+
+### Completed Tasks:
+
+- **Analyzed `content_summarize` Plugin:** Reviewed the existing code in `src/plugins/transform/content_summarize/utils.py` to understand the current chunking and summarization logic.
+- **Identified Issue:** Determined that the `context_length_exceeded` error was likely due to the `max_tokens` setting for text chunks being too high, not leaving sufficient buffer for LLM prompts and response metadata within the model's context window.
+- **Reduced Token Limit:** Modified `process_content` function in `src/plugins/transform/content_summarize/utils.py` to reduce `max_tokens` from 12,000 to 8,000. This aims to prevent individual chunks or smaller texts (processed whole) from exceeding the context limit when combined with prompts.
+- **Improved Logging:** Added detailed logging to `process_content` to indicate whether text is being chunked, the number of chunks created, and the progress of processing each chunk. This will help in future debugging and monitoring of the summarization process for large inputs.
+
+### Next Steps:
+
+- **Run Tests:** Execute all tests using `pdm run pytest -v` to ensure the changes haven't introduced regressions and that the summarization plugin behaves as expected.
+- **Monitor Performance:** Observe the plugin's performance with long content to confirm that the context length errors are resolved.
+- **Further Refinements (If Needed):** If issues persist, consider more sophisticated token counting (e.g., using a tokenizer library) or a multi-level summarization approach for combined results.
+
+---
+
+## Task: Resolve Pipeline Execution Errors and Warnings
+
+**Date:** 2025-05-18
+
+### Completed Tasks:
+
+1.  **Addressed `content_overview` Plugin Context Length Error:**
+    *   **Identified Issue:** The `content_overview` plugin was causing `context_length_exceeded` errors when processing large text inputs, similar to the `content_summarize` plugin.
+    *   **Initial Attempt:** Reduced the default `chunk_size` in `ContentOverviewPluginConfig` and `OverviewConfig` from 8000 to 4000 tokens. This did not resolve the error.
+    *   **Implemented Fix:** Modified the `_split_transcript` method in `src/plugins/transform/content_overview.py` to use a simpler, more conservative character-based splitting logic (max 6000 characters per chunk, roughly 1500-2000 tokens). This approach successfully resolved the context length errors for this plugin during pipeline execution.
+
+2.  **Resolved `chapter_detect` Plugin Parsing Warning:**
+    *   **Identified Issue:** The `chapter_detect` plugin was emitting a warning: `Error parsing timestamp [](https://news.ycombinator.com/vote?id=43996555&how=up&goto=item%3Fid%3D43996555)[Launch: too many values to unpack (expected 2)`. This occurred when encountering lines that looked like bracketed timestamps but contained URLs or other non-timestamp text.
+    *   **Root Cause:** The `parse_timestamp` function in `src/plugins/transform/chapter_detect.py` was attempting to split the content within brackets by `.` for milliseconds, which caused an unpack error when the content was a URL containing multiple dots.
+    *   **Implemented Fix:**
+        *   Added `import re` to `src/plugins/transform/chapter_detect.py`.
+        *   Replaced the existing `parse_timestamp` function with a more robust version that:
+            *   Uses `re.match(r"\s*\[(.*?)\]", ...)` to safely extract content only from within the first pair of square brackets.
+            *   Handles empty or non-digit content within brackets gracefully.
+            *   Correctly parses HH:MM:SS, MM:SS, and SS formats, including optional milliseconds (splitting by the *last* dot).
+            *   Includes more specific `ValueError` checks for non-numeric parts and out-of-range time components.
+        *   Renamed a local variable `seconds` to `seconds_val` in `format_timestamp` to avoid shadowing.
+    *   **Verification:** The warning no longer appears when running the pipeline with the problematic URL.
+
+3.  **Verified Artifact Content:**
+    *   After resolving the above errors, the `web_scrape` pipeline (using the Hacker News URL) was run successfully.
+    *   The key text artifacts (`text.txt`, `summary.txt`, `overview.txt`) were reviewed and found to contain reasonable content based on the source URL.
+
+4.  **Ran Full Test Suite:**
+    *   Executed `pdm run pytest -v`.
+    *   All 268 tests passed, indicating that the fixes did not introduce any regressions.
+    *   Acknowledged pre-existing `RuntimeWarning`s related to `PluginBase.cleanup_all_providers` in two CLI tests, which are unrelated to these changes.
+
+### Next Steps:
+
+-   Consider addressing the pre-existing `RuntimeWarning`s in `src/cli/pipeline.py` in a separate task if deemed necessary.
+-   Monitor plugin performance with diverse and lengthy content to ensure continued stability.
