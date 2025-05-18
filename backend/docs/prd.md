@@ -340,14 +340,23 @@ class PipelineExecutor:
 
 ```python
 class DAGExecutor:
-    def __init__(self, container: Union[DependencyContainer, StepRegistry], max_workers: Optional[int] = None) -> None
+    def __init__(self, container: Union[DependencyContainer, StepRegistry], max_workers: Optional[int] = None, use_connections: bool = True) -> None
+    # Key components initialized by DAGExecutor:
+    # self._dag_validator: DAGValidator
+    # self._state: DAGState
+    # self._loop_executor_strategy: LoopExecutionStrategy
+    # self._plugin_input_resolver: PluginInputResolver
+    # self._plugin_invoker: PluginInvoker
+    # self.output_handler: PluginOutputHandler
+
     def set_progress_callback(self, callback: Callable) -> None
     
     async def executeDAG(self, context: PipelineContext, steps: List[StepConfig]) -> None
-    async def _execute_loop(self, context: PipelineContext, step: StepConfig) -> None
-    async def _run_with_retries(self, plugin: PluginBase, context: PipelineContext, step: StepConfig) -> None
-    def _get_ready_steps(self, steps: List[StepConfig]) -> List[StepConfig]
-    def _report_progress(self, step_name: str, status: str, error: Optional[Exception] = None) -> None
+    # _execute_loop is now primarily a delegation to LoopExecutionStrategy
+    async def _execute_loop(self, context: PipelineContext, step: StepConfig) -> Tuple[Optional[Any], List[Any]]:
+    async def _run_with_retries(self, plugin_instance: PluginBase, context_arg: PipelineContext, step: StepConfig, attempt: int = 0, max_retries: int = 3) -> Any:
+    # _get_ready_steps logic is now part of DAGState.is_step_ready combined with DAGExecutor orchestration
+    def _report_progress(self, step_name: str, status: str, error: Optional[Exception] = None, artifacts: Optional[List[Any]] = None) -> None:
 ```
 
 ### 2.11 Progress Reporting
@@ -389,24 +398,30 @@ Progress callbacks enable:
    - Input parameters are added to context
    - AI provider is configured if specified
 
-4. **DAG Execution**:
-   - `DAGExecutor` builds a dependency graph
-   - Ready steps (no unsatisfied dependencies) are executed
-   - As steps complete, new steps become ready
-   - Progress is reported via callback
+4. **DAG Execution (Orchestrated by `DAGExecutor` collaborating with its components)**:
+   - **Validation (`DAGValidator`)**: The `DAGExecutor` first uses the `DAGValidator` to parse the pipeline's `StepConfig` list, build an internal representation of dependencies (including conditional ones), and check for structural issues like cycles. If validation fails, execution stops.
+   - **State Initialization (`DAGState`)**: A `DAGState` object is initialized to track the status (pending, running, completed, failed, skipped) of each step, as well as overall pipeline execution timings.
+   - **Enhanced Context (`EnhancedContext`)**: If connections are enabled, the `DAGExecutor` (using `ConnectionResolver`) creates an `EnhancedContext` which holds the `connection_map` for resolving data flow between steps.
+   - **Scheduling Loop**: The `DAGExecutor` enters a loop:
+     - It queries `DAGState` (which consults parsed dependencies) to identify steps that are "ready" to run (all non-conditional dependencies met, and for conditional dependencies, the parent conditional step has completed with the required outcome).
+     - If no steps are ready and no tasks are currently running, the pipeline either completes successfully, or if steps are still pending without a path to execution (e.g., unmet conditions), it may complete with skipped steps or indicate a stall.
+     - For each ready step, an `asyncio.Task` is created.
+   - **Concurrency**: A `Semaphore` within `DAGExecutor` limits the number of concurrently executing tasks.
+   - **Progress Reporting**: As steps change state (running, completed, failed), `DAGExecutor` reports progress via a callback, which updates `TaskManager`.
 
-5. **Step Execution**:
-   - Plugin is loaded from `StepRegistry`
-   - `context.set_current_step()` updates current step
-   - Plugin's `run(context)` method is called
-   - Results are stored in context
-   - Artifacts are saved to task directory
+5. **Step Execution (Regular Plugin Step)**:
+   - **Input Resolution (`PluginInputResolver`)**: For a ready step, `DAGExecutor` calls `PluginInputResolver`. This component prepares the arguments for the plugin's `run` method. It uses the `EnhancedContext` (if connections are active) to fetch values from connected upstream steps and falls back to the general context for other inputs. It handles Pydantic model instantiation if the plugin is modern.
+   - **Plugin Invocation (`PluginInvoker`)**: `DAGExecutor` then calls `PluginInvoker`, passing the plugin instance, the prepared inputs/payload, the context, and a flag indicating if it's a modern Pydantic-style call. The `PluginInvoker` executes the plugin's `run` method (either `run(inputs, context)` or `run(context)`).
+   - **Output Handling (`PluginOutputHandler`)**: After the plugin's `run` method returns, `DAGExecutor` calls `PluginOutputHandler`. This component takes the raw plugin output (e.g., a Pydantic model, a dictionary), processes it (e.g., `model_dump()` if Pydantic), and merges the result back into the `PipelineContext` (specifically, `EnhancedContext._data`) so downstream steps can access it.
+   - **Artifact Saving**: Plugins call `context.save_artifact()` internally during their `run` method to save files. These are recorded in the context.
+   - **State Update (`DAGState`)**: `DAGExecutor` updates the step's status in `DAGState` to completed or failed, along with any error information and saved artifacts.
 
-6. **Loop Handling**:
-   - If a step has a `loop_config`, the loop is processed
-   - For collection loops, body steps run for each item
-   - For count loops, body steps run a fixed number of times
-   - For condition loops, body steps run until condition is met
+6. **Loop Handling (`LoopExecutionStrategy`)**:
+   - If a step has a `loop_config`, `DAGExecutor` delegates its execution to `LoopExecutionStrategy`.
+   - `LoopExecutionStrategy` manages the iteration logic (collection, count, or condition-based).
+   - For each iteration, it typically sets up an iteration-specific context (e.g., adding `current_item`, `loop_index`) and often invokes a new, nested `DAGExecutor` instance to execute the loop's body steps with this iteration context.
+   - It handles `fail_fast` behavior and accumulates results or updates context as defined by the loop configuration.
+   - Once all iterations are complete (or the loop terminates), control returns to the parent `DAGExecutor`.
 
 7. **Task Completion**:
    - All steps are marked as completed or failed
@@ -530,10 +545,11 @@ classDiagram
     }
 
     class PluginBase {
-        +input: Type[BaseModel]
-        +output: Type[BaseModel]
-        +config: Type[BaseModel]
-        +async run(context: PipelineContext): Any
+        +InputModel: Type[BaseModel]
+        +OutputModel: Type[BaseModel]
+        +ConfigModel: Type[BaseModel]
+        +async run(inputs: BaseModel, context: PipelineContext): BaseModel
+        +async run(context: PipelineContext): Any %% Legacy
     }
 
     class PipelineContext {
@@ -544,16 +560,49 @@ classDiagram
         +save_artifact(name: str, content: Any): Path
         +get_provider(): ChatProvider
     }
+    class EnhancedContext {
+      %% Inherits PipelineContext
+      +connection_map: Dict
+      +get_step_input(step_name: str): Dict
+    }
+    PipelineContext <|-- EnhancedContext
 
     class DAGExecutor {
-        +executeDAG(context: PipelineContext, steps: List[StepConfig]): void
-        +_get_ready_steps(): List[StepConfig]
-        +_report_progress(step: str, status: StepStatus, error: Optional[str]): void
+        +max_concurrent_steps: int
+        +set_progress_callback(callback: Callable): void
+        +async executeDAG(context: PipelineContext, steps: List[StepConfig]): void
+    }
+
+    class DAGValidator {
+        +validate_steps(steps: List[StepConfig]): Dict
+        +parse_dependency(dep_str: str): ParsedDependency
+        +has_cycle(graph: Dict): bool
+    }
+    class DAGState {
+        +mark_step_running(step_name: str): void
+        +mark_step_completed(step_name: str, artifacts: List): void
+        +mark_step_failed(step_name: str, error: Exception): void
+        +mark_step_skipped(step_name: str): void
+        +is_step_ready(step_name: str, dependencies: Dict): bool
+        +get_remaining_steps(): Set[str]
+    }
+    class LoopExecutionStrategy {
+        +async execute_loop(context: PipelineContext, step: StepConfig): void
+    }
+    class PluginInputResolver {
+        +async resolve_inputs(plugin_instance: PluginBase, step_config: StepConfig, context: EnhancedContext): Any
+    }
+    class PluginInvoker {
+        +async invoke(plugin: PluginBase, context: PipelineContext, inputs: Any, is_modern_call: bool, step_name: str): Any
+    }
+    class PluginOutputHandler {
+        +async handle_output(raw_plugin_output: Any, plugin_instance: PluginBase, step: StepConfig, context: EnhancedContext): void
     }
 
     class StepRegistry {
         +register(name: str, plugin_class: Type[PluginBase]): void
         +getPlugin(name: str): PluginBase
+        +get_plugin_class(name: str): Type[PluginBase]
     }
 
     class PipelineRegistry {
@@ -584,8 +633,23 @@ classDiagram
     PipelineDefinition --> StepConfig : contains
     StepConfig --> LoopConfig : may have
 
-    DAGExecutor --> StepRegistry : gets plugins
-    DAGExecutor --> PluginBase : executes
+    DAGExecutor --> StepRegistry : uses
+    DAGExecutor --> DAGValidator : uses
+    DAGExecutor --> DAGState : uses
+    DAGExecutor --> LoopExecutionStrategy : uses
+    DAGExecutor --> PluginInputResolver : uses
+    DAGExecutor --> PluginInvoker : uses
+    DAGExecutor --> PluginOutputHandler : uses
+    DAGExecutor --> PipelineContext : (operates on)
+    DAGExecutor ..> EnhancedContext : (often operates on)
+    
+    PluginInputResolver ..> EnhancedContext : reads from
+    PluginInvoker --> PluginBase : invokes .run()
+    PluginInvoker ..> PipelineContext : passes to plugin
+    PluginOutputHandler ..> EnhancedContext : writes to
+    LoopExecutionStrategy ..> DAGExecutor : (may create nested)
+    LoopExecutionStrategy ..> PipelineContext : uses
+
     PluginBase ..> PipelineContext : reads/writes
     PipelineContext --> ArtifactManager : uses
     PipelineContext --> ChatProvider : accesses

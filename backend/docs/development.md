@@ -32,7 +32,7 @@ This document provides guidelines and best practices for **implementing and exte
 
 ## Overview
 
-The **Pipeline Architecture** uses a **DAG-based orchestrator** to run **modular processing steps** (plugins) in a **flexible, parallelizable** manner. Each plugin handles a single responsibility (e.g., downloading a video, extracting audio, summarizing text) and declares any prerequisites. The **PipelineOrchestrator** reads a YAML or JSON pipeline definition, then uses the **DAGExecutor** to schedule and run these plugins based on their dependencies.
+The **Pipeline Architecture** uses a **DAG-based orchestrator** to run **modular processing steps** (plugins) in a **flexible, parallelizable** manner. Each plugin handles a single responsibility (e.g., downloading a video, extracting audio, summarizing text) and declares any prerequisites. The **PipelineOrchestrator** reads a YAML or JSON pipeline definition. The **`DAGExecutor`** then, in concert with specialized components like **`DAGValidator`** (for structure validation), **`DAGState`** (for managing execution state), **`PluginInputResolver`** (for preparing plugin inputs), **`PluginInvoker`** (for calling plugin `run` methods), **`PluginOutputHandler`** (for processing plugin results), and **`LoopExecutionStrategy`** (for managing loops), schedules and runs these plugins based on their dependencies.
 
 ### Goals
 
@@ -52,12 +52,12 @@ This section answers five common questions new developers ask when learning a ne
 **Question**: *Where does the application start, and how does control flow among components?*
 
 - **CLI Entry Point**: The main entry is in `src/__main__.py`. This is where `main()` is defined.
-- **CLI Commands**: The user runs a command such as `praxis pipeline <name>` or `praxis list`.  
+- **CLI Commands**: The user runs a command such as `praxis pipeline <name>` or `praxis list`.
 - **Pipeline Execution**: Once arguments are parsed, the system:
-  1. **Loads** the requested pipeline definition from the `PipelineRegistry`.  
-  2. **Creates** a new task (`TaskManager`), generating a unique `task_id`.  
-  3. **Initializes** the `PipelineContext` (which includes references to artifacts, parameters, etc.).  
-  4. **Calls** `PipelineOrchestrator.runPipeline()`, which in turn uses the `DAGExecutor` to **execute** each plugin step in dependency order.
+  1. **Loads** the requested pipeline definition from the `PipelineRegistry`.
+  2. **Creates** a new task (`TaskManager`), generating a unique `task_id`.
+  3. **Initializes** the `PipelineContext` (which includes references to artifacts, parameters, etc.).
+  4. **Calls** `PipelineOrchestrator.runPipeline()`. The orchestrator, in turn, utilizes the `DAGExecutor`. The `DAGExecutor` coordinates with `DAGValidator`, `DAGState`, `PluginInputResolver`, `PluginInvoker`, `PluginOutputHandler`, and `LoopExecutionStrategy` to **execute** each plugin step in dependency order, managing concurrency and state.
 
 This approach ensures a **clear, consistent flow** from CLI input → pipeline definition → task creation → DAG execution → final results.
 
@@ -99,12 +99,19 @@ These boundaries are kept **modular** so that new integrations (e.g., another AI
 
 **Question**: *Where is the main business logic, and how do we handle failures?*
 
-- **DAGExecutor**: The core logic of parallel step scheduling and **retries**.  
-- **PipelineOrchestrator**: Validates pipeline parameters, sets up context, and orchestrates the DAG execution.  
+- **`DAGExecutor` and its components**: The core logic of pipeline execution, including:
+    - **`DAGValidator`**: Validates the pipeline structure and dependencies.
+    - **`DAGState`**: Tracks the real-time status of each step (pending, running, completed, failed, skipped).
+    - **`PluginInputResolver`**: Prepares the data each plugin needs to run, handling connections.
+    - **`PluginInvoker`**: Executes the specific plugin's `run` method.
+    - **`PluginOutputHandler`**: Takes the plugin's result and updates the pipeline context.
+    - **`LoopExecutionStrategy`**: Manages the execution of any loop constructs.
+    - **`DAGExecutor`**: Orchestrates these components, managing task scheduling, concurrency (with an `asyncio.Semaphore`), and retries for plugin execution.
+- **`PipelineOrchestrator`**: Validates pipeline parameters at a high level, sets up the initial context, and initiates the DAG execution via the `DAGExecutor`.
 - **Error Handling**:
-  - Each step can specify whether it is **critical** or not.  
-  - Failures in critical steps halt the pipeline; non-critical step failures are logged but do not stop the pipeline.  
-  - Retry logic is built into the DAGExecutor's `_run_with_retries()` method.  
+  - Each step can specify whether it is **critical** or not (`fail_on_error`).
+  - Failures in critical steps halt the pipeline; non-critical step failures are logged by the `DAGExecutor` (via `DAGState`) but do not necessarily stop the entire pipeline, allowing other independent branches to continue.
+  - Retry logic for individual plugin execution is managed within the `DAGExecutor`'s `_run_with_retries()` method, which is called by the `PluginInvoker`.
 
 ### 5. Code Organization & Architectural Patterns
 
@@ -134,11 +141,17 @@ These boundaries are kept **modular** so that new integrations (e.g., another AI
 │   │   ├── container_base.py
 │   │   ├── context.py
 │   │   ├── dag_executor.py
+│   │   ├── dag_state.py
+│   │   ├── dag_validator.py
 │   │   ├── dependency_container.py
+│   │   ├── loop_execution_strategy.py
 │   │   ├── openai_client.py
 │   │   ├── orchestrator.py
 │   │   ├── pipeline_definition.py
 │   │   ├── plugin_discovery.py
+│   │   ├── plugin_input_resolver.py
+│   │   ├── plugin_invoker.py
+│   │   ├── plugin_output_handler.py
 │   │   ├── step_config.py
 │   │   ├── step_registry.py
 │   │   └── task_manager.py
@@ -169,9 +182,15 @@ These boundaries are kept **modular** so that new integrations (e.g., another AI
 - **step_config.py**: Definition of each pipeline step's properties.  
 - **plugin_base.py**: Abstract class for all plugins.  
 - **context.py**: Holds shared runtime state.  
-- **dag_executor.py**: Handles parallel execution in dependency order.  
-- **step_registry.py**: Plugin discovery and registration.  
-- **openai_client.py**: Communication with external AI services.  
+- **dag_executor.py**: Orchestrates pipeline execution by coordinating helper components. Manages concurrency and high-level step transitions.
+- **dag_validator.py**: Validates pipeline structure, checks dependencies, and detects cycles.
+- **dag_state.py**: Tracks the real-time state of each step and the overall pipeline execution.
+- **loop_execution_strategy.py**: Encapsulates the logic for executing different types of loops within a pipeline.
+- **plugin_input_resolver.py**: Focuses on preparing the input data required by each plugin, resolving connections.
+- **plugin_invoker.py**: Handles the direct invocation of a plugin's `run` method.
+- **plugin_output_handler.py**: Processes plugin results and updates the shared pipeline context.
+- **step_registry.py**: Plugin discovery and registration.
+- **openai_client.py**: Communication with external AI services.
 - **plugins/**: Contains actual plugin implementations (source, transform, analysis steps).
 
 ---
@@ -192,24 +211,24 @@ These boundaries are kept **modular** so that new integrations (e.g., another AI
 - **Why**: Decouples plugin logic from pipeline logic.
 
 ### PluginBase
-- **Role**: Common interface (`run(context)`) all plugins implement.  
+- **Role**: Common interface (`run(context)` or `run(inputs, context)`) all plugins implement.  
 - **Why**: Uniform structure for each step, making them swappable.
 
 ### PipelineContext
-- **Role**: Shared data container (dict-like).  
+- **Role**: Shared data container (dict-like). Can be an `EnhancedContext` during execution to manage connections.  
 - **Why**: Minimizes global state. Each pipeline run is isolated by a unique context.
 
 ### Plugin Connection System
 
-The pipeline system uses a smart connection resolution approach to determine how data flows between plugins:
+The pipeline system uses a smart connection resolution approach to determine how data flows between plugins. This is primarily managed by the `ConnectionResolver` (used by `DAGExecutor` to prepare `EnhancedContext`) and `PluginInputResolver` (used by `DAGExecutor` to prepare inputs for `PluginInvoker`).
 
 #### Connection Resolution
 
-When a pipeline is created, the system:
+When a pipeline is created and executed:
 
-1. **Analyzes Plugin Requirements**: Extracts required inputs from each plugin's Pydantic `input` model
-2. **Resolves Connections**: Determines how outputs from previous steps connect to inputs of subsequent steps
-3. **Validates Type Compatibility**: Ensures connected fields have compatible types
+1. **Analyze Plugin Requirements**: The `PluginInputResolver` (and `PluginBase`'s Pydantic integration) helps understand plugin input needs.
+2. **Resolve Connections**: `ConnectionResolver` determines how outputs from previous steps connect to inputs of subsequent steps, creating a `connection_map` for `EnhancedContext`.
+3. **Validate Type Compatibility**: The system (partially `ConnectionResolver`, partially Pydantic in plugins) ensures connected fields have compatible types.
 
 #### Connection Types
 
@@ -248,8 +267,32 @@ steps:
 The `connections` section is optional for unambiguous cases but required when multiple compatible outputs exist.
 
 ### DAGExecutor
-- **Role**: Builds a DAG from steps, resolves ordering, runs steps in parallel if possible.  
-- **Why**: Automates concurrency and ensures the pipeline's dependencies are enforced.
+- **Role**: Orchestrates the pipeline execution flow. It uses `DAGValidator` to validate the pipeline structure, `DAGState` to track step statuses, `LoopExecutionStrategy` to manage loops, `PluginInputResolver` to prepare inputs for plugins, `PluginInvoker` to execute plugins, and `PluginOutputHandler` to process plugin outputs and update the context. It manages overall concurrency and step transitions.
+- **Why**: Centralizes the coordination of the execution lifecycle, delegating specific tasks to specialized components for clarity and testability.
+
+### DAGValidator
+- **Role**: Responsible for validating the pipeline structure. This includes parsing step dependencies (including conditional ones), building an internal graph representation of the pipeline, and performing cycle detection to ensure the pipeline is a valid Directed Acyclic Graph (DAG).
+- **Why**: Ensures that pipelines are structurally sound before execution begins, preventing runtime errors due to invalid dependency definitions or circular logic.
+
+### DAGState
+- **Role**: Manages and tracks the real-time state of each step within the pipeline (e.g., pending, running, completed, failed, skipped). It also tracks overall pipeline execution timing and status.
+- **Why**: Provides a clear and centralized way to monitor the progress of a pipeline and to determine which steps are ready to run, have failed, or have been skipped due to unmet conditions.
+
+### LoopExecutionStrategy
+- **Role**: Encapsulates the logic for executing different types of loops defined in a pipeline (collection-based, count-based, condition-based). It manages iteration-specific context setup and orchestrates the execution of the loop body, often by invoking a nested `DAGExecutor` instance for the body steps.
+- **Why**: Isolates complex loop handling logic, making the main `DAGExecutor` cleaner and loop behaviors easier to manage and extend.
+
+### PluginInputResolver
+- **Role**: Prepares the input data that each plugin requires to execute. It resolves input values based on defined connections (from an `EnhancedContext`'s `connection_map`) and handles fallbacks to the general pipeline context if necessary. It prepares data for both modern Pydantic-based plugins and legacy plugins.
+- **Why**: Decouples the `DAGExecutor` and `PluginInvoker` from the details of how plugin inputs are gathered and constructed, promoting cleaner interfaces.
+
+### PluginInvoker
+- **Role**: Handles the direct invocation of a plugin's `run` method. It determines whether to call a plugin using a modern signature (e.g., `run(inputs: Model, context: Context)`) or a legacy signature (e.g., `run(context: Context)`), passing the appropriate arguments prepared by the `PluginInputResolver`.
+- **Why**: Centralizes the logic for actually calling plugin code, accommodating different plugin interface styles.
+
+### PluginOutputHandler
+- **Role**: Takes the raw output returned by a plugin's `run` method (which could be a Pydantic model, a dictionary, or other types) and processes it. This includes merging the output back into the main pipeline context (`EnhancedContext`) so that downstream steps can access it.
+- **Why**: Standardizes how plugin results are integrated into the pipeline's state, ensuring consistency.
 
 ### StepRegistry
 - **Role**: Maintains a map of plugin name → plugin class.  
@@ -275,22 +318,41 @@ Below is a *recommended* approach to **incrementally** implement or extend this 
    - Parse a YAML (or JSON) file  
    - Create a `PipelineDefinition` with `steps`  
 3. **Resolve & Schedule**:  
-   - Either implement a `_resolveDependencies()` helper or rely on `DAGExecutor` to do it.  
-   - `_scheduleStepsInDAG(definition)` calls `DAGExecutor.executeDAG(...)`.  
+   - The `DAGExecutor` now internally uses `DAGValidator` to parse dependencies and validate the graph structure.  
+   - `PipelineOrchestrator` calls `DAGExecutor.executeDAG(...)`.
 4. **Implement `executeDAG`**:  
-   - Builds a graph from `depends_on`.  
-   - Identifies steps with no dependencies → runs them.  
-   - Marks them complete → runs newly unblocked steps, etc.  
+   - `DAGExecutor` coordinates with `DAGState` to track step statuses.
+   - It identifies ready steps based on completed dependencies (and conditional outcomes if applicable).
+   - For each ready step, it uses `PluginInputResolver` to prepare inputs, then `PluginInvoker` to execute the plugin's `run` method.
+   - `PluginOutputHandler` processes the results and updates the context.
+   - `LoopExecutionStrategy` is invoked for loop steps.
+   - Concurrency is managed via an `asyncio.Semaphore`.
 5. **Plugin Logic**:  
    ```python
-   def run(self, context):
-       url = context["video_url"]
-       # Download logic
-       context["video_path"] = "downloaded_file.mp4"
+   # Modern Pydantic Plugin Example
+   class MyPlugin(PluginBase):
+       InputModel = MyPluginInput
+       OutputModel = MyPluginOutput
+
+       async def run(self, inputs: MyPluginInput, context: PipelineContext) -> MyPluginOutput:
+           # Use inputs.my_input_field
+           # ... logic ...
+           return MyPluginOutput(my_output_field=result)
    ```
-6. **Parallel Execution** (Optional):  
-   - Use `asyncio` or a thread pool.  
-   - Ensure concurrency safety if multiple steps update the same context keys.  
+   ```python
+   # Legacy Plugin Example
+   class LegacyPlugin(PluginBase):
+       requirements = ["input_key"]
+       outputs = ["output_key"]
+
+       async def run(self, context: PipelineContext):
+           input_value = context["input_key"]
+           # ... logic ...
+           context["output_key"] = result
+   ```
+6. **Parallel Execution** (Managed by `DAGExecutor`):  
+   - `DAGExecutor` uses `asyncio` and a `Semaphore` to run independent steps concurrently.
+   - The `DAGState` component helps in identifying which steps can be scheduled.
 7. **Testing**:  
    - **Unit Tests** for each plugin.  
    - **Integration Tests** for full pipeline runs.  
@@ -316,9 +378,10 @@ steps:
 
 ## Parallel Execution & DAG Details
 
-- **Topological Sorting**: The DAGExecutor collects "ready" steps (all dependencies done) and runs them.  
-- **Thread/Async Safety**: If concurrency is used, ensure each plugin writes to *unique* keys in context or uses locks.  
-- **Completion**: Steps that depend on multiple prior steps only run after *all* those prior steps complete.
+- **Topological Sorting and Scheduling**: The `DAGExecutor`, guided by `DAGValidator` and `DAGState`, effectively performs a topological sort to determine execution order. It identifies "ready" steps (all dependencies met, conditions satisfied) and schedules them for execution.
+- **Concurrency Management**: `DAGExecutor` uses an `asyncio.Semaphore` to limit the number of concurrently running plugin tasks, preventing resource exhaustion.
+- **Thread/Async Safety**: When plugins run concurrently, they should ideally operate on their own specific input data and write to distinct output keys in the context, or use appropriate synchronization if shared mutable state is unavoidable (though this is discouraged). `PluginOutputHandler` helps manage how outputs are merged back.
+- **Completion and Conditionals**: Steps dependent on multiple prior steps will only become ready after all those prior steps complete successfully. For conditional dependencies, `DAGState` tracks the outcome of conditional plugins, and `DAGExecutor` uses this information to determine if subsequent dependent steps in a conditional branch should run or be skipped.
 
 ---
 
