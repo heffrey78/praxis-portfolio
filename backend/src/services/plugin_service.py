@@ -3,6 +3,8 @@ from typing import Dict, List, Optional, Any, Type, Set, TypeVar, cast
 import logging
 from dataclasses import dataclass
 from pathlib import Path
+import inspect
+from pydantic import BaseModel
 
 from src.plugins.plugin_base import PluginBase, get_model_fields, get_field_description
 from src.core.plugin_discovery import PluginDiscovery
@@ -391,58 +393,97 @@ class PluginService:
         
         # Extract config fields
         config_fields = []
-        if hasattr(plugin_class, "config") and getattr(plugin_class, "config") is not None:
-            # Modern pattern with Pydantic model
-            config_model = getattr(plugin_class, "config")
+        config_model_cls: Optional[Type[BaseModel]] = None
+
+        # Try to find the Pydantic config model class using common conventions
+        if hasattr(plugin_class, "Config") and \
+           inspect.isclass(getattr(plugin_class, "Config")) and \
+           issubclass(getattr(plugin_class, "Config"), BaseModel):
+            config_model_cls = getattr(plugin_class, "Config")
+            logger.debug(f"Plugin {plugin_id}: Found config model via 'Config' inner class.")
+        elif hasattr(plugin_class, "config_model_class") and \
+             inspect.isclass(getattr(plugin_class, "config_model_class")) and \
+             issubclass(getattr(plugin_class, "config_model_class"), BaseModel):
+            config_model_cls = plugin_class.config_model_class
+            logger.debug(f"Plugin {plugin_id}: Found config model via 'config_model_class' attribute.")
+        elif hasattr(plugin_class, "ConfigModel") and \
+             inspect.isclass(getattr(plugin_class, "ConfigModel")) and \
+             issubclass(getattr(plugin_class, "ConfigModel"), BaseModel): # As used by PluginBase
+            config_model_cls = getattr(plugin_class, "ConfigModel")
+            logger.debug(f"Plugin {plugin_id}: Found config model via 'ConfigModel' attribute.")
+        elif hasattr(plugin_class, "config") and \
+             inspect.isclass(getattr(plugin_class, "config")) and \
+             issubclass(getattr(plugin_class, "config"), BaseModel): # Original check
+            config_model_cls = getattr(plugin_class, "config")
+            logger.debug(f"Plugin {plugin_id}: Found config model via 'config' attribute.")
+        
+        if config_model_cls:
+            debug_plugin_ids = ["audio_extract", "audio_transcribe", "data_extractor", "log_view", "web_scrape", "vector_store"]
+
             try:
-                # Try to access Pydantic fields
-                if hasattr(config_model, "__fields__"):
-                    # Pydantic v1
-                    for field_name, field in config_model.__fields__.items():
-                        field_type = str(field.outer_type_)
-                        default = None if field.default is None else str(field.default)
-                        config_fields.append(ConfigField(
-                            name=field_name,
-                            type=field_type,
-                            required=field.required,
-                            description=field.field_info.description or "",
-                            default_value=default
-                        ))
-                elif hasattr(config_model, "model_fields"):
-                    # Pydantic v2
-                    for field_name, field in config_model.model_fields.items():
-                        field_type = str(field.annotation)
-                        default = None if field.default is None else str(field.default)
-                        config_fields.append(ConfigField(
-                            name=field_name,
-                            type=field_type,
-                            required=field.is_required(),
-                            description=getattr(field, "description", "") or "",
-                            default_value=default
-                        ))
-                elif hasattr(config_model, "__annotations__"):
-                    # Alternative approach using annotations
-                    annotations = config_model.__annotations__
-                    for field_name, field_type in annotations.items():
-                        # Try to find default value and description from class
-                        default_value = getattr(config_model, field_name, None)
-                        description = ""
+                # Logic for Pydantic v1 style models (iterating __fields__)
+                if hasattr(config_model_cls, "__fields__"):
+                    logger.debug(f"Plugin {plugin_id}: Introspecting config model {config_model_cls.__name__} using __fields__ (expected pydantic.fields.FieldInfo values).")
+                    for field_name, field_info_object in config_model_cls.__fields__.items(): 
                         
-                        # Check if there is a Field with description (Pydantic v1)
-                        if hasattr(config_model, "__fields_set__"):
-                            field_info = getattr(config_model, f"__fields__", {}).get(field_name)
-                            if field_info and hasattr(field_info, "description"):
-                                description = field_info.description
+                        raw_annotation = getattr(field_info_object, 'annotation', Any)
+                        field_type_str = self._get_type_str(raw_annotation)
+                        
+                        description_str = getattr(field_info_object, 'description', None) 
+                        if description_str is None: 
+                            description_str = ""
+
+                        actual_field_default = getattr(field_info_object, 'default', object())
+                        field_default_factory = getattr(field_info_object, 'default_factory', None)
+
+                        is_undefined_sentinel = type(actual_field_default).__name__ == 'UndefinedType' or type(actual_field_default).__name__ == 'PydanticUndefinedType'
+                        is_field_required = is_undefined_sentinel and (field_default_factory is None)
+
+                        default_val_str = None
+                        if not is_field_required:
+                            if field_default_factory is not None:
+                                pass 
+                            elif not is_undefined_sentinel:
+                                if actual_field_default is not None:
+                                    default_val_str = str(actual_field_default)
                         
                         config_fields.append(ConfigField(
                             name=field_name,
-                            type=str(field_type),
-                            required=default_value is None,
-                            description=description,
-                            default_value=str(default_value) if default_value is not None else None
+                            type=field_type_str,
+                            required=is_field_required,
+                            description=description_str,
+                            default_value=default_val_str
                         ))
+                # Logic for Pydantic v2 style models (iterating model_fields)
+                elif hasattr(config_model_cls, "model_fields"):
+                    logger.debug(f"Plugin {plugin_id}: Introspecting config model {config_model_cls.__name__} using model_fields (Pydantic v2 style).")
+                    for field_name, field in config_model_cls.model_fields.items(): 
+                        field_type_str = self._get_type_str(field.annotation)
+                        description_str = getattr(field, "description", None) 
+                        if description_str is None: 
+                            description_str = ""
+                        
+                        is_req = field.is_required()
+                        
+                        default_val_str = None
+                        if not is_req: 
+                            actual_default = field.get_default(call_default_factory=True)
+                            if actual_default is not None:
+                                default_val_str = str(actual_default)
+                        
+                        config_fields.append(ConfigField(
+                            name=field_name,
+                            type=field_type_str,
+                            required=is_req,
+                            description=description_str,
+                            default_value=default_val_str
+                        ))
+                else:
+                    logger.warning(f"Plugin {plugin_id}: Config model {config_model_cls.__name__} identified but no Pydantic fields found (__fields__ or model_fields).")
             except Exception as e:
-                logger.warning(f"Error extracting config fields for plugin {plugin_id}: {str(e)}")
+                logger.warning(f"Error extracting config fields for plugin {plugin_id} from {config_model_cls.__name__}: {str(e)}", exc_info=True)
+        else:
+            logger.debug(f"Plugin {plugin_id}: No Pydantic config model class found. Config fields will be empty.")
         
         return PluginInfo(
             id=plugin_id,
