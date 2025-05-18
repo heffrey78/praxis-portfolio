@@ -222,20 +222,28 @@ class PipelineContext:
 
     async def save_artifact(
         self, 
-        filename: str, 
+        name: str, 
         content: Any, 
         subdir: Optional[str] = None,
-        artifact_name: Optional[str] = None # Logical name (optional, defaults to filename stem)
-    ) -> Path:
-        """Save an artifact to the task's artifact directory."""
-        logical_name = artifact_name if artifact_name else Path(filename).stem
+        content_type: Optional[str] = None # Logical name (optional, defaults to filename stem)
+    ) -> str:
+        """Saves an artifact and returns its relative path."""
+        logger.debug(
+            f"PipelineContext.save_artifact called: name='{name}', subdir='{subdir}', loop_idx={self._loop_iteration_index}"
+        )
+        filename_to_save = name
+        if self._loop_iteration_index is not None:
+            filename_to_save = f"loop_{self._loop_iteration_index}_{name}"
+            logger.debug(f"PipelineContext.save_artifact: Applying loop prefix. filename_to_save='{filename_to_save}'")
+        else:
+            logger.debug(f"PipelineContext.save_artifact: No loop prefix. filename_to_save='{filename_to_save}'")
 
         # Save using artifact manager
         await self.artifact_manager.save_artifact(
-            self.task_id, filename, content, subdir=subdir # Pass subdir if provided
+            self.task_id, filename_to_save, content, subdir=subdir # Pass subdir if provided
         )
         # Get the path to the saved artifact - this is not a coroutine
-        saved_path = self.artifact_manager.get_artifact_path(self.task_id, filename, subdir=subdir)
+        saved_path = self.artifact_manager.get_artifact_path(self.task_id, filename_to_save, subdir=subdir)
 
         # Determine artifact type from extension
         artifact_type = saved_path.suffix.lstrip('.') if saved_path.suffix else "unknown"
@@ -249,14 +257,14 @@ class PipelineContext:
         # Record the saved artifact
         relative_path = str(saved_path.relative_to(self.artifact_manager.get_task_dir(self.task_id)))
         self._saved_artifacts.append(ArtifactInfo(
-            name=logical_name,
+            name=name,
             path=relative_path,
             type=artifact_type,
             size=artifact_size
         ))
-        logger.info(f"Saved artifact: name='{logical_name}', path='{relative_path}', type='{artifact_type}', size={artifact_size}")
+        logger.info(f"Saved artifact: name='{name}', path='{relative_path}', type='{artifact_type}', size={artifact_size}")
 
-        return saved_path
+        return relative_path
 
     def get_saved_artifacts(self) -> List[ArtifactInfo]:
         """Retrieve the list of artifacts saved during this context's lifetime."""
