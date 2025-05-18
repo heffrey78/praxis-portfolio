@@ -388,10 +388,22 @@ class PluginBase(ABC):
             raise ValueError("Cannot execute chat during shutdown")
             
         provider = await self.get_provider(context)
-        model = context.get_model()
-        if model:
-            params["model"] = model
-            
+        
+        # Handle model_name parameter:
+        # If 'model_name' is in params, rename it to 'model'.
+        # The provider's chat method will then use this 'model'
+        # or its own default if 'model' is not ultimately provided or is None.
+        if "model_name" in params:
+            model_value = params.pop("model_name")
+            if model_value is not None: # Only set 'model' if model_name had a value
+                params["model"] = model_value
+        
+        # Note: The original logic `model = context.get_model(); if model: params["model"] = model`
+        # was for a context-wide model override, which is different from plugin-specific
+        # model configuration. We prioritize model specified in params (potentially from plugin config).
+        # If no model is in params after the above, the provider's chat method
+        # (e.g., OpenAIChatProvider) is responsible for using its default model.
+
         # Create and track the chat task
         task = asyncio.create_task(provider.chat(messages, **params))
         self._provider_tasks.add(task)

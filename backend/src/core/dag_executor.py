@@ -521,7 +521,6 @@ class DAGExecutor:
 
                     # Mark step as running in state
                     self._state.mark_step_running(step.name)
-                    self._report_progress(step.name, "running")
                     
                     # Handle loop steps
                     is_loop_step = hasattr(step, 'loop_config') and step.loop_config is not None

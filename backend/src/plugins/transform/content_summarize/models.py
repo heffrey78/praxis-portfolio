@@ -52,4 +52,4 @@ class ContentSummarizeConfig(BaseModel):
     temperature: float = Field(0.3, description="Temperature for AI API calls")
     max_themes: int = Field(5, description="Maximum number of themes to identify")
     mock_mode: bool = Field(False, description="Use mock data instead of real processing")
-    model: Optional[str] = Field(None, description="The specific LLM model to use (e.g., 'gpt-4', 'claude-3-opus-20240229'). If None, uses a default model for the task.") 
+    model: Optional[str] = Field(None, description="The specific LLM model to use (e.g., 'gpt-4o-mini', 'claude-3-opus-20240229'). If None, uses a default model for the task.") 
