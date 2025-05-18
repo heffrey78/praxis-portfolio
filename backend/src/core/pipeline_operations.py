@@ -7,6 +7,7 @@ from pathlib import Path
 from pydantic import BaseModel, Field
 from datetime import datetime
 import pytz
+import inspect
 
 from .dependency_container import DependencyContainer
 from .context import PipelineContext, ArtifactInfo
@@ -299,7 +300,66 @@ async def execute_step_rerun(task_id: str, step_name: str, container: Dependency
         # Execute the step using the already instantiated plugin
         plugin_name = getattr(plugin_instance, 'NAME', 'UnknownPlugin')
         logger.info(f"Running plugin {plugin_name} for step '{step_name}'")
-        await plugin_instance.run(context)
+
+        # --- Updated plugin invocation logic ---
+        plugin_class = type(plugin_instance)
+        input_model_attr = None
+        if hasattr(plugin_class, 'InputModel') and isinstance(getattr(plugin_class, 'InputModel', None), type) and issubclass(getattr(plugin_class, 'InputModel'), BaseModel):
+            input_model_attr = getattr(plugin_class, 'InputModel')
+        elif hasattr(plugin_class, 'input') and isinstance(getattr(plugin_class, 'input', None), type) and issubclass(getattr(plugin_class, 'input'), BaseModel):
+            input_model_attr = getattr(plugin_class, 'input')
+        
+        is_modern_by_input_attr = input_model_attr is not None
+        expects_modern_signature = False
+
+        if hasattr(plugin_class, 'run') and callable(plugin_class.run):
+            try:
+                # For an *instance* method, inspect.signature() does not include self in parameters
+                sig = inspect.signature(plugin_instance.run) 
+                run_params = list(sig.parameters.values())
+                
+                # Modern signature: def run(self, inputs: Model, context: Context) -> OutputModel
+                # inspect.signature on BOUND method (plugin_instance.run) gives [inputs, context]
+                if len(run_params) >= 2: # inputs, context
+                    inputs_param = run_params[0]
+                    context_param = run_params[1]
+
+                    inputs_annotated_correctly = False
+                    if inputs_param.annotation != inspect.Parameter.empty and \
+                       isinstance(inputs_param.annotation, type) and \
+                       issubclass(inputs_param.annotation, BaseModel):
+                        inputs_annotated_correctly = True
+                    
+                    context_annotated_correctly = False
+                    if context_param.annotation != inspect.Parameter.empty and \
+                       isinstance(context_param.annotation, type) and \
+                       issubclass(context_param.annotation, PipelineContext):
+                        context_annotated_correctly = True
+                    
+                    if inputs_annotated_correctly and context_annotated_correctly:
+                        expects_modern_signature = True
+            except Exception as e_inspect:
+                logger.debug(f"Could not robustly determine run signature for {plugin_name} during rerun: {e_inspect}")
+
+        if is_modern_by_input_attr and expects_modern_signature:
+            logger.debug(f"Rerun: Plugin {plugin_name} detected as modern. Instantiating input model.")
+            InputModelToUse = input_model_attr
+            try:
+                input_model_fields = getattr(InputModelToUse, 'model_fields', getattr(InputModelToUse, '__fields__', {}))
+                # Params for the input model should come from the reconstructed context's _data
+                relevant_params_for_model = { 
+                    k: v for k, v in context._data.items() if k in input_model_fields
+                }
+                input_model_instance = InputModelToUse(**relevant_params_for_model)
+                await plugin_instance.run(inputs=input_model_instance, context=context)
+            except Exception as e_modern_call:
+                logger.error(f"Rerun: Error preparing inputs or calling modern plugin {plugin_name}: {e_modern_call}", exc_info=True)
+                raise
+        else:
+            logger.debug(f"Rerun: Plugin {plugin_name} detected as legacy or signature mismatch. Calling run(context).")
+            await plugin_instance.run(context)
+        # --- End of updated plugin invocation logic ---
+
         status = StepStatus.COMPLETED.value
         error_msg = None
         logger.info(f"Step '{step_name}' completed successfully.")
