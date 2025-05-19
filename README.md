@@ -16,10 +16,9 @@
 
 ```bash
 git clone https://github.com/praxis-ai-toolkit/praxis && cd praxis
-docker compose up --build
+docker compose up --build -d
 ```
 
-Open [http://localhost:3000](http://localhost:3000) to explore the UI.
 
 ---
 
