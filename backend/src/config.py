@@ -30,5 +30,8 @@ class Settings:
     # OpenAI API configuration
     OPENAI_API_KEY: str = os.getenv("OPENAI_API_KEY", "")
 
+    # Slack API configuration
+    SLACK_BOT_TOKEN: str = os.getenv("SLACK_BOT_TOKEN", "")
+
 
 settings = Settings()

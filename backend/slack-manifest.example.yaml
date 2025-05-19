@@ -1,0 +1,31 @@
+display_information:
+  name: Praxis AI Toolkit
+  description: Run any Praxis AI pipeline from Slack
+  background_color: "#4A154B"
+
+features:
+  bot_user:
+    display_name: Praxis Bot
+    always_online: true
+  slash_commands:
+    - command: /analyze
+      url: https://REPLACE_WITH_YOUR_NGROK_URL/api/webhooks/slack_thread_summary
+      description: Analyze text with Praxis
+      usage_hint: "[text to analyze]"
+      should_escape: false
+
+oauth_config:
+  scopes:
+    bot:
+      - chat:write
+      - chat:write.public
+      - commands
+      - channels:history
+
+settings:
+  interactivity:
+    is_enabled: true
+    request_url: https://REPLACE_WITH_YOUR_NGROK_URL/api/webhooks/slack_thread_summary
+  org_deploy_enabled: false
+  socket_mode_enabled: false
+  token_rotation_enabled: false
