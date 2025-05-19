@@ -94,6 +94,14 @@ def register_pipeline_resources(server: FastMCP) -> None:
             })
         return json.dumps(result)
 
+    @server.resource("pipelines://yaml", mime_type="application/x-yaml")
+    def list_pipelines_yaml_handler() -> str:
+        ctx: Context = server.get_context()
+        container = ctx.request_context.lifespan_context['container']
+        registry = container.get_pipeline_registry()
+        pipelines = [p.to_dict() for p in registry.get_all().values()]
+        return yaml.dump(pipelines)
+
     # Wrapper for get_pipeline that the decorator sees, matching URI params
     @server.resource("pipeline://{pipeline_id}", name="get_pipeline_details", description="Retrieves detailed information for a specific pipeline.", mime_type="application/x-yaml")
     def get_pipeline_wrapper(pipeline_id: str) -> str: 

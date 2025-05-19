@@ -116,7 +116,7 @@ async def test_list_pipelines(test_client, mock_pipeline_registry):
     assert param["description"] == "A test parameter"
     assert param["type"] == "string"
     assert param["default"] is None
-    
+
     # Check steps structure
     assert len(pipeline["steps"]) == 1
     step = pipeline["steps"][0]
@@ -124,6 +124,31 @@ async def test_list_pipelines(test_client, mock_pipeline_registry):
     assert step["plugin"] == "test_plugin"
     assert step["dependsOn"] == []
     assert step["failOnError"] is True
+
+
+@pytest.mark.asyncio
+async def test_pipeline_yaml_queries(test_client, mock_pipeline_registry):
+    query = """
+    query {
+        pipelineYaml(id: \"test_pipeline\")
+    }
+    """
+    response = await test_client.post("/graphql", json={"query": query})
+    assert response.status_code == 200
+    data = response.json()
+    assert "errors" not in data
+    assert "test_pipeline" in data["data"]["pipelineYaml"]
+
+    list_query = """
+    query {
+        pipelinesYaml { id yaml }
+    }
+    """
+    resp = await test_client.post("/graphql", json={"query": list_query})
+    assert resp.status_code == 200
+    data = resp.json()
+    assert "errors" not in data
+    assert data["data"]["pipelinesYaml"][0]["id"] == "test_pipeline"
 
 @pytest.mark.asyncio
 async def test_get_pipeline_by_id(test_client, mock_pipeline_registry):

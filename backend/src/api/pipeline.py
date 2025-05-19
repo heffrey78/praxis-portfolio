@@ -1,5 +1,6 @@
 from fastapi import APIRouter, HTTPException, Depends, BackgroundTasks
 from fastapi.responses import FileResponse
+import yaml
 from pydantic import BaseModel, Field, ConfigDict, field_validator, model_validator
 from typing import Dict, Any, Optional, List
 from uuid import uuid4
@@ -181,6 +182,10 @@ class PipelineDefinitionResponse(BaseModel):
     description: str = Field(..., description="Description of what the pipeline does")
     params: List[ParamDefinitionResponse] = Field(default_factory=list, description="List of parameter definitions")
     steps: List[StepConfigResponse] = Field(default_factory=list, description="List of step configurations")
+
+class PipelineYAMLResponse(BaseModel):
+    id: str
+    yaml: str
 
 class RerunStepRequest(BaseModel):
     """Request model for rerunning a pipeline step."""
@@ -656,6 +661,15 @@ async def list_pipelines():
         for pipeline in pipelines.values()
     ]
 
+@router.get("/v1/pipelines/yaml", response_model=List[PipelineYAMLResponse])
+async def list_pipeline_yaml():
+    container = DependencyContainer()
+    pipelines = container.get_pipeline_registry().get_all()
+    return [
+        PipelineYAMLResponse(id=p.id, yaml=yaml.dump(p.to_dict(), sort_keys=False))
+        for p in pipelines.values()
+    ]
+
 @router.get("/v1/pipelines/{pipeline_id}",
     response_model=PipelineDefinitionResponse,
     summary="Get pipeline definition",
@@ -701,6 +715,14 @@ async def get_pipeline_definition(pipeline_id: str):
         params=[ParamDefinitionResponse(**param_to_dict(param)) for param in pipeline.params],
         steps=[StepConfigResponse(**step_config_to_dict(step)) for step in pipeline.steps]
     )
+
+@router.get("/v1/pipelines/{pipeline_id}/yaml", response_model=PipelineYAMLResponse)
+async def get_pipeline_yaml(pipeline_id: str):
+    container = DependencyContainer()
+    pipeline = container.get_pipeline_registry().get(pipeline_id)
+    if not pipeline:
+        raise HTTPException(status_code=404, detail=f"Pipeline '{pipeline_id}' not found")
+    return PipelineYAMLResponse(id=pipeline.id, yaml=yaml.dump(pipeline.to_dict(), sort_keys=False))
 
 @router.post("/v1/pipelines/rerun-step",
     response_model=RerunStepResponse,
