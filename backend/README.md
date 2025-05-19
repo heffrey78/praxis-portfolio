@@ -374,9 +374,173 @@ These plugins modify or analyze content already in the pipeline context.
     *   **Outputs**: None (modifies file via editor)
     *   **CLI Example**: `pdm run praxis plugin run nano_editor -p commit_message=@COMMIT_EDITMSG`
 
-#### Dynamic Pipeline Generation
 
-- Generate a pipeline:
-```bash
-praxis dynamic generate --input video_url --output transcript
+## Setting up a Praxis Slack Integration
+
+This section guides you through integrating Praxis with Slack to enable features like summarizing Slack messages, threads, or channel history using the `/analyze` slash command.
+
+### Prerequisites
+
+1.  **Praxis Backend Running:** Ensure your local Praxis backend server is operational.
+2.  **Ngrok Account & CLI:** You'll need ngrok to expose your local Praxis instance to Slack.
+    *   Install ngrok: [https://ngrok.com/download](https://ngrok.com/download)
+    *   Authenticate ngrok: `ngrok config add-authtoken YOUR_NGROK_AUTH_TOKEN`
+
+### Step 1: Configure Your Local Environment (`.env`)
+
+Add the following essential variables to your `.env` file at the root of the `backend` project. Create the file if it doesn't exist.
+
+```env
+# .env
+
+# Your Slack Bot Token (obtained in Step 3)
+SLACK_BOT_TOKEN="xoxb-YOUR_SLACK_BOT_TOKEN"
+
+# Allowed hosts for the FastAPI server
+# Add your ngrok domain here after you start ngrok (see Step 2)
+ALLOWED_HOSTS="localhost,127.0.0.1,your-ngrok-id.ngrok-free.app"
 ```
+**Important:** Restart your Praxis backend server after making any changes to `.env` for them to take effect.
+
+### Step 2: Expose Your Local Server with Ngrok
+
+1.  Start the Praxis backend server (if not already running):
+    ```bash
+    pdm run dev
+    ```
+    (This typically runs on `http://localhost:8080`)
+
+2.  In a new terminal, start ngrok to forward to your Praxis HTTP port (default 8080):
+    ```bash
+    ngrok http 8080
+    ```
+
+3.  Ngrok will provide a public "Forwarding" URL (e.g., `https://a8eb-72-224-36-154.ngrok-free.app`). **Note this URL.**
+
+4.  **Crucial:** Update your `.env` file's `ALLOWED_HOSTS` to include this ngrok domain (e.g., `a8eb-72-224-36-154.ngrok-free.app`) and **restart your Praxis backend server.**
+
+### Step 3: Create and Configure Your Slack App
+
+1.  **Create a Slack App:**
+    *   Go to [https://api.slack.com/apps](https://api.slack.com/apps) and click "Create New App".
+    *   Choose "From an app manifest".
+    *   Select your workspace.
+
+2.  **Use the Manifest:**
+    *   Copy the content of `slack-manifest.example.yaml` from the project root (or your current `slack-manifest.yml`).
+    *   **Ensure the `request_url` for the `/analyze` command is correct:**
+        *   Find the `features.slash_commands[0].url` field.
+        *   Replace the placeholder with your actual ngrok forwarding URL, pointing to the Praxis webhook endpoint:
+            ```yaml
+            # ... (in your manifest content)
+            features:
+              slash_commands:
+                - command: /analyze
+                  url: https://YOUR_NGROK_ID.ngrok-free.app/api/webhooks/slack_thread_summary
+                  description: "Summarize a Slack message/thread link or recent channel messages."
+                  usage_hint: "[slack_message_link] | [message_count]"
+                  should_escape: false
+            # ...
+            oauth_config:
+              scopes:
+                bot:
+                  - commands
+                  - chat:write
+                  - chat:write.public
+                  - channels:history
+                  - groups:history
+                  - im:history
+                  - mpim:history
+                  - users:read
+            # ...
+            ```
+        *   The webhook endpoint used by the `SlackAdapter` is `/api/webhooks/slack_thread_summary`.
+    *   Paste your modified manifest content into the Slack configuration window and click "Next".
+    *   Review and "Create" the app.
+
+3.  **Install App and Get Bot Token:**
+    *   Once the app is created, navigate to "Install App" (under Settings) and install it to your workspace.
+    *   After installation, go to "OAuth & Permissions" (under Features).
+    *   Copy the "Bot User OAuth Token" (it starts with `xoxb-`).
+    *   Add this token to your `.env` file as `SLACK_BOT_TOKEN` (see Step 1) and **restart your Praxis backend server.**
+
+### Step 4: Required Bot Token Scopes
+
+For the `/analyze` command to function fully (summarizing links, threads, and channel history), ensure your Slack App has the following **Bot Token Scopes** under "OAuth & Permissions":
+
+*   `commands`: To register and use slash commands.
+*   `chat:write`: To send messages back to Slack (e.g., the summary).
+*   `channels:history`: To read message history from public channels the bot is a member of.
+*   `groups:history`: To read message history from private channels the bot is a member of.
+*   `im:history`: To read message history from direct messages with the bot (though less relevant for channel/thread summarization, good for general interaction).
+*   `mpim:history`: To read message history from group direct messages the bot is a member of.
+*   `users:read`: To fetch user information (like names) to make transcripts more readable.
+
+If you update scopes, you might need to reinstall the app to your workspace.
+
+### Step 5: Using the `/analyze` Command
+
+Once set up, you can use the `/analyze` command in any public or private channel where the `@Praxis Bot` has been added:
+
+1.  **Summarize a Specific Message or Thread:**
+    *   Copy the link to any Slack message (click the `...` on a message and select "Copy link").
+    *   In a channel, type: `/analyze <paste_the_slack_message_link_here>`
+    *   Praxis will fetch the linked message and its full thread (if any) and provide a summary.
+
+2.  **Summarize Recent Channel Messages:**
+    *   To summarize the last 20 messages (default) from the current channel:
+        ```
+        /analyze
+        ```
+    *   To summarize a specific number of recent messages (e.g., the last 30):
+        ```
+        /analyze 30
+        ```
+        (The maximum is 1000, though very large numbers may be slow or hit other limits.)
+
+**Note:** Slash commands cannot be invoked directly from a thread's reply box. Always use `/analyze` from the main channel message composer.
+
+### Troubleshooting & Development Tips
+
+*   **"Invalid host header" error from Praxis:**
+    *   Your ngrok URL (e.g., `xxxx.ngrok-free.app`) is not in `ALLOWED_HOSTS` in `.env`, or the Praxis server wasn't restarted after updating `.env`.
+
+*   **Slack command errors ("dispatch_failed", etc.):**
+    *   Check the `request_url` for `/analyze` in your Slack App settings points to the correct ngrok URL + `/api/webhooks/slack_thread_summary`.
+    *   Ensure ngrok is running and forwarding to your local Praxis server.
+    *   Check Praxis backend logs (`logs/backend.log`) for errors when the command is used.
+
+*   **No response or incorrect summary:**
+    *   Verify `SLACK_BOT_TOKEN` is correct in `.env` and the Praxis server was restarted.
+    *   Ensure the bot has been invited to the channel you're testing in.
+    *   Check `logs/backend.log` for detailed logs from `SlackAdapter`, including API calls to Slack and transcript compilation.
+
+*   **Test Pipeline Directly via CLI:**
+    To isolate issues with the summarization logic itself:
+    ```bash
+    pdm run praxis pipeline run slack_thread_summary --param transcript="This is a test transcript for the pipeline." --debug
+    ```
+
+*   **Simulate Slack's Webhook Call (using `curl`):**
+    ```bash
+    # Simulate fetching last N messages (empty text)
+    curl -X POST -H "Content-Type: application/x-www-form-urlencoded" \
+    -d "channel_id=YOUR_TEST_CHANNEL_ID&response_url=https://webhook.site/YOUR_UNIQUE_ID&text=" \
+    https://YOUR_NGROK_ID.ngrok-free.app/api/webhooks/slack_thread_summary
+
+    # Simulate fetching a permalink
+    curl -X POST -H "Content-Type: application/x-www-form-urlencoded" \
+    -d "channel_id=YOUR_TEST_CHANNEL_ID&response_url=https://webhook.site/YOUR_UNIQUE_ID&text=https://YOUR_WORKSPACE.slack.com/archives/C_CHANNEL_ID/pTIMESTAMP" \
+    https://YOUR_NGROK_ID.ngrok-free.app/api/webhooks/slack_thread_summary
+    ```
+    (Replace placeholders; use [webhook.site](https://webhook.site) for `response_url`.)
+
+*   **Log Files:**
+    `logs/backend.log` is your primary source for debugging Praxis-side issues.
+
+---
+## Contributing
+
+1. Fork this repo and branch from `main`.
+2. Add your changes.
+3. Submit a PR with [conventional commit-style](https://www.conventionalcommits.org/en/v1.0.0/) titles.
