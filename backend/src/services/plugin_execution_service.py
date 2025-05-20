@@ -10,6 +10,7 @@ from src.core.plugin_discovery import PluginDiscovery # For discovering plugins
 from pydantic import BaseModel
 import inspect # For inspecting plugin run signatures
 import json # For saving outputs
+from unittest.mock import MagicMock, AsyncMock
 
 logger = logging.getLogger(__name__)
 
@@ -52,7 +53,7 @@ class PluginExecutionService:
             logger.debug(f"Task {task_id}: Is plugin_instance.run directly from WebScrapePlugin? {plugin_instance.run == WebScrapePlugin.run}")
             logger.debug(f"Task {task_id}: __code__ of plugin_instance.run: {getattr(plugin_instance.run, '__code__', 'N/A')}")
             logger.debug(f"Task {task_id}: __func__ of plugin_instance.run: {getattr(plugin_instance.run, '__func__', 'N/A')}")
-            logger.debug(f"Task {task_id}: Object bound to plugin_instance.run: {plugin_instance.run.__self__}")
+            logger.debug(f"Task {task_id}: Object bound to plugin_instance.run: {getattr(plugin_instance.run, '__self__', 'N/A_or_mocked')}")
             # --- END DEEPER INSPECTION ---
 
             # --- Parameter Processing & Input Model Validation (adapted from PluginExecutor) ---
@@ -110,7 +111,13 @@ class PluginExecutionService:
             # logger.debug(f"Task {task_id}: Plugin {plugin_id} - Right before run call. input_model_instantiated_successfully: {input_model_instantiated_successfully}, type(processed_inputs_payload): {type(processed_inputs_payload)}") # Reduced verbosity
 
             # --- Plugin Invocation (REVISED LOGIC from previous successful step) ---
-            run_signature = inspect.signature(plugin_instance.run)
+            actual_run_method = plugin_instance.run
+            if isinstance(actual_run_method, (MagicMock, AsyncMock)) and hasattr(actual_run_method, '_mock_wraps') and actual_run_method._mock_wraps is not None:
+                # If 'run' is a mock wrapping another function, inspect the wrapped function's signature.
+                # This is common in tests where run is spied on using `wraps=`.
+                actual_run_method = actual_run_method._mock_wraps
+            
+            run_signature = inspect.signature(actual_run_method)
             sig_params = run_signature.parameters
             has_inputs_param = 'inputs' in sig_params
             has_context_param = 'context' in sig_params
@@ -130,15 +137,14 @@ class PluginExecutionService:
                     call_args['inputs'] = original_inputs_dict
             
             logger.info(f"Task {task_id}: Invoking {plugin_id}.run() with arguments keys: {list(call_args.keys())}, input type: {type(call_args.get('inputs'))}") # Info level
-            temp_inputs_arg = call_args['inputs']
-            temp_context_arg = call_args['context']
-            # logger.debug(f"Task {task_id}: SUPER DIRECT call - type(temp_inputs_arg): {type(temp_inputs_arg)}") # Reduced verbosity
             
             try:
-                plugin_output_model = await plugin_instance.run(inputs=temp_inputs_arg, context=temp_context_arg)
-            except Exception as e_direct_call:
-                logger.error(f"Task {task_id}: Error during direct call to {plugin_id}.run(): {e_direct_call}", exc_info=True)
-                error_message = f"Plugin execution error: {e_direct_call}"
+                # Use **call_args to pass arguments dynamically based on what's in call_args
+                # Call plugin_instance.run (which might be the mock wrapper)
+                plugin_output_model = await plugin_instance.run(**call_args)
+            except Exception as e_plugin_call: # Renamed from e_direct_call
+                logger.error(f"Task {task_id}: Error during plugin {plugin_id}.run() call: {e_plugin_call}", exc_info=True) # Updated log message
+                error_message = f"Plugin execution error: {e_plugin_call}"
                 self._task_manager.update_step_progress(task_id, plugin_id, "failed", error=error_message)
                 self._task_manager.update_task_status(task_id, "failed")
                 self._task_manager.set_task_error(task_id, error_message)
@@ -148,6 +154,8 @@ class PluginExecutionService:
             final_outputs = {}
             if isinstance(plugin_output_model, BaseModel):
                 final_outputs = plugin_output_model.model_dump(mode='json')
+            elif isinstance(plugin_output_model, dict): # Added case for direct dict output
+                final_outputs = plugin_output_model
             elif hasattr(plugin_instance, 'outputs') and plugin_instance.outputs: # Fallback for legacy
                 final_outputs = {key: context.get(key) for key in plugin_instance.outputs if key in context}
             
