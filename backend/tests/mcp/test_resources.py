@@ -287,6 +287,24 @@ class TestPipelineResources:
         }
         mock_yaml_dump.assert_called_once_with(expected_dict_to_dump)
 
+    def test_list_pipelines_yaml_handler(self, mock_fastmcp, mock_context):
+        context_obj, container, pipeline_registry = mock_context
+        mock_fastmcp.get_context.return_value = context_obj
+        pipeline_registry.get_all.return_value = {"p": MagicMock(to_dict=lambda: {"id": "p"})}
+
+        captured = {}
+        def decorator(uri, *a, **k):
+            def wrap(func):
+                captured[uri] = func
+                return func
+            return wrap
+        mock_fastmcp.resource.side_effect = decorator
+        register_pipeline_resources(mock_fastmcp)
+        handler = captured.get("pipelines://yaml")
+        assert handler
+        result = handler()
+        assert "id: p" in result
+
     def test_get_pipeline_actual_handler_not_found(self, mock_fastmcp, mock_context):
         """Test get_pipeline_actual_handler when a pipeline is not found."""
         context_obj, container, pipeline_registry = mock_context
