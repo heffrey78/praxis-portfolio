@@ -1,4 +1,4 @@
-from fastapi import APIRouter, HTTPException, Request, BackgroundTasks, Form, Depends, status
+from fastapi import APIRouter, HTTPException, Request, BackgroundTasks, Form, Depends, status, Response
 import asyncio
 import httpx
 import logging
@@ -99,6 +99,9 @@ async def handle_slack_interactivity(request: Request, background_tasks: Backgro
     """Handles Slack slash commands and interactivity payloads (e.g., modal submissions, button clicks)."""
     await verify_slack_request(request) # Verify signature
 
+    # Instantiate DependencyContainer
+    container = DependencyContainer()
+
     form_data = await request.form()
     payload_json_str = form_data.get("payload") 
 
@@ -145,8 +148,10 @@ async def handle_slack_interactivity(request: Request, background_tasks: Backgro
                 "user_id": user_id_str,
             }
         else:
-            logger.error("Slack interactivity: Missing 'payload' for interactivity or 'command' for slash command.")
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Missing payload or command field")
+            # Convert form_data to a dictionary for comprehensive logging
+            form_data_dict = dict(form_data.items())
+            logger.warning(f"Slack interactivity: Received request missing 'payload' for interactivity and 'command' for slash command. Form data received: {form_data_dict}. Responding with 200 OK.")
+            return Response(status_code=status.HTTP_200_OK)
 
     payload_type = payload.get("type")
     logger.info(f"Effective Slack payload type for handler: {payload_type}")
@@ -161,8 +166,9 @@ async def handle_slack_interactivity(request: Request, background_tasks: Backgro
         logger.info(f"Processing direct slash command: {command_to_process} with text: '{user_prompt_for_agent}'")
 
         if command_to_process == "/praxis-pipeline":
-            pipeline_registry = DependencyContainer.get_pipeline_registry()
-            pipelines = pipeline_registry.get_all_pipeline_definitions()
+            logger.info(f"Constructing initial pipeline selection modal for /praxis-pipeline. Trigger ID: {trigger_id}")
+            pipeline_registry = container.get_pipeline_registry()
+            pipelines = pipeline_registry.get_all()
             options = []
             for p_id, p_def in pipelines.items():
                 options.append({
@@ -170,25 +176,42 @@ async def handle_slack_interactivity(request: Request, background_tasks: Backgro
                     "value": p_id
                 })
             if len(options) > 100: options = options[:100]
+            
+            initial_modal_view_blocks = [
+                {
+                    "type": "section",
+                    "text": {
+                        "type": "mrkdwn",
+                        "text": "Please select a pipeline to run from the list below."
+                    }
+                },
+                {
+                    "type": "actions",
+                    "block_id": "pipeline_select_action_block",
+                    "elements": [
+                        {
+                            "type": "static_select",
+                            "action_id": "pipeline_select_action",
+                            "placeholder": {"type": "plain_text", "text": "Select a pipeline"},
+                            "options": options
+                        }
+                    ]
+                }
+            ]
+
             initial_modal_view = {
                 "type": "modal", "callback_id": "praxis_pipeline_select_modal",
                 "title": {"type": "plain_text", "text": "Select a Pipeline"},
-                "blocks": [{
-                    "type": "input", "block_id": "pipeline_select_block",
-                    "label": {"type": "plain_text", "text": "Choose a pipeline"},
-                    "element": {
-                        "type": "static_select", "action_id": "pipeline_select_action",
-                        "placeholder": {"type": "plain_text", "text": "Select a pipeline"},
-                        "options": options, "dispatch_action": True
-                    }
-                }],
+                "submit": {"type": "plain_text", "text": "Next"},
+                "blocks": initial_modal_view_blocks,
                 "private_metadata": json.dumps({
-                    "flow_type": "pipeline_selection", 
+                    "flow_type": "pipeline_selection_initial", # Changed to be more specific
                     "response_url": response_url, 
                     "channel_id": payload.get("channel_id"), 
                     "user_id": payload.get("user_id")
                 })
             }
+            logger.info(f"Constructed initial_modal_view for /praxis-pipeline: {json.dumps(initial_modal_view, indent=2)}")
             client = AsyncWebClient(token=settings.SLACK_BOT_TOKEN)
             try:
                 if not settings.SLACK_BOT_TOKEN: logger.error("SLACK_BOT_TOKEN not set for /praxis-pipeline"); return
@@ -199,7 +222,8 @@ async def handle_slack_interactivity(request: Request, background_tasks: Backgro
             return # Empty 200 OK for slash command
 
         elif command_to_process == "/praxis-plugin":
-            plugin_service: PluginService = DependencyContainer.get_plugin_service()
+            logger.info(f"Constructing initial plugin selection modal for /praxis-plugin. Trigger ID: {trigger_id}")
+            plugin_service: PluginService = container.get_plugin_service()
             plugins: List[PluginInfo] = plugin_service.get_all_plugin_info()
             options = []
             for plugin in plugins:
@@ -217,11 +241,12 @@ async def handle_slack_interactivity(request: Request, background_tasks: Backgro
                     "element": {
                         "type": "static_select", "action_id": "plugin_select_action",
                         "placeholder": {"type": "plain_text", "text": "Select a plugin"},
-                        "options": options, "dispatch_action": True
+                        "options": options
                     }
                 }],
+                "submit": {"type": "plain_text", "text": "Next"},
                 "private_metadata": json.dumps({
-                    "flow_type": "plugin_selection", 
+                    "flow_type": "plugin_selection_initial", 
                     "response_url": response_url,
                     "channel_id": payload.get("channel_id"), 
                     "user_id": payload.get("user_id")
@@ -299,118 +324,52 @@ async def handle_slack_interactivity(request: Request, background_tasks: Backgro
         view_data = payload.get("view", {})
         view_id = view_data.get("id")
         original_private_metadata_str = view_data.get("private_metadata", "{}")
+        view_callback_id = view_data.get("callback_id", "") # Get callback_id here
+        
+        logger.info(f"block_actions: action_id='{action_id}', view_id='{view_id}', callback_id='{view_callback_id}'")
         
         try:
             private_metadata = json.loads(original_private_metadata_str)
         except json.JSONDecodeError:
             logger.error(f"Failed to parse private_metadata in block_actions: {original_private_metadata_str}")
             return
+        
+        # We will remove the direct handling of pipeline_select_action from block_actions
+        # as it will now be handled by view_submission.
+        # If the button "pipeline_select_submit_button" is clicked and it's part of an actions block,
+        # it might trigger a block_actions payload. We need to ensure this doesn't conflict.
+        # A submit button in a modal typically triggers a view_submission.
+        # If the "Next" button has action_id "pipeline_select_submit_button", and is NOT a submit type button for the modal itself,
+        # it would come here. However, our primary path is view_submission from the modal's main submit or a button that acts as submit.
+        
+        if action_id == "pipeline_select_submit_button":
+            # This case should ideally not be the primary path for modal submission.
+            # The main "Submit" (or "Next") button on the modal should trigger a "view_submission".
+            # If an "actions" block button is intended to submit the modal, it should be handled by `view_submission`.
+            # However, if Slack sends a `block_actions` for a button press even with a modal submit,
+            # we might need to acknowledge or handle it. For now, let's log and see.
+            logger.info(f"pipeline_select_submit_button clicked, normally handled by view_submission. View ID: {view_id}")
+            # Potentially, we could repackage and push to view_submission logic, or just ignore if view_submission is expected.
+            # For now, let's not update the view here to avoid conflicts with the view_submission flow.
+            return # Acknowledge the block_action
 
         if action_id == "pipeline_select_action":
-            selected_pipeline_id = action.get("selected_option", {}).get("value")
-            if not selected_pipeline_id:
-                logger.warning("pipeline_select_action did not contain a selected_option value.")
-                return
-
-            logger.info(f"Pipeline selected: {selected_pipeline_id}, view_id: {view_id}")
-
-            pipeline_registry = DependencyContainer.get_pipeline_registry()
-            pipeline_def: Optional[PipelineDefinition] = pipeline_registry.get(selected_pipeline_id)
-
-            if not pipeline_def:
-                logger.error(f"Could not find pipeline definition for ID: {selected_pipeline_id}")
-                return
-
-            parameter_blocks = []
-            if not pipeline_def.params:
-                parameter_blocks.append({
-                    "type": "section",
-                    "text": {
-                        "type": "mrkdwn",
-                        "text": "This pipeline has no configurable parameters. Ready to run!"
-                    }
-                })
-            else:
-                for param_def in pipeline_def.params:
-                    block_id = f"param_input_{param_def.name}"
-                    label = f"{param_def.name}{'*' if param_def.required else ''} (`{param_def.type}`)"
-                    hint = param_def.description or f"Enter a {param_def.type} value."
-                    if param_def.default is not None:
-                        hint += f" Default: `{param_def.default}`"
-
-                    input_element: Dict[str, Any] = {
-                        "type": "plain_text_input",
-                        "action_id": block_id,
-                        "placeholder": {"type": "plain_text", "text": hint[:150]},
-                    }
-                    if param_def.type == "string" and len(hint) > 50:
-                        input_element["multiline"] = True
-                    elif param_def.type == "boolean":
-                        input_element = {
-                            "type": "static_select",
-                            "action_id": block_id,
-                            "placeholder": {"type": "plain_text", "text": "Select True or False"},
-                            "options": [
-                                {"text": {"type": "plain_text", "text": "True"}, "value": "true"},
-                                {"text": {"type": "plain_text", "text": "False"}, "value": "false"},
-                            ]
-                        }
-                        if param_def.default is not None:
-                            initial_bool_value = "true" if param_def.default else "false"
-                            input_element["initial_option"] = {
-                                "text": {"type": "plain_text", "text": initial_bool_value.capitalize()},
-                                "value": initial_bool_value
-                            }
-                    elif param_def.default is not None and isinstance(param_def.default, (str, int, float)):
-                         input_element["initial_value"] = str(param_def.default)
-                    
-                    if param_def.type in ["list", "dict"]:
-                         input_element["multiline"] = True
-
-                    parameter_blocks.append({
-                        "type": "input",
-                        "block_id": block_id,
-                        "label": {"type": "plain_text", "text": label[:45]},
-                        "element": input_element,
-                        "optional": not param_def.required,
-                        "hint": {"type": "plain_text", "text": hint[:2000]}
-                    })
-            
-            updated_private_metadata = private_metadata.copy()
-            updated_private_metadata["flow_type"] = "pipeline_parameter_submission"
-            updated_private_metadata["pipeline_id"] = selected_pipeline_id
-
-            parameter_modal_view = {
-                "type": "modal",
-                "callback_id": "praxis_pipeline_params_modal",
-                "title": {"type": "plain_text", "text": f"Configure: {pipeline_def.name}"[:24]},
-                "blocks": parameter_blocks,
-                "submit": {"type": "plain_text", "text": "Run Pipeline"},
-                "private_metadata": json.dumps(updated_private_metadata)
-            }
-
-            client = AsyncWebClient(token=settings.SLACK_BOT_TOKEN)
-            try:
-                if not settings.SLACK_BOT_TOKEN:
-                    logger.error("SLACK_BOT_TOKEN is not set. Cannot update modal.")
-                    return
-                
-                await client.views_update(
-                    view_id=view_id,
-                    view=parameter_modal_view
-                )
-                logger.info(f"Updated modal with parameters for pipeline: {selected_pipeline_id}")
-            except Exception as e:
-                logger.error(f"Error updating Slack modal for pipeline parameters: {e}")
+            # This block is for the `dispatch_action: true` scenario, which we've removed for pipeline selection.
+            # So, this path should not be hit for `pipeline_select_action` anymore.
+            # We will keep the logic for `plugin_select_action` as it still uses `dispatch_action: true`.
+            logger.warning(f"pipeline_select_action received in block_actions. This should now be handled by view_submission for pipelines.")
+            # To be safe, we can return here to prevent any unintended processing for pipelines.
             return
-        elif action_id == "plugin_select_action":
+
+        # Existing logic for plugin_select_action (which still uses dispatch_action:true) remains
+        if action_id == "plugin_select_action": # Note: This is for plugins, not pipelines
             selected_plugin_id = action.get("selected_option", {}).get("value")
             if not selected_plugin_id:
                 logger.warning("plugin_select_action did not contain a selected_option value.")
                 return
 
             logger.info(f"Plugin selected: {selected_plugin_id}, view_id: {view_id}")
-            plugin_service: PluginService = DependencyContainer.get_plugin_service()
+            plugin_service: PluginService = container.get_plugin_service()
             plugin_info: Optional[PluginInfo] = plugin_service.get_plugin_info_by_id(selected_plugin_id)
 
             if not plugin_info:
@@ -522,15 +481,241 @@ async def handle_slack_interactivity(request: Request, background_tasks: Backgro
         original_private_metadata_str = view_data.get("private_metadata", "{}")
         view_callback_id = view_data.get("callback_id")
         
+        logger.info(f"view_submission: callback_id='{view_callback_id}', view_id='{view_data.get('id')}'")
+        logger.debug(f"view_submission: private_metadata_str='{original_private_metadata_str}'")
+        logger.debug(f"view_submission: state_values='{json.dumps(view_data.get('state', {}).get('values', {}))}'")
+        
         try:
             private_metadata = json.loads(original_private_metadata_str)
         except json.JSONDecodeError:
             logger.error(f"Failed to parse private_metadata in view_submission: {original_private_metadata_str}")
-            return {"response_action": "errors", "errors": {"_all": "Internal error processing request."}}
+            return {"response_action": "errors", "errors": {"_all": "Internal error processing request (PM parse failed)."}}
 
         flow_type = private_metadata.get("flow_type")
+        logger.info(f"view_submission: flow_type='{flow_type}'")
 
-        if flow_type == "pipeline_parameter_submission" and view_callback_id == "praxis_pipeline_params_modal":
+        if view_callback_id == "praxis_pipeline_select_modal" and flow_type == "pipeline_selection_initial":
+            logger.info(f"Handling submission from initial pipeline selection modal (praxis_pipeline_select_modal).")
+            
+            state_values = view_data.get("state", {}).get("values", {})
+            # The selected value will be under the block_id of the actions block and the action_id of the select element.
+            # Our actions block_id is "pipeline_select_action_block" and select action_id is "pipeline_select_action"
+            selected_pipeline_id = state_values.get("pipeline_select_action_block", {}).get("pipeline_select_action", {}).get("selected_option", {}).get("value")
+
+            if not selected_pipeline_id:
+                logger.error("No pipeline_id found in submission from praxis_pipeline_select_modal.")
+                # Slack requires errors to be mapped to a block_id or input component's action_id
+                # For a general error not tied to a specific input, we can try to return a generic error message
+                # or associate it with the select block if possible.
+                # However, Slack's error display for modals without an input block for the error is tricky.
+                # For now, just log and Slack will likely show a generic "We had some trouble..."
+                return {"response_action": "errors", "errors": {"pipeline_select_action_block": "Please select a pipeline."}} # Or simply don't return errors and let it close.
+
+            logger.info(f"Pipeline selected via initial modal submission: {selected_pipeline_id}. View ID: {view_data.get('id')}")
+
+            pipeline_registry = container.get_pipeline_registry()
+            pipeline_def: Optional[PipelineDefinition] = pipeline_registry.get(selected_pipeline_id)
+
+            if not pipeline_def:
+                logger.error(f"Could not find pipeline definition for ID: {selected_pipeline_id} from initial modal.")
+                # This is an internal error, probably best to just close the modal or show a generic error.
+                return {"response_action": "clear"} # Or update with an error message if possible
+
+            parameter_blocks = []
+            if not pipeline_def.params:
+                parameter_blocks.append({
+                    "type": "section",
+                    "text": {"type": "mrkdwn", "text": "This pipeline has no configurable parameters. Ready to run!"}
+                })
+            else:
+                for param_def in pipeline_def.params:
+                    block_id = f"param_input_{param_def.name}" # This will be the key in state.values
+                    # action_id within the element should also be unique or match block_id for inputs
+                    element_action_id = f"param_action_{param_def.name}" 
+                    label = f"{param_def.name}{'*' if param_def.required else ''} (`{param_def.type}`)"
+                    hint_text = param_def.description or f"Enter a {param_def.type} value."
+                    if param_def.default is not None:
+                        hint_text += f" Default: `{param_def.default}`"
+
+                    input_element: Dict[str, Any] = {
+                        "type": "plain_text_input",
+                        "action_id": element_action_id, # ensure action_id is present for state submission
+                        "placeholder": {"type": "plain_text", "text": hint_text[:150]},
+                    }
+                    if param_def.type == "string" and len(hint_text) > 50 : input_element["multiline"] = True
+                    elif param_def.type == "boolean":
+                        input_element = {
+                            "type": "static_select", "action_id": element_action_id,
+                            "placeholder": {"type": "plain_text", "text": "Select True or False"},
+                            "options": [
+                                {"text": {"type": "plain_text", "text": "True"}, "value": "true"},
+                                {"text": {"type": "plain_text", "text": "False"}, "value": "false"},
+                            ]
+                        }
+                        if param_def.default is not None:
+                            initial_bool_value = "true" if param_def.default else "false"
+                            input_element["initial_option"] = {
+                                "text": {"type": "plain_text", "text": initial_bool_value.capitalize()},
+                                "value": initial_bool_value
+                            }
+                    elif param_def.default is not None and isinstance(param_def.default, (str, int, float)):
+                         input_element["initial_value"] = str(param_def.default)
+                    
+                    if param_def.type in ["list", "dict"]: input_element["multiline"] = True
+                    
+                    parameter_blocks.append({
+                        "type": "input",
+                        "block_id": block_id, # This block_id is the key for state values
+                        "label": {"type": "plain_text", "text": label[:45]},
+                        "element": input_element,
+                        "optional": not param_def.required,
+                        "hint": {"type": "plain_text", "text": hint_text[:2000]} if hint_text else None
+                    })
+            
+            updated_private_metadata = private_metadata.copy() # original private_metadata from the first modal
+            updated_private_metadata["flow_type"] = "pipeline_parameter_submission" # New flow type for the next step
+            updated_private_metadata["pipeline_id"] = selected_pipeline_id
+            
+            # Add original response_url, channel_id, user_id if not already there (should be)
+            if "response_url" not in updated_private_metadata: updated_private_metadata["response_url"] = payload.get("response_url")
+            if "channel_id" not in updated_private_metadata: updated_private_metadata["channel_id"] = payload.get("channel_id") # This might be from the interaction payload, not original command
+            if "user_id" not in updated_private_metadata: updated_private_metadata["user_id"] = payload.get("user", {}).get("id")
+
+
+            parameter_modal_view = {
+                "type": "modal",
+                "callback_id": "praxis_pipeline_params_modal", # New callback_id for the parameter modal
+                "title": {"type": "plain_text", "text": f"Configure: {pipeline_def.name}"[:24]},
+                "blocks": parameter_blocks,
+                "submit": {"type": "plain_text", "text": "Run Pipeline"},
+                "private_metadata": json.dumps(updated_private_metadata)
+            }
+            
+            logger.info(f"Prepared parameter modal view for pipeline {selected_pipeline_id}: {json.dumps(parameter_modal_view, indent=2)}")
+
+            # For view_submission, we respond with an action, like updating the view.
+            return {
+                "response_action": "update",
+                "view": parameter_modal_view
+            }
+
+        elif view_callback_id == "praxis_plugin_select_modal" and flow_type == "plugin_selection_initial":
+            logger.info(f"Handling submission from initial plugin selection modal (praxis_plugin_select_modal).")
+            
+            state_values = view_data.get("state", {}).get("values", {})
+            # The selected value will be under the block_id of the input block and the action_id of the select element.
+            # Our input block_id is "plugin_select_block" and select action_id is "plugin_select_action"
+            selected_plugin_id = state_values.get("plugin_select_block", {}).get("plugin_select_action", {}).get("selected_option", {}).get("value")
+
+            if not selected_plugin_id:
+                logger.error("No plugin_id found in submission from praxis_plugin_select_modal.")
+                return {"response_action": "errors", "errors": {"plugin_select_block": "Please select a plugin."}}
+
+            logger.info(f"Plugin selected via initial modal submission: {selected_plugin_id}. View ID: {view_data.get('id')}")
+
+            plugin_service: PluginService = container.get_plugin_service()
+            plugin_info: Optional[PluginInfo] = plugin_service.get_plugin_info_by_id(selected_plugin_id)
+
+            if not plugin_info:
+                logger.error(f"Could not find plugin info for ID: {selected_plugin_id} from initial modal.")
+                return {"response_action": "clear"} 
+
+            parameter_blocks = []
+            if not plugin_info.input_types:
+                parameter_blocks.append({
+                    "type": "section",
+                    "text": {"type": "mrkdwn", "text": "This plugin has no direct inputs."}
+                })
+            else:
+                parameter_blocks.append({
+                    "type": "header", 
+                    "text": {"type": "plain_text", "text": "Plugin Inputs"}
+                })
+                for i_type in plugin_info.input_types:
+                    block_id = f"plugin_input_{i_type.name}"
+                    element_action_id = f"plugin_action_{i_type.name}"
+                    label = f"{i_type.name} (`{i_type.type}`)"
+                    hint = i_type.description or f"Enter a {i_type.type} value."
+
+                    input_element: Dict[str, Any] = {
+                        "type": "plain_text_input",
+                        "action_id": element_action_id,
+                        "placeholder": {"type": "plain_text", "text": hint[:150]},
+                    }
+                    if i_type.type == "string" and len(hint) > 50: input_element["multiline"] = True
+                    elif i_type.type == "boolean":
+                        input_element = {
+                            "type": "static_select", "action_id": element_action_id,
+                            "placeholder": {"type": "plain_text", "text": "Select True or False"},
+                            "options": [
+                                {"text": {"type": "plain_text", "text": "True"}, "value": "true"},
+                                {"text": {"type": "plain_text", "text": "False"}, "value": "false"},
+                            ]
+                        }
+                    
+                    parameter_blocks.append({
+                        "type": "input", "block_id": block_id,
+                        "label": {"type": "plain_text", "text": label[:45]},
+                        "element": input_element,
+                        "optional": False, # Assuming all plugin inputs are required for now for simplicity
+                        "hint": {"type": "plain_text", "text": hint[:2000]}
+                    })
+
+            parameter_blocks.append({"type": "divider"})
+            parameter_blocks.append({
+                "type": "header", 
+                "text": {"type": "plain_text", "text": "Plugin Configuration"}
+            })
+            if not plugin_info.config_fields:
+                parameter_blocks.append({
+                    "type": "section",
+                    "text": {"type": "mrkdwn", "text": "This plugin has no specific configuration fields. If it accepts a config, provide it as JSON below."}
+                })
+            else:
+                config_desc_text = "This plugin has the following configuration fields (provide as JSON below):\n"
+                for cfg_field in plugin_info.config_fields:
+                    default_info = f", Default: `{cfg_field.default_value}`" if cfg_field.default_value is not None else "" # Check for None explicitly
+                    req_info = " (required)" if cfg_field.required else ""
+                    config_desc_text += f"- `{cfg_field.name}` (`{cfg_field.type}`){req_info}{default_info}: {cfg_field.description}\n"
+                parameter_blocks.append({
+                    "type": "section",
+                    "text": {"type": "mrkdwn", "text": config_desc_text[:2900]}
+                })
+
+            parameter_blocks.append({
+                "type": "input",
+                "block_id": "plugin_config_json_block", # Key for state.values
+                "label": {"type": "plain_text", "text": "Plugin Config (JSON string)"},
+                "element": {
+                    "type": "plain_text_input",
+                    "action_id": "plugin_config_json_input",
+                    "multiline": True,
+                    "placeholder": {"type": "plain_text", "text": "Enter plugin configuration as a JSON string, e.g., {\"key\": \"value\"}"}
+                },
+                "optional": True
+            })
+            
+            updated_private_metadata = private_metadata.copy()
+            updated_private_metadata["flow_type"] = "plugin_parameter_submission"
+            updated_private_metadata["plugin_id"] = selected_plugin_id
+
+            parameter_modal_view = {
+                "type": "modal",
+                "callback_id": "praxis_plugin_params_modal", # New callback_id for this modal
+                "title": {"type": "plain_text", "text": f"Configure: {plugin_info.name}"[:24]},
+                "blocks": parameter_blocks,
+                "submit": {"type": "plain_text", "text": "Run Plugin"},
+                "private_metadata": json.dumps(updated_private_metadata)
+            }
+            
+            logger.info(f"Prepared parameter modal view for plugin {selected_plugin_id}: {json.dumps(parameter_modal_view, indent=2)}")
+
+            return {
+                "response_action": "update",
+                "view": parameter_modal_view
+            }
+
+        elif flow_type == "pipeline_parameter_submission" and view_callback_id == "praxis_pipeline_params_modal":
             pipeline_id = private_metadata.get("pipeline_id")
             response_url = private_metadata.get("response_url")
 
@@ -538,7 +723,7 @@ async def handle_slack_interactivity(request: Request, background_tasks: Backgro
                 logger.error("pipeline_id missing in private_metadata for pipeline_parameter_submission")
                 return {"response_action": "errors", "errors": {"_all": "Internal error: Pipeline ID missing."}}
 
-            pipeline_registry = DependencyContainer.get_pipeline_registry()
+            pipeline_registry = container.get_pipeline_registry()
             pipeline_def: Optional[PipelineDefinition] = pipeline_registry.get(pipeline_id)
 
             if not pipeline_def:
@@ -548,18 +733,23 @@ async def handle_slack_interactivity(request: Request, background_tasks: Backgro
             submitted_values = view_data.get("state", {}).get("values", {})
             parsed_params: Dict[str, Any] = {}
             errors: Dict[str, str] = {}
+            logger.debug(f"Parsing pipeline_parameter_submission for pipeline {pipeline_id}. Submitted values: {json.dumps(submitted_values)}")
 
             for param_def in pipeline_def.params:
-                block_id = f"param_input_{param_def.name}"
-                action_id = block_id
+                block_id = f"param_input_{param_def.name}" # Key for the input block in state.values
+                element_action_id = f"param_action_{param_def.name}" # Key for the interactive element within that block's state
                 
-                value_entry = submitted_values.get(block_id, {}).get(action_id, {})
+                value_entry_for_block = submitted_values.get(block_id, {}) # This is the dict for the specific input block
                 raw_value: Optional[str] = None
 
                 if param_def.type == "boolean":
-                    raw_value = value_entry.get("selected_option", {}).get("value") 
+                    # Value is at state.values[block_id][element_action_id].selected_option.value
+                    raw_value = value_entry_for_block.get(element_action_id, {}).get("selected_option", {}).get("value") 
                 else:
-                    raw_value = value_entry.get("value")
+                    # Value is at state.values[block_id][element_action_id].value
+                    raw_value = value_entry_for_block.get(element_action_id, {}).get("value")
+
+                logger.debug(f"For param '{param_def.name}' (block_id: {block_id}, el_action_id: {element_action_id}): raw_value = '{raw_value}'")
 
                 if raw_value is None or raw_value == "":
                     if param_def.required:
@@ -620,7 +810,19 @@ async def handle_slack_interactivity(request: Request, background_tasks: Backgro
                 except Exception as e:
                     logger.error(f"Failed to send initial acceptance message: {e}")
 
-            background_tasks.add_task(praxis_command_adapter.run_pipeline_async, execution_params, adapter_meta)
+            # MODIFICATION START: Create a wrapper to call run_pipeline_async then respond
+            async def run_pipeline_and_then_respond():
+                logger.info(f"BG Task (Pipeline): Calling run_pipeline_async. Params: {json.dumps(execution_params)}, Meta: {json.dumps(adapter_meta)}")
+                task_run_result = await praxis_command_adapter.run_pipeline_async(execution_params, adapter_meta)
+                logger.info(f"BG Task (Pipeline): run_pipeline_async completed. Result: {json.dumps(task_run_result)}")
+                if task_run_result and task_run_result.get("task_id"):
+                    logger.info(f"BG Task (Pipeline): Scheduling respond for task {task_run_result.get('task_id')}. Meta: {json.dumps(adapter_meta)}")
+                    await praxis_command_adapter.respond(task_run_result, adapter_meta)
+                else:
+                    logger.warning(f"BG Task (Pipeline): Not scheduling respond as task_id was not in run_pipeline_async result: {json.dumps(task_run_result)}")
+            
+            background_tasks.add_task(run_pipeline_and_then_respond)
+            # MODIFICATION END
             
             return {"response_action": "clear"}
         elif flow_type == "plugin_parameter_submission" and view_callback_id == "praxis_plugin_params_modal":
@@ -631,7 +833,7 @@ async def handle_slack_interactivity(request: Request, background_tasks: Backgro
                 logger.error("plugin_id missing in private_metadata for plugin_parameter_submission")
                 return {"response_action": "errors", "errors": {"_all": "Internal error: Plugin ID missing."}}
 
-            plugin_service: PluginService = DependencyContainer.get_plugin_service()
+            plugin_service: PluginService = container.get_plugin_service()
             plugin_info: Optional[PluginInfo] = plugin_service.get_plugin_info_by_id(plugin_id)
 
             if not plugin_info:
@@ -646,14 +848,14 @@ async def handle_slack_interactivity(request: Request, background_tasks: Backgro
             # Parse plugin inputs
             for i_type in plugin_info.input_types:
                 block_id = f"plugin_input_{i_type.name}"
-                action_id = block_id 
-                value_entry = submitted_values.get(block_id, {}).get(action_id, {})
+                element_action_id = f"plugin_action_{i_type.name}"
+                value_entry = submitted_values.get(block_id, {})
                 raw_value: Optional[str] = None
 
                 if i_type.type == "boolean":
-                    raw_value = value_entry.get("selected_option", {}).get("value")
+                    raw_value = value_entry.get(element_action_id, {}).get("selected_option", {}).get("value")
                 else:
-                    raw_value = value_entry.get("value")
+                    raw_value = value_entry.get(element_action_id, {}).get("value")
                 
                 # For plugins, let's assume all defined inputs are required unless plugin logic handles optionality
                 if raw_value is None or raw_value == "":
@@ -714,7 +916,19 @@ async def handle_slack_interactivity(request: Request, background_tasks: Backgro
                 except Exception as e:
                     logger.error(f"Failed to send initial acceptance message for plugin run: {e}")
 
-            background_tasks.add_task(praxis_command_adapter.run_pipeline_async, execution_params, adapter_meta)
+            # MODIFICATION START: Create a wrapper to call run_pipeline_async (for plugin) then respond
+            async def run_plugin_and_then_respond():
+                logger.info(f"BG Task (Plugin): Calling run_pipeline_async. Params: {json.dumps(execution_params)}, Meta: {json.dumps(adapter_meta)}")
+                task_run_result = await praxis_command_adapter.run_pipeline_async(execution_params, adapter_meta)
+                logger.info(f"BG Task (Plugin): run_pipeline_async completed. Result: {json.dumps(task_run_result)}")
+                if task_run_result and task_run_result.get("task_id"):
+                    logger.info(f"BG Task (Plugin): Scheduling respond for task {task_run_result.get('task_id')}. Meta: {json.dumps(adapter_meta)}")
+                    await praxis_command_adapter.respond(task_run_result, adapter_meta)
+                else:
+                    logger.warning(f"BG Task (Plugin): Not scheduling respond as task_id was not in run_pipeline_async result: {json.dumps(task_run_result)}")
+
+            background_tasks.add_task(run_plugin_and_then_respond)
+            # MODIFICATION END
             return {"response_action": "clear"}
         else:
             logger.warning(f"Unhandled view_submission flow_type: {flow_type} or callback_id: {view_callback_id}")

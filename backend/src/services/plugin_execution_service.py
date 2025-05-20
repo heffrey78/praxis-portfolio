@@ -45,70 +45,104 @@ class PluginExecutionService:
 
             plugin_instance = self._step_registry.get_plugin(name=plugin_id, config=config or {})
             
+            # --- DEEPER INSPECTION OF PLUGIN INSTANCE AND RUN METHOD ---
+            from src.plugins.source.web_scrape.plugin import WebScrapePlugin # For comparison
+            logger.debug(f"Task {task_id}: Type of plugin_instance from StepRegistry: {type(plugin_instance)}")
+            logger.debug(f"Task {task_id}: MRO of plugin_instance: {plugin_instance.__class__.mro()}")
+            logger.debug(f"Task {task_id}: Is plugin_instance.run directly from WebScrapePlugin? {plugin_instance.run == WebScrapePlugin.run}")
+            logger.debug(f"Task {task_id}: __code__ of plugin_instance.run: {getattr(plugin_instance.run, '__code__', 'N/A')}")
+            logger.debug(f"Task {task_id}: __func__ of plugin_instance.run: {getattr(plugin_instance.run, '__func__', 'N/A')}")
+            logger.debug(f"Task {task_id}: Object bound to plugin_instance.run: {plugin_instance.run.__self__}")
+            # --- END DEEPER INSPECTION ---
+
             # --- Parameter Processing & Input Model Validation (adapted from PluginExecutor) ---
-            processed_inputs = inputs # Start with raw inputs
-            input_model_pydantic: Optional[Type[BaseModel]] = getattr(plugin_instance, 'InputModel', None)
+            original_inputs_dict = inputs # Keep a reference
+            processed_inputs_payload = original_inputs_dict # Default to original dict
+            input_model_instantiated_successfully = False
+
+            # --- BEGIN MODIFIED INPUT MODEL DISCOVERY ---
+            actual_input_model_class: Optional[Type[BaseModel]] = None
+            # Ensure BaseModel is defined, typically from pydantic import BaseModel
+            # For safety, check if PydanticBaseModel is available if not directly using BaseModel
+            try:
+                from pydantic import BaseModel as PydanticModelForCheck
+            except ImportError:
+                PydanticModelForCheck = None # type: ignore
+
+            input_model_on_class = getattr(plugin_instance, 'InputModel', None)
+            input_attr_on_class = getattr(plugin_instance, 'input', None)
+
+            if PydanticModelForCheck:
+                if input_model_on_class and isinstance(input_model_on_class, type) and issubclass(input_model_on_class, PydanticModelForCheck):
+                    actual_input_model_class = input_model_on_class
+                elif input_attr_on_class and isinstance(input_attr_on_class, type) and issubclass(input_attr_on_class, PydanticModelForCheck):
+                    actual_input_model_class = input_attr_on_class
             
-            if input_model_pydantic:
+            input_model_class = actual_input_model_class # Use this for the rest of the logic
+            # --- END MODIFIED INPUT MODEL DISCOVERY ---
+            
+            # logger.debug(f"Task {task_id}: Plugin {plugin_id} - Fetched InputModel class: {input_model_class}, type: {type(input_model_class)}") # Reduced verbosity
+            
+            if input_model_class:
+                logger.info(f"Task {task_id}: Plugin {plugin_id} - InputModel class found: {input_model_class.__name__}. Attempting instantiation.") # Info level, less detail
                 try:
-                    # Validate/coerce inputs against the plugin's InputModel
-                    # This assumes 'inputs' dict contains all necessary fields.
-                    # More sophisticated mapping or alias handling from PluginExecutor._process_parameters could be added here if needed.
-                    model_fields = get_model_fields(input_model_pydantic)
+                    model_fields = get_model_fields(input_model_class) # Use input_model_class consistently
+                    # --- BEGIN ADDED LOGGING ---
+                    logger.info(f"Task {task_id}: Plugin {plugin_id} - InputModel: {input_model_class.__name__}, model_fields keys: {list(model_fields.keys())}, original_inputs_dict keys: {list(original_inputs_dict.keys())}")
+                    # --- END ADDED LOGGING ---
                     relevant_params_for_model = { 
-                        k: v for k, v in inputs.items() if k in model_fields
+                        k: v for k, v in original_inputs_dict.items() if k in model_fields
                     }
-                    input_model_instance = input_model_pydantic(**relevant_params_for_model)
-                    processed_inputs = input_model_instance # This is now a Pydantic model instance
-                    logger.debug(f"Task {task_id}: Plugin {plugin_id} inputs successfully validated against InputModel.")
+                    # logger.debug(f"Task {task_id}: Plugin {plugin_id} - Relevant params for InputModel instantiation: {relevant_params_for_model}") # Reduced verbosity
+                    input_model_instance = input_model_class(**relevant_params_for_model)
+                    processed_inputs_payload = input_model_instance 
+                    input_model_instantiated_successfully = True
+                    logger.info(f"Task {task_id}: Plugin {plugin_id} - InputModel '{input_model_class.__name__}' instantiated successfully.") # Info level
                 except Exception as e_val:
-                    logger.error(f"Task {task_id}: Input validation failed for plugin {plugin_id} with InputModel. Inputs: {inputs}. Error: {e_val}", exc_info=True)
-                    # Corrected error reporting
+                    logger.error(f"Task {task_id}: Input validation/model instantiation failed for plugin {plugin_id} with InputModel '{input_model_class.__name__ if input_model_class else 'Unknown'}'. Inputs: {original_inputs_dict}. Error: {e_val}", exc_info=True)
                     self._task_manager.update_step_progress(task_id, plugin_id, "failed", error=f"Input validation error: {e_val}")
                     self._task_manager.update_task_status(task_id, "failed")
                     self._task_manager.set_task_error(task_id, f"Input validation error: {e_val}")
                     return
+            
+            context.update(original_inputs_dict)
+            
+            # logger.debug(f"Task {task_id}: Plugin {plugin_id} - Right before run call. input_model_instantiated_successfully: {input_model_instantiated_successfully}, type(processed_inputs_payload): {type(processed_inputs_payload)}") # Reduced verbosity
 
-            # Populate context with processed inputs (if they are dict) or handle Pydantic model
-            if isinstance(processed_inputs, dict):
-                context.update(processed_inputs)
-            # If processed_inputs is a Pydantic model, the plugin's run method should expect that.
-
-            # --- Plugin Invocation (adapted from PluginExecutor & PluginInvoker) ---
+            # --- Plugin Invocation (REVISED LOGIC from previous successful step) ---
             run_signature = inspect.signature(plugin_instance.run)
             sig_params = run_signature.parameters
-
-            # Check for modern signature (accepts 'inputs' and 'context')
-            # or slightly less modern (accepts 'inputs' but maybe not 'context' explicitly, or vice-versa)
-            # or legacy (accepts only 'context')
             has_inputs_param = 'inputs' in sig_params
             has_context_param = 'context' in sig_params
 
             plugin_output_model: Optional[BaseModel] = None
             
-            # Prioritize calling with 'inputs' if the plugin expects it and we have a validated Pydantic model instance
-            if has_inputs_param and isinstance(processed_inputs, BaseModel):
-                logger.debug(f"Task {task_id}: Calling {plugin_id}.run(inputs, context) with Pydantic input model.")
-                if has_context_param:
-                    plugin_output_model = await plugin_instance.run(inputs=processed_inputs, context=context)
+            call_args = {}
+            if has_context_param:
+                call_args['context'] = context
+
+            if has_inputs_param:
+                if input_model_instantiated_successfully:
+                    # logger.debug(f"Task {task_id}: Preparing to call {plugin_id}.run() with Pydantic InputModel instance.") # Reduced verbosity
+                    call_args['inputs'] = processed_inputs_payload
                 else:
-                    plugin_output_model = await plugin_instance.run(inputs=processed_inputs) # Assumes context is managed internally if not in sig
-            elif has_inputs_param: # Expects 'inputs' but processed_inputs might be a dict (no InputModel or validation failed to produce one)
-                logger.debug(f"Task {task_id}: Calling {plugin_id}.run(inputs, context) with inputs as dict.")
-                current_inputs_for_plugin = processed_inputs if isinstance(processed_inputs, dict) else inputs
-                if has_context_param:
-                    plugin_output_model = await plugin_instance.run(inputs=current_inputs_for_plugin, context=context)
-                else:
-                    plugin_output_model = await plugin_instance.run(inputs=current_inputs_for_plugin)
-            elif has_context_param: # Only context, assume legacy or inputs are already in context
-                logger.debug(f"Task {task_id}: Calling {plugin_id}.run(context).")
-                # Ensure context has the inputs if they were dict and not yet updated
-                if isinstance(inputs, dict) and not all(key in context for key in inputs):
-                     context.update(inputs)
-                plugin_output_model = await plugin_instance.run(context=context)
-            else: # No known parameters, try a direct call (might fail, but best effort)
-                logger.warning(f"Task {task_id}: Plugin {plugin_id}.run() has an unexpected signature. Attempting direct call.")
-                plugin_output_model = await plugin_instance.run()
+                    # logger.debug(f"Task {task_id}: Preparing to call {plugin_id}.run() with original inputs dictionary (InputModel not used or instantiation failed).") # Reduced verbosity
+                    call_args['inputs'] = original_inputs_dict
+            
+            logger.info(f"Task {task_id}: Invoking {plugin_id}.run() with arguments keys: {list(call_args.keys())}, input type: {type(call_args.get('inputs'))}") # Info level
+            temp_inputs_arg = call_args['inputs']
+            temp_context_arg = call_args['context']
+            # logger.debug(f"Task {task_id}: SUPER DIRECT call - type(temp_inputs_arg): {type(temp_inputs_arg)}") # Reduced verbosity
+            
+            try:
+                plugin_output_model = await plugin_instance.run(inputs=temp_inputs_arg, context=temp_context_arg)
+            except Exception as e_direct_call:
+                logger.error(f"Task {task_id}: Error during direct call to {plugin_id}.run(): {e_direct_call}", exc_info=True)
+                error_message = f"Plugin execution error: {e_direct_call}"
+                self._task_manager.update_step_progress(task_id, plugin_id, "failed", error=error_message)
+                self._task_manager.update_task_status(task_id, "failed")
+                self._task_manager.set_task_error(task_id, error_message)
+                return
 
             # --- Output Handling (adapted from PluginExecutor) ---
             final_outputs = {}

@@ -36,7 +36,17 @@ class TaskManager:
         # For now, focusing on TaskManager's history_file.
         # Assuming ArtifactManager is correctly instantiated elsewhere or its pathing is not the current issue.
         # Re-instantiate ArtifactManager here if it's specific to this TaskManager's scope and base_dir
-        self.artifact_manager = ArtifactManager(str(self.base_dir))
+        if container: # Ensure container is provided
+            self.artifact_manager = container.get_artifact_manager()
+        else:
+            # Fallback or error if container is essential for ArtifactManager
+            logger.warning("TaskManager initialized without a DependencyContainer. "
+                           "Artifact history middleware might not function correctly "
+                           "if a separate ArtifactManager instance is not explicitly set up.")
+            # As a minimal fallback, create a local one, but this won't have shared middleware registration
+            # from other services that might expect to get it via the container.
+            # This path should ideally not be taken in normal operation.
+            self.artifact_manager = ArtifactManager(str(self.base_dir))
 
         # Register artifact history middleware
         self._register_artifact_middleware()
@@ -61,12 +71,13 @@ class TaskManager:
         """Create middleware handler for updating task history with artifacts."""
         @create_middleware_handler("update_task_history")
         async def update_task_history(command: ArtifactCommand) -> Optional[ArtifactCommand]:
+            logger.info(f"TaskManager._create_artifact_history_handler: Middleware called. Command ID='{command.id}', TaskID='{command.task_id}', File='{command.filename}', Status='{command.status}'")
             if command.status == CommandStatus.COMPLETED:
                 try:
                     # Read current task history
                     tasks = self._read_task_history()
                     if not tasks or command.task_id not in tasks:
-                        logger.warning(f"Task {command.task_id} not found in history")
+                        logger.warning(f"Task {command.task_id} not found in history for artifact middleware. Command File: {command.filename}") # Added command file for context
                         return command
                         
                     # Update artifacts in task history
@@ -140,6 +151,7 @@ class TaskManager:
     
     def _append_history_record(self, record: Dict[str, Any]) -> None:
         """Append a task record to the history file, under lock."""
+        logger.info(f"TaskManager._append_history_record: Called for TaskID='{record.get('task_id')}'. Record to append (excerpt): status='{record.get('status')}', artifacts_keys='{list(record.get('artifacts', {}).keys())}'")
         with self._file_access_lock:
             history_data = {"tasks": {}}
             if self.history_file.exists():
@@ -169,6 +181,7 @@ class TaskManager:
             try:
                 with open(self.history_file, "w", encoding="utf-8") as f:
                     json.dump(history_data, f, indent=2)
+                logger.info(f"TaskManager._append_history_record: Successfully wrote to {self.history_file} for TaskID='{record.get('task_id')}'")
             except IOError as e:
                 logger.error(f"IOError writing history file {self.history_file}: {e}", exc_info=True)
     
@@ -666,24 +679,31 @@ class TaskManager:
                 if critical_failures:
                     tasks[task_to_update_id]["status"] = "failed"
                     tasks[task_to_update_id]["error"] = f"Critical step(s) failed: {', '.join(critical_failures)}"
-                elif all(s == "completed" for s in step_statuses):
+                elif not running_steps and len(completed_steps) == len(pipeline_def.steps):
+                    # All defined steps have completed and no steps are currently running.
                     tasks[task_to_update_id]["status"] = "completed"
                     if non_critical_failures:
                         tasks[task_to_update_id]["error"] = f"Non-critical step(s) failed: {', '.join(non_critical_failures)}"
+                        # Optionally, set a more specific status like "completed_with_non_critical_errors"
+                        # tasks[task_to_update_id]["status"] = "completed_with_errors"
                 elif running_steps:
                     tasks[task_to_update_id]["status"] = "running"
-                else:
-                    # This case might occur if all steps are pending or if there's an unexpected combination
-                    # Defaulting to "pending" or "unknown" might be appropriate,
-                    # or re-evaluating based on initial task status if no steps have run.
-                    # For now, let's ensure it reflects an active state if not all complete and no critical fail.
-                    # If not running and not all complete, it might be pending or partially failed (non-critical)
-                    if non_critical_failures and not running_steps: # All steps done, some non-critical failed
-                         tasks[task_to_update_id]["status"] = "completed_with_errors" # Or a more descriptive status
-                    elif not running_steps and not completed_steps and not critical_failures and not non_critical_failures:
-                         tasks[task_to_update_id]["status"] = "pending" # Or initial status
-                    # Consider if other states are needed or if "running" is the catch-all before "completed" or "failed"
-                
+                else: # Not failed, not all completed, not running
+                    # This could be 'pending' if no steps have completed yet,
+                    # or a state indicating partial completion if some non-critical steps failed
+                    # and others are completed, but not all steps defined in the pipeline are done.
+                    if non_critical_failures and not running_steps and len(completed_steps) + len(non_critical_failures) == len(pipeline_def.steps):
+                        # All steps attempted, some completed, some failed non-critically, none running
+                        tasks[task_to_update_id]["status"] = "completed_with_errors"
+                        tasks[task_to_update_id]["error"] = f"Non-critical step(s) failed: {', '.join(non_critical_failures)}"
+                    elif not completed_steps and not non_critical_failures: # No steps started or only pending steps
+                         tasks[task_to_update_id]["status"] = "pending" # Or tasks[task_to_update_id].get("status", "pending") to keep initial
+                    else:
+                        # Default to running if there's an ambiguity, implying some steps are still expected to run or report.
+                        # This covers cases where some steps might be pending but not yet in step_progress.
+                        tasks[task_to_update_id]["status"] = "running"
+
+
                 # Store all artifacts at task level
                 tasks[task_to_update_id]["artifacts"] = all_artifacts
             

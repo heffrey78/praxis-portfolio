@@ -103,11 +103,9 @@ class WebScrapePlugin(PluginBase):
 
     async def run(self, inputs: WebScrapeInput, context: PipelineContext) -> WebScrapeOutput:
         """Run the web scraping plugin."""
-        # DIAGNOSTIC LOGGING IN PLUGIN
-        logger.debug(f"DIAGNOSTIC (WebScrapePlugin.run): Received context id = {id(context)}, context._data.keys() = {list(getattr(context, '_data', {}).keys())}")
-        logger.debug(f"DIAGNOSTIC (WebScrapePlugin.run): Received inputs: {inputs}")
-        logger.info(f"WebScrapePlugin effective config (self.cfg): {self.cfg.model_dump_json(indent=2)}")
-        # END DIAGNOSTIC
+        logger.info(
+            f"WebScrapePlugin effective config (self.cfg): {self.cfg.model_dump_json(indent=2)}"
+        )
 
         url_to_use = inputs.url
 

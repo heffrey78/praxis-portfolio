@@ -228,8 +228,8 @@ class PipelineContext:
         content_type: Optional[str] = None # Logical name (optional, defaults to filename stem)
     ) -> str:
         """Saves an artifact and returns its relative path."""
-        logger.debug(
-            f"PipelineContext.save_artifact called: name='{name}', subdir='{subdir}', loop_idx={self._loop_iteration_index}"
+        logger.info(
+            f"PipelineContext.save_artifact: Called. name='{name}', type(content)='{type(content)}', subdir='{subdir}', content_type='{content_type}', loop_idx={self._loop_iteration_index}"
         )
         filename_to_save = name
         if self._loop_iteration_index is not None:
@@ -239,6 +239,7 @@ class PipelineContext:
             logger.debug(f"PipelineContext.save_artifact: No loop prefix. filename_to_save='{filename_to_save}'")
 
         # Save using artifact manager
+        logger.info(f"PipelineContext.save_artifact: Calling artifact_manager.save_artifact with task_id='{self.task_id}', filename_to_save='{filename_to_save}', subdir='{subdir}'")
         await self.artifact_manager.save_artifact(
             self.task_id, filename_to_save, content, subdir=subdir # Pass subdir if provided
         )

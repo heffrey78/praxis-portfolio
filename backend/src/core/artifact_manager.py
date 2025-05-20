@@ -3,7 +3,7 @@
 import os
 import json
 import logging
-from typing import Dict, Any, Optional, Union, List
+from typing import Dict, Any, Optional, Union, List, TYPE_CHECKING
 from threading import Lock
 from pathlib import Path
 from datetime import datetime
@@ -14,6 +14,9 @@ from .artifacts import (
     ArtifactCommandHandler
 )
 
+if TYPE_CHECKING:
+    from src.core.dependency_container import DependencyContainer
+
 logger = logging.getLogger(__name__)
 
 class ArtifactManager:
@@ -23,14 +26,15 @@ class ArtifactManager:
     artifacts, using the command pattern to track all operations.
     """
 
-    def __init__(self, base_dir: Path):
+    def __init__(self, base_dir: str, container: Optional['DependencyContainer'] = None):
         """Initialize the ArtifactManager.
         
         Args:
             base_dir: Base directory for storing artifacts
         """
-        self.base_dir = base_dir
-        self.command_handler = ArtifactCommandHandler(base_dir)
+        self.base_dir = Path(base_dir)
+        self._container = container
+        self.command_handler = ArtifactCommandHandler(self.base_dir)
         self.command_handler.setup_default_handlers()
         self._locks: Dict[str, Lock] = {}
         self._locks_lock = Lock()
@@ -96,6 +100,8 @@ class ArtifactManager:
             metadata=metadata or {}
         )
         
+        logger.debug(f"ArtifactManager.save_artifact: Created ArtifactCommand: id={command.id}, task_id={task_id}, op={command.operation}, file={filename}, subdir={subdir}, type={content_type}")
+
         result = await self.command_handler.execute(command)
         if not result:
             raise RuntimeError("Failed to save artifact: Command execution terminated")
