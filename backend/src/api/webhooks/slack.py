@@ -1,5 +1,5 @@
 from typing import Any, Dict, Tuple, Optional, List
-from fastapi import Request
+from fastapi import Request # Removed APIRouter, Form, BackgroundTasks
 import asyncio
 import httpx
 import logging
@@ -8,6 +8,9 @@ import re # For parsing Slack links
 from .base import WebhookAdapter
 from src.core.dependency_container import DependencyContainer # Keep this import for the respond method
 from src.config import settings # Use global settings object for SLACK_BOT_TOKEN
+
+# Import new adapter
+from .slack_command_adapter import PraxisCommandAdapter # This import should be here or in __init__.py
 
 # Import slack_sdk components
 from slack_sdk.web.async_client import AsyncWebClient # Use async client
@@ -248,14 +251,10 @@ class SlackAdapter(WebhookAdapter):
                             response_payload["thread_ts"] = response_thread_ts
 
                         logger.debug(f"SlackAdapter.respond: Sending payload to Slack for task {task_id}: {_truncate_string(str(response_payload), 500)}")
-                        async with httpx.AsyncClient() as client_http:
-                            slack_response = await client_http.post(response_url, json=response_payload)
-                            logger.info(f"SlackAdapter.respond: Slack API response status for task {task_id}: {slack_response.status_code}")
-                            if slack_response.status_code != 200:
-                                logger.error(f"SlackAdapter.respond: Error posting to Slack for task {task_id}. Status: {slack_response.status_code}, Body: {slack_response.text}")
-                            else:
-                                logger.info(f"SlackAdapter.respond: Successfully posted summary for task {task_id} to {response_url}")
-                        return
+                        async with httpx.AsyncClient() as http_client:
+                            await http_client.post(response_url, json=response_payload)
+                        logger.info(f"SlackAdapter.respond: Successfully sent summary for task {task_id} to Slack.")
+                        return # Exit after successful completion and response
                     except FileNotFoundError:
                         logger.error(f"SlackAdapter.respond: Artifact '{artifact_subdir}/{artifact_name}' not found for task {task_id}.")
                         error_message = "Sorry, I couldn't retrieve the summary artifact."
@@ -284,23 +283,27 @@ class SlackAdapter(WebhookAdapter):
                 logger.debug(f"SlackAdapter.respond: Task {task_id}, Attempt {attempt + 1}: Loop processing took {processing_time:.4f}s. About to sleep for {poll_interval}s.")
                 await asyncio.sleep(poll_interval)
             else: 
-                logger.warning(f"SlackAdapter.respond: Task {task_id} did not complete in the expected time ({max_attempts * poll_interval:.1f}s). Last known status: {status}")
-                error_message = "Sorry, the summarization task is taking longer than expected. Please check back later."
-
-            logger.info(f"SlackAdapter.respond: Posting error/timeout message to Slack for task {task_id}: '{error_message}'")
-            fallback_payload = {"text": error_message}
-            if response_thread_ts:
-                fallback_payload["thread_ts"] = response_thread_ts
-            async with httpx.AsyncClient() as client_http:
-                await client_http.post(response_url, json=fallback_payload)
+                logger.warning(f"SlackAdapter.respond: Task {task_id} did not complete after {max_attempts} attempts. Last known status: {status if 'status' in locals() else 'unknown'}. Sending timeout message.")
+                timeout_message = {
+                    "text": f"Processing for your request (Task {task_id}) is taking longer than expected. Please check the task status later using Praxis tools.",
+                    "response_type": "ephemeral" # Keep it ephemeral if it timed out, less noise
+                }
+                if response_thread_ts:
+                    timeout_message["thread_ts"] = response_thread_ts
+                async with httpx.AsyncClient() as client:
+                    await client.post(response_url, json=timeout_message)
 
         except Exception as e:
-            logger.error(f"SlackAdapter.respond: Unhandled error for task {task_id}: {e}", exc_info=True)
-            try:
-                unhandled_error_payload = {"text": "An unexpected server error occurred while trying to respond."}
-                if response_thread_ts:
-                    unhandled_error_payload["thread_ts"] = response_thread_ts
-                async with httpx.AsyncClient() as client_http:
-                    await client_http.post(response_url, json=unhandled_error_payload) 
-            except Exception as slack_post_err:
-                logger.error(f"SlackAdapter.respond: Failed to post unhandled error message to Slack for task {task_id}: {slack_post_err}")
+            logger.error(f"SlackAdapter.respond: Unexpected error while responding for task {task_id}: {e}", exc_info=True)
+            # Attempt to send a generic error message to Slack if possible
+            if response_url:
+                try:
+                    error_payload = {"text": f"A critical error occurred while trying to provide a response for your request (Task {task_id}). Details: {str(e)}", "response_type": "ephemeral"}
+                    if response_thread_ts:
+                        error_payload["thread_ts"] = response_thread_ts
+                    async with httpx.AsyncClient() as client:
+                        await client.post(response_url, json=error_payload)
+                except Exception as slack_send_err:
+                    logger.error(f"SlackAdapter.respond: Failed to send final error message to Slack for task {task_id}: {slack_send_err}")
+
+# Endpoint definitions are now removed from this file and will be handled in router.py

@@ -11,6 +11,7 @@ from contextlib import asynccontextmanager
 # from slowapi.middleware import SlowAPIMiddleware
 from src.api import chat, models, pipeline, evaluation
 from src.api.webhooks.router import router as webhook_router
+from src.api.webhooks.router import v1_router as slack_v1_router
 from src.config import settings
 from src.logger import get_logger
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
@@ -79,6 +80,7 @@ app.include_router(chat.router, prefix="/api", tags=["Chat"])
 app.include_router(pipeline.router, prefix="/api", tags=["Pipelines"])
 app.include_router(evaluation.router, prefix="/api", tags=["Evaluation"])
 app.include_router(webhook_router)
+app.include_router(slack_v1_router)
 
 
 @app.get("/")

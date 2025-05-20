@@ -10,8 +10,36 @@ features:
   slash_commands:
     - command: /analyze
       url: https://REPLACE_WITH_YOUR_NGROK_URL/api/webhooks/slack_thread_summary
-      description: Analyze text with Praxis
-      usage_hint: "[text to analyze]"
+      description: Analyze Slack messages or threads with Praxis
+      usage_hint: "[slack_message_link] | [message_count]"
+      should_escape: false
+    - command: /praxis-run
+      url: https://REPLACE_WITH_YOUR_NGROK_URL/api/webhooks/slack_praxis_command
+      description: "Execute a Praxis pipeline or plugin with specified parameters."
+      usage_hint: "pipeline <id> [params...] | plugin <id> [inputs...] [config='{json_string}']"
+      should_escape: false
+    - command: /praxis-list
+      url: https://REPLACE_WITH_YOUR_NGROK_URL/api/webhooks/slack_praxis_command
+      description: "List available Praxis pipelines or plugins."
+      usage_hint: "pipelines | plugins"
+      should_escape: false
+    - command: /praxis-help
+      url: https://REPLACE_WITH_YOUR_NGROK_URL/api/webhooks/slack_praxis_command
+      description: "Get help for a Praxis pipeline or plugin."
+      usage_hint: "pipeline <id> | plugin <id>"
+      should_escape: false
+    - command: /praxis-pipeline
+      url: https://REPLACE_WITH_YOUR_NGROK_URL/api/v1/slack/interactivity
+      description: Select and run a Praxis pipeline via an interactive modal.
+      should_escape: false
+    - command: /praxis-plugin
+      url: https://REPLACE_WITH_YOUR_NGROK_URL/api/v1/slack/interactivity
+      description: Select and run a Praxis plugin via an interactive modal.
+      should_escape: false
+    - command: /praxis-agent
+      url: https://REPLACE_WITH_YOUR_NGROK_URL/api/v1/slack/interactivity
+      description: "Chat with the Praxis agent (one-shot)."
+      usage_hint: "<your prompt to the agent>"
       should_escape: false
 
 oauth_config:
@@ -21,11 +49,15 @@ oauth_config:
       - chat:write.public
       - commands
       - channels:history
+      - groups:history
+      - im:history
+      - mpim:history
+      - users:read
 
 settings:
   interactivity:
     is_enabled: true
-    request_url: https://REPLACE_WITH_YOUR_NGROK_URL/api/webhooks/slack_thread_summary
+    request_url: https://REPLACE_WITH_YOUR_NGROK_URL/api/v1/slack/interactivity
   org_deploy_enabled: false
   socket_mode_enabled: false
   token_rotation_enabled: false

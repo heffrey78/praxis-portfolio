@@ -11,6 +11,7 @@ from src.core.step_config import StepConfig, LoopConfig
 from src.core.orchestrator import PipelineOrchestrator
 from src.core.providers import ServiceRegistry
 from src.core.plugin_discovery import PluginDiscovery
+from src.services.plugin_execution_service import PluginExecutionService
 
 class PipelineRegistry:
     """Registry for pipeline definitions."""
@@ -53,6 +54,7 @@ class DependencyContainer(ContainerBase):
         self._instances[StepRegistry] = StepRegistry(self)
         self._instances[PipelineRegistry] = PipelineRegistry()
         self._instances[ServiceRegistry] = ServiceRegistry()
+        self._instances[PluginExecutionService] = PluginExecutionService(self)
         
         # Load configurations
         self._load_pipeline_definitions()
@@ -343,3 +345,7 @@ class DependencyContainer(ContainerBase):
         if PipelineOrchestrator not in self._instances:
             self._instances[PipelineOrchestrator] = PipelineOrchestrator(self)
         return self._instances[PipelineOrchestrator]
+
+    def get_plugin_execution_service(self) -> PluginExecutionService:
+        """Get the plugin execution service instance."""
+        return self._instances[PluginExecutionService]

@@ -544,3 +544,147 @@ Once set up, you can use the `/analyze` command in any public or private channel
 1. Fork this repo and branch from `main`.
 2. Add your changes.
 3. Submit a PR with [conventional commit-style](https://www.conventionalcommits.org/en/v1.0.0/) titles.
+
+### Slack Integration
+
+Praxis can be integrated with Slack to run pipelines using slash commands.
+
+#### `/analyze` Command
+
+-   **Purpose**: Summarize Slack message threads or recent channel history.
+-   **Usage**:
+    -   `/analyze [link_to_slack_message]` - Summarizes the thread starting with the linked message.
+    -   `/analyze [number_of_messages]` - Summarizes the last `[number_of_messages]` in the current channel.
+    -   `/analyze` - Summarizes the last 20 messages in the current channel (default).
+-   **Setup**:
+    1.  Ensure your Praxis backend is running and accessible via ngrok (e.g., `https://YOUR_NGROK_URL.ngrok-free.app`).
+    2.  Create a Slack App (see `slack-manifest.example.yaml` for details).
+    3.  Add the `/analyze` command in your Slack App configuration, pointing its Request URL to `https://YOUR_NGROK_URL.ngrok-free.app/api/webhooks/slack_thread_summary`.
+    4.  Required OAuth Scopes for Bot Token: `commands`, `chat:write`, `chat:write.public`, `channels:history`, `groups:history`, `im:history`, `mpim:history`, `users:read`.
+    5.  Ensure `SLACK_BOT_TOKEN` is set in your `.env` file.
+
+#### `/praxis-run` Command
+
+-   **Purpose**: Execute any Praxis pipeline or plugin directly from Slack.
+-   **Setup**:
+    1.  Ensure your Praxis backend is running and accessible via ngrok.
+    2.  Add the `/praxis-run` command in your Slack App configuration (see `slack-manifest.example.yaml`), pointing its Request URL to `https://YOUR_NGROK_URL.ngrok-free.app/api/webhooks/slack_praxis_command`.
+    3.  Required OAuth Scopes for Bot Token (ensure these are included alongside any others):
+        -   `commands` (to receive slash commands)
+        -   `chat:write` (to post messages)
+        -   `chat:write.public` (to post in public channels where the bot is added)
+
+-   **Usage Syntax**:
+
+    -   **Running Pipelines**:
+        ```
+        /praxis-run pipeline <pipeline_id> [param1=value1] [param2=value2] ...
+        ```
+        -   `<pipeline_id>`: The ID of the pipeline to run (e.g., `text_analysis`, `youtube_full_analysis`).
+        -   `[param1=value1] ...`: Optional pipeline parameters. Each parameter should be a key-value pair.
+
+        -   **Examples**:
+            ```
+            /praxis-run pipeline youtube_full_analysis video_url=https://www.youtube.com/watch?v=somevideo
+            ```
+            ```
+            /praxis-run pipeline text_analysis transcript="This is the content to analyze."
+            ```
+            ```
+            /praxis-run pipeline web_scrape url=https://example.com/article
+            ```
+
+    -   **Running Plugins**:
+        ```
+        /praxis-run plugin <plugin_id> [input_field1=value1] ... [config='{"key":"value"}']
+        ```
+        -   `<plugin_id>`: The ID of the plugin to run (e.g., `content_summarize`, `web_scrape`).
+        -   `[input_field1=value1] ...`: Input parameters for the plugin.
+        -   `[config='{json_string}']`: Optional configuration for the plugin. The value **must be a valid JSON string enclosed in single quotes**.
+
+        -   **Examples**:
+            ```
+            /praxis-run plugin web_scrape url=https://example.com/another_article
+            ```
+            ```
+            /praxis-run plugin content_summarize text="This is a long text to summarize." config='{"model": "gpt-4o-mini", "max_themes": 3}'
+            ```
+            ```
+            /praxis-run plugin data_extractor content="The ticket is P1 and assigned to Bob." config='{"extraction_schema": {"type": "object", "properties": {"priority": {"type": "string"}, "assignee": {"type": "string"}}}}'
+            ```
+
+-   **Important Notes**:
+    -   The command will provide an immediate acknowledgement.
+    -   The final result or any errors will be posted as a follow-up message in the channel.
+    -   Parameter values containing spaces might cause parsing issues unless Slack's input field handles them as a single token or they are quoted in a way that `shlex` on the backend can interpret correctly (which is often not straightforward from the Slack UI directly for unquoted multi-word values).
+    -   For plugin `config`, ensure the JSON is valid and correctly single-quoted.
+
+#### `/praxis-list` Command
+
+-   **Purpose**: List available Praxis pipelines or plugins.
+-   **Usage Syntax**:
+    ```
+    /praxis-list pipelines
+    /praxis-list plugins
+    ```
+-   **Output**: An ephemeral message listing the names and descriptions of available pipelines or plugins.
+
+#### `/praxis-help` Command
+
+-   **Purpose**: Get detailed help for a specific Praxis pipeline or plugin, including its parameters or input/config fields.
+-   **Usage Syntax**:
+    ```
+    /praxis-help pipeline <pipeline_id>
+    /praxis-help plugin <plugin_id>
+    ```
+    -   `<pipeline_id>`: The ID of the pipeline you want help for.
+    -   `<plugin_id>`: The ID of the plugin you want help for.
+-   **Output**: An ephemeral message detailing the specified pipeline (description, parameters with types and descriptions) or plugin (description, input fields with types and descriptions, config fields with types and descriptions).
+    -   **Example**:
+        ```
+        /praxis-help pipeline youtube_full_analysis
+        ```
+        ```
+        /praxis-help plugin content_summarize
+        ```
+
+#### `/praxis-agent` Command (New)
+
+-   **Purpose**: Interact with the Praxis chat agent in a one-shot manner. This is similar to running `pdm run praxis -p "Your prompt"` from the command line.
+-   **Setup**:
+    1.  Ensure your Praxis backend is running and accessible via ngrok.
+    2.  Ensure your Praxis MCP server is running (e.g., `pdm run mcp-dev`). The agent uses MCP tools to interact with the Praxis system.
+    3.  Add the `/praxis-agent` command in your Slack App configuration (see `slack-manifest.example.yaml`), pointing its Request URL to `https://YOUR_NGROK_URL.ngrok-free.app/api/v1/slack/interactivity` (or your configured interactivity endpoint).
+    4.  Ensure `SLACK_BOT_TOKEN` is set in your `.env` file.
+    5.  Ensure `PRAXIS_MCP_URL` and `PRAXIS_MCP_TRANSPORT` are set in your `.env` file (or rely on their defaults in `src/config.py` if suitable).
+    6.  Required OAuth Scopes for Bot Token (ensure these are included alongside any others):
+        -   `commands` (to receive slash commands)
+        -   `chat:write` (to post messages)
+        -   (`chat:write.public` may be needed if you want responses in public channels where the bot is explicitly added, though this command typically uses `response_url` for ephemeral or in_channel replies based on context).
+
+-   **Usage Syntax**:
+    ```
+    /praxis-agent <your prompt to the agent>
+    ```
+    -   `<your prompt to the agent>`: The full text of your question or instruction to the Praxis agent.
+
+    -   **Examples**:
+        ```
+        /praxis-agent what pipelines are available that can process YouTube videos?
+        ```
+        ```
+        /praxis-agent run the web_scrape plugin with url=https://news.ycombinator.com and tell me the main headlines.
+        ```
+        ```
+        /praxis-agent show me the task history for the last 3 tasks.
+        ```
+
+-   **Output**:
+    -   An initial ephemeral acknowledgment will be sent.
+    -   The agent's full response (or an error message) will be posted as a follow-up message in the channel (or ephemerally, depending on how the `response_url` is used by the adapter; currently configured for `in_channel`).
+
+-   **Important Notes**:
+    -   The agent will attempt to use available MCP tools to fulfill requests that involve interacting with Praxis functionalities (like listing pipelines, running plugins, etc.).
+    -   The response might be long. Slack has message length limits, and the current implementation truncates very long responses.
+
+## Environment Variables

@@ -1,7 +1,7 @@
 '''Chat functionality for the CLI.'''
 import asyncio
 import sys
-from typing import Optional, List, Dict, Any, AsyncGenerator
+from typing import Optional, List, Dict, Any, AsyncGenerator, Tuple
 import typer
 from rich.console import Console
 from rich.prompt import Prompt
@@ -69,7 +69,7 @@ class ChatSession:
             # MCPTools v1.5.0+ handles transport and URL directly.
             # It uses httpx internally, which can raise httpx.ConnectError.
             self.mcp_tools_instance = await self._mcp_tools_stack.enter_async_context(
-                MCPTools(transport=self.mcp_transport, url=self.mcp_url) 
+                MCPTools(transport=self.mcp_transport, url=self.mcp_url)  # Reverted again
             )
 
             if not self.mcp_tools_instance:
@@ -271,7 +271,7 @@ async def one_shot_chat(prompt: str,
     current_session_id = str(uuid.uuid4())
     # _mcp_tools_stack is not used here as MCPTools is used as a direct async context manager
     try:
-        async with MCPTools(transport=mcp_transport, url=mcp_url) as mcp_tools_instance:
+        async with MCPTools(transport=mcp_transport, url=mcp_url) as mcp_tools_instance: # Reverted again
             if not mcp_tools_instance:
                 raise ConnectionError("Failed to establish MCPTools for one-shot chat for an unknown reason.")
 
@@ -318,6 +318,79 @@ async def one_shot_chat(prompt: str,
     except Exception as e:
         logger.error(f"Error in one-shot Agno chat: {e}", exc_info=True)
         console.print(f"[red]Error: {str(e)}[/red]")
+
+async def run_agnostic_agent_for_slack(
+    prompt: str,
+    mcp_url: Optional[str] = "http://127.0.0.1:8081/mcp",
+    mcp_transport_arg: Optional[str] = "sse"
+) -> Tuple[str, Optional[str]]:
+    """
+    Runs the Agnostic Agent with MCP tools for a single prompt and returns the full response.
+    Designed to be called from non-CLI contexts like a webhook.
+
+    Args:
+        prompt: The user's prompt to the agent.
+        mcp_url: URL of the Praxis MCP server.
+        mcp_transport_arg: Transport protocol for MCP.
+
+    Returns:
+        A tuple: (full_response_string, error_message_string_or_none)
+    """
+    mcp_transport = (mcp_transport_arg or "sse").lower()
+    logger.info(f"run_agnostic_agent_for_slack: prompt='{prompt[:50]}...', mcp_url={mcp_url}, mcp_transport={mcp_transport}")
+
+    # Simplified reasoning model setup - defaults to OpenAI GPT-4o-mini
+    # For more complex provider/model selection, adapt from one_shot_chat or ChatSession
+    reasoning_model_instance = AgnoOpenAIChat(id="gpt-4o-mini")
+    current_session_id = str(uuid.uuid4())
+    full_response_content = ""
+
+    try:
+        # MCPTools needs to be managed as an async context manager
+        async with MCPTools(transport=mcp_transport, url=mcp_url) as mcp_tools_instance: # Reverted again
+            if not mcp_tools_instance: # Should be caught by MCPTools.__aenter__ if connection fails
+                logger.error("Failed to establish MCPTools for Slack agent run: MCPTools instance is None after __aenter__.")
+                return "", "Error: Could not connect to Praxis MCP server (tools instance)."
+
+            agent = Agent(
+                model=reasoning_model_instance,
+                tools=[mcp_tools_instance],
+                memory=None,
+                markdown=True, # Keep markdown for Slack formatting
+                session_id=current_session_id,
+                system_message="You are a helpful Praxis assistant. Use available tools to answer the user's query about the Praxis system or perform actions.",
+                # add_history_to_messages=False # For one-shot, history is not relevant
+            )
+            agent.initialize_agent()
+            logger.info(f"Agno Agent initialized for Slack one-shot, session {current_session_id}")
+
+            response_stream = await agent.arun(prompt, stream=True)
+            async for chunk in response_stream:
+                content_chunk = None
+                if isinstance(chunk, RunResponse) and chunk.content:
+                    content_chunk = chunk.content
+                elif isinstance(chunk, str):
+                    content_chunk = chunk
+                
+                if content_chunk:
+                    full_response_content += content_chunk
+            
+            logger.info(f"Agent response collected for Slack: '{full_response_content[:100]}...'")
+            return full_response_content.strip(), None
+
+    except httpx.ConnectError as e:
+        logger.error(f"Connection to MCP server failed for Slack agent run: {e}", exc_info=False)
+        return "", f"Error: Could not connect to the Praxis MCP server at '{mcp_url}'. Please ensure it's running."
+    except ExceptionGroup as eg:
+        logger.error(f"ExceptionGroup during Slack agent run: {eg}", exc_info=True)
+        # Check for ConnectError within the group
+        for inner_exc in eg.exceptions:
+            if isinstance(inner_exc, httpx.ConnectError):
+                return "", f"Error: Could not connect to the Praxis MCP server (details: {inner_exc})."
+        return "", f"An unexpected error group occurred: {eg}"
+    except Exception as e:
+        logger.error(f"Error in run_agnostic_agent_for_slack: {e}", exc_info=True)
+        return "", f"An unexpected error occurred: {str(e)}"
 
 async def interactive_chat(provider: Optional[str] = None, 
                            model: Optional[str] = None,

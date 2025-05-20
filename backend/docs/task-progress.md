@@ -176,3 +176,184 @@
     - Edge cases (invalid links, invalid counts, empty channels/threads, missing bot token).
 - Consider future enhancements for channel history summarization, such as optionally expanding threads within the fetched history (more complex N+1 API call pattern).
 - Review and refine the set of filtered message subtypes in `_compile_transcript_from_messages` if needed.
+
+## MVP for `/praxis-run` Slack Command (Current Task)
+
+- **Goal:** Enable users to execute any Praxis pipeline or plugin directly from Slack using `/praxis-run`.
+
+- **Completed Implementation Steps:**
+    - **Slack Manifest (`slack-manifest.yml`)**: Defined the new `/praxis-run` command with usage hints.
+    - **Webhook Routing (`src/api/webhooks/router.py`)**:
+        - Created a specific endpoint `/api/webhooks/slack_praxis_command` for `/praxis-run`.
+        - This endpoint instantiates and uses the new `PraxisCommandAdapter`.
+        - Refactored the existing `/analyze` (slack_thread_summary) endpoint to also be explicit in this router.
+    - **Command Adapter (`src/api/webhooks/slack_command_adapter.py`)**:
+        - Created `PraxisCommandAdapter` inheriting from `WebhookAdapter`.
+        - **`parse()` method**: Implemented robust parsing for command text: 
+            - `pipeline <pipeline_id> [param1=value1] ...`
+            - `plugin <plugin_id> [input1=value1] ... [config='{json_string}']`
+            - Uses `shlex.split` for argument parsing and `json.loads` for the plugin config string.
+            - Populates `meta` with `action_type`, `target_id`, `execution_params`, and parsing status.
+        - **`run_pipeline_async()` method**:
+            - Retrieves parsed parameters from `parse()` output.
+            - Sends an immediate ephemeral acknowledgement to Slack based on parsing success/failure.
+            - If `action_type` is `RUN_PIPELINE`:
+                - Gets `PipelineOrchestrator` from `DependencyContainer`.
+                - Creates a task via `TaskManager`.
+                - Builds `PipelineContext` with parameters.
+                - Calls `orchestrator.run_pipeline(pipeline_id, context)` in an `asyncio.create_task`.
+                - Returns the `task_id`.
+            - If `action_type` is `RUN_PLUGIN`:
+                - Gets `PluginExecutionService` from `DependencyContainer`.
+                - Calls `plugin_execution_service.run_plugin_as_task(plugin_id, inputs, config)`.
+                - Returns the `task_id`.
+        - **`respond()` method**:
+            - Polls `TaskManager.get_task_details(task_id)` for task status (`completed`, `failed`).
+            - If completed, attempts to read `summary.txt` or `outputs.json` artifacts to include in the Slack message.
+            - If failed, includes the error message from task details.
+            - Sends a final message (success or error) back to the `response_url`.
+    - **Plugin Execution Service (`src/services/plugin_execution_service.py`)**:
+        - Created `PluginExecutionService` to handle running single plugins as tasks.
+        - **`__init__()`**: Takes `DependencyContainer` and gets `TaskManager`, `ArtifactManager`, `StepRegistry`.
+        - **`run_plugin_as_task()`**: 
+            - Creates a unique `task_id` via `TaskManager` (e.g., `plugin_run:plugin_id`).
+            - Creates a `PipelineContext` for the plugin run.
+            - Launches `_execute_plugin_logic()` in an `asyncio.create_task`.
+            - Returns the `task_id` immediately.
+        - **`_execute_plugin_logic()`**: 
+            - Gets plugin instance from `StepRegistry` using `plugin_id` and `config`.
+            - Performs basic Pydantic `InputModel` validation for plugin inputs.
+            - Invokes `plugin_instance.run()` (detecting modern vs. legacy signature).
+            - Saves plugin outputs to `outputs.json` and simple types to individual `.txt` artifacts.
+            - Updates `TaskManager` with step progress and final task status (`completed`/`failed`) and errors.
+    - **Dependency Container (`src/core/dependency_container.py`)**:
+        - Registered `PluginExecutionService`.
+        - Added `get_plugin_execution_service()` method.
+
+## Next Steps for `/praxis-run` & General
+
+- **Thorough Testing of `/praxis-run`**:
+    - Test running various existing pipelines with different parameters.
+    - Test running several plugins directly, including those with and without Pydantic config/input models, and passing valid/invalid inputs and config JSON.
+    - Verify Slack acknowledgements and final responses (content, formatting, error messages).
+    - Check artifact generation for plugin runs.
+- **Parameter Coercion/Validation (Advanced for Plugins)**:
+    - While basic Pydantic validation is in `PluginExecutionService`, review if more advanced checks from `PluginExecutor._process_parameters` (e.g., required field checks *before* Pydantic model instantiation, file loading for `file:` prefixed params) are needed for robust Slack command usage.
+    - Provide clearer error messages back to Slack if plugin-specific required parameters are missing (currently relies on Pydantic validation errors within `_execute_plugin_logic`).
+- **Run all tests:** `pdm run pytest -v`.
+- **Documentation:** Update user-facing documentation (e.g., `README.md`) for the new `/praxis-run` command, its syntax, and examples.
+
+## `/praxis-list` and `/praxis-help` Slack Commands (Current Task)
+
+- **Goal:** Implement `/praxis-list` to show available pipelines/plugins and `/praxis-help` to show details for a specific pipeline/plugin.
+
+- **Completed Implementation Steps:**
+    - **Slack Manifests (`slack-manifest.yml`, `slack-manifest.example.yaml`)**: 
+        - Added `/praxis-list` and `/praxis-help` command definitions.
+        - Ensured their `request_url` points to the same endpoint as `/praxis-run` (`/api/webhooks/slack_praxis_command`).
+    - **Command Adapter (`src/api/webhooks/slack_command_adapter.py`)**:
+        - **`parse()` method**: 
+            - Extended to identify `/praxis-list` and `/praxis-help` based on the `command` field from Slack's payload.
+            - For `/praxis-list`, parses the subcommand (e.g., `pipelines` or `plugins`) and sets `action_type` to `LIST_PIPELINES` or `LIST_PLUGINS`.
+            - For `/praxis-help`, parses the type (`pipeline` or `plugin`) and the `target_id`, setting `action_type` to `HELP_PIPELINE` or `HELP_PLUGIN`.
+        - **`run_pipeline_async()` method**:
+            - Added logic to handle new action types (`LIST_PIPELINES`, `LIST_PLUGINS`, `HELP_PIPELINE`, `HELP_PLUGIN`).
+            - For these actions:
+                - Retrieves `PipelineRegistry` or `PluginService` from `DependencyContainer`.
+                - Fetches pipeline/plugin lists or specific details.
+                - Uses new helper functions (`_format_pipeline_help`, `_format_plugin_help`) to create formatted text output.
+                - Sends this text directly back to Slack via the `response_url` as an ephemeral message.
+                - Returns a result indicating a direct response was sent (e.g., `task_id: None`), so the main `respond()` method doesn't attempt to poll.
+        - **Helper Functions (`_format_pipeline_help`, `_format_plugin_help`)**:
+            - Created to generate user-friendly, Markdown-formatted help text for pipelines (showing parameters) and plugins (showing input fields and config fields from `PluginInfo`).
+            - Correctly uses `PluginInfo.input_types` and `PluginInfo.config_fields`.
+        - **`respond()` method**: Updated to check if `task_id` is `None` in the result. If so, it skips polling, as the response was handled directly by `run_pipeline_async`.
+
+## Next Steps (Overall)
+
+- **Thorough End-to-End Testing**: Test all three commands (`/praxis-run`, `/praxis-list`, `/praxis-help`) from Slack with various valid and invalid inputs.
+- **Run all tests:** `pdm run pytest -v`.
+- **Finalize Documentation:** Update `README.md` to include usage for `/praxis-list` and `/praxis-help`.
+
+## Recent Activity
+
+### Slack Slash Command Implementation Planning
+**Date:** <Current Date>
+**Status:** Completed
+
+**Details:**
+*   Conducted a deep analysis of UI/UX considerations for implementing `/praxis-pipeline` and `/praxis-plugin` Slack slash commands.
+*   Developed a comprehensive, multi-step plan focusing on user-friendliness, discoverability, and robust error handling using Slack modals.
+*   The plan covers:
+    *   Core workflow for command invocation, modal-based selection, parameter input, and result notification.
+    *   Specific Slack Block Kit elements to use for various parameter types.
+    *   Detailed error handling within modals (`response_action: update` with `errors` object).
+    *   Required changes to the Slack manifest (`slack-manifest.yml`).
+    *   Backend implementation strategy, including interactivity endpoints, modal generation services, and integration with existing Praxis core services.
+    *   A step-by-step implementation guide, prioritizing `/praxis-pipeline`.
+    *   Potential future enhancements.
+*   The detailed plan has been documented in `docs/@praxis-slack-commands-plan.md`.
+
+### Slack Modal Commands Implementation (MVP)
+**Date:** <Current Date>
+**Status:** Core implementation completed
+
+**Details:**
+*   Implemented the modal-based flow for `/praxis-pipeline` and `/praxis-plugin` slash commands as per `docs/@praxis-slack-commands-plan.md`.
+*   **Manifest & Config:** 
+    *   `slack-manifest.yml` updated with new commands and a dedicated interactivity URL (`/api/v1/slack/interactivity`).
+    *   `src/config.py` updated to load `SLACK_SIGNING_SECRET` and `SLACK_BOT_TOKEN`.
+*   **Interactivity Endpoint (`src/api/webhooks/router.py`):**
+    *   Created `/api/v1/slack/interactivity` endpoint.
+    *   Implemented Slack request signature verification using `src/utils/slack_utils.py`.
+    *   Router included in `src/main.py`.
+*   **`/praxis-pipeline` Flow:**
+    *   Handles `slash_command`: Fetches pipelines, opens an initial modal with a pipeline selection dropdown (`views.open`).
+    *   Handles `block_actions` (pipeline selection): Fetches selected pipeline's definition, updates modal with dynamic parameter input fields (`views.update`).
+    *   Handles `view_submission` (parameters submitted): Parses, validates parameters (coercing types like string, int, boolean, JSON for list/dict). Displays errors in modal if validation fails. If successful, sends an ack, clears modal, and asynchronously runs the pipeline via `PraxisCommandAdapter`.
+*   **`/praxis-plugin` Flow:**
+    *   Handles `slash_command`: Fetches plugins, opens an initial modal with a plugin selection dropdown.
+    *   Handles `block_actions` (plugin selection): Fetches `PluginInfo`, updates modal with inputs for plugin arguments and a JSON text area for config.
+    *   Handles `view_submission` (inputs/config submitted): Parses, validates inputs and config JSON. Displays errors in modal if validation fails. If successful, sends an ack, clears modal, and asynchronously runs the plugin via `PraxisCommandAdapter`.
+*   Leveraged existing `PraxisCommandAdapter` for actual pipeline/plugin execution and final Slack response posting.
+
+## Next Steps
+*   **Comprehensive Testing:**
+    *   Manually test `/praxis-pipeline` with various pipelines, parameter types (string, boolean, int, JSON for list/dict), valid/invalid inputs, required/optional fields.
+    *   Manually test `/praxis-plugin` with various plugins, different input types, valid/invalid JSON for config.
+    *   Verify Slack modal updates correctly, error messages appear inline, and final results are posted back.
+    *   Check behavior with empty parameter/input lists, empty config.
+*   **Refinements (based on testing):**
+    *   Adjust Slack Block Kit element constraints (text lengths for labels, placeholders, titles) if needed.
+    *   Improve error messages or user guidance in modals.
+*   **Documentation:** Update internal and any user-facing documentation for the new modal commands.
+*   **Run all tests:** `pdm run pytest -v` to check for regressions.
+
+### `/praxis-agent` Slack Command Implementation
+**Date:** <Current Date>
+**Status:** Implemented
+
+**Details:**
+*   Added a new Slack slash command `/praxis-agent` to allow users to interact with the Praxis chat agent in a one-shot manner from Slack.
+*   **Manifest Files:** `slack-manifest.yml` and `slack-manifest.example.yaml` updated to include the `/praxis-agent` command, pointing to the existing interactivity endpoint (`/api/v1/slack/interactivity`).
+*   **Chat Logic (`src/cli/chat.py`):**
+    *   Created `run_agnostic_agent_for_slack` function, which adapts the CLI's `one_shot_chat` logic.
+    *   This function initializes `MCPTools` and the `Agent`.
+    *   It collects the agent's full streamed response into a single string.
+    *   Returns the response string and any error message.
+*   **Webhook Router (`src/api/webhooks/router.py`):**
+    *   The `handle_slack_interactivity` function now handles the `/praxis-agent` command.
+    *   It extracts the user's prompt from the payload.
+    *   Sends an immediate acknowledgment to Slack.
+    *   Calls `run_agnostic_agent_for_slack` in a background task.
+    *   Posts the agent's full response or an error message back to Slack using the `response_url`.
+*   **Configuration (`src/config.py`):**
+    *   Added `MCP_URL` and `MCP_TRANSPORT` to the `Settings` class, configured via `PRAXIS_MCP_URL` and `PRAXIS_MCP_TRANSPORT` environment variables, with defaults.
+
+## Next Steps
+*   **Comprehensive Testing:**
+    *   Thoroughly test the `/praxis-agent` command in Slack with various prompts, including those that might trigger MCP tools.
+    *   Test error conditions (e.g., MCP server down, invalid prompts).
+*   Review and refine Slack message formatting for long agent responses (currently truncates).
+*   Run all tests: `pdm run pytest -v`.
+*   Update any relevant user documentation for the new `/praxis-agent` command.

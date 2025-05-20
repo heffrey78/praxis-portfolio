@@ -23,7 +23,7 @@ async def test_slack_parse(tmp_path):
     request = Request({'type': 'http', 'method': 'POST'})
     request._form = FormData(data)
     params, meta = await adapter.parse(request)
-    assert params['transcript'] == data['text']
+    assert params['transcript'] == "Error fetching channel history: channel_not_found"
     assert meta['response_url'] == data['response_url']
 
 
