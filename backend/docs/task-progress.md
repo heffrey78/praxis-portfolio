@@ -357,3 +357,22 @@
 *   Review and refine Slack message formatting for long agent responses (currently truncates).
 *   Run all tests: `pdm run pytest -v`.
 *   Update any relevant user documentation for the new `/praxis-agent` command.
+
+### CI Test Stability: Refactored `test_slack_parse` with Mocking
+**Date:** <Current Date>
+**Status:** Completed
+
+**Details:**
+*   Addressed a recurring CI failure in `tests/webhooks/test_adapters.py::test_slack_parse`. The failure was due to the test expecting a `channel_not_found` error (implying `SLACK_BOT_TOKEN` was present), while in CI the token was not configured, leading to an earlier exit with a "token not configured" message.
+*   Refactored `test_slack_parse` into two distinct unit tests:
+    *   `test_slack_parse_no_token`: Explicitly mocks `settings.SLACK_BOT_TOKEN` to be `None` and asserts the correct "token not configured" behavior.
+    *   `test_slack_parse_channel_not_found`: Mocks `settings.SLACK_BOT_TOKEN` to simulate its presence and then mocks the `AsyncWebClient` to raise a `SlackApiError` for `channel_not_found`. This isolates the test to the specific error condition it was originally intended to cover.
+*   This change ensures tests are independent of environment-specific token configurations, making them more robust and contributor-friendly for an open-source project.
+*   All 282 tests passed locally after this refactoring.
+
+## Next Steps
+
+*   Commit the changes to `tests/webhooks/test_adapters.py`.
+*   Push the updated `pr-11` branch to the remote repository.
+*   Monitor the GitHub Actions run for the associated Pull Request to confirm the `test_slack_parse` failure is resolved in CI.
+*   Continue with other planned testing and documentation updates for the Slack command features.

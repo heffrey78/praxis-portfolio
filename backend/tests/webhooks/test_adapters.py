@@ -3,17 +3,21 @@ from pathlib import Path
 from fastapi import Request
 from starlette.datastructures import FormData
 import pytest
+from unittest.mock import patch, AsyncMock
 
-from src.api.webhooks.slack import SlackAdapter
+from src.api.webhooks.slack import SlackAdapter, DEFAULT_CHANNEL_MESSAGE_COUNT
 from src.api.webhooks.github import GitHubPRAdapter, GitHubPRCommentAdapter
 from src.api.webhooks.email import SendGridAdapter
 from src.api.webhooks.test_echo import TestEchoAdapter
+from slack_sdk.errors import SlackApiError
+from slack_sdk.web.async_client import AsyncWebClient
 
 BASE = Path(__file__).resolve().parent.parent / "fixtures" / "webhooks"
 
 
 @pytest.mark.asyncio
-async def test_slack_parse(tmp_path):
+async def test_slack_parse_no_token(tmp_path):
+    """Tests SlackAdapter.parse when SLACK_BOT_TOKEN is not configured."""
     data = {}
     with open(BASE / 'slack_thread_summary.form') as f:
         for line in f.read().splitlines():
@@ -22,9 +26,50 @@ async def test_slack_parse(tmp_path):
     adapter = SlackAdapter()
     request = Request({'type': 'http', 'method': 'POST'})
     request._form = FormData(data)
-    params, meta = await adapter.parse(request)
+
+    with patch('src.api.webhooks.slack.settings') as mock_settings:
+        mock_settings.SLACK_BOT_TOKEN = None
+        params, meta = await adapter.parse(request)
+
+    assert params['transcript'] == "SLACK_BOT_TOKEN not configured. Analysis cannot proceed."
+    assert meta['response_url'] == data['response_url']
+    assert meta['channel_id'] == data.get('channel_id')
+
+
+@pytest.mark.asyncio
+async def test_slack_parse_channel_not_found(tmp_path):
+    """Tests SlackAdapter.parse when token is present but channel history fetch fails."""
+    data = {}
+    with open(BASE / 'slack_thread_summary.form') as f:
+        for line in f.read().splitlines():
+            key, value = line.split('=', 1)
+            data[key] = value
+    
+    data['text'] = ""
+
+    adapter = SlackAdapter()
+    request = Request({'type': 'http', 'method': 'POST'})
+    request._form = FormData(data)
+
+    with patch('src.api.webhooks.slack.settings') as mock_settings:
+        mock_settings.SLACK_BOT_TOKEN = "dummy_token_for_test"
+
+        with patch('src.api.webhooks.slack.AsyncWebClient', spec=AsyncWebClient) as MockAsyncWebClient:
+            mock_client_instance = AsyncMock()
+            mock_client_instance.conversations_history.side_effect = SlackApiError(
+                message="Simulated channel_not_found error",
+                response={"ok": False, "error": "channel_not_found"}
+            )
+            MockAsyncWebClient.return_value = mock_client_instance
+
+            params, meta = await adapter.parse(request)
+
     assert params['transcript'] == "Error fetching channel history: channel_not_found"
     assert meta['response_url'] == data['response_url']
+    mock_client_instance.conversations_history.assert_called_once_with(
+        channel=data.get('channel_id'), 
+        limit=DEFAULT_CHANNEL_MESSAGE_COUNT
+    )
 
 
 @pytest.mark.asyncio
