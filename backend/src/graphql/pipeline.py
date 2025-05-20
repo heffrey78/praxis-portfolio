@@ -8,6 +8,7 @@ import asyncio
 import json
 from pathlib import Path
 from dataclasses import dataclass, field
+import yaml
 from datetime import datetime
 import logging
 from src.core.pipeline_definition import PipelineDefinition as CorePipelineDefinition, ParamDefinition as CoreParamDefinition, StepConfig as CoreStepConfig
@@ -351,6 +352,12 @@ class PipelineDefinition:
     steps: List[StepConfig] = field(default_factory=list)
 
 @strawberry.type
+@dataclass
+class PipelineYAML:
+    id: str
+    yaml: str
+
+@strawberry.type
 class Query:
     # @strawberry.field
     # def pipeline_status(self, task_id: str, info: Info) -> PipelineStatusPayload:
@@ -605,7 +612,21 @@ class Query:
                 )
                 for step in pipeline.steps
             ]
-        ) 
+        )
+
+    @strawberry.field
+    def pipeline_yaml(self, info: Info, id: str) -> Optional[str]:
+        container = info.context.container if hasattr(info.context, "container") else DependencyContainer()
+        pipeline = container.get_pipeline_registry().get(id)
+        if not pipeline:
+            return None
+        return yaml.dump(pipeline.to_dict(), sort_keys=False)
+
+    @strawberry.field
+    def pipelines_yaml(self, info: Info) -> List[PipelineYAML]:
+        container = info.context.container if hasattr(info.context, "container") else DependencyContainer()
+        pipelines = container.get_pipeline_registry().get_all()
+        return [PipelineYAML(id=p.id, yaml=yaml.dump(p.to_dict(), sort_keys=False)) for p in pipelines.values()]
 
 @strawberry.type
 class RerunStepResponse:

@@ -259,8 +259,8 @@ def test_pipeline_artifacts_in_task_dir(container, temp_artifacts_dir):
         print(f"[debug] Found task dirs: {task_dirs}")
         assert len(task_dirs) > 0
         
-        # Find the task directory (not task_history.json)
-        task_dir = next(d for d in task_dirs if d.name != "task_history.json")
+        # Find the task directory (should be a directory, and not task_history.json or its .lock file)
+        task_dir = next(d for d in task_dirs if d.is_dir() and d.name != "task_history.json" and not d.name.endswith(".lock"))
         print(f"[debug] Using task directory: {task_dir}")
         
         # Verify artifact was created

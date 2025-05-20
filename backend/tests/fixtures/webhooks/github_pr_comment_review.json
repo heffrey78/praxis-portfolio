@@ -1,0 +1,8 @@
+{
+  "repository": {"full_name": "org/repo"},
+  "pull_request": {
+    "diff_url": "https://github.com/org/repo/pull/1.diff",
+    "html_url": "https://github.com/org/repo/pull/1"
+  },
+  "comment": {"id": 99}
+}

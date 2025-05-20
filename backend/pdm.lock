@@ -5,7 +5,7 @@
 groups = ["default", "dev"]
 strategy = ["inherit_metadata"]
 lock_version = "4.5.0"
-content_hash = "sha256:0a3423134eaf19a2f69f51f362d718bb1eb86cb90a3a5d5ab00aa9d322aaa64f"
+content_hash = "sha256:1277e4e0b1995af87372e370523ecb770e58faaac648e1a6f71745c05da69194"
 
 [[metadata.targets]]
 requires_python = "~=3.11"
@@ -4238,6 +4238,17 @@ groups = ["default", "dev"]
 files = [
     {file = "six-1.17.0-py2.py3-none-any.whl", hash = "sha256:4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274"},
     {file = "six-1.17.0.tar.gz", hash = "sha256:ff70335d468e7eb6ec65b95b99d3a2836546063f63acc5171de367e834932a81"},
+]
+
+[[package]]
+name = "slack-sdk"
+version = "3.35.0"
+requires_python = ">=3.6"
+summary = "The Slack API Platform SDK for Python"
+groups = ["default"]
+files = [
+    {file = "slack_sdk-3.35.0-py2.py3-none-any.whl", hash = "sha256:00933d171fbd8a068b321ebb5f89612cc781d3183d8e3447c85499eca9d865be"},
+    {file = "slack_sdk-3.35.0.tar.gz", hash = "sha256:8183b6cbf26a0c1e2441478cd9c0dc4eef08d60c1394cfdc9a769e309a9b6459"},
 ]
 
 [[package]]

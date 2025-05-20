@@ -127,12 +127,16 @@ class DAGExecutor:
 
     def __init__(self, container: Union["DependencyContainer", StepRegistry], max_workers: Optional[int] = None, use_connections: bool = True) -> None:
         """Initialize the DAG executor."""
+        logger.info(f"DAGExecutor.__init__: Initializing with container of type: {type(container)}")
+
         if isinstance(container, StepRegistry):
             self._step_registry = container
             self._container = None
+            logger.info(f"DAGExecutor.__init__: Initialized with StepRegistry. self._container is None.")
         else:
             self._step_registry = container.get_step_registry()
             self._container = container
+            logger.info(f"DAGExecutor.__init__: Initialized with DependencyContainer. self._container is SET.")
         
         self.max_workers = max_workers or min(32, (os.cpu_count() or 4))
         self._semaphore = asyncio.Semaphore(self.max_workers)
@@ -214,57 +218,91 @@ class DAGExecutor:
 
     def _report_progress(self, step_name: str, status: str, error: Optional[Exception] = None, artifacts: Optional[List[Any]] = None) -> None:
         """Report progress through the callback if one is set."""
-        logger.info(f"Reporting progress for step '{step_name}': {status}")
+        logger.info(f"DAGExecutor._report_progress: Reporting progress for step '{step_name}': {status}")
+        
+        # Call the generic progress callback if it's set (e.g., for CLI updates)
         if self._progress_callback:
+            logger.info(f"DAGExecutor._report_progress: self._progress_callback is SET for step '{step_name}'. Calling it.")
             current_time = time.time()
             
-            if status == StepStatus.RUNNING:
+            if status == StepStatus.RUNNING: # Assuming StepStatus.RUNNING is comparable to string status
                 self._step_timings[step_name] = {"start": current_time}
-            elif status in [StepStatus.COMPLETED, StepStatus.FAILED]:
+            elif status in [StepStatus.COMPLETED, StepStatus.FAILED, str(StepStatus.COMPLETED), str(StepStatus.FAILED)]: # Compare with string form too
                 if step_name in self._step_timings:
                     self._step_timings[step_name]["end"] = current_time
-                    
-            progress = StepProgress(
+            
+            # Construct the StepProgress object for the generic callback
+            # Ensure all fields are correctly sourced
+            step_number_val = self._state.step_numbers.get(step_name) if hasattr(self, '_state') and self._state else None
+            total_steps_val = self._state.total_steps if hasattr(self, '_state') and self._state else None
+            task_id_val_generic = self._current_context.task_id if self._current_context and hasattr(self._current_context, 'task_id') else "UNKNOWN_TASK_ID_GenericCallback"
+
+            progress_for_generic_callback = StepProgress(
                 step_name=step_name,
-                status=status,
+                status=status, # Pass the original status (str or StepStatus)
                 error=error,
                 start_time=self._step_timings.get(step_name, {}).get("start"),
                 end_time=self._step_timings.get(step_name, {}).get("end"),
-                step_number=self._state.step_numbers.get(step_name) if hasattr(self, '_state') else None,
-                total_steps=self._state.total_steps if hasattr(self, '_state') else None,
+                step_number=step_number_val,
+                total_steps=total_steps_val,
                 group_name=self._parallel_groups.get(step_name),
-                task_id=self._current_context.task_id if self._current_context else "UNKNOWN"
+                task_id=task_id_val_generic
             )
-            logger.info(f"Calling progress_callback for step '{step_name}'")
-            self._progress_callback(progress)
-            
-            # Update task manager with step progress
-            if self._container is not None:
-                task_manager = self._container.get_task_manager()
-                context = self._current_context
-                if context and hasattr(context, "task_id"):
-                    # Find the step configuration to get the plugin name
-                    plugin_name = "unknown"
-                    for step in self._steps:
-                        if step.name == step_name:
-                            plugin_name = step.plugin
-                            break
-                    
-                    logger.info(f"Updating task manager for step '{step_name}', task '{context.task_id}'")
-                    # Convert ArtifactInfo objects to dicts for JSON serialization
-                    artifacts_dict_list = [a.__dict__ for a in artifacts] if artifacts else None
-                    task_manager.update_step_progress(
-                        task_id=context.task_id,
-                        step_name=step_name,
-                        status=status,
-                        error=str(error) if error else None,
-                        start_time=self._step_timings.get(step_name, {}).get("start"),
-                        end_time=self._step_timings.get(step_name, {}).get("end"),
-                        plugin=plugin_name,
-                        artifacts=artifacts_dict_list
-                    )
+            self._progress_callback(progress_for_generic_callback)
+        else:
+            logger.warning(f"DAGExecutor._report_progress: self._progress_callback is None for step '{step_name}'. Skipping generic callback.")
+
+        # ALWAYS attempt to update TaskManager if the container is available
+        if self._container is not None:
+            logger.info(f"DAGExecutor._report_progress: self._container is SET for step '{step_name}'. Attempting to update TaskManager.")
+            task_manager = self._container.get_task_manager()
+            context = self._current_context
+
+            # DETAILED CONTEXT AND TASK_ID LOGGING
+            logger.info(f"DAGExecutor._report_progress: For step '{step_name}', status '{status}': Checking context. Context is {'None' if context is None else 'Present'}.")
+            if context:
+                logger.info(f"DAGExecutor._report_progress: For step '{step_name}', status '{status}': hasattr(context, 'task_id') is {hasattr(context, 'task_id')}.")
+                if hasattr(context, "task_id"):
+                    logger.info(f"DAGExecutor._report_progress: For step '{step_name}', status '{status}': context.task_id is '{context.task_id}' (type: {type(context.task_id)}).")
+                    if context.task_id: # Check if it's non-empty, not None
+                        logger.info(f"DAGExecutor._report_progress: All checks PASSED for step '{step_name}', status '{status}'. Calling TaskManager.update_step_progress.")
+                        plugin_name = "unknown"
+                        if hasattr(self, '_steps') and self._steps:
+                            for step_config_item in self._steps:
+                                if step_config_item.name == step_name:
+                                    plugin_name = step_config_item.plugin
+                                    break
+                        else:
+                            logger.warning(f"DAGExecutor._report_progress: self._steps not available or empty, plugin_name set to 'unknown' for step '{step_name}'.")
+                        
+                        artifacts_dict_list = []
+                        if artifacts:
+                            for art in artifacts:
+                                if hasattr(art, '__dict__'):
+                                    artifacts_dict_list.append(art.__dict__)
+                                elif isinstance(art, dict):
+                                    artifacts_dict_list.append(art)
+                                else:
+                                    logger.warning(f"DAGExecutor._report_progress: Artifact for step '{step_name}' is not a dict or object with __dict__: {type(art)}")
+
+                        task_manager.update_step_progress(
+                            task_id=context.task_id,
+                            step_name=step_name,
+                            status=str(status),
+                            error=str(error) if error else None,
+                            start_time=self._step_timings.get(step_name, {}).get("start"),
+                            end_time=self._step_timings.get(step_name, {}).get("end"),
+                            plugin=plugin_name,
+                            artifacts=artifacts_dict_list
+                        )
+                    else:
+                        logger.warning(f"DAGExecutor._report_progress: context.task_id is None or empty for step '{step_name}', status '{status}'. CANNOT update TaskManager.")
                 else:
-                    logger.warning(f"Cannot update task manager: context missing task_id")
+                    logger.warning(f"DAGExecutor._report_progress: context does NOT have task_id attribute for step '{step_name}', status '{status}'. CANNOT update TaskManager.")
+            else:
+                logger.warning(f"DAGExecutor._report_progress: context is None for step '{step_name}', status '{status}'. CANNOT update TaskManager.")
+        else:
+            logger.warning(f"DAGExecutor._report_progress: self._container is None for step '{step_name}'. Cannot get TaskManager to update step progress (this should not happen if DAGExecutor was initialized with a DependencyContainer).")
 
     async def _run_with_retries(self, plugin_instance: PluginBase, context_arg: PipelineContext, step: StepConfig, attempt: int = 0, max_retries: int = 3) -> Any:
         """Run a plugin with retries. Output processing is delegated to PluginOutputHandler."""

@@ -81,7 +81,8 @@ class BaseApiTest:
         
         # Create the container instance with test config
         container = DependencyContainer({
-            "artifacts_dir": str(artifacts_dir)
+            "artifacts_dir": str(artifacts_dir),
+            "openai_api_key": "test"
         })
         
         # Mock the orchestrator to prevent actual pipeline execution
@@ -291,7 +292,26 @@ class TestGetPipeline(BaseApiTest):
         # Verify error response structure
         error_response = response.json()
         assert "detail" in error_response
-        assert nonexistent_id in error_response["detail"] 
+        assert nonexistent_id in error_response["detail"]
+
+
+class TestPipelineYamlEndpoints(BaseApiTest):
+    @pytest.mark.asyncio
+    async def test_list_pipeline_yaml(self, test_client, mock_pipeline_registry, test_pipeline_definition):
+        response = await test_client.get("/api/v1/pipelines/yaml")
+        assert response.status_code == 200
+        data = response.json()
+        assert isinstance(data, list)
+        assert data[0]["id"] == test_pipeline_definition.id
+        assert isinstance(data[0]["yaml"], str)
+
+    @pytest.mark.asyncio
+    async def test_get_pipeline_yaml(self, test_client, mock_pipeline_registry, test_pipeline_definition):
+        response = await test_client.get(f"/api/v1/pipelines/{test_pipeline_definition.id}/yaml")
+        assert response.status_code == 200
+        body = response.json()
+        assert body["id"] == test_pipeline_definition.id
+        assert isinstance(body["yaml"], str)
 
 
 class TestRunPipeline(BaseApiTest):

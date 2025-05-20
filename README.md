@@ -78,6 +78,25 @@ A high-level overview of components and data flow lives in [`backend/docs/hierar
 
 ---
 
+## Webhook gateway
+
+Expose pipelines via `/api/webhooks/{source}`. Set any required tokens in a `.env` file:
+```
+SLACK_BOT_TOKEN=
+GITHUB_TOKEN=
+SENDGRID_TOKEN=
+```
+
+Run locally:
+
+```bash
+uvicorn src.main:app --reload
+ngrok http 8000
+```
+
+Point the external service at the printed ngrok URL.
+
+---
 ## Contributing
 
 1. Fork this repo and branch from `main`.

@@ -30,5 +30,13 @@ class Settings:
     # OpenAI API configuration
     OPENAI_API_KEY: str = os.getenv("OPENAI_API_KEY", "")
 
+    # Slack API configuration
+    SLACK_BOT_TOKEN: str = os.getenv("SLACK_BOT_TOKEN", "")
+    SLACK_SIGNING_SECRET: str = os.getenv("SLACK_SIGNING_SECRET", "")
+
+    # MCP Configuration (for agent interactions from webhooks)
+    MCP_URL: str = os.getenv("PRAXIS_MCP_URL", "http://127.0.0.1:8081/mcp")
+    MCP_TRANSPORT: str = os.getenv("PRAXIS_MCP_TRANSPORT", "sse")
+
 
 settings = Settings()

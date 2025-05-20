@@ -65,7 +65,8 @@ dependencies = [
     "chonkie>=0.5.1",
     "jsonschema>=4.23.0",
     "mcp[cli]>=1.8.1",
-    "pytest-mock>=3.14.0"
+    "pytest-mock>=3.14.0",
+    "slack-sdk>=3.35.0"
 ]
 
 [project.optional-dependencies]
@@ -92,8 +93,8 @@ praxis = "src.cli:app"
 src-layout = true
 
 [tool.pdm.scripts]
-dev = "sh -c 'mkdir -p logs && python -m uvicorn src.main:app --host 0.0.0.0 --port 8080 --reload 2>&1 | tee logs/backend.log'"
-dev-debug = "sh -c 'mkdir -p logs && python -m debugpy --listen 0.0.0.0:5678 --wait-for-client -m uvicorn src.main:app --host 0.0.0.0 --port 8080 --reload 2>&1 | tee logs/backend.log'"
+dev = "sh -c 'mkdir -p logs && python -m uvicorn src.main:app --host 0.0.0.0 --port 8080 --reload --reload-dir src 2>&1 | tee logs/backend.log'"
+dev-debug = "sh -c 'mkdir -p logs && python -m debugpy --listen 0.0.0.0:5678 --wait-for-client -m uvicorn src.main:app --host 0.0.0.0 --port 8080 --reload --reload-dir src 2>&1 | tee logs/backend.log'"
 praxis = {cmd = "python -c \"import sys; sys.path.insert(0, '.'); from src.cli import app; app()\"", env = {"PYTHONPATH" = "."}}
 mcp = {cmd = "python -m src.mcp", env = {"PYTHONPATH" = "."}}
 mcp-dev = {cmd = "sh -c 'mkdir -p logs && python -m src.mcp --transport sse --host 127.0.0.1 --port 8081 --mount-path /mcp 2>&1 | tee logs/mcp.log'", env = {"PYTHONPATH" = "."}}

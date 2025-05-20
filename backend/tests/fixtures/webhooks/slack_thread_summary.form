@@ -1,0 +1,4 @@
+channel_id=C123
+user_id=U456
+text=https://example.com/thread
+response_url=https://slack.com/respond
