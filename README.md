@@ -13,6 +13,7 @@
 ---
 ## Quick start
 
+* Recommend setting your OPENAI_API_KEY environment variable first
 
 ```bash
 git clone https://github.com/praxis-ai-toolkit/praxis && cd praxis
