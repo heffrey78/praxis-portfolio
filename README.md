@@ -10,6 +10,8 @@
 
 > **Praxis** is an open source toolkit for composing deterministic AI and data workflows from small, reusable building blocks. Plugins act like Lego bricks that you snap into pipelines or agents, letting you mix and match models, data stores and third-party services without lock‑in.
 
+Check out our Docs [Backend Docs](backend/docs)
+
 ---
 
 > **Plugins**: Build your own plugins or use the ones in the [plugins](backend/src/plugins) directory. Plugins are small, composable units that you can use to build pipelines or agents. Plugins have five main components: input, output, config, artifacts, pipeline context. 
