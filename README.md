@@ -12,7 +12,7 @@
 
 ---
 
-> **Plugins**: Build your own plugins or use the ones in the [plugins](backend/plugins) directory. Plugins are small, composable units that you can use to build pipelines or agents. Plugins have five main components: input, output, config, artifacts, pipeline context. 
+> **Plugins**: Build your own plugins or use the ones in the [plugins](backend/src/plugins) directory. Plugins are small, composable units that you can use to build pipelines or agents. Plugins have five main components: input, output, config, artifacts, pipeline context. 
 
 > **Pipelines**: Pipelines are sequences of plugins that you can run locally, from the command line, or remotely via a REST API. Build your own pipelines via YAML files or edit them in the [workbench](workbench/README.md). Pipelines are descrete units of work that you can run independently or as part of a larger pipeline. Pipelines can also be used as plugins in other pipelines.
 
@@ -21,6 +21,9 @@
 <img width="1475" alt="Image" src="https://github.com/user-attachments/assets/91b62c4c-7019-4570-899f-046ac04b4f6e" />
 
 > **Execute your pipelines or plugins**: Run your pipelines or plugins via:
+
+<img width="1475" alt="Image" src="https://github.com/user-attachments/assets/999f151e-942f-43f0-be9b-6cca980a70ec" />
+
   - CLI $ `pdm run praxis pipeline` (Pass in the params directly or interactively)
   - "Praxis Code" executor (similar to claude code) $`pdm run praxis`
   - REST (http://localhost:8080/docs)
