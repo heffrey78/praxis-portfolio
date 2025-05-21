@@ -9,15 +9,141 @@ from rich.table import Table
 from rich.panel import Panel
 from rich.text import Text
 import asyncio
+from rich.prompt import Confirm, Prompt
 
 from src.core.plugin_executor import PluginExecutor
 from src.core.logging import setup_logging
+from src.cli.utils import add_debug_option
 
 app = typer.Typer(
     help="Manage and execute individual plugins",
-    no_args_is_help=True
+    no_args_is_help=False
 )
 console = Console()
+
+add_debug_option(app)
+
+@app.callback(invoke_without_command=True)
+def plugin_default_command_callback(
+    ctx: typer.Context,
+):
+    """Handles default interactive plugin execution when no subcommand is given."""
+    if ctx.invoked_subcommand is None:
+        console.print("No plugin subcommand specified. Initiating interactive plugin run...")
+        
+        plugin_name = select_plugin()
+        if not plugin_name:
+            console.print("[red]No plugin selected. Exiting.[/red]")
+            raise typer.Exit(code=1)
+
+        executor = PluginExecutor()
+        try:
+            plugin_info = executor.get_plugin_info(plugin_name)
+        except ValueError as e:
+            console.print(f"[red]Error getting plugin info for '{plugin_name}': {e}[/red]")
+            raise typer.Exit(code=1)
+
+        param_dict: Dict[str, Any] = {}
+        console.print(f"\nCollecting parameters for plugin [bold cyan]{plugin_name}[/bold cyan]:")
+
+        requirements = plugin_info.get('requirements', [])
+        type_descriptions = plugin_info.get('type_descriptions', {})
+        input_schema = plugin_info.get('input_schema', {})
+        input_schema_props = input_schema.get('properties', {})
+        required_params_list = input_schema.get('required', [])
+
+        for req_name in requirements:
+            field_info = input_schema_props.get(req_name, {})
+            is_required = req_name in required_params_list
+            
+            prompt_text = f"Enter value for '{req_name}'"
+            description = type_descriptions.get(req_name) or field_info.get('description')
+            if description:
+                prompt_text += f" ({description})"
+            
+            prompt_text += " (required)" if is_required else " (optional)"
+            
+            default_value_from_schema = field_info.get('default')
+            current_default_for_prompt = str(default_value_from_schema) if default_value_from_schema is not None else ""
+
+            # Use Confirm for boolean types if specified in schema
+            param_type = field_info.get('type')
+            if param_type == 'boolean':
+                bool_default = default_value_from_schema if isinstance(default_value_from_schema, bool) else False
+                value = Confirm.ask(prompt_text, default=bool_default)
+            else:
+                value = Prompt.ask(prompt_text, default=current_default_for_prompt)
+            
+            if value is not None: # Handles bools and non-empty strings
+                if isinstance(value, str) and value.strip() == "" and default_value_from_schema is None and not is_required:
+                    # User entered empty string for optional param without schema default, so skip it
+                    pass
+                elif isinstance(value, str) and value.strip() == "" and default_value_from_schema is not None:
+                    # User entered empty string, but there's a schema default
+                    param_dict[req_name] = default_value_from_schema
+                else:
+                    param_dict[req_name] = value
+            elif default_value_from_schema is not None: # User Ctr+C/D, use schema default if available
+                 param_dict[req_name] = default_value_from_schema
+            # If it's required, no value provided, and no default, Pydantic validation in plugin will catch it.
+
+        config_data = None
+        if plugin_info.get('config_schema') and plugin_info['config_schema'].get('properties'):
+            if Confirm.ask("\nDo you want to provide a configuration for this plugin?", default=False):
+                config_input = Prompt.ask(
+                    "Enter plugin configuration as JSON string or path to JSON file (optional)"
+                )
+                if config_input:
+                    try:
+                        config_data = json.loads(config_input)
+                    except json.JSONDecodeError:
+                        config_path = Path(config_input)
+                        if config_path.is_file(): # Check if it's a file
+                            try:
+                                config_data = json.loads(config_path.read_text())
+                            except Exception as e_file:
+                                console.print(f"[yellow]Warning: Could not load config from file {config_path}: {e_file}. Proceeding without config.[/yellow]")
+                        else:
+                            console.print("[yellow]Warning: Invalid JSON or non-existent file path for config. Proceeding without config.[/yellow]")
+        
+        artifacts_dir_str = Prompt.ask(
+            f"\nEnter directory for plugin artifacts",
+            default="./artifacts"
+        )
+        artifacts_dir = Path(artifacts_dir_str)
+        artifacts_dir.mkdir(parents=True, exist_ok=True)
+
+        try:
+            console.print(f"\nRunning plugin [bold cyan]{plugin_name}[/bold cyan]...")
+            
+            async def do_execute():
+                return await executor.execute_plugin(
+                    plugin_name,
+                    param_dict,
+                    str(artifacts_dir),
+                    config_data
+                )
+            
+            outputs = asyncio.run(do_execute())
+            
+            console.print("\n[bold green]Plugin execution completed.[/bold green]")
+            console.print("[bold]Outputs:[/bold]")
+            # Ensure outputs is serializable, handle if it's not (e.g. custom objects)
+            try:
+                console.print_json(json.dumps(outputs, indent=2))
+            except TypeError:
+                console.print(str(outputs)) # Fallback to string representation
+            console.print(f"\nArtifacts saved to: {artifacts_dir}")
+
+        except Exception as e:
+            # Use Text.from_markup for the styled part and append the error as plain text
+            error_prefix = Text.from_markup(f"[red]Error executing plugin '{plugin_name}': ")
+            error_message_text = Text(str(e))
+            console.print(error_prefix + error_message_text)
+            # Consider logging with traceback via logger for debug purposes
+            # logger.exception(f"Error executing plugin '{plugin_name}' interactively.")
+            raise typer.Exit(code=1)
+        return # End of default command logic
 
 def _create_plugin_table(plugins_info: Dict[str, Dict[str, Any]], category: str) -> Table:
     """Create a formatted table for a category of plugins."""
@@ -198,28 +324,26 @@ def run_plugin(
     executor = PluginExecutor()
     try:
         # Create event loop and run
-        if asyncio.get_event_loop().is_closed():
-            loop = asyncio.new_event_loop()
-            asyncio.set_event_loop(loop)
-        else:
-            loop = asyncio.get_event_loop()
-            
-        outputs = loop.run_until_complete(
-            executor.execute_plugin(
+        # Simplified asyncio handling using asyncio.run for the command as well
+        
+        async def do_run_command_execute():
+            return await executor.execute_plugin(
                 plugin_name,
                 param_dict,
                 str(artifacts_dir),
                 config_data
             )
-        )
+
+        outputs = asyncio.run(do_run_command_execute())
         
         # Print outputs
         console.print("\n[bold]Plugin outputs:[/bold]")
-        console.print_json(json.dumps(outputs))
+        try:
+            console.print_json(json.dumps(outputs, indent=2))
+        except TypeError:
+            console.print(str(outputs)) # Fallback for non-serializable outputs
         console.print(f"\nArtifacts saved to: {artifacts_dir}")
         
     except Exception as e:
         console.print(f"[red]Error executing plugin:[/red] {e}")
-        raise typer.Exit(1)
-    finally:
-        loop.close() 
+        raise typer.Exit(1) 
