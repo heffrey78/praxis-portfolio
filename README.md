@@ -11,6 +11,27 @@
 > **Praxis** is an open source toolkit for composing deterministic AI and data workflows from small, reusable building blocks. Plugins act like Lego bricks that you snap into pipelines or agents, letting you mix and match models, data stores and third-party services without lock‑in.
 
 ---
+
+> **Plugins**: Build your own plugins or use the ones in the [plugins](backend/plugins) directory. Plugins are small, composable units that you can use to build pipelines or agents. Plugins have five main components: input, output, config, artifacts, pipeline context. 
+
+> **Pipelines**: Pipelines are sequences of plugins that you can run locally, from the command line, or remotely via a REST API. Build your own pipelines via YAML files or edit them in the [workbench](workbench/README.md). Pipelines are descrete units of work that you can run independently or as part of a larger pipeline. Pipelines can also be used as plugins in other pipelines.
+
+> **Agents**: Agents can be run independely or as plugins in a pipeline. Agents can be configured visually via the workbench and plugins can be added as agent tools. (In progress)
+
+<img width="1475" alt="Image" src="https://github.com/user-attachments/assets/91b62c4c-7019-4570-899f-046ac04b4f6e" />
+
+> **Execute your pipelines or plugins**: Run your pipelines or plugins via:
+  - CLI $ `pdm run praxis pipeline` (Pass in the params directly or interactively)
+  - "Praxis Code" executor (similar to claude code) $`pdm run praxis`
+  - REST (http://localhost:8080/docs)
+  - GraphQL(http://localhost:8080/graphql)
+  - MCP server (http://127.0.0.1:8081/mcp) - connect with SSE using $ `npx @modelcontextprotocol/inspector`
+  - Slack - we have a full slash command and webhook integration
+
+
+<img width="1475" alt="Image" src="https://private-user-images.githubusercontent.com/1117989/445856394-61250c4f-ef8e-4d8f-8d81-2a03e126c502.png?jwt=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJnaXRodWIuY29tIiwiYXVkIjoicmF3LmdpdGh1YnVzZXJjb250ZW50LmNvbSIsImtleSI6ImtleTUiLCJleHAiOjE3NDc3OTM3OTAsIm5iZiI6MTc0Nzc5MzQ5MCwicGF0aCI6Ii8xMTE3OTg5LzQ0NTg1NjM5NC02MTI1MGM0Zi1lZjhlLTRkOGYtOGQ4MS0yYTAzZTEyNmM1MDIucG5nP1gtQW16LUFsZ29yaXRobT1BV1M0LUhNQUMtU0hBMjU2JlgtQW16LUNyZWRlbnRpYWw9QUtJQVZDT0RZTFNBNTNQUUs0WkElMkYyMDI1MDUyMSUyRnVzLWVhc3QtMSUyRnMzJTJGYXdzNF9yZXF1ZXN0JlgtQW16LURhdGU9MjAyNTA1MjFUMDIxMTMwWiZYLUFtei1FeHBpcmVzPTMwMCZYLUFtei1TaWduYXR1cmU9ZTNlYmE1NmNlM2VhOTkxZWRiZjY5MWExY2Q0ZTI3YTJlYjljOTRlN2JlNTM2NDUyODNiMDdiZGQ3Y2I5M2Y4ZCZYLUFtei1TaWduZWRIZWFkZXJzPWhvc3QifQ.WARLo9gh2LLxv7OaCRUsKUEpltsOwXyEh56jUTUfh6A" />
+
+---
 ## Quick start
 
 * Recommend setting your OPENAI_API_KEY environment variable first
