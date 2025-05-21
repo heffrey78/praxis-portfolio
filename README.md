@@ -85,6 +85,7 @@ Expose pipelines via `/api/webhooks/{source}`. Set any required tokens in a `.en
 SLACK_BOT_TOKEN=
 GITHUB_TOKEN=
 SENDGRID_TOKEN=
+OPENAI_API_KEY=
 ```
 
 Run locally:
