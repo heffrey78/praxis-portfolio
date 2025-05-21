@@ -367,7 +367,17 @@ function WorkflowBuilder() {
 
     if (!sourceOutput || !targetInput) return false;
 
+    // Check for type compatibility first
     if (canConnectTypes(sourceOutput, targetInput)) {
+      return true;
+    }
+
+    // Allow connections when input and output have the same name, even if types differ
+    // This handles legacy plugins with mismatched type definitions
+    if (sourceOutput.name === targetInput.name) {
+      console.log(
+        `Allowing connection with matching names "${sourceOutput.name}" despite type mismatch`
+      );
       return true;
     }
 
@@ -512,7 +522,13 @@ function WorkflowBuilder() {
       if (!isValidConnection(params)) {
         setConnectionStatus(ConnectionStatus.Invalid);
         setTimeout(() => setConnectionStatus(ConnectionStatus.Valid), 1000);
-        console.warn('Invalid connection: type mismatch');
+
+        // More informative error message
+        const sourceHandle = params.sourceHandle?.replace('output-', '') || '';
+        const targetHandle = params.targetHandle?.replace('input-', '') || '';
+        console.warn(
+          `Invalid connection: "${sourceHandle}" to "${targetHandle}" - type mismatch and names don't match`
+        );
         return;
       }
 

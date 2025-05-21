@@ -1,10 +1,12 @@
-from typing import Dict, Any, Optional, Type, Set
+from typing import Dict, Any, Optional, Type, Set, List, Tuple, Union, cast
 import logging
 import json
 from pathlib import Path
 import asyncio
 from pydantic import BaseModel
 import inspect
+from pydantic.fields import FieldInfo
+from pydantic_core import PydanticUndefined
 
 from .context import PipelineContext
 from .artifact_manager import ArtifactManager
@@ -40,20 +42,95 @@ class PluginExecutor:
         if config_path.exists():
             self.service_registry.load_config(str(config_path))
     
+    def _get_pydantic_model_attr(self, plugin_class: Type[PluginBase], preferred_name: str, fallback_name: str) -> Optional[Type[BaseModel]]:
+        """Helper to get a Pydantic model attribute, checking preferred then fallback name."""
+        model_attr_val = getattr(plugin_class, preferred_name, None)
+        if not (model_attr_val and isinstance(model_attr_val, type) and issubclass(model_attr_val, BaseModel)):
+            model_attr_val = getattr(plugin_class, fallback_name, None)
+        
+        if model_attr_val and isinstance(model_attr_val, type) and issubclass(model_attr_val, BaseModel):
+            return cast(Type[BaseModel], model_attr_val)
+        return None
+
+    def _extract_plugin_info(self, plugin_name: str, plugin_class: Type[PluginBase]) -> Dict[str, Any]:
+        """Extracts detailed information from a plugin class."""
+        requirements: List[str] = []
+        input_schema_properties: Dict[str, Any] = {}
+        input_schema_required: List[str] = []
+        config_schema_properties: Dict[str, Any] = {}
+        config_schema_required: List[str] = []
+        type_descriptions: Dict[str, str] = getattr(plugin_class, 'TYPE_DESCRIPTIONS', {})
+
+        input_model_to_inspect = self._get_pydantic_model_attr(plugin_class, 'InputModel', 'input')
+        config_model_to_inspect = self._get_pydantic_model_attr(plugin_class, 'ConfigModel', 'config')
+
+        if input_model_to_inspect:
+            requirements.extend(input_model_to_inspect.model_fields.keys())
+            for field_name, field_info_obj in input_model_to_inspect.model_fields.items():
+                field_details: Dict[str, Any] = {
+                    'type': str(field_info_obj.annotation),
+                    'description': field_info_obj.description or ''
+                }
+                if field_info_obj.default is not PydanticUndefined and field_info_obj.default is not Ellipsis:
+                    field_details['default'] = field_info_obj.default
+                if field_info_obj.is_required():
+                    input_schema_required.append(field_name)
+                input_schema_properties[field_name] = field_details
+        else: # Legacy plugin or no InputModel found by preferred/fallback names
+            legacy_requirements = getattr(plugin_class, 'requirements', [])
+            if isinstance(legacy_requirements, list):
+                requirements.extend(legacy_requirements)
+            for req_name in requirements: # Populate schema props for legacy if not already there
+                if req_name not in input_schema_properties:
+                    input_schema_properties[req_name] = {
+                        'type': 'Any', 
+                        'description': type_descriptions.get(req_name, '')
+                    }
+
+        if config_model_to_inspect:
+            for field_name, field_info_obj in config_model_to_inspect.model_fields.items():
+                field_details = {
+                    'type': str(field_info_obj.annotation),
+                    'description': field_info_obj.description or ''
+                }
+                if field_info_obj.default is not PydanticUndefined and field_info_obj.default is not Ellipsis:
+                    field_details['default'] = field_info_obj.default
+                if field_info_obj.is_required():
+                    config_schema_required.append(field_name)
+                config_schema_properties[field_name] = field_details
+        
+        final_requirements = sorted(list(set(requirements)))
+        # Ensure 'outputs' is also a list, even if getattr returns None or something else
+        plugin_outputs_attr = getattr(plugin_class, 'outputs', [])
+        if not isinstance(plugin_outputs_attr, list):
+            plugin_outputs_attr = [] 
+
+        return {
+            "name": plugin_name,
+            "requirements": final_requirements,
+            "outputs": sorted(list(set(plugin_outputs_attr))),
+            "input_types": final_requirements,
+            "output_types": sorted(list(set(plugin_outputs_attr))),
+            "type_descriptions": type_descriptions,
+            "input_schema": {
+                "type": "object",
+                "properties": input_schema_properties,
+                "required": sorted(list(set(input_schema_required)))
+            },
+            "config_schema": {
+                "type": "object",
+                "properties": config_schema_properties,
+                "required": sorted(list(set(config_schema_required)))
+            }
+        }
+    
     def get_plugin_info(self, plugin_name: str) -> Dict[str, Any]:
         """Get information about a plugin's requirements and outputs."""
         if plugin_name not in self.plugins:
             raise ValueError(f"Plugin '{plugin_name}' not found")
             
         plugin_class = self.plugins[plugin_name]
-        return {
-            "name": plugin_name,
-            "requirements": plugin_class.requirements,
-            "outputs": plugin_class.outputs,
-            "input_types": list(plugin_class.INPUT_TYPES),
-            "output_types": list(plugin_class.OUTPUT_TYPES),
-            "type_descriptions": plugin_class.TYPE_DESCRIPTIONS
-        }
+        return self._extract_plugin_info(plugin_name, plugin_class)
     
     def _create_context(self, params: Dict[str, Any], artifacts_dir: str) -> PipelineContext:
         """Create a PipelineContext with the provided parameters."""
@@ -94,21 +171,21 @@ class PluginExecutor:
         Checks Pydantic input model for required fields instead of only plugin_class.requirements.
         """
         processed = {}
-        input_model: Optional[Type[BaseModel]] = getattr(plugin_class, 'input', None)
+        input_model_type = self._get_pydantic_model_attr(plugin_class, 'InputModel', 'input')
 
         # Use Pydantic model fields for requirement checking if available
         required_params = set()
         all_input_fields = set()
-        if input_model and hasattr(input_model, 'model_fields'): # Pydantic v2
-            all_input_fields = set(input_model.model_fields.keys())
+        if input_model_type and hasattr(input_model_type, 'model_fields'): # Pydantic v2
+            all_input_fields = set(input_model_type.model_fields.keys())
             required_params = { 
-                k for k, v in input_model.model_fields.items() 
+                k for k, v in input_model_type.model_fields.items() 
                 if v.is_required()
             }
-        elif input_model and hasattr(input_model, '__fields__'): # Pydantic v1
-            all_input_fields = set(input_model.__fields__.keys())
+        elif input_model_type and hasattr(input_model_type, '__fields__'): # Pydantic v1
+            all_input_fields = set(input_model_type.__fields__.keys())
             required_params = { 
-                k for k, v in input_model.__fields__.items() 
+                k for k, v in input_model_type.__fields__.items() 
             }
         else: 
             # Fallback to legacy requirements if no Pydantic input model
