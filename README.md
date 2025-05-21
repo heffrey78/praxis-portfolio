@@ -22,8 +22,6 @@
 
 > **Execute your pipelines or plugins**: Run your pipelines or plugins via:
 
-<img width="1475" alt="Image" src="https://github.com/user-attachments/assets/999f151e-942f-43f0-be9b-6cca980a70ec" />
-
   - CLI $ `pdm run praxis pipeline` (Pass in the params directly or interactively)
   - "Praxis Code" executor (similar to claude code) $`pdm run praxis`
   - REST (http://localhost:8080/docs)
@@ -32,6 +30,11 @@
   - Slack - we have a full slash command and webhook integration
 
 
+Example of using interactive mode with "Praxis Code", you can use -p to pass in your prompt directly to use it inline with other unix commands.
+<img width="1475" alt="Image" src="https://github.com/user-attachments/assets/999f151e-942f-43f0-be9b-6cca980a70ec" />
+
+
+Example of using our webhook gateway from Slack.
 <img width="1475" alt="Image" src="https://private-user-images.githubusercontent.com/1117989/445856394-61250c4f-ef8e-4d8f-8d81-2a03e126c502.png?jwt=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJnaXRodWIuY29tIiwiYXVkIjoicmF3LmdpdGh1YnVzZXJjb250ZW50LmNvbSIsImtleSI6ImtleTUiLCJleHAiOjE3NDc3OTM3OTAsIm5iZiI6MTc0Nzc5MzQ5MCwicGF0aCI6Ii8xMTE3OTg5LzQ0NTg1NjM5NC02MTI1MGM0Zi1lZjhlLTRkOGYtOGQ4MS0yYTAzZTEyNmM1MDIucG5nP1gtQW16LUFsZ29yaXRobT1BV1M0LUhNQUMtU0hBMjU2JlgtQW16LUNyZWRlbnRpYWw9QUtJQVZDT0RZTFNBNTNQUUs0WkElMkYyMDI1MDUyMSUyRnVzLWVhc3QtMSUyRnMzJTJGYXdzNF9yZXF1ZXN0JlgtQW16LURhdGU9MjAyNTA1MjFUMDIxMTMwWiZYLUFtei1FeHBpcmVzPTMwMCZYLUFtei1TaWduYXR1cmU9ZTNlYmE1NmNlM2VhOTkxZWRiZjY5MWExY2Q0ZTI3YTJlYjljOTRlN2JlNTM2NDUyODNiMDdiZGQ3Y2I5M2Y4ZCZYLUFtei1TaWduZWRIZWFkZXJzPWhvc3QifQ.WARLo9gh2LLxv7OaCRUsKUEpltsOwXyEh56jUTUfh6A" />
 
 ---
