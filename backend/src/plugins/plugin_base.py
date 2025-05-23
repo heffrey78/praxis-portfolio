@@ -2,6 +2,7 @@ from abc import ABC, abstractmethod
 from typing import List, Dict, Any, Optional, Set, TYPE_CHECKING, ClassVar, Type, get_type_hints, Union
 from src.core.context import PipelineContext
 from src.core.artifact_manager import ArtifactManager
+from src.core.plugin_types import PluginType
 import logging
 import asyncio
 import inspect
@@ -124,6 +125,9 @@ class PluginBase(ABC):
     INPUT_TYPES: ClassVar[Set[str]] = set()   # Plugin can accept these data types
     OUTPUT_TYPES: ClassVar[Set[str]] = set()  # Plugin produces these data types
     TYPE_DESCRIPTIONS: ClassVar[Dict[str, str]] = {}  # Descriptions for input/output types
+    
+    # Plugin type classification
+    plugin_type: ClassVar[PluginType] = PluginType.DEFAULT
     
     # New declarative model attributes
     InputModel: ClassVar[Optional[Type[BaseModel]]] = None
