@@ -39,6 +39,11 @@ class PluginInvoker:
         plugin_run_method = plugin.run
         logger.debug(f"PluginInvoker for step '{step_name}', plugin {plugin.__class__.__name__}, is_modern_call: {is_modern_call}, inputs type: {type(inputs)}")
 
+        # Set the current step in the context
+        if hasattr(context, 'set_current_step'):
+            context.set_current_step(step_name)
+            logger.debug(f"Set current step in context to: {step_name}")
+
         # Handle LegacyPluginAdapter override - this is the only case where PluginInvoker overrides is_modern_call
         if hasattr(plugin, 'is_legacy_adapter') and getattr(plugin, 'is_legacy_adapter', False):
             is_modern_call = False
