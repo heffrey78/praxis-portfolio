@@ -1,0 +1,40 @@
+id: composite_example
+name: Composite Pipeline Example
+description: Demonstrates using existing pipelines as plugin steps in a new pipeline
+
+params:
+  - name: url
+    required: true
+    description: "URL to analyze (can be YouTube, web page, etc.)"
+    type: string
+
+steps:
+  - name: content_extraction
+    plugin: pipeline_web_scrape
+    depends_on: []
+    config:
+      # This step uses the web_scrape pipeline as a plugin
+      # It will scrape content from the URL
+    fail_on_error: true
+
+  - name: text_summary
+    plugin: content_summarize
+    depends_on: ["content_extraction"]
+    connections:
+      inputs:
+        text: ${content_extraction.web_scrape_text}
+    config:
+      summary_type: "comprehensive"
+      max_length: 500
+    fail_on_error: false
+
+  - name: text_categorization
+    plugin: pipeline_text_analysis
+    depends_on: ["content_extraction"]
+    connections:
+      inputs:
+        transcript: ${content_extraction.web_scrape_text}
+    config:
+      # This step uses the text_analysis pipeline as a plugin
+      # It will categorize the scraped text content
+    fail_on_error: false 

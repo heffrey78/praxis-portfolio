@@ -1,0 +1,27 @@
+id: composite_level_3
+name: Level 3 Composite Pipeline  
+description: Runs composite_level_2 pipeline twice to test 3-level deep nesting
+
+params:
+  - name: text
+    required: true
+    description: "Initial text content to process through extreme nesting levels"
+    type: string
+
+steps:
+  # First run of composite_level_2 pipeline (which runs level_1 twice, which runs text_processing twice)
+  - name: ultra_deep_first
+    plugin: pipeline_composite_level_2
+    depends_on: []
+    fail_on_error: true
+
+  # Second run of composite_level_2 pipeline
+  # This creates a 3-level deep nesting structure
+  - name: ultra_deep_second
+    plugin: pipeline_composite_level_2
+    depends_on: ["ultra_deep_first"]
+    fail_on_error: true
+    connections:
+      inputs:
+        # Use the summary from the first ultra deep run as input
+        text: ${ultra_deep_first.summary} 
