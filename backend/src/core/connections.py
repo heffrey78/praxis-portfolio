@@ -312,6 +312,13 @@ class ConnectionResolver:
         # --- End Loop Handling ---
             
         # Check source plugin has the output field via registry model (only for non-loop steps)
+        # Special handling for pipeline plugins
+        if source_step.plugin.startswith('pipeline_'):
+            # Pipeline plugins don't have traditional output models, but they provide
+            # field mappings during execution. Allow these connections.
+            logger.debug(f"Allowing connection from pipeline plugin '{source_step.plugin}' to '{target_step.name}.{target_field}' - field validation deferred to runtime")
+            return
+            
         output_model = self.step_registry.get_output_model(source_step.plugin)
         if not output_model:
             raise ValueError(f"Source plugin '{source_step.plugin}' has no resolved output model")
@@ -409,6 +416,17 @@ class ConnectionResolver:
             # --- End Loop Handling ---
 
             # --- Standard Plugin Output Handling (for non-loop steps) ---
+            # Special handling for pipeline plugins
+            if dep_step.plugin.startswith('pipeline_'):
+                # Pipeline plugins provide common field mappings at runtime
+                # Check for common field name compatibility
+                pipeline_compatible_fields = self._get_pipeline_plugin_compatible_fields(field_name, compatible_types)
+                if pipeline_compatible_fields:
+                    for compatible_field in pipeline_compatible_fields:
+                        compatible_outputs.append((dep_name, compatible_field))
+                        logger.debug(f"Found pipeline plugin compatible output: {dep_name}.{compatible_field} -> {step.name}.{field_name}")
+                continue
+                
             output_model = self.step_registry.get_output_model(dep_step.plugin)
             if not output_model:
                 logger.debug(f"Dependency step '{dep_name}' plugin '{dep_step.plugin}' has no resolved output model.")
@@ -530,6 +548,44 @@ class ConnectionResolver:
         
         # Check if any output compatible type matches any input compatible type
         return bool(input_compatible_types.intersection(output_compatible_types))
+    
+    def _get_pipeline_plugin_compatible_fields(self, target_field_name: str, target_compatible_types: Set[str]) -> List[str]:
+        """Get compatible field names that pipeline plugins can provide.
+        
+        Pipeline plugins apply field mappings at runtime, so we need to predict
+        what fields they can provide based on common mappings.
+        
+        Args:
+            target_field_name: The field name the target plugin needs
+            target_compatible_types: Set of types compatible with the target field
+            
+        Returns:
+            List of field names that pipeline plugins can provide for this target
+        """
+        compatible_fields = []
+        
+        # Define the same field mappings used in PipelinePlugin._apply_field_mappings
+        # These map from common pipeline outputs to target field types
+        reverse_field_mappings = {
+            'text': ['transcript', 'summary', 'content'],
+            'content': ['text', 'transcript', 'summary'],
+            'transcript': ['text'],
+        }
+        
+        # Check direct field name match
+        compatible_fields.append(target_field_name)
+        
+        # Check reverse mappings - what fields can provide this target field
+        if target_field_name in reverse_field_mappings:
+            compatible_fields.extend(reverse_field_mappings[target_field_name])
+        
+        # Also check compatible types
+        for compatible_type in target_compatible_types:
+            if compatible_type in reverse_field_mappings:
+                compatible_fields.extend(reverse_field_mappings[compatible_type])
+        
+        # Remove duplicates and return
+        return list(set(compatible_fields))
 
 class EnhancedContext(PipelineContext):
     """Enhanced context for pipeline execution with automatic connection resolution.
@@ -543,6 +599,7 @@ class EnhancedContext(PipelineContext):
         task_id: str,
         connection_map: Dict[str, Dict[str, Tuple[str, str]]],
         artifact_manager: ArtifactManager,
+        step_registry=None,  # Added to access plugin information
         *args, 
         **kwargs
     ):
@@ -552,14 +609,51 @@ class EnhancedContext(PipelineContext):
             task_id: The ID of the task this context belongs to
             connection_map: Map of step_name -> input_field -> (source_step, source_field)
             artifact_manager: The artifact manager instance.
+            step_registry: Optional step registry to access plugin information
             *args, **kwargs: Additional arguments passed to PipelineContext
         """
         # Pass arguments positionally to super().__init__(task_id, artifact_manager)
         super().__init__(task_id, artifact_manager)
         self.connection_map = connection_map
+        self.step_registry = step_registry
         self.outputs: Dict[str, Dict[str, Any]] = {}  # Store step outputs
         # Track which step outputs have been accessed to catch any missed connections
         self.accessed_outputs: Dict[str, Set[str]] = {}
+        
+    def _is_pipeline_plugin_step(self, step_name: str) -> bool:
+        """Check if a step uses a pipeline plugin.
+        
+        Args:
+            step_name: Name of the step to check
+            
+        Returns:
+            True if the step uses a pipeline plugin, False otherwise
+        """
+        # Check if the step output data has the characteristic structure of a pipeline plugin
+        # Pipeline plugins typically have a single key with the pattern "{plugin_name}_result"
+        # and contain extracted individual fields
+        if step_name not in self._data:
+            return False
+            
+        step_output = self._data[step_name]
+        if not isinstance(step_output, dict):
+            return False
+            
+        # Look for pipeline plugin characteristic patterns:
+        # 1. Has a key ending with "_result"
+        # 2. The result contains multiple sub-fields that are typical pipeline outputs
+        result_keys = [k for k in step_output.keys() if k.endswith('_result')]
+        if result_keys:
+            # Check if this looks like a pipeline plugin by examining the result structure
+            result_data = step_output[result_keys[0]]
+            if isinstance(result_data, dict):
+                # Check for common pipeline output fields
+                common_pipeline_fields = {'transcript', 'text', 'content', 'video_path', 'audio_path', 
+                                        'download', 'extract_audio', 'segments', 'metadata'}
+                if any(field in result_data for field in common_pipeline_fields):
+                    return True
+        
+        return False
         
     def get_step_input(self, step_name: str) -> Dict[str, Any]:
         """Get input for a step, including resolved connections.
@@ -618,11 +712,19 @@ class EnhancedContext(PipelineContext):
                                 step_input[input_field] = source_step_output_data[source_field_name]
                                 logger.debug(f"DIAGNOSTIC (EnhancedContext.get_step_input loop for {step_name}): step-to-step branch (dict): set step_input['{input_field}'] from {source_step_name}['{source_field_name}']")
                             else:
-                                logger.warning(
-                                    f"Source field '{source_field_name}' not found in output dict of step '{source_step_name}'. "
-                                    f"Available keys in '{source_step_name}' output: {list(source_step_output_data.keys())}. "
-                                    f"Connection to {step_name}.{input_field} will be missing."
-                                )
+                                # Check if source step is a pipeline plugin before generating warning
+                                if self._is_pipeline_plugin_step(source_step_name):
+                                    logger.debug(
+                                        f"Source step '{source_step_name}' is a pipeline plugin. "
+                                        f"Field '{source_field_name}' will be resolved through type compatibility system. "
+                                        f"Connection to {step_name}.{input_field} deferred to plugin input resolver."
+                                    )
+                                else:
+                                    logger.warning(
+                                        f"Source field '{source_field_name}' not found in output dict of step '{source_step_name}'. "
+                                        f"Available keys in '{source_step_name}' output: {list(source_step_output_data.keys())}. "
+                                        f"Connection to {step_name}.{input_field} will be missing."
+                                    )
                         # If the output of the source step is not a dict, but the connection expects a specific field,
                         # this is usually an issue unless the source_field_name implies a direct use of the scalar value.
                         # A common convention could be connecting to `source_step_name.value` or `source_step_name.output`

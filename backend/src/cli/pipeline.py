@@ -361,9 +361,15 @@ def print_step_progress(pipeline_id: str, progress: StepProgress) -> None:
         "summary": "blue",
     }
     
-    # Show step count and status
-    if progress.step_number is not None and progress.total_steps is not None:
+    # Check if this is a nested step (contains →)
+    is_nested = " → " in progress.step_name
+    indent = "  " if is_nested else ""
+    
+    # Show step count and status (only for non-nested steps)
+    if not is_nested and progress.step_number is not None and progress.total_steps is not None:
         console.print(f"[{progress.step_number}/{progress.total_steps}] ", end="")
+    elif is_nested:
+        console.print(indent, end="")
     
     # Show spinner/status icon
     icon = {
@@ -372,6 +378,15 @@ def print_step_progress(pipeline_id: str, progress: StepProgress) -> None:
         "failed": "✗",
         "pending": "•"
     }.get(progress.status, "•")
+    
+    # For nested steps, use a smaller icon
+    if is_nested:
+        icon = {
+            "running": "→",
+            "completed": "✓",
+            "failed": "✗",
+            "pending": "•"
+        }.get(progress.status, "•")
     
     # Print step name and status
     console.print(f"{icon} {progress.step_name}: ", end="")
@@ -385,9 +400,9 @@ def print_step_progress(pipeline_id: str, progress: StepProgress) -> None:
         console.print()
     
     if progress.error:
-        console.print(f"  [red]Error:[/red] {progress.error}")
+        console.print(f"{indent}  [red]Error:[/red] {progress.error}")
         if progress.status != "failed":
-            console.print("  This error is non-critical, continuing with pipeline...")
+            console.print(f"{indent}  This error is non-critical, continuing with pipeline...")
 
 @app.command(name="list")
 def list_pipelines(

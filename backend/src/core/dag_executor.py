@@ -475,7 +475,8 @@ class DAGExecutor:
                 new_enhanced_context_for_this_scope = EnhancedContext(
                     task_id=task_id_for_new_context,
                     connection_map=step_connections_for_current_scope, # Use the map for *this* scope
-                    artifact_manager=artifact_manager_for_new_context
+                    artifact_manager=artifact_manager_for_new_context,
+                    step_registry=self._step_registry  # Pass step registry for plugin detection
                 )
                 
                 # Copy data from the incoming context to this new_enhanced_context_for_this_scope
@@ -609,23 +610,29 @@ class DAGExecutor:
                                 if original_step_config.fail_on_error:
                                     raise DAGExecutionError(step_name, TypeError("Conditional plugin did not return boolean"))
                         
-                        # Mark step as completed in state
-                        self._state.mark_step_completed(step_name, saved_artifacts)
-                        self._report_progress(step_name, "completed", artifacts=saved_artifacts)
+                        # Only mark step as completed if it exists in our DAG state
+                        if self._state.has_step(step_name):
+                            self._state.mark_step_completed(step_name, saved_artifacts)
+                            self._report_progress(step_name, "completed", artifacts=saved_artifacts)
+                        else:
+                            # This might be a sub-step from a composite plugin, ignore it
+                            logger.debug(f"Step '{step_name}' not found in DAG state, likely a sub-step from composite plugin")
                              
                     except DAGExecutionError as dag_error:
                         logger.error(f"DAG execution error in step '{step_name}': {dag_error.error}")
-                        self._state.mark_step_failed(step_name, dag_error.error)
-                        self._report_progress(step_name, "failed", dag_error.error, artifacts=[])
+                        if self._state.has_step(step_name):
+                            self._state.mark_step_failed(step_name, dag_error.error)
+                            self._report_progress(step_name, "failed", dag_error.error, artifacts=[])
                         raise # Propagate critical failures
                     except Exception as e:
                         logger.error(f"Exception processing completed step '{step_name}': {str(e)}", exc_info=True)
-                        self._state.mark_step_failed(step_name, e)
-                        self._report_progress(step_name, "failed", e, artifacts=[])
-                        # Check fail_on_error for the original step config
-                        original_step_config = next((s for s in step_configs if s.name == step_name), None)
-                        if original_step_config and original_step_config.fail_on_error:
-                            raise DAGExecutionError(step_name, e) # Reraise if critical
+                        if self._state.has_step(step_name):
+                            self._state.mark_step_failed(step_name, e)
+                            self._report_progress(step_name, "failed", e, artifacts=[])
+                            # Check fail_on_error for the original step config
+                            original_step_config = next((s for s in step_configs if s.name == step_name), None)
+                            if original_step_config and original_step_config.fail_on_error:
+                                raise DAGExecutionError(step_name, e) # Reraise if critical
                     finally:
                         del tasks[step_name]
         finally:

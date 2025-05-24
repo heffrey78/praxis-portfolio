@@ -154,6 +154,18 @@ class DAGState:
             
         return self.step_states[step_name].outcome
     
+    def has_step(self, step_name: str) -> bool:
+        """
+        Check if a step exists in the DAG state.
+        
+        Args:
+            step_name: Name of the step to check
+            
+        Returns:
+            True if the step exists, False otherwise
+        """
+        return step_name in self.step_states
+    
     def is_step_ready(self, step_name: str, parsed_dependencies: Dict[str, Any]) -> bool:
         """
         Check if a step is ready to be executed.

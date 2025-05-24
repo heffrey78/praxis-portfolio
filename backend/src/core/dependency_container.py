@@ -12,6 +12,7 @@ from src.core.orchestrator import PipelineOrchestrator
 from src.core.providers import ServiceRegistry
 from src.core.plugin_discovery import PluginDiscovery
 from src.services.plugin_execution_service import PluginExecutionService
+from src.core.pipeline_plugin_factory import PipelinePluginFactory
 
 class PipelineRegistry:
     """Registry for pipeline definitions."""
@@ -59,6 +60,10 @@ class DependencyContainer(ContainerBase):
         # Load configurations
         self._load_pipeline_definitions()
         self._load_provider_config()
+        
+        # Initialize pipeline plugin factory and register pipelines as plugins
+        self._instances[PipelinePluginFactory] = PipelinePluginFactory(self)
+        self._register_pipelines_as_plugins()
         
     async def _load_pipeline_definitions_async(self) -> None:
         """Load pipeline definitions from YAML files in the pipelines directory."""
@@ -349,3 +354,25 @@ class DependencyContainer(ContainerBase):
     def get_plugin_execution_service(self) -> PluginExecutionService:
         """Get the plugin execution service instance."""
         return self._instances[PluginExecutionService]
+
+    def get_pipeline_plugin_factory(self) -> PipelinePluginFactory:
+        """Get the pipeline plugin factory instance."""
+        return self._instances[PipelinePluginFactory]
+
+    def _register_pipelines_as_plugins(self) -> None:
+        """Register all pipeline definitions as plugins in the step registry."""
+        import logging
+        logger = logging.getLogger(__name__)
+        
+        try:
+            pipeline_plugin_factory = self.get_pipeline_plugin_factory()
+            step_registry = self.get_step_registry()
+            
+            pipeline_plugin_factory.register_pipelines_as_plugins(step_registry)
+            
+            registered_plugins = pipeline_plugin_factory.get_registered_pipeline_plugins()
+            logger.info(f"Successfully registered {len(registered_plugins)} pipeline plugins")
+            
+        except Exception as e:
+            logger.error(f"Failed to register pipelines as plugins: {e}")
+            # Don't raise here to avoid breaking container initialization
