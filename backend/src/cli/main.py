@@ -6,6 +6,7 @@ from src.cli import pipeline
 from src.cli import dynamic
 from src.cli import plugin
 from src.cli import task_history
+from src.cli import agent
 from src.cli.chat import interactive_chat, one_shot_chat
 from src.core.logging import setup_logging
 
@@ -35,6 +36,11 @@ app.add_typer(
     task_history.app,
     name="task_history",
     help="Manage task history"
+)
+app.add_typer(
+    agent.app,
+    name="agent",
+    help="Manage and run AI agents"
 )
 
 def version_callback(value: bool):
