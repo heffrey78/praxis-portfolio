@@ -1,7 +1,7 @@
 """Service for managing agent information and metadata."""
 from pathlib import Path
 from typing import List, Dict, Optional, Any
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import yaml
 import logging
 
@@ -9,17 +9,32 @@ logger = logging.getLogger(__name__)
 
 
 @dataclass
+class MCPServerConfig:
+    """Configuration for an MCP server."""
+    name: str
+    type: str
+    url: Optional[str] = None
+    cache_tools_list: bool = False
+    config: Dict[str, Any] = field(default_factory=dict)  # Additional config fields
+
+
+@dataclass
 class AgentInfo:
     """Information about an agent configuration."""
-    id: str  # Agent configuration name (directory name)
+    id: str  # Agent configuration name (directory name or sub-agent ID)
     name: str
     description: str
     default_model: str
-    available_tools: List[str]
-    guardrails: List[str]
-    mcp_servers: List[str]
+    model_settings: Dict[str, Any] = field(default_factory=dict)  # Model configuration settings
+    available_tools: List[str] = field(default_factory=list)
+    guardrails: List[str] = field(default_factory=list)
+    mcp_servers: List[str] = field(default_factory=list)  # MCP server names used by this agent
+    mcp_server_configs: List[MCPServerConfig] = field(default_factory=list)  # Full MCP server configurations
+    handoff_names: List[str] = field(default_factory=list)  # Names of agents this can hand off to
     supports_streaming: bool = True
     history_storage: str = "file"  # "file" or "sqlite"
+    system_prompt: Optional[str] = None
+    prompt_filename: Optional[str] = None  # Source prompt file name
 
 
 class AgentInfoService:
@@ -49,51 +64,175 @@ class AgentInfoService:
             logger.error(f"Error loading config for agent {agent_dir.name}: {e}")
             return None
     
-    def _parse_agent_info(self, agent_id: str, config: Dict[str, Any]) -> AgentInfo:
-        """Parse agent configuration into AgentInfo dataclass."""
-        # Extract tools from config
-        tools = []
-        if "tools" in config:
-            for tool_name, tool_config in config.get("tools", {}).items():
-                if tool_config.get("enabled", True):
-                    tools.append(tool_name)
+    def _parse_mcp_server_configs(self, mcp_servers_config: Dict[str, Any]) -> List[MCPServerConfig]:
+        """Parse MCP server configurations from the top-level mcp_servers section."""
+        mcp_configs = []
         
-        # Extract guardrails
-        guardrails = []
-        if "guardrails" in config:
-            for guardrail_name, guardrail_config in config.get("guardrails", {}).items():
-                if guardrail_config.get("enabled", True):
-                    guardrails.append(guardrail_name)
+        for server_name, server_config in mcp_servers_config.items():
+            # Extract standard fields
+            server_type = server_config.get("type", "unknown")
+            url = server_config.get("url")
+            cache_tools_list = server_config.get("cache_tools_list", False)
+            
+            # Extract any additional config fields
+            additional_config = {k: v for k, v in server_config.items() 
+                               if k not in ["type", "url", "cache_tools_list"]}
+            
+            mcp_config = MCPServerConfig(
+                name=server_name,
+                type=server_type,
+                url=url,
+                cache_tools_list=cache_tools_list,
+                config=additional_config
+            )
+            mcp_configs.append(mcp_config)
         
-        # Extract MCP servers
-        mcp_servers = list(config.get("mcp_servers", {}).keys())
+        return mcp_configs
+
+    def _get_mcp_configs_for_agent(self, agent_mcp_names: List[str], all_mcp_configs: List[MCPServerConfig]) -> List[MCPServerConfig]:
+        """Get MCP server configurations for the specific MCP servers used by an agent."""
+        agent_mcp_configs = []
         
-        # Get agent metadata
-        name = config.get("name", agent_id)
-        description = config.get("description", f"Agent configuration: {agent_id}")
+        for mcp_name in agent_mcp_names:
+            # Find the matching MCP config
+            for mcp_config in all_mcp_configs:
+                if mcp_config.name == mcp_name:
+                    agent_mcp_configs.append(mcp_config)
+                    break
+            else:
+                # If no config found, create a minimal one
+                logger.warning(f"No configuration found for MCP server '{mcp_name}', creating minimal config")
+                agent_mcp_configs.append(MCPServerConfig(name=mcp_name, type="unknown"))
         
-        # Get default model from agents config
-        agents_config = config.get("agents", {})
-        default_agent_name = config.get("default_agent_name", "")
-        default_model = "gpt-4"  # Default fallback
+        return agent_mcp_configs
+    
+    def _parse_agent_info(self, agent_id: str, config: Dict[str, Any]) -> List[AgentInfo]:
+        """Parse agent configuration into AgentInfo dataclass(es). Returns a list because there may be multiple sub-agents."""
+        # Extract MCP servers from the main config and parse their full configurations
+        mcp_servers_config = config.get("mcp_servers", {})
+        all_mcp_configs = self._parse_mcp_server_configs(mcp_servers_config)
+        mcp_server_names = list(mcp_servers_config.keys())
         
-        if default_agent_name and default_agent_name in agents_config:
-            default_model = agents_config[default_agent_name].get("model", default_model)
-        
-        # Get history storage type
+        # Get history storage type from main config
         history_storage = config.get("history_storage", "file")
         
-        return AgentInfo(
-            id=agent_id,
-            name=name,
-            description=description,
-            default_model=default_model,
-            available_tools=tools,
-            guardrails=guardrails,
-            mcp_servers=mcp_servers,
-            supports_streaming=True,  # All agents support streaming by default
-            history_storage=history_storage
-        )
+        # Get the agents list from config
+        agents_config = config.get("agents", [])
+        
+        # If no agents array, create a single agent entry for backward compatibility
+        if not agents_config:
+            # Extract tools from main config for backward compatibility
+            tools = []
+            if "tools" in config:
+                for tool_name, tool_config in config.get("tools", {}).items():
+                    if tool_config.get("enabled", True):
+                        tools.append(tool_name)
+            
+            # Extract guardrails from main config for backward compatibility
+            guardrails = []
+            if "guardrails" in config:
+                for guardrail_name, guardrail_config in config.get("guardrails", {}).items():
+                    if guardrail_config.get("enabled", True):
+                        guardrails.append(guardrail_name)
+            
+            return [AgentInfo(
+                id=agent_id,
+                name=config.get("name", agent_id),
+                description=config.get("description", f"Agent configuration: {agent_id}"),
+                default_model="gpt-4",  # Default fallback
+                model_settings={},  # No model settings for backward compatibility
+                available_tools=tools,
+                guardrails=guardrails,
+                mcp_servers=mcp_server_names,
+                mcp_server_configs=all_mcp_configs,  # Include all MCP configurations for backward compatibility
+                handoff_names=[],  # No handoff names for backward compatibility
+                supports_streaming=True,
+                history_storage=history_storage,
+                system_prompt=None,
+                prompt_filename=None  # No prompt filename for backward compatibility
+            )]
+        
+        # Process each sub-agent in the agents array
+        agent_infos = []
+        for i, agent_config in enumerate(agents_config):
+            agent_name = agent_config.get("name", f"Agent {i+1}")
+            
+            # Create a unique ID for this sub-agent
+            # Convert agent name to a slug for the ID
+            name_slug = agent_name.lower().replace(" ", "-").replace("_", "-")
+            sub_agent_id = f"{agent_id}-{name_slug}"
+            
+            # Extract tools for this sub-agent
+            tools = agent_config.get("tools", [])
+            
+            # Extract guardrails for this sub-agent  
+            guardrails = agent_config.get("output_guardrails", [])
+            
+            # Get model for this sub-agent
+            model = agent_config.get("model", "gpt-4")
+            
+            # Get model settings for this sub-agent
+            model_settings = agent_config.get("model_settings", {})
+            
+            # Get handoff names for this sub-agent
+            handoff_names = agent_config.get("handoff_names", [])
+            
+            # Get MCP server names for this sub-agent
+            agent_mcp_names = agent_config.get("mcp_server_names", [])
+            
+            # Get the full MCP configurations for the servers used by this agent
+            agent_mcp_configs = self._get_mcp_configs_for_agent(agent_mcp_names, all_mcp_configs)
+            
+            # Load system prompt for this sub-agent
+            prompt_filename = agent_config.get("prompt")
+            system_prompt_content = None
+            
+            if prompt_filename:
+                try:
+                    # Construct path to the prompt file in the prompts directory
+                    agent_dir_path = self.agents_base_path / agent_id
+                    prompt_path = agent_dir_path / "prompts" / prompt_filename
+                    if prompt_path.exists():
+                        with open(prompt_path, 'r') as f:
+                            prompt_data = yaml.safe_load(f)
+                        if prompt_data and "prompt" in prompt_data:
+                            system_prompt_content = prompt_data["prompt"].strip()
+                            if not system_prompt_content:  # Handle empty prompt
+                                system_prompt_content = None
+                                logger.info(f"Prompt field for sub-agent {sub_agent_id} is empty in {prompt_filename}.")
+                            else:
+                                logger.info(f"Successfully loaded system prompt for sub-agent {sub_agent_id} from {prompt_filename}.")
+                        else:
+                            logger.warning(f"No 'prompt' field found in {prompt_filename} for sub-agent {sub_agent_id}")
+                    else:
+                        logger.warning(f"Prompt file {prompt_filename} not found for sub-agent {sub_agent_id} at {prompt_path}")
+                except Exception as e:
+                    logger.error(f"Error loading system prompt for sub-agent {sub_agent_id} from {prompt_filename}: {e}")
+                    system_prompt_content = None
+            else:
+                logger.info(f"No prompt filename specified for sub-agent {sub_agent_id}")
+            
+            # Create AgentInfo for this sub-agent
+            agent_info = AgentInfo(
+                id=sub_agent_id,
+                name=agent_name,
+                description=agent_config.get("handoff_description", f"Sub-agent: {agent_name}"),
+                default_model=model,
+                model_settings=model_settings,
+                available_tools=tools,
+                guardrails=guardrails,
+                mcp_servers=agent_mcp_names,
+                mcp_server_configs=agent_mcp_configs,
+                handoff_names=handoff_names,
+                supports_streaming=True,  # All agents support streaming by default
+                history_storage=history_storage,
+                system_prompt=system_prompt_content,
+                prompt_filename=prompt_filename
+            )
+            
+            agent_infos.append(agent_info)
+        
+        return agent_infos
     
     def _discover_agents(self) -> Dict[str, AgentInfo]:
         """Discover all available agents from the filesystem."""
@@ -117,11 +256,12 @@ class AgentInfoService:
             if config is None:
                 continue
             
-            # Parse agent info
+            # Parse agent info (may return multiple sub-agents)
             try:
-                agent_info = self._parse_agent_info(agent_dir.name, config)
-                agents[agent_info.id] = agent_info
-                logger.info(f"Discovered agent: {agent_info.id}")
+                agent_infos = self._parse_agent_info(agent_dir.name, config)
+                for agent_info in agent_infos:
+                    agents[agent_info.id] = agent_info
+                    logger.info(f"Discovered agent: {agent_info.id}")
             except Exception as e:
                 logger.error(f"Error parsing agent {agent_dir.name}: {e}")
                 continue

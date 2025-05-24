@@ -1,5 +1,27 @@
 # Task Progress
 
+## Completed
+
+*   Extracted Twitter handles for some speakers from web searches.
+*   Updated `docs/mcp-dev-summit.md` to include `@mcpsummit` and `#MCPDevSummit` hashtags for each speaker/post.
+*   Added identified Twitter handles to the respective speaker sections in `docs/mcp-dev-summit.md`.
+*   Rewritten all posts in `docs/mcp-dev-summit.md` to be Twitter-friendly:
+    *   Removed markdown formatting (bold, italics, etc.).
+    *   Kept emojis in titles.
+    *   Ensured speaker's Twitter handle (if known) and the main quote are positioned for early visibility (attempted for first 280 chars).
+    *   Removed full `https://twitter.com/...` links, using only `@handle` format.
+    *   Moved LinkedIn profile links to a separate "For LinkedIn" section at the end of the document.
+*   Updated talk titles and speaker names in `docs/mcp-dev-summit.md` to match the official MCP Dev Summit agenda (`https://mcpdevsummit.ai/#agenda`).
+*   Added placeholders `(Quote and details to be added once available)` for speakers/talks where this information was not present in the initial document, to align with the full agenda.
+*   Updated the "For LinkedIn" section with speaker names matching the agenda and noted where LinkedIn profiles were not readily found.
+
+## Next Steps
+
+*   Review the `docs/mcp-dev-summit.md` file for any remaining tweets that exceed the 280-character limit and manually shorten them if necessary, or structure as threads.
+*   Continue searching for missing Twitter handles for speakers like Jerome Swannack, Sean Smith, Angie Jones, PayPal Team members, Den Delimarsky, Dina Kozlov, AWS Team members, Josh Dzielak, Solomon Hykes, Laurie Voss, Registry Team members, Yoko Li, Arjun Sambamoorthy, Nick Cooper, and Darren Shepherd.
+*   Fill in the `(Quote and details to be added once available)` placeholders for Arjun Sambamoorthy, Nick Cooper, and Darren Shepherd once their talk details/quotes are obtained.
+*   Attempt to find missing LinkedIn profiles for all speakers to complete the "For LinkedIn" section.
+
 ## Completed Tasks
 
 - **GraphQL `configFields` Fix (Attempt 1):**
@@ -1178,6 +1200,7 @@ Implemented comprehensive REST and GraphQL API endpoints for agents, along with 
   - Scans agent configurations from filesystem
   - Parses YAML configuration files
   - Extracts tools, guardrails, and MCP server information
+  - Extracts system prompt from `prompts/system.prompt`
   - Provides caching for performance
   - Follows same pattern as PluginService
 
@@ -1196,7 +1219,7 @@ Implemented comprehensive REST and GraphQL API endpoints for agents, along with 
   - `GET /api/v1/agents/{agent_id}` - Get specific agent details
   - `POST /api/v1/agents/{agent_id}/refresh` - Refresh agent cache
 - **Features**:
-  - Pydantic models for request/response validation
+  - Pydantic models for request/response validation (includes `system_prompt`)
   - Proper error handling with HTTP status codes
   - Dependency injection for service access
   - OpenAPI documentation generation
@@ -1208,7 +1231,7 @@ Implemented comprehensive REST and GraphQL API endpoints for agents, along with 
   - `agents: [AgentInfo!]!` - List all agents
   - `agent(id: String!): AgentInfo` - Get specific agent
 - **Features**:
-  - Strawberry types for GraphQL integration
+  - Strawberry types for GraphQL integration (includes `systemPrompt`)
   - Proper type conversion from service models
   - Integrated with existing GraphQL context
 
