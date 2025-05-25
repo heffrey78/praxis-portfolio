@@ -70,11 +70,11 @@ class AgentFactory:
                 print(f"Warning: Skipping agent config at index {i} due to missing 'name'.")
                 continue
             
-            # Load prompt
-            prompt_filename = agent_config.get("prompt")
-            if prompt_filename:
+            # Load prompt (can be inline text or external file)
+            prompt_value = agent_config.get("prompt")
+            if prompt_value:
                 try:
-                    prompt_text = self.config_loader.load_prompt(agent_dir, prompt_filename)
+                    prompt_text = self.config_loader.load_prompt(agent_dir, prompt_value)
                     instructions = f"{RECOMMENDED_PROMPT_PREFIX}\n{prompt_text}".strip()
                 except Exception as e:
                     print(f"Error loading prompt for {name}: {e}")

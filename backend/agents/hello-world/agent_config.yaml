@@ -8,12 +8,23 @@ mcp_servers: {}
 
 agents:
   - name: Hello World Agent
-    prompt: hello_world_agent.yaml
-    handoff_description: "A simple hello world agent for demonstration"
+    prompt: hello_world_agent.yaml  # External file prompt (existing behavior)
+    handoff_description: "A simple hello world agent using external prompt file"
     model: gpt-4.1-nano
     model_settings:
       tool_choice: auto
     tools: []  # No tools needed
     mcp_server_names: []  # No MCP servers
-    handoff_names: []  # No handoffs to other agents
+    handoff_names: [Inline Prompt Agent]  # Can hand off to inline agent
+    output_guardrails: []  # No guardrails
+    
+  - name: Inline Prompt Agent
+    prompt: "You are an inline prompt agent for testing. Your role is to demonstrate that prompts can be defined directly in the agent configuration file. Be helpful and friendly, and always mention that you are using an inline prompt configuration."  # Inline prompt (new feature)
+    handoff_description: "A test agent using inline prompt configuration"
+    model: gpt-4.1-nano
+    model_settings:
+      tool_choice: auto
+    tools: []  # No tools needed
+    mcp_server_names: []  # No MCP servers
+    handoff_names: [Hello World Agent]  # Can hand off back to external file agent
     output_guardrails: []  # No guardrails 

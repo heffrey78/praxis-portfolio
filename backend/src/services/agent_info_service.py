@@ -183,34 +183,45 @@ class AgentInfoService:
             # Get the full MCP configurations for the servers used by this agent
             agent_mcp_configs = self._get_mcp_configs_for_agent(agent_mcp_names, all_mcp_configs)
             
-            # Load system prompt for this sub-agent
-            prompt_filename = agent_config.get("prompt")
+            # Load system prompt for this sub-agent (can be inline or external file)
+            prompt_value = agent_config.get("prompt")
             system_prompt_content = None
+            prompt_filename = None  # Track if it's from a file for metadata
             
-            if prompt_filename:
+            if prompt_value:
                 try:
-                    # Construct path to the prompt file in the prompts directory
-                    agent_dir_path = self.agents_base_path / agent_id
-                    prompt_path = agent_dir_path / "prompts" / prompt_filename
-                    if prompt_path.exists():
-                        with open(prompt_path, 'r') as f:
-                            prompt_data = yaml.safe_load(f)
-                        if prompt_data and "prompt" in prompt_data:
-                            system_prompt_content = prompt_data["prompt"].strip()
-                            if not system_prompt_content:  # Handle empty prompt
-                                system_prompt_content = None
-                                logger.info(f"Prompt field for sub-agent {sub_agent_id} is empty in {prompt_filename}.")
+                    # Check if it's an external file or inline prompt
+                    if prompt_value.endswith(('.yaml', '.yml')):
+                        # External file mode
+                        prompt_filename = prompt_value
+                        agent_dir_path = self.agents_base_path / agent_id
+                        prompt_path = agent_dir_path / "prompts" / prompt_value
+                        if prompt_path.exists():
+                            with open(prompt_path, 'r') as f:
+                                prompt_data = yaml.safe_load(f)
+                            if prompt_data and "prompt" in prompt_data:
+                                system_prompt_content = prompt_data["prompt"].strip()
+                                if not system_prompt_content:  # Handle empty prompt
+                                    system_prompt_content = None
+                                    logger.info(f"Prompt field for sub-agent {sub_agent_id} is empty in {prompt_value}.")
+                                else:
+                                    logger.info(f"Successfully loaded system prompt for sub-agent {sub_agent_id} from {prompt_value}.")
                             else:
-                                logger.info(f"Successfully loaded system prompt for sub-agent {sub_agent_id} from {prompt_filename}.")
+                                logger.warning(f"No 'prompt' field found in {prompt_value} for sub-agent {sub_agent_id}")
                         else:
-                            logger.warning(f"No 'prompt' field found in {prompt_filename} for sub-agent {sub_agent_id}")
+                            logger.warning(f"Prompt file {prompt_value} not found for sub-agent {sub_agent_id} at {prompt_path}")
                     else:
-                        logger.warning(f"Prompt file {prompt_filename} not found for sub-agent {sub_agent_id} at {prompt_path}")
+                        # Inline prompt mode
+                        system_prompt_content = prompt_value.strip() if prompt_value.strip() else None
+                        if system_prompt_content:
+                            logger.info(f"Successfully loaded inline system prompt for sub-agent {sub_agent_id}.")
+                        else:
+                            logger.warning(f"Inline prompt for sub-agent {sub_agent_id} is empty.")
                 except Exception as e:
-                    logger.error(f"Error loading system prompt for sub-agent {sub_agent_id} from {prompt_filename}: {e}")
+                    logger.error(f"Error loading system prompt for sub-agent {sub_agent_id}: {e}")
                     system_prompt_content = None
             else:
-                logger.info(f"No prompt filename specified for sub-agent {sub_agent_id}")
+                logger.info(f"No prompt specified for sub-agent {sub_agent_id}")
             
             # Create AgentInfo for this sub-agent
             agent_info = AgentInfo(

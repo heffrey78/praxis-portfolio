@@ -1382,3 +1382,100 @@ query {
 3. **Performance**: Efficient caching and lazy initialization
 4. **Maintainability**: Clear separation of concerns and dependency injection
 5. **API Completeness**: Both REST and GraphQL support for different use cases
+
+# Task Progress: Flexible Prompt System Implementation
+
+## Task Overview
+Implement a flexible prompt system that allows agent configurations to define prompts either:
+- Directly as inline strings in the `agent_config.yaml` file
+- As external YAML files (existing behavior)
+
+## Completed Work
+
+### ✅ Enhanced AgentConfigLoader
+- **File**: `backend/src/services/config/agent_config_loader.py`
+- **Changes**:
+  - Modified `load_prompt()` method to accept both inline strings and external file references
+  - Added logic to detect file references (ending with `.yaml` or `.yml`)
+  - Split functionality into `_load_external_prompt()` and `_validate_inline_prompt()` methods
+  - Added comprehensive error handling and validation for both prompt types
+  - Maintained backward compatibility with existing external prompt files
+
+### ✅ Updated AgentFactory
+- **File**: `backend/src/services/agent_factory.py`
+- **Changes**:
+  - Updated `_prepare_agents_data()` method to use the enhanced prompt loading
+  - Changed variable name from `prompt_filename` to `prompt_value` for clarity
+  - Maintained existing error handling and logging
+
+### ✅ Enhanced AgentInfoService
+- **File**: `backend/src/services/agent_info_service.py`
+- **Changes**:
+  - Updated `_parse_agent_info()` method to handle both inline and external prompts
+  - Added logic to detect prompt type and load accordingly
+  - Enhanced logging to distinguish between inline and external prompt loading
+  - Maintained metadata tracking for external files while supporting inline prompts
+
+### ✅ Testing and Validation
+- **Test Configuration**: Modified `backend/agents/hello-world/agent_config.yaml`
+  - Added "Inline Prompt Agent" using inline prompt configuration
+  - Kept "Hello World Agent" using external file (existing behavior)
+  - Configured handoffs between both agents for testing
+
+### ✅ Comprehensive Testing
+- **Agent Discovery**: Verified both prompt types are discovered correctly
+- **Agent Creation**: Confirmed both agents are created successfully
+- **Conversation Testing**: Tested actual conversations with both agent types
+- **Session Continuity**: Verified handoffs work between inline and external prompt agents
+- **Test Suite**: All 316 tests pass, confirming no regressions
+
+## Implementation Details
+
+### Prompt Type Detection
+The system uses a simple but effective detection mechanism:
+- If the prompt value ends with `.yaml` or `.yml` → External file
+- Otherwise → Inline prompt text
+
+### Error Handling
+- **External Files**: FileNotFoundError for missing files, ValueError for invalid YAML
+- **Inline Prompts**: ValueError for empty or whitespace-only prompts
+- **Graceful Degradation**: Errors are logged and agents continue with error messages
+
+### Backward Compatibility
+- All existing agent configurations continue to work unchanged
+- External prompt files maintain their current structure
+- No breaking changes to the API or configuration format
+
+## Verification Results
+
+### Agent Info Service Test
+```
+hello-world-hello-world-agent: prompt_filename: hello_world_agent.yaml, system_prompt_length: 1028
+hello-world-inline-prompt-agent: prompt_filename: None, system_prompt_length: 236
+```
+
+### Agent Service Test
+```
+Agents created successfully:
+  - Hello World Agent
+  - Inline Prompt Agent
+```
+
+### Conversation Test
+- External prompt agent responded appropriately
+- Handoff to inline prompt agent worked correctly
+- Inline prompt agent mentioned its inline configuration as expected
+
+## Next Steps
+
+The flexible prompt system is now fully implemented and tested. Possible future enhancements:
+
+1. **Multi-line YAML Support**: Allow inline prompts to use YAML multi-line syntax
+2. **Prompt Validation**: Add schema validation for prompt content
+3. **Prompt Templates**: Support for templated prompts with variable substitution
+4. **Prompt Versioning**: Track prompt changes and versions
+5. **Documentation**: Update user documentation with examples of both prompt types
+
+## Status: ✅ COMPLETED
+
+The flexible prompt system is fully functional and maintains backward compatibility while providing the requested inline prompt capability.

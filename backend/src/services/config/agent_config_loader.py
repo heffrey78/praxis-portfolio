@@ -48,31 +48,60 @@ class AgentConfigLoader:
         
         return config
     
-    def load_prompt(self, agent_dir: Path, prompt_filename: str) -> str:
+    def load_prompt(self, agent_dir: Path, prompt_value: str) -> str:
         """
-        Load a prompt file from an agent's prompts directory.
+        Load a prompt either from inline text or from an external file.
         
         Args:
             agent_dir: Agent directory path
-            prompt_filename: Name of the prompt file
+            prompt_value: Either inline prompt text or filename of external prompt file
             
         Returns:
             Loaded prompt text
+            
+        Raises:
+            FileNotFoundError: If external prompt file not found
+            ValueError: If prompt is empty or invalid
         """
+        # Check if this looks like a filename (ends with .yaml or .yml)
+        if prompt_value.endswith(('.yaml', '.yml')):
+            # External file mode
+            return self._load_external_prompt(agent_dir, prompt_value)
+        else:
+            # Inline prompt mode
+            return self._validate_inline_prompt(prompt_value)
+    
+    def _load_external_prompt(self, agent_dir: Path, prompt_filename: str) -> str:
+        """Load prompt from external YAML file."""
         prompts_dir = agent_dir / "prompts"
         prompt_path = prompts_dir / prompt_filename
         
         if not prompt_path.exists():
-            raise FileNotFoundError(f"Prompt not found: {prompt_path}")
+            raise FileNotFoundError(f"Prompt file not found: {prompt_path}")
         
-        with open(prompt_path, 'r', encoding='utf-8') as f:
-            prompt_data = yaml.safe_load(f)
+        try:
+            with open(prompt_path, 'r', encoding='utf-8') as f:
+                prompt_data = yaml.safe_load(f)
+        except yaml.YAMLError as e:
+            raise ValueError(f"Invalid YAML in prompt file {prompt_path}: {e}")
         
         if isinstance(prompt_data, dict) and 'prompt' in prompt_data:
-            return prompt_data['prompt']
+            prompt_text = prompt_data['prompt']
         else:
             # If it's just plain text or doesn't have 'prompt' key
-            return str(prompt_data)
+            prompt_text = str(prompt_data)
+        
+        if not prompt_text or not prompt_text.strip():
+            raise ValueError(f"Empty prompt in file: {prompt_path}")
+        
+        return prompt_text.strip()
+    
+    def _validate_inline_prompt(self, prompt_text: str) -> str:
+        """Validate and return inline prompt text."""
+        if not prompt_text or not prompt_text.strip():
+            raise ValueError("Inline prompt cannot be empty")
+        
+        return prompt_text.strip()
     
     def list_available_agents(self) -> List[str]:
         """List all available agent configurations."""
