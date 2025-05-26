@@ -1591,3 +1591,137 @@ All tests are passing:
 - ✅ Circular reference handling tests
 
 The system is production-ready with comprehensive test coverage.
+
+# Task Progress: Plugin-to-Tool Adapter for OpenAI Agents Framework
+
+## Completed Tasks
+
+### 1. Plugin Tool Adapter Implementation ✅
+- **File**: `src/services/registries/plugin_tool_adapter.py`
+- **Description**: Created a comprehensive adapter that transforms Praxis plugins into OpenAI Agent FunctionTools
+- **Key Features**:
+  - **Generic Solution**: Works with any Praxis plugin, not hard-coded for specific plugins
+  - **Dynamic Function Generation**: Uses `exec()` to create functions with explicit parameter signatures
+  - **Pydantic Model Support**: Automatically extracts parameters from plugin InputModel/input attributes
+  - **Type Preservation**: Maintains proper type annotations for better tool schema generation
+  - **Legacy Plugin Support**: Fallback support for plugins without Pydantic models
+  - **Error Handling**: Comprehensive error handling with meaningful error messages
+
+### 2. Agent Factory Integration ✅
+- **File**: `src/services/agent_factory.py`
+- **Description**: Integrated the plugin tool adapter into the agent creation process
+- **Features**:
+  - Automatic plugin discovery and registration as tools
+  - Fallback to regular tool registry if plugin not found
+  - Artifact manager integration for plugin execution
+
+### 3. Agent Service Enhancement ✅
+- **File**: `src/services/agent_service.py`
+- **Description**: Enhanced agent service to support plugin tools
+- **Features**:
+  - Artifact manager creation for plugin tools
+  - Seamless integration with existing agent configuration
+
+### 4. Configuration Support ✅
+- **File**: `agents/hello-world/agent_config.yaml`
+- **Description**: Demonstrated plugin usage in agent configuration
+- **Example**:
+  ```yaml
+  tools: ['web_scrape']  # Plugins can now be specified as tools
+  ```
+
+### 5. Testing and Validation ✅
+- **File**: `test_plugin_as_tool.py`
+- **Description**: Comprehensive test suite demonstrating the integration
+- **Test Results**:
+  - ✅ Direct tool call test: Plugin executes successfully
+  - ✅ Agent integration test: OpenAI agent successfully uses plugin as tool
+  - ✅ Proper parameter schema generation: `{"url": {"type": "string", "required": true}}`
+  - ✅ Successful web scraping: Retrieved content from example.com
+
+## Technical Implementation Details
+
+### Dynamic Function Generation
+The key breakthrough was using `exec()` to dynamically generate functions with explicit parameter signatures:
+
+```python
+async def web_scrape_wrapper(ctx: RunContextWrapper[Any], url: str) -> Dict[str, Any]:
+    """Execute web_scrape plugin."""
+    kwargs = {'url': url}
+    return await adapter._execute_plugin(plugin_class, plugin_name, kwargs)
+```
+
+This allows the OpenAI `function_tool` decorator to properly introspect the function signature and generate correct JSON schemas.
+
+### Plugin Discovery and Registration
+- Automatic discovery of all plugins using existing `PluginDiscovery`
+- Support for both modern Pydantic plugins and legacy plugins
+- Proper handling of InputModel/input attributes (both PascalCase and lowercase)
+
+### Error Handling and Validation
+- Comprehensive error handling for plugin execution
+- Proper Pydantic validation error reporting
+- Graceful fallback for unsupported plugin types
+
+## Usage Examples
+
+### 1. Agent Configuration
+```yaml
+agents:
+  - name: Web Scraper Agent
+    tools: ['web_scrape']  # Plugin automatically converted to tool
+    model: gpt-4
+```
+
+### 2. Direct Tool Usage
+```python
+adapter = PluginToolAdapter(artifact_manager)
+tool = adapter.create_tool_from_plugin("web_scrape")
+agent = Agent(tools=[tool])
+```
+
+### 3. Agent Execution
+```python
+result = await Runner.run(agent, "Please scrape https://example.com")
+# Agent successfully uses the plugin and returns scraped content
+```
+
+## Benefits Achieved
+
+1. **Seamless Integration**: Praxis plugins can now be used directly as OpenAI agent tools
+2. **No Code Changes Required**: Existing plugins work without modification
+3. **Type Safety**: Proper parameter validation and type checking
+4. **Scalability**: Generic solution works with any current or future plugin
+5. **Maintainability**: Clean separation of concerns with dedicated adapter class
+
+## Next Steps
+
+1. **Extended Plugin Support**: Test with more complex plugins (transform, utility plugins)
+2. **Configuration Options**: Add support for plugin-specific configuration in agent config
+3. **Performance Optimization**: Consider caching of generated functions
+4. **Documentation**: Create comprehensive documentation for plugin-as-tool usage
+5. **Integration Testing**: Add more comprehensive test coverage for different plugin types
+
+## Files Modified/Created
+
+- ✅ `src/services/registries/plugin_tool_adapter.py` (NEW)
+- ✅ `src/services/agent_factory.py` (MODIFIED)
+- ✅ `src/services/agent_service.py` (MODIFIED)
+- ✅ `test_plugin_as_tool.py` (NEW)
+- ✅ `docs/task-progress.md` (UPDATED)
+
+## Test Results Summary
+
+```
+=== Direct Tool Call Test ===
+✅ Tool created successfully with proper schema
+✅ Plugin executed and scraped content from example.com
+✅ Returned structured data with text, metadata, and file paths
+
+=== Agent Integration Test ===
+✅ Agent successfully used plugin as tool
+✅ OpenAI API integration working
+✅ Agent provided helpful response with scraped content
+```
+
+The implementation is complete and fully functional! 🚀
