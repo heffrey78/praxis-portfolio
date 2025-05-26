@@ -87,6 +87,27 @@ interface GraphQLResponse {
   errors?: { message: string }[];
 }
 
+function getDefaultValueForType(type: string): any {
+  switch (type.toLowerCase()) {
+    case 'string':
+    case 'text':
+    case 'markdown':
+      return '';
+    case 'boolean':
+      return false;
+    case 'number':
+    case 'integer':
+    case 'float':
+      return 0;
+    case 'array':
+      return [];
+    case 'object':
+      return {};
+    default:
+      return undefined;
+  }
+}
+
 // Helper function to safely parse JSON schema string
 const parseJsonSchema = (schemaString: string | null): Record<string, unknown> | null => {
   if (!schemaString) {
@@ -101,29 +122,64 @@ const parseJsonSchema = (schemaString: string | null): Record<string, unknown> |
 };
 
 // Helper function to parse default value string
-const parseDefaultValue = (defaultValue: string | null, type: string): unknown => {
-  if (defaultValue === null) {
-    return undefined;
+const parseDefaultValue = (value: any, type: string): any => {
+  if (value === null || value === undefined) {
+    return getDefaultValueForType(type);
+  }
+
+  let valueStr = String(value).trim();
+
+  if (type === 'array') {
+    // Attempt to convert Python-style list string to JSON-style array string
+    if (valueStr.startsWith('[') && valueStr.endsWith(']') && valueStr.includes("'")) {
+      try {
+        // A more robust regex might be needed for complex cases,
+        // but this handles simple lists of strings like ['a', 'b']
+        valueStr = valueStr.replace(/'/g, '"');
+      } catch (e) {
+        console.warn(
+          `[Plugin Fetcher] Could not convert Python-style list to JSON for value: ${valueStr}`,
+          e
+        );
+        // Fallback to trying to parse original or return default
+      }
+    }
   }
 
   try {
-    switch (type.toLowerCase()) {
-      case 'boolean':
-        return defaultValue.toLowerCase() === 'true';
-      case 'number':
-      case 'integer':
-      case 'float':
-        return Number(defaultValue);
-      case 'array':
-      case 'object':
-        return JSON.parse(defaultValue);
-      case 'string':
-      default:
-        return defaultValue;
+    // For boolean, 'true'/'false' strings are common
+    if (type === 'boolean') {
+      if (valueStr.toLowerCase() === 'true') return true;
+      if (valueStr.toLowerCase() === 'false') return false;
+      // If it's already a boolean, JSON.parse will handle it.
     }
+    // For numbers, JSON.parse will handle string representations
+    if (type === 'integer' || type === 'float' || type === 'number') {
+      const num = Number(valueStr);
+      return isNaN(num) ? getDefaultValueForType(type) : num;
+    }
+    // For other types, try to parse as JSON if it looks like JSON, otherwise use as is for strings.
+    if (
+      (valueStr.startsWith('{') && valueStr.endsWith('}')) ||
+      (valueStr.startsWith('[') && valueStr.endsWith(']'))
+    ) {
+      return JSON.parse(valueStr);
+    }
+    // If it's a string type and not JSON-like, return as is
+    if (type === 'string' || type === 'text' || type === 'markdown') {
+      return valueStr;
+    }
+    // If it's already a primitive that JSON.parse can handle (e.g. actual number, boolean from backend)
+    if (typeof value !== 'string') {
+      return value; // It might already be the correct type
+    }
+    // Fallback for other cases or if not clearly identifiable
+    return getDefaultValueForType(type);
   } catch (error) {
-    console.error('Failed to parse default value:', defaultValue, 'for type:', type, error);
-    return defaultValue; // Return as string if parsing fails
+    console.error(
+      `[Plugin Fetcher] Failed to parse default value: ${valueStr} for type: ${type}. Error: ${error}`
+    );
+    return getDefaultValueForType(type);
   }
 };
 

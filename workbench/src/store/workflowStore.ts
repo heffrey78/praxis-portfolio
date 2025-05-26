@@ -65,6 +65,7 @@ interface WorkflowState {
   clearAgentOverride: (agentId: string) => void;
   isAgentOverridden: (agentId: string) => boolean;
   getEffectiveAgent: (agentId: string) => Agent | null;
+  validateAndCleanEdges: () => void;
 }
 
 // Helper functions for localStorage persistence
@@ -137,11 +138,71 @@ const loadAgentConfigFromLocalStorage = (): Partial<WorkflowState> => {
 const persistedWorkflowState = loadWorkflowFromLocalStorage();
 const persistedAgentConfigState = loadAgentConfigFromLocalStorage();
 
-// Ensure loaded edges have unique IDs
-const initialPipelineEdges = (persistedWorkflowState.edges || []).map((edge, index) => ({
-  ...edge,
-  id: edge.id.match(/.*-\d{13}$/) ? edge.id : `${edge.id}-${Date.now()}-${index}`,
-}));
+// Helper function to validate edges against available nodes and their handles
+const validateEdges = (edges: Edge[], nodes: Node<PipelinePluginNodeData>[]): Edge[] => {
+  const nodeMap = new Map(nodes.map(node => [node.id, node]));
+
+  return edges.filter(edge => {
+    const sourceNode = nodeMap.get(edge.source);
+    const targetNode = nodeMap.get(edge.target);
+
+    // Check if both nodes exist
+    if (!sourceNode || !targetNode) {
+      console.warn(
+        `[WorkflowStore] Removing edge ${edge.id}: Missing node (source: ${edge.source}, target: ${edge.target})`
+      );
+      return false;
+    }
+
+    // Check source handle if specified
+    if (edge.sourceHandle) {
+      const expectedSourceHandleName = edge.sourceHandle.replace('output-', '');
+      const hasSourceHandle = sourceNode.data.outputTypes?.some(
+        output => output.name === expectedSourceHandleName
+      );
+      if (!hasSourceHandle) {
+        console.warn(
+          `[WorkflowStore] Removing edge ${edge.id}: Source handle "${edge.sourceHandle}" not found on node "${edge.source}"`
+        );
+        return false;
+      }
+    }
+
+    // Check target handle if specified
+    if (edge.targetHandle) {
+      const expectedTargetHandleName = edge.targetHandle.replace('input-', '');
+      const hasTargetHandle = targetNode.data.inputTypes?.some(
+        input => input.name === expectedTargetHandleName
+      );
+      if (!hasTargetHandle) {
+        console.warn(
+          `[WorkflowStore] Removing edge ${edge.id}: Target handle "${edge.targetHandle}" not found on node "${edge.target}". Available inputs: ${targetNode.data.inputTypes?.map(i => i.name).join(', ')}`
+        );
+        return false;
+      }
+    }
+
+    return true;
+  });
+};
+
+// Ensure loaded edges have unique IDs and are valid
+const initialPipelineEdges = (() => {
+  const edgesWithUniqueIds = (persistedWorkflowState.edges || []).map((edge, index) => {
+    return {
+      ...edge,
+      id: edge.id.match(/.*-\d{13}$/) ? edge.id : `${edge.id}-${Date.now()}-${index}`,
+    };
+  });
+
+  // Validate edges against nodes (if nodes are available)
+  const nodes = persistedWorkflowState.nodes || [];
+  if (nodes.length > 0) {
+    return validateEdges(edgesWithUniqueIds, nodes);
+  }
+
+  return edgesWithUniqueIds;
+})();
 
 const initialAgentEdges = (persistedAgentConfigState.agentEdges || []).map((edge, index) => ({
   ...edge,
@@ -743,6 +804,34 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
   getEffectiveAgent: agentId => {
     const state = get();
     return state.agentOverrides[agentId] || null;
+  },
+
+  validateAndCleanEdges: () => {
+    set(state => {
+      if (state.agentMode) {
+        // For agent mode, basic validation (agents don't have complex handle structures)
+        const validAgentEdges = state.agentEdges.filter(edge => {
+          const sourceExists = state.agentNodes.some(node => node.id === edge.source);
+          const targetExists = state.agentNodes.some(node => node.id === edge.target);
+          if (!sourceExists || !targetExists) {
+            console.warn(`[WorkflowStore] Removing invalid agent edge: ${edge.id}`);
+            return false;
+          }
+          return true;
+        });
+
+        const newState = { ...state, agentEdges: validAgentEdges };
+        saveAgentConfigToLocalStorage(newState);
+        return { agentEdges: validAgentEdges };
+      } else {
+        // For pipeline mode, validate against plugin handles
+        const validPipelineEdges = validateEdges(state.edges, state.nodes);
+        const newState = { ...state, edges: validPipelineEdges };
+        saveWorkflowToLocalStorage(newState);
+        return { edges: validPipelineEdges };
+      }
+    });
+    console.log('[WorkflowStore] Edge validation completed');
   },
 }));
 

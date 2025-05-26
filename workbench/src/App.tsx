@@ -60,53 +60,69 @@ const nodeTypes = {
 // Set default edge options
 const defaultEdgeOptions: DefaultEdgeOptions = {
   type: 'smoothstep',
-  animated: true,
+  animated: false, // Disable by default for cleaner look
   style: {
     strokeWidth: 2,
-    stroke: '#f97316', // Orange color to match agent theme
+    stroke: '#64748b',
+    strokeLinecap: 'round',
+    strokeLinejoin: 'round',
   },
   markerEnd: {
     type: MarkerType.ArrowClosed,
-    width: 16,
-    height: 16,
-    color: '#f97316',
+    width: 14,
+    height: 14,
+    color: '#64748b',
   },
   labelShowBg: true,
-  labelBgPadding: [4, 2] as [number, number],
-  labelBgBorderRadius: 4,
-  labelBgStyle: { fill: 'rgba(255, 255, 255, 0.8)', fillOpacity: 0.8 },
-  labelStyle: { fill: '#333', fontSize: 10 },
+  labelBgPadding: [6, 3] as [number, number],
+  labelBgBorderRadius: 6,
+  labelBgStyle: {
+    fill: 'rgba(255, 255, 255, 0.95)',
+    fillOpacity: 0.95,
+    stroke: 'rgba(0, 0, 0, 0.1)',
+    strokeWidth: 1,
+  },
+  labelStyle: {
+    fill: '#374151',
+    fontSize: 11,
+    fontWeight: 600,
+    letterSpacing: '0.025em',
+  },
 };
 
 // Stable edge style objects to prevent React Flow warnings
 const agentEdgeStyle = {
   strokeWidth: 2,
   stroke: '#f97316',
+  strokeLinecap: 'round' as const,
+  strokeLinejoin: 'round' as const,
 };
 
 const pipelineEdgeStyle = {
   strokeWidth: 2,
-  stroke: '#b1b1b7',
+  stroke: '#64748b',
+  strokeLinecap: 'round' as const,
+  strokeLinejoin: 'round' as const,
 };
 
 const agentMarkerEnd = {
   type: MarkerType.ArrowClosed,
-  width: 16,
-  height: 16,
+  width: 14,
+  height: 14,
   color: '#f97316',
 };
 
 const pipelineMarkerEnd = {
   type: MarkerType.ArrowClosed,
-  width: 16,
-  height: 16,
-  color: '#b1b1b7',
+  width: 14,
+  height: 14,
+  color: '#64748b',
 };
 
 const agentMarkerStart = {
   type: MarkerType.ArrowClosed,
-  width: 16,
-  height: 16,
+  width: 14,
+  height: 14,
   color: '#f97316',
 };
 
@@ -667,6 +683,11 @@ function App() {
           plugins.length
         );
         setAvailablePlugins(plugins);
+
+        // Validate and clean edges after plugins are loaded
+        setTimeout(() => {
+          useWorkflowStore.getState().validateAndCleanEdges();
+        }, 100);
       } catch (error) {
         console.error('[App] Error fetching plugins from GraphQL:', error);
         setPluginFetchError(
