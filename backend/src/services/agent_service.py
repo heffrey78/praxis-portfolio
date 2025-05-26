@@ -69,12 +69,19 @@ class AgentService:
         # Initialize MCP servers from config
         self._register_mcp_servers()
         
+        # Create artifact manager for plugin tools
+        from src.core.artifact_manager import ArtifactManager
+        artifact_manager = ArtifactManager(
+            base_path=self.agents_base_path / self.agent_name / "artifacts"
+        )
+        
         # Create agent factory
         self.agent_factory = AgentFactory(
             self.config_loader,
             self.tool_registry,
             self.guardrail_registry,
-            self.mcp_manager
+            self.mcp_manager,
+            artifact_manager
         )
         
         # Create agents
