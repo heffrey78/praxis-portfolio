@@ -20,7 +20,7 @@ Check out our Docs [Backend Docs](backend/docs)
 
 > **Agents**: Agents can be run independely or as plugins in a pipeline. Agents can be configured visually via the workbench and plugins can be added as agent tools. (In progress)
 
-<img width="1475" alt="Image" src="https://github.com/user-attachments/assets/91b62c4c-7019-4570-899f-046ac04b4f6e" />
+<img width="1475" alt="Image" src="[https://github.com/user-attachments/assets/91b62c4c-7019-4570-899f-046ac04b4f6e](https://private-user-images.githubusercontent.com/1117989/447644441-ea428153-433a-44e7-80e0-c712d53b8ba9.png?jwt=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJnaXRodWIuY29tIiwiYXVkIjoicmF3LmdpdGh1YnVzZXJjb250ZW50LmNvbSIsImtleSI6ImtleTUiLCJleHAiOjE3NDgyNzkwODksIm5iZiI6MTc0ODI3ODc4OSwicGF0aCI6Ii8xMTE3OTg5LzQ0NzY0NDQ0MS1lYTQyODE1My00MzNhLTQ0ZTctODBlMC1jNzEyZDUzYjhiYTkucG5nP1gtQW16LUFsZ29yaXRobT1BV1M0LUhNQUMtU0hBMjU2JlgtQW16LUNyZWRlbnRpYWw9QUtJQVZDT0RZTFNBNTNQUUs0WkElMkYyMDI1MDUyNiUyRnVzLWVhc3QtMSUyRnMzJTJGYXdzNF9yZXF1ZXN0JlgtQW16LURhdGU9MjAyNTA1MjZUMTY1OTQ5WiZYLUFtei1FeHBpcmVzPTMwMCZYLUFtei1TaWduYXR1cmU9Y2NjZmQ1ZDRkNjJiMTMwMTFmMDExZjQ5MGJiNDQ0ZDU3NWJmMTdhOTQyYTgyOGU4MTdiODdhODE4NWY1NGNmYyZYLUFtei1TaWduZWRIZWFkZXJzPWhvc3QifQ.s0JMlKa5hNm846qFFraCzEAovqBt8cIe8yCEYkS9_So)" />
 
 > **Execute your pipelines or plugins**: Run your pipelines or plugins via:
 
