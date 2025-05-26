@@ -1725,3 +1725,102 @@ result = await Runner.run(agent, "Please scrape https://example.com")
 ```
 
 The implementation is complete and fully functional! 🚀
+
+# Task Progress: MCP Server Configuration for Hello World Agent
+
+## Completed Tasks
+
+### 1. MCP Server Configuration Analysis
+- ✅ Reviewed OpenAI Agents Python MCP documentation
+- ✅ Analyzed existing codebase MCP integration patterns
+- ✅ Validated configuration syntax against documentation and working examples
+
+### 2. Agent Configuration Update
+- ✅ Updated `agents/hello-world/agent_config.yaml` with proper MCP server configuration:
+  ```yaml
+  mcp_servers:
+    praxis_server:
+      type: "sse"
+      url: "http://127.0.0.1:8081/mcp"
+      cache_tools_list: true
+  ```
+- ✅ Added `mcp_server_names: ['praxis_server']` to Hello World Agent configuration
+- ✅ Maintained existing `web_scrape` tool configuration
+
+### 3. Configuration Flow Verification
+- ✅ Confirmed configuration parsing in `AgentService._register_mcp_servers()`
+- ✅ Verified server registration in `MCPServerManager.register_server_config()`
+- ✅ Validated runtime connection logic in `MCPServerManager.connect_server()`
+- ✅ Confirmed agent integration in `ConversationRunner.run_conversation()`
+
+### 4. Syntax Validation
+- ✅ Configuration matches OpenAI Agents Python documentation examples
+- ✅ Follows same pattern as working `k0rdent` agent configuration
+- ✅ Validated against test configurations in codebase
+
+## Configuration Details
+
+The MCP server configuration follows the OpenAI Agents Python standard:
+
+**Server Definition:**
+- Server name: `praxis_server`
+- Transport type: `sse` (Server-Sent Events)
+- URL: `http://127.0.0.1:8081/mcp`
+- Tool caching: Enabled for performance
+
+**Agent Integration:**
+- Hello World Agent now references `praxis_server` via `mcp_server_names`
+- Server will be connected at runtime during conversation execution
+- Tools from MCP server will be available to the agent
+
+## ✅ COMPLETED: MCP Server Integration Working
+
+### Final Fix Applied
+- **Issue**: `ArtifactManager.__init__()` got an unexpected keyword argument 'base_path'
+- **Root Cause**: Wrong parameter name (`base_path` vs `base_dir`) and type (Path vs string)
+- **Solution**: Changed `base_path=` to `base_dir=str(...)` in `AgentService.__init__()`
+
+### Verification Results
+```bash
+pdm run praxis agent run hello-world --message "Hello, can you help me test the MCP server integration?"
+```
+
+**Output:**
+- ✅ Configuration loaded successfully
+- ✅ MCP server `praxis_server` registered
+- ✅ Connected to MCP server successfully  
+- ✅ Plugin `web_scrape` registered as tool
+- ✅ Agent conversation working properly
+- ✅ MLflow tracking enabled
+- ✅ Session management working
+
+### Next Steps (Optional Enhancements)
+
+1. **Test MCP Tool Usage:**
+   - Try commands that trigger MCP tools (pipelines, plugins)
+   - Verify tool discovery and execution through MCP protocol
+
+2. **Run Full Test Suite:**
+   ```bash
+   pdm run pytest -v
+   ```
+
+3. **Start Praxis MCP Server (if not running):**
+   ```bash
+   pdm run mcp -- --transport sse --host 127.0.0.1 --port 8081 --mount-path /mcp
+   ```
+
+## Technical Notes
+
+- Configuration is parsed by `AgentInfoService._parse_mcp_server_configs()`
+- MCP servers are managed by `MCPServerManager` with connection pooling
+- Agent factory creates agents with MCP server names, resolved at runtime
+- Conversation runner handles MCP server lifecycle (connect/disconnect)
+- Tool caching is enabled to reduce latency on repeated tool list requests
+
+## Dependencies
+
+- OpenAI Agents Python SDK with MCP support
+- Praxis MCP server running at configured URL
+- Agent configuration loader and factory system
+- MCP server manager for connection handling

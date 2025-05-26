@@ -72,7 +72,7 @@ class AgentService:
         # Create artifact manager for plugin tools
         from src.core.artifact_manager import ArtifactManager
         artifact_manager = ArtifactManager(
-            base_path=self.agents_base_path / self.agent_name / "artifacts"
+            base_dir=str(self.agents_base_path / self.agent_name / "artifacts")
         )
         
         # Create agent factory
