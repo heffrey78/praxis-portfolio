@@ -35,6 +35,9 @@ class AgentInfo:
     history_storage: str = "file"  # "file" or "sqlite"
     system_prompt: Optional[str] = None
     prompt_filename: Optional[str] = None  # Source prompt file name
+    is_entry_point: bool = False  # Whether this agent is the entry point for its configuration
+    parent_configuration: Optional[str] = None  # The configuration directory this agent belongs to
+    handoff_targets: List['AgentInfo'] = field(default_factory=list)  # Full agent info for handoff targets
 
 
 class AgentInfoService:
@@ -116,6 +119,9 @@ class AgentInfoService:
         # Get history storage type from main config
         history_storage = config.get("history_storage", "file")
         
+        # Get the default agent name (entry point)
+        default_agent_name = config.get("default_agent_name")
+        
         # Get the agents list from config
         agents_config = config.get("agents", [])
         
@@ -149,7 +155,10 @@ class AgentInfoService:
                 supports_streaming=True,
                 history_storage=history_storage,
                 system_prompt=None,
-                prompt_filename=None  # No prompt filename for backward compatibility
+                prompt_filename=None,  # No prompt filename for backward compatibility
+                is_entry_point=True,  # Single agent is always entry point
+                parent_configuration=agent_id,
+                handoff_targets=[]
             )]
         
         # Process each sub-agent in the agents array
@@ -182,6 +191,9 @@ class AgentInfoService:
             
             # Get the full MCP configurations for the servers used by this agent
             agent_mcp_configs = self._get_mcp_configs_for_agent(agent_mcp_names, all_mcp_configs)
+            
+            # Check if this agent is the entry point
+            is_entry_point = (default_agent_name == agent_name)
             
             # Load system prompt for this sub-agent (can be inline or external file)
             prompt_value = agent_config.get("prompt")
@@ -238,13 +250,32 @@ class AgentInfoService:
                 supports_streaming=True,  # All agents support streaming by default
                 history_storage=history_storage,
                 system_prompt=system_prompt_content,
-                prompt_filename=prompt_filename
+                prompt_filename=prompt_filename,
+                is_entry_point=is_entry_point,
+                parent_configuration=agent_id,
+                handoff_targets=[]  # Will be resolved later
             )
             
             agent_infos.append(agent_info)
         
         return agent_infos
     
+    def _resolve_handoff_targets(self, agents: Dict[str, AgentInfo]) -> None:
+        """Resolve handoff targets for all agents after they've been discovered."""
+        for agent in agents.values():
+            handoff_targets = []
+            for handoff_name in agent.handoff_names:
+                # Look for agents with matching names within the same configuration
+                for target_agent in agents.values():
+                    if (target_agent.parent_configuration == agent.parent_configuration and 
+                        target_agent.name == handoff_name):
+                        handoff_targets.append(target_agent)
+                        break
+                else:
+                    logger.warning(f"Handoff target '{handoff_name}' not found for agent '{agent.name}' in configuration '{agent.parent_configuration}'")
+            
+            agent.handoff_targets = handoff_targets
+
     def _discover_agents(self) -> Dict[str, AgentInfo]:
         """Discover all available agents from the filesystem."""
         agents = {}
@@ -277,6 +308,9 @@ class AgentInfoService:
                 logger.error(f"Error parsing agent {agent_dir.name}: {e}")
                 continue
         
+        # Resolve handoff targets after all agents are discovered
+        self._resolve_handoff_targets(agents)
+        
         return agents
     
     def get_all_agents(self) -> List[AgentInfo]:
@@ -290,6 +324,29 @@ class AgentInfoService:
         if self._agents_cache is None:
             self._agents_cache = self._discover_agents()
         return self._agents_cache.get(agent_id)
+    
+    def get_entry_point_agents(self) -> List[AgentInfo]:
+        """Get all agents that are entry points for their configurations."""
+        if self._agents_cache is None:
+            self._agents_cache = self._discover_agents()
+        return [agent for agent in self._agents_cache.values() if agent.is_entry_point]
+    
+    def get_agents_by_configuration(self, configuration_name: str) -> List[AgentInfo]:
+        """Get all agents belonging to a specific configuration."""
+        if self._agents_cache is None:
+            self._agents_cache = self._discover_agents()
+        return [agent for agent in self._agents_cache.values() 
+                if agent.parent_configuration == configuration_name]
+    
+    def get_configuration_names(self) -> List[str]:
+        """Get all available configuration names."""
+        if self._agents_cache is None:
+            self._agents_cache = self._discover_agents()
+        configurations = set()
+        for agent in self._agents_cache.values():
+            if agent.parent_configuration:
+                configurations.add(agent.parent_configuration)
+        return sorted(list(configurations))
     
     def refresh_cache(self) -> None:
         """Refresh the agents cache by re-discovering agents."""

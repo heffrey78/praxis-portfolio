@@ -196,3 +196,9 @@ backend/agents/*
 
 # Ignore history directories in all agents (including hello-world)
 backend/agents/**/history/*
+
+
+# Workbench
+workbench/src.txt
+workbench/test-results
+workbench/playwright-report

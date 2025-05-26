@@ -2,9 +2,12 @@
 from typing import List, Optional, Dict, Any
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
+import logging
 
 from src.core.dependency_container import DependencyContainer
 from src.services.agent_info_service import AgentInfoService, AgentInfo as ServiceAgentInfo, MCPServerConfig as ServiceMCPServerConfig
+
+logger = logging.getLogger(__name__)
 
 
 # Define Pydantic models for API responses
@@ -33,6 +36,9 @@ class AgentInfo(BaseModel):
     history_storage: str = Field(default="file", description="Type of history storage used (file or sqlite)")
     system_prompt: Optional[str] = Field(None, description="The system prompt for the agent")
     prompt_filename: Optional[str] = Field(None, description="Source prompt file name")
+    is_entry_point: bool = Field(default=False, description="Whether this agent is the entry point for its configuration")
+    parent_configuration: Optional[str] = Field(None, description="The configuration directory this agent belongs to")
+    handoff_targets: List['AgentInfo'] = Field(default_factory=list, description="Full agent info for handoff targets")
 
 
 # Create router
@@ -58,8 +64,40 @@ def convert_mcp_config_to_api_model(mcp_config: ServiceMCPServerConfig) -> MCPSe
     )
 
 
-def convert_to_api_model(agent_info: ServiceAgentInfo) -> AgentInfo:
-    """Convert a service AgentInfo to an API AgentInfo."""
+def convert_to_api_model(agent_info: ServiceAgentInfo, visited: set = None) -> AgentInfo:
+    """Convert a service AgentInfo to an API AgentInfo with circular reference protection."""
+    if visited is None:
+        visited = set()
+    
+    # Prevent infinite recursion by checking if we've already processed this agent
+    if agent_info.id in visited:
+        # Return a minimal version without handoff_targets to break the cycle
+        return AgentInfo(
+            id=agent_info.id,
+            name=agent_info.name,
+            description=agent_info.description,
+            default_model=agent_info.default_model,
+            model_settings=agent_info.model_settings,
+            available_tools=agent_info.available_tools,
+            guardrails=agent_info.guardrails,
+            mcp_servers=agent_info.mcp_servers,
+            mcp_server_configs=[convert_mcp_config_to_api_model(config) for config in agent_info.mcp_server_configs],
+            handoff_names=agent_info.handoff_names,
+            supports_streaming=agent_info.supports_streaming,
+            history_storage=agent_info.history_storage,
+            system_prompt=agent_info.system_prompt,
+            prompt_filename=agent_info.prompt_filename,
+            is_entry_point=agent_info.is_entry_point,
+            parent_configuration=agent_info.parent_configuration,
+            handoff_targets=[]  # Empty to break circular reference
+        )
+    
+    # Add this agent to visited set
+    visited.add(agent_info.id)
+    
+    # Convert handoff targets recursively with the visited set
+    handoff_targets = [convert_to_api_model(info, visited) for info in agent_info.handoff_targets]
+    
     return AgentInfo(
         id=agent_info.id,
         name=agent_info.name,
@@ -74,7 +112,10 @@ def convert_to_api_model(agent_info: ServiceAgentInfo) -> AgentInfo:
         supports_streaming=agent_info.supports_streaming,
         history_storage=agent_info.history_storage,
         system_prompt=agent_info.system_prompt,
-        prompt_filename=agent_info.prompt_filename
+        prompt_filename=agent_info.prompt_filename,
+        is_entry_point=agent_info.is_entry_point,
+        parent_configuration=agent_info.parent_configuration,
+        handoff_targets=handoff_targets
     )
 
 
@@ -99,22 +140,98 @@ async def get_agent(
     agent_service: AgentInfoService = Depends(get_agent_info_service)
 ):
     """
-    Get information about a specific agent by ID.
+    Get detailed information about a specific agent.
     
     Args:
-        agent_id: The agent identifier
+        agent_id: The unique identifier of the agent
+        
+    Returns:
+        Detailed agent information
+        
+    Raises:
+        HTTPException: If agent not found
+    """
+    try:
+        agent_info = agent_service.get_agent_by_id(agent_id)
+        if agent_info is None:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Agent with ID '{agent_id}' not found"
+            )
+        
+        return convert_to_api_model(agent_info)
+    except Exception as e:
+        logger.error(f"Error fetching agent {agent_id}: {e}")
+        raise HTTPException(
+            status_code=500,
+            detail=f"Internal server error while fetching agent: {str(e)}"
+        )
+
+
+@router.get("/entry-points/", response_model=List[AgentInfo])
+async def get_entry_point_agents(
+    agent_service: AgentInfoService = Depends(get_agent_info_service)
+):
+    """
+    Get all agents that are entry points for their configurations.
     
     Returns:
-        Detailed agent information.
-    
-    Raises:
-        HTTPException: If the agent is not found.
+        List of entry point agent information
     """
-    agent_info = agent_service.get_agent_by_id(agent_id)
-    if agent_info is None:
-        raise HTTPException(status_code=404, detail=f"Agent '{agent_id}' not found")
+    try:
+        agents = agent_service.get_entry_point_agents()
+        return [convert_to_api_model(agent) for agent in agents]
+    except Exception as e:
+        logger.error(f"Error fetching entry point agents: {e}")
+        raise HTTPException(
+            status_code=500,
+            detail=f"Internal server error while fetching entry point agents: {str(e)}"
+        )
+
+
+@router.get("/by-configuration/{configuration_name}", response_model=List[AgentInfo])
+async def get_agents_by_configuration(
+    configuration_name: str,
+    agent_service: AgentInfoService = Depends(get_agent_info_service)
+):
+    """
+    Get all agents belonging to a specific configuration.
     
-    return convert_to_api_model(agent_info)
+    Args:
+        configuration_name: The name of the configuration
+        
+    Returns:
+        List of agents in the configuration
+    """
+    try:
+        agents = agent_service.get_agents_by_configuration(configuration_name)
+        return [convert_to_api_model(agent) for agent in agents]
+    except Exception as e:
+        logger.error(f"Error fetching agents for configuration {configuration_name}: {e}")
+        raise HTTPException(
+            status_code=500,
+            detail=f"Internal server error while fetching agents for configuration: {str(e)}"
+        )
+
+
+@router.get("/configurations/", response_model=List[str])
+async def get_configuration_names(
+    agent_service: AgentInfoService = Depends(get_agent_info_service)
+):
+    """
+    Get all available configuration names.
+    
+    Returns:
+        List of configuration names
+    """
+    try:
+        return agent_service.get_configuration_names()
+    except Exception as e:
+        logger.error(f"Error fetching configuration names: {e}")
+        raise HTTPException(
+            status_code=500,
+            detail=f"Internal server error while fetching configuration names: {str(e)}"
+        )
 
 
 @router.post("/{agent_id}/refresh", response_model=dict)

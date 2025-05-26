@@ -7,6 +7,8 @@ export enum NodeType {
   FlowLoop = 'flow-loop',
   FlowConditional = 'flow-conditional',
   Composite = 'composite',
+  Pipeline = 'pipeline',
+  Agent = 'agent',
 }
 
 export const NODE_COLORS: Record<NodeType, string> = {
@@ -16,6 +18,8 @@ export const NODE_COLORS: Record<NodeType, string> = {
   [NodeType.FlowLoop]: '#4CAF50', // Green
   [NodeType.FlowConditional]: '#F44336', // Red
   [NodeType.Composite]: '#78909C', // Grey
+  [NodeType.Pipeline]: '#06b6d4', // Cyan
+  [NodeType.Agent]: '#f59e0b', // Amber/Orange gradient
 };
 
 export const NODE_ICONS: Record<NodeType, string> = {
@@ -25,6 +29,8 @@ export const NODE_ICONS: Record<NodeType, string> = {
   [NodeType.FlowLoop]: '🔁',
   [NodeType.FlowConditional]: '❓',
   [NodeType.Composite]: '📋',
+  [NodeType.Pipeline]: '🔗',
+  [NodeType.Agent]: '🤖',
 };
 
 export enum ConnectionStatus {
@@ -56,6 +62,14 @@ export interface Plugin {
   outputTypes: IOType[];
   configFields: ConfigField[];
   category: string;
+  agentData?: {
+    id: string;
+    handoffNames: string[];
+    defaultModel: string;
+    systemPrompt: string;
+    availableTools: string[];
+    // Add other necessary agent fields
+  };
 }
 
 export interface PluginData {

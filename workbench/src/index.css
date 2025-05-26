@@ -22,6 +22,27 @@
   stroke-linejoin: round;
 }
 
+/* Ensure edge markers (arrows) appear above handles */
+.react-flow__edges {
+  z-index: 15 !important; /* Higher than handles (z-index: 10) */
+}
+
+/* Custom edge styling for better visual appearance */
+.react-flow__edge path {
+  stroke-width: 2;
+}
+
+/* Ensure proper spacing between edge markers and handles */
+.react-flow__edge {
+  /* Add slight offset to prevent marker overlap with handles */
+  --marker-offset: 8px;
+}
+
+/* Bidirectional edge styling */
+.react-flow__edge.bidirectional {
+  stroke-dasharray: 5 5;
+}
+
 .react-flow__edge-text {
   font-size: 10px;
   fill: #333;
@@ -32,15 +53,82 @@
   fill: rgba(255, 255, 255, 0.8);
 }
 
-/* Connection handles styling */
+/* React Flow Handle Styling - Using Default Positioning */
+
+/* Connection handles - let React Flow handle positioning */
 .react-flow__handle {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  transform: translate(-50%, -50%);
-  transition: all 0.2s ease;
+  width: 12px;
+  height: 12px;
+  background: #fff;
+  border: 2px solid #555;
 }
 
-.react-flow__handle:hover {
-  transform: translate(-50%, -50%) scale(1.2);
+.react-flow__handle.connecting {
+  background: #ff6060;
+}
+
+/* Agent node handles */
+.agent-handle {
+  background: #fed7aa;
+  border: 2px solid #ea580c;
+}
+
+.agent-handle:hover {
+  background: #fdba74;
+}
+
+/* Plugin node handles */
+.plugin-handle {
+  background: white;
+  border: 2px solid #1a192b;
+}
+
+.plugin-handle:hover {
+  background: #eee;
+}
+
+/* For nodes with multiple handles, ensure proper spacing */
+.react-flow__node .handle-container {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.react-flow__node .handle-container .react-flow__handle {
+  pointer-events: all;
+}
+
+/* Mode Toggle Styles */
+.mode-toggle {
+  @apply flex bg-gray-200 rounded-lg p-1;
+}
+
+.toggle-btn {
+  @apply px-4 py-2 rounded-md transition-all duration-200;
+  @apply text-sm font-medium;
+}
+
+.toggle-btn.active {
+  @apply bg-white shadow-sm text-blue-600;
+}
+
+.toggle-btn:not(.active) {
+  @apply text-gray-600 hover:text-gray-800;
+}
+
+/* Note: Agent node styles are handled inline with Tailwind classes
+   following the existing PluginNode.tsx pattern. Modal styles reuse
+   existing ConfigurationModal.tsx patterns. Input and select elements
+   in the AgentConfigModal should use common form styling classes like
+   form-input, form-select, form-textarea defined globally or in Tailwind config. */
+
+/* Add base form input styles if not already globally available */
+.form-input, .form-select, .form-textarea {
+    @apply block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm;
+    @apply focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm;
+}
+
+.form-textarea {
+    @apply leading-relaxed;
 }

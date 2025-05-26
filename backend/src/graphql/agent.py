@@ -1,11 +1,11 @@
-"""GraphQL resolvers and types for agent information."""
+"""GraphQL types and resolvers for agent information."""
+import strawberry
+from strawberry import Info
 from typing import List, Optional, Dict, Any
 import logging
-import strawberry
-from strawberry.types import Info
 
-from src.graphql.context import GraphQLContext
-from src.services.agent_info_service import AgentInfoService, AgentInfo, MCPServerConfig
+from src.api.agent import AgentInfo, MCPServerConfig
+from src.services.agent_info_service import AgentInfoService
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +37,9 @@ class GQLAgentInfo:
     history_storage: str = "file"
     system_prompt: Optional[str] = None
     prompt_filename: Optional[str] = None
+    is_entry_point: bool = False
+    parent_configuration: Optional[str] = None
+    handoff_targets: List['GQLAgentInfo'] = strawberry.field(default_factory=list)
 
 
 def _convert_mcp_config_to_gql_type(mcp_config: MCPServerConfig) -> GQLMCPServerConfig:
@@ -50,8 +53,40 @@ def _convert_mcp_config_to_gql_type(mcp_config: MCPServerConfig) -> GQLMCPServer
     )
 
 
-def _convert_to_gql_type(agent_info: AgentInfo) -> GQLAgentInfo:
-    """Convert AgentInfo to GQLAgentInfo."""
+def _convert_to_gql_type(agent_info: AgentInfo, visited: set = None) -> GQLAgentInfo:
+    """Convert AgentInfo to GQLAgentInfo with circular reference protection."""
+    if visited is None:
+        visited = set()
+    
+    # Prevent infinite recursion by checking if we've already processed this agent
+    if agent_info.id in visited:
+        # Return a minimal version without handoff_targets to break the cycle
+        return GQLAgentInfo(
+            id=agent_info.id,
+            name=agent_info.name,
+            description=agent_info.description,
+            default_model=agent_info.default_model,
+            model_settings=agent_info.model_settings,
+            available_tools=agent_info.available_tools,
+            guardrails=agent_info.guardrails,
+            mcp_servers=agent_info.mcp_servers,
+            mcp_server_configs=[_convert_mcp_config_to_gql_type(config) for config in agent_info.mcp_server_configs],
+            handoff_names=agent_info.handoff_names,
+            supports_streaming=agent_info.supports_streaming,
+            history_storage=agent_info.history_storage,
+            system_prompt=agent_info.system_prompt,
+            prompt_filename=agent_info.prompt_filename,
+            is_entry_point=agent_info.is_entry_point,
+            parent_configuration=agent_info.parent_configuration,
+            handoff_targets=[]  # Empty to break circular reference
+        )
+    
+    # Add this agent to visited set
+    visited.add(agent_info.id)
+    
+    # Convert handoff targets recursively with the visited set
+    handoff_targets = [_convert_to_gql_type(target, visited) for target in agent_info.handoff_targets]
+    
     return GQLAgentInfo(
         id=agent_info.id,
         name=agent_info.name,
@@ -66,50 +101,95 @@ def _convert_to_gql_type(agent_info: AgentInfo) -> GQLAgentInfo:
         supports_streaming=agent_info.supports_streaming,
         history_storage=agent_info.history_storage,
         system_prompt=agent_info.system_prompt,
-        prompt_filename=agent_info.prompt_filename
+        prompt_filename=agent_info.prompt_filename,
+        is_entry_point=agent_info.is_entry_point,
+        parent_configuration=agent_info.parent_configuration,
+        handoff_targets=handoff_targets
     )
 
 
 @strawberry.type
 class AgentQuery:
+    
     @strawberry.field
     async def agents(self, info: Info) -> List[GQLAgentInfo]:
-        """
-        Get information about all available agents.
-        
-        Returns:
-            A list of agent information objects.
-        """
-        context = info.context
-        container = context.container
-        
-        # Get the agent info service from the container
-        agent_service = container.get_agent_info_service()
-        
-        # Get all agent info and convert to GraphQL types
-        agent_infos = agent_service.get_all_agents()
-        return [_convert_to_gql_type(agent_info) for agent_info in agent_infos]
-
+        """Get all available agents."""
+        try:
+            # Get the agent info service from the context
+            context = info.context
+            agent_service = AgentInfoService()
+            
+            # Get all agents
+            agents = agent_service.get_all_agents()
+            
+            # Convert to GraphQL types
+            return [_convert_to_gql_type(agent) for agent in agents]
+        except Exception as e:
+            logger.error(f"Error fetching agents: {e}")
+            raise
+    
     @strawberry.field
     async def agent(self, info: Info, id: str) -> Optional[GQLAgentInfo]:
-        """
-        Get information about a specific agent by ID.
-        
-        Args:
-            id: The agent identifier
+        """Get a specific agent by ID."""
+        try:
+            # Get the agent info service from the context
+            context = info.context
+            agent_service = AgentInfoService()
             
-        Returns:
-            Detailed agent information or None if agent not found
-        """
-        context = info.context
-        container = context.container
-        
-        # Get the agent info service from the container
-        agent_service = container.get_agent_info_service()
-        
-        # Get agent info and convert to GraphQL type
-        agent_info = agent_service.get_agent_by_id(id)
-        if agent_info is None:
+            # Get the specific agent
+            agent = agent_service.get_agent_by_id(id)
+            
+            if agent:
+                return _convert_to_gql_type(agent)
             return None
+        except Exception as e:
+            logger.error(f"Error fetching agent {id}: {e}")
+            raise
+    
+    @strawberry.field
+    async def entry_point_agents(self, info: Info) -> List[GQLAgentInfo]:
+        """Get all agents that are entry points for their configurations."""
+        try:
+            # Get the agent info service from the context
+            context = info.context
+            agent_service = AgentInfoService()
             
-        return _convert_to_gql_type(agent_info) 
+            # Get entry point agents
+            agents = agent_service.get_entry_point_agents()
+            
+            # Convert to GraphQL types
+            return [_convert_to_gql_type(agent) for agent in agents]
+        except Exception as e:
+            logger.error(f"Error fetching entry point agents: {e}")
+            raise
+    
+    @strawberry.field
+    async def agents_by_configuration(self, info: Info, configuration_name: str) -> List[GQLAgentInfo]:
+        """Get all agents belonging to a specific configuration."""
+        try:
+            # Get the agent info service from the context
+            context = info.context
+            agent_service = AgentInfoService()
+            
+            # Get agents by configuration
+            agents = agent_service.get_agents_by_configuration(configuration_name)
+            
+            # Convert to GraphQL types
+            return [_convert_to_gql_type(agent) for agent in agents]
+        except Exception as e:
+            logger.error(f"Error fetching agents for configuration {configuration_name}: {e}")
+            raise
+    
+    @strawberry.field
+    async def configuration_names(self, info: Info) -> List[str]:
+        """Get all available configuration names."""
+        try:
+            # Get the agent info service from the context
+            context = info.context
+            agent_service = AgentInfoService()
+            
+            # Get configuration names
+            return agent_service.get_configuration_names()
+        except Exception as e:
+            logger.error(f"Error fetching configuration names: {e}")
+            raise 
