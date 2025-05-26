@@ -7,6 +7,7 @@ from agents.extensions.handoff_prompt import RECOMMENDED_PROMPT_PREFIX
 from .config.agent_config_loader import AgentConfigLoader
 from .registries.tool_registry import ToolRegistry
 from .registries.guardrail_registry import GuardrailRegistry
+from .registries.plugin_tool_adapter import PluginToolAdapter
 from .mcp.mcp_server_manager import MCPServerManager
 
 
@@ -18,7 +19,8 @@ class AgentFactory:
         config_loader: AgentConfigLoader,
         tool_registry: ToolRegistry,
         guardrail_registry: GuardrailRegistry,
-        mcp_manager: MCPServerManager
+        mcp_manager: MCPServerManager,
+        artifact_manager: Optional[Any] = None
     ):
         """
         Initialize agent factory with dependencies.
@@ -28,11 +30,15 @@ class AgentFactory:
             tool_registry: Registry of available tools
             guardrail_registry: Registry of available guardrails
             mcp_manager: MCP server connection manager
+            artifact_manager: Optional artifact manager for plugin tools
         """
         self.config_loader = config_loader
         self.tool_registry = tool_registry
         self.guardrail_registry = guardrail_registry
         self.mcp_manager = mcp_manager
+        
+        # Initialize plugin tool adapter
+        self.plugin_tool_adapter = PluginToolAdapter(artifact_manager)
     
     def create_agents(self, config: Dict[str, Any]) -> Dict[str, Agent]:
         """
@@ -87,11 +93,18 @@ class AgentFactory:
             tool_names = agent_config.get("tools", [])
             for tool_name in tool_names:
                 if isinstance(tool_name, str):
+                    # First check if it's a regular tool
                     tool_func = self.tool_registry.get(tool_name)
                     if tool_func:
                         resolved_tools.append(tool_func)
                     else:
-                        print(f"Warning: Tool '{tool_name}' for agent '{name}' not found")
+                        # Try to create it as a plugin tool
+                        plugin_tool = self.plugin_tool_adapter.create_tool_from_plugin(tool_name)
+                        if plugin_tool:
+                            resolved_tools.append(plugin_tool)
+                            print(f"Registered plugin '{tool_name}' as tool for agent '{name}'")
+                        else:
+                            print(f"Warning: Tool '{tool_name}' for agent '{name}' not found")
             
             # Get model
             model = agent_config.get("model", "gpt-4")
