@@ -13,7 +13,7 @@ agents:
     model: gpt-4.1-nano
     model_settings:
       tool_choice: auto
-    tools: []  # No tools needed
+    tools: ['web_scrape']  # No tools needed
     mcp_server_names: []  # No MCP servers
     handoff_names: [Inline Prompt Agent]  # Can hand off to inline agent
     output_guardrails: []  # No guardrails
