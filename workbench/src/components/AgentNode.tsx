@@ -136,7 +136,7 @@ export const AgentNode: React.FC<NodeProps<AgentNodeData> & { availablePlugins?:
           </button>
 
           {/* Status badges - positioned above node */}
-          <div className="absolute -top-3 left-1/2 transform -translate-x-1/2 flex gap-1 z-10">
+          <div className="absolute z-10 flex gap-1 transform -translate-x-1/2 -top-3 left-1/2">
             {isOverridden && (
               <div
                 className="bg-gray-100 text-gray-500 rounded px-2 py-0.5 text-xs shadow-sm border border-gray-300"
@@ -147,7 +147,7 @@ export const AgentNode: React.FC<NodeProps<AgentNodeData> & { availablePlugins?:
             )}
             {badges.tools && (
               <div
-                className="bg-gray-700 text-white rounded-full w-5 h-5 flex items-center justify-center text-xs shadow-md border border-orange-400"
+                className="flex items-center justify-center w-5 h-5 text-xs text-white bg-gray-700 border border-orange-400 rounded-full shadow-md"
                 title={`Tools: ${data.agent.availableTools?.length || 0}`}
                 onClick={handleToolsClick}
               >
@@ -156,7 +156,7 @@ export const AgentNode: React.FC<NodeProps<AgentNodeData> & { availablePlugins?:
             )}
             {badges.mcp && (
               <div
-                className="bg-gray-700 text-white rounded-full w-5 h-5 flex items-center justify-center text-xs shadow-md border border-orange-400"
+                className="flex items-center justify-center w-5 h-5 text-xs text-white bg-gray-700 border border-orange-400 rounded-full shadow-md"
                 title={`MCP Servers: ${data.agent.mcpServers?.length || 0}`}
               >
                 ☁️
@@ -164,7 +164,7 @@ export const AgentNode: React.FC<NodeProps<AgentNodeData> & { availablePlugins?:
             )}
             {badges.guardrails && (
               <div
-                className="bg-gray-700 text-white rounded-full w-5 h-5 flex items-center justify-center text-xs shadow-md border border-orange-400"
+                className="flex items-center justify-center w-5 h-5 text-xs text-white bg-gray-700 border border-orange-400 rounded-full shadow-md"
                 title={`Guardrails: ${data.agent.guardrails?.length || 0}`}
               >
                 🛡️
@@ -226,7 +226,7 @@ export const AgentNode: React.FC<NodeProps<AgentNodeData> & { availablePlugins?:
         {/* Entry Point Badge - Centered on bottom border */}
         {isEntryPoint && (
           <div
-            className="absolute z-10 px-2 py-1 text-xs font-bold border rounded-md shadow-sm bg-white text-green-600 whitespace-nowrap"
+            className="absolute z-10 px-2 py-1 text-xs font-bold text-green-600 bg-white border rounded-md shadow-sm whitespace-nowrap"
             style={{
               bottom: '-10px',
               left: '50%',
