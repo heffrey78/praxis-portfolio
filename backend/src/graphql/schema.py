@@ -6,11 +6,10 @@ from datetime import datetime
 from .context import GraphQLContext
 from .pipeline import Query as PipelineQuery, Mutation as PipelineMutation, PipelineDefinition, RerunStepResponse
 from .plugin import PluginQuery
-from .agent import AgentQuery
 
 
 @strawberry.type
-class Query(PipelineQuery, PluginQuery, AgentQuery):
+class Query(PipelineQuery, PluginQuery):
     """Root query type that combines all available queries."""
     pass
 

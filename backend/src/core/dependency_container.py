@@ -321,22 +321,9 @@ class DependencyContainer(ContainerBase):
             self._instances[PluginService] = PluginService(plugin_discovery)
         return self._instances[PluginService]
         
-    def get_agent_info_service(self):
-        """Get or create the agent info service instance."""
-        # Import here to avoid circular imports
-        from src.services.agent_info_service import AgentInfoService
-        
-        if AgentInfoService not in self._instances:
-            self._instances[AgentInfoService] = AgentInfoService(self._get_agents_dir())
-        return self._instances[AgentInfoService]
-        
     def _get_plugins_dir(self) -> Path:
         """Get the plugins directory path."""
         return Path(os.getcwd()) / "src" / "plugins"
-        
-    def _get_agents_dir(self) -> Path:
-        """Get the agents directory path."""
-        return Path(os.getcwd()) / "agents"
         
     def register_instance(self, cls: Type, instance: Any) -> None:
         """Register a custom instance for a type."""

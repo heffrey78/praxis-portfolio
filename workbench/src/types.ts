@@ -7,19 +7,15 @@ export enum NodeType {
   FlowLoop = 'flow-loop',
   FlowConditional = 'flow-conditional',
   Composite = 'composite',
-  Pipeline = 'pipeline',
-  Agent = 'agent',
 }
 
 export const NODE_COLORS: Record<NodeType, string> = {
-  [NodeType.Source]: '#3b82f6', // Blue - matches CSS var(--color-source)
-  [NodeType.Transform]: '#8b5cf6', // Purple - matches CSS var(--color-transform)
-  [NodeType.Interaction]: '#10b981', // Green - matches CSS var(--color-interaction)
-  [NodeType.FlowLoop]: '#ef4444', // Red - matches CSS var(--color-loop)
-  [NodeType.FlowConditional]: '#f59e0b', // Amber - matches CSS var(--color-conditional)
-  [NodeType.Composite]: '#78909C', // Grey - keeping existing
-  [NodeType.Pipeline]: '#6366f1', // Indigo - matches CSS var(--color-pipeline)
-  [NodeType.Agent]: '#f97316', // Orange - matches CSS var(--color-agent)
+  [NodeType.Source]: '#3b82f6', // Blue
+  [NodeType.Transform]: '#8b5cf6', // Purple
+  [NodeType.Interaction]: '#FF9800', // Orange
+  [NodeType.FlowLoop]: '#4CAF50', // Green
+  [NodeType.FlowConditional]: '#F44336', // Red
+  [NodeType.Composite]: '#78909C', // Grey
 };
 
 export const NODE_ICONS: Record<NodeType, string> = {
@@ -29,8 +25,6 @@ export const NODE_ICONS: Record<NodeType, string> = {
   [NodeType.FlowLoop]: '🔁',
   [NodeType.FlowConditional]: '❓',
   [NodeType.Composite]: '📋',
-  [NodeType.Pipeline]: '🔗',
-  [NodeType.Agent]: '🤖',
 };
 
 export enum ConnectionStatus {
@@ -62,14 +56,6 @@ export interface Plugin {
   outputTypes: IOType[];
   configFields: ConfigField[];
   category: string;
-  agentData?: {
-    id: string;
-    handoffNames: string[];
-    defaultModel: string;
-    systemPrompt: string;
-    availableTools: string[];
-    // Add other necessary agent fields
-  };
 }
 
 export interface PluginData {

@@ -7,7 +7,6 @@ interface ConfigurationModalProps {
   plugin: Plugin | null;
   onSave: (pluginId: string, configValues: Record<string, unknown>) => void;
   nodeId: string | null;
-  onEditAgent?: () => void;
 }
 
 export const ConfigurationModal: React.FC<ConfigurationModalProps> = ({
@@ -16,7 +15,6 @@ export const ConfigurationModal: React.FC<ConfigurationModalProps> = ({
   plugin,
   onSave,
   nodeId,
-  onEditAgent,
 }) => {
   const [configValues, setConfigValues] = useState<Record<string, unknown>>({});
   const [error, setError] = useState<string | null>(null);
@@ -38,22 +36,6 @@ export const ConfigurationModal: React.FC<ConfigurationModalProps> = ({
     }
   }, [plugin]);
 
-  // Add ESC key handler
-  useEffect(() => {
-    const handleEsc = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && isOpen) {
-        onClose();
-      }
-    };
-
-    if (isOpen) {
-      document.addEventListener('keydown', handleEsc);
-      return () => {
-        document.removeEventListener('keydown', handleEsc);
-      };
-    }
-  }, [isOpen, onClose]);
-
   if (!isOpen || !plugin || !nodeId) return null;
 
   const handleInputChange = (field: ConfigField, value: unknown) => {
@@ -67,9 +49,7 @@ export const ConfigurationModal: React.FC<ConfigurationModalProps> = ({
   const handleSave = () => {
     // Validate required fields
     const missingRequiredFields = plugin.configFields
-      .filter(
-        field => field.required && (!configValues[field.name] || configValues[field.name] === '')
-      )
+      .filter(field => field.required && (!configValues[field.name] || configValues[field.name] === ''))
       .map(field => field.name);
 
     if (missingRequiredFields.length > 0) {
@@ -85,7 +65,7 @@ export const ConfigurationModal: React.FC<ConfigurationModalProps> = ({
   // Render form field based on type
   const renderField = (field: ConfigField) => {
     const value = configValues[field.name] !== undefined ? configValues[field.name] : '';
-
+    
     switch (field.type) {
       case 'string':
         return (
@@ -93,7 +73,7 @@ export const ConfigurationModal: React.FC<ConfigurationModalProps> = ({
             type="text"
             id={`field-${field.name}`}
             value={value as string}
-            onChange={e => handleInputChange(field, e.target.value)}
+            onChange={(e) => handleInputChange(field, e.target.value)}
             className="block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm"
           />
         );
@@ -103,7 +83,7 @@ export const ConfigurationModal: React.FC<ConfigurationModalProps> = ({
             type="number"
             id={`field-${field.name}`}
             value={value as string}
-            onChange={e => handleInputChange(field, e.target.value ? Number(e.target.value) : '')}
+            onChange={(e) => handleInputChange(field, e.target.value ? Number(e.target.value) : '')}
             className="block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm"
           />
         );
@@ -113,7 +93,7 @@ export const ConfigurationModal: React.FC<ConfigurationModalProps> = ({
             type="checkbox"
             id={`field-${field.name}`}
             checked={!!value}
-            onChange={e => handleInputChange(field, e.target.checked)}
+            onChange={(e) => handleInputChange(field, e.target.checked)}
             className="h-4 w-4 text-indigo-600 focus:ring-indigo-500 border-gray-300 rounded"
           />
         );
@@ -123,7 +103,7 @@ export const ConfigurationModal: React.FC<ConfigurationModalProps> = ({
             type="text"
             id={`field-${field.name}`}
             value={value as string}
-            onChange={e => handleInputChange(field, e.target.value)}
+            onChange={(e) => handleInputChange(field, e.target.value)}
             className="block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm"
           />
         );
@@ -187,15 +167,6 @@ export const ConfigurationModal: React.FC<ConfigurationModalProps> = ({
         )}
 
         <div className="mt-6 flex justify-end space-x-3">
-          {onEditAgent && (
-            <button
-              type="button"
-              onClick={onEditAgent}
-              className="mr-auto px-4 py-2 text-sm font-medium text-blue-700 bg-blue-100 border border-blue-300 rounded-md shadow-sm hover:bg-blue-200 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500"
-            >
-              Edit Agent in Agent Mode
-            </button>
-          )}
           <button
             type="button"
             onClick={onClose}
