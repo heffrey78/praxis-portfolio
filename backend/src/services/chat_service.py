@@ -18,7 +18,6 @@ from src.models.chat import (
     ChatCompletionChoice,
 )
 from src.services.assistant_service import AssistantService
-from src.services.agent_service import AgentService
 from src.services.vector_store_manager import VectorStoreManager
 from src.utils.input_validation import validate_input
 from src.core.artifact_manager import ArtifactManager
@@ -36,45 +35,11 @@ assistant_service = AssistantService()
 artifact_manager = ArtifactManager(base_dir=ARTIFACTS_DIR)
 vector_store_manager = VectorStoreManager(artifact_manager)
 
-# Cache for agent service instances (by agent_id)
-_agent_services: dict[str, AgentService] = {}
-
-
-def get_or_create_agent_service(agent_id: str) -> AgentService:
-    """Get or create an agent service instance for the given agent ID."""
-    if agent_id not in _agent_services:
-        logger.info(f"Creating new AgentService instance for agent: {agent_id}")
-        try:
-            _agent_services[agent_id] = AgentService(agent_name=agent_id)
-        except Exception as e:
-            logger.error(f"Failed to create AgentService for {agent_id}: {e}")
-            raise ValueError(f"Agent '{agent_id}' not found or could not be initialized")
-    return _agent_services[agent_id]
-
 
 async def get_models() -> List[Model]:
-    """Get list of available models including discovered agents."""
-    models = [
+    return [
         Model(id="agent", object="model", created=1677610602, owned_by="praxis"),
     ]
-    
-    # Add discovered agents as models
-    try:
-        from src.core.dependency_container import DependencyContainer
-        container = DependencyContainer()
-        agent_service = container.get_agent_info_service()
-        
-        for agent_info in agent_service.get_all_agents():
-            models.append(Model(
-                id=f"agent:{agent_info.id}",
-                object="model", 
-                created=1677610602, 
-                owned_by=f"praxis-agent-{agent_info.id}"
-            ))
-    except Exception as e:
-        logger.warning(f"Failed to load agent models: {e}")
-    
-    return models
 
 
 async def get_model_by_id(model_id: str) -> Optional[Model]:
@@ -147,170 +112,6 @@ async def generate_chat_completion(
     messages = request.messages.copy()  # Make a copy to avoid modifying the original
     logger.debug(f"Received {len(messages)} messages in the conversation history")
     
-    # Check if this is an agent request
-    is_agent_request = False
-    agent_id = None
-    
-    # Determine if this is an agent request and which agent to use
-    if request.agent_id:
-        # Explicit agent_id provided
-        agent_id = request.agent_id
-        is_agent_request = True
-        logger.info(f"Using explicit agent_id: {agent_id}")
-    elif request.model.startswith("agent:"):
-        # Agent specified via model name (e.g., "agent:hello-world")
-        agent_id = request.model.split(":", 1)[1]
-        is_agent_request = True
-        logger.info(f"Using agent from model name: {agent_id}")
-    elif request.model == "agent" and not request.task_id:
-        # Generic "agent" model without task_id - use default agent
-        agent_id = "hello-world"  # Default agent
-        is_agent_request = True
-        logger.info(f"Using default agent: {agent_id}")
-    
-    # Route to agent service if this is an agent request
-    if is_agent_request and agent_id:
-        try:
-            agent_service = get_or_create_agent_service(agent_id)
-            
-            # Generate or use provided session_id
-            session_id = request.session_id or f"session_{uuid.uuid4().hex[:8]}"
-            
-            # Convert messages to the last user message for agent conversation
-            user_message = ""
-            if messages:
-                # Get the last user message
-                for msg in reversed(messages):
-                    if msg.role == "user":
-                        user_message = msg.content
-                        break
-            
-            if not user_message:
-                user_message = "Hello"
-            
-            logger.info(f"Routing to agent {agent_id} with session {session_id}")
-            
-            # Get response from agent service
-            agent_response = await agent_service.run_conversation(
-                session_id=session_id,
-                user_message=user_message,
-                stream=request.stream
-            )
-            
-            if request.stream:
-                # For streaming, we need to convert agent response format
-                async def stream_agent_response():
-                    if hasattr(agent_response, '__aiter__'):
-                        # If it's already an async iterator
-                        async for chunk in agent_response:
-                            if hasattr(chunk, 'content') and chunk.content:
-                                yield create_chat_completion_chunk(
-                                    request.model, content=chunk.content, role="assistant"
-                                )
-                    else:
-                        # If it's a simple response, stream it as one chunk
-                        content = str(agent_response) if agent_response else "I apologize, but I didn't receive a response."
-                        yield create_chat_completion_chunk(
-                            request.model, content=content, role="assistant"
-                        )
-                    
-                    # Final chunk to indicate completion
-                    yield create_chat_completion_chunk(request.model, finish_reason="stop")
-                
-                return stream_agent_response()
-            else:
-                # Non-streaming response
-                content = str(agent_response) if agent_response else "I apologize, but I didn't receive a response."
-                
-                return ChatCompletionResponse(
-                    id=str(uuid.uuid4()),
-                    object="chat.completion",
-                    created=int(time.time()),
-                    model=request.model,
-                    choices=[
-                        ChatCompletionChoice(
-                            index=0,
-                            message=Message(
-                                role="assistant",
-                                content=content,
-                            ),
-                            finish_reason="stop",
-                        )
-                    ],
-                    usage=ChatCompletionUsage(
-                        prompt_tokens=0,
-                        completion_tokens=0,
-                        total_tokens=0,
-                        prompt_tokens_details={"cached_tokens": 0},
-                        completion_tokens_details={"reasoning_tokens": 0},
-                    ),
-                )
-                
-        except ValueError as e:
-            # Agent not found or initialization error
-            error_content = f"Error: {str(e)}"
-            if request.stream:
-                async def stream_error():
-                    yield create_chat_completion_chunk(
-                        request.model, content=error_content, role="assistant"
-                    )
-                    yield create_chat_completion_chunk(request.model, finish_reason="stop")
-                return stream_error()
-            else:
-                return ChatCompletionResponse(
-                    id=str(uuid.uuid4()),
-                    object="chat.completion",
-                    created=int(time.time()),
-                    model=request.model,
-                    choices=[
-                        ChatCompletionChoice(
-                            index=0,
-                            message=Message(role="assistant", content=error_content),
-                            finish_reason="stop",
-                        )
-                    ],
-                    usage=ChatCompletionUsage(
-                        prompt_tokens=0,
-                        completion_tokens=0,
-                        total_tokens=0,
-                        prompt_tokens_details={"cached_tokens": 0},
-                        completion_tokens_details={"reasoning_tokens": 0},
-                    ),
-                )
-        except Exception as e:
-            logger.error(f"Error in agent conversation: {e}")
-            error_content = "I apologize, but there was an error processing your request."
-            
-            if request.stream:
-                async def stream_error():
-                    yield create_chat_completion_chunk(
-                        request.model, content=error_content, role="assistant"
-                    )
-                    yield create_chat_completion_chunk(request.model, finish_reason="stop")
-                return stream_error()
-            else:
-                return ChatCompletionResponse(
-                    id=str(uuid.uuid4()),
-                    object="chat.completion",
-                    created=int(time.time()),
-                    model=request.model,
-                    choices=[
-                        ChatCompletionChoice(
-                            index=0,
-                            message=Message(role="assistant", content=error_content),
-                            finish_reason="stop",
-                        )
-                    ],
-                    usage=ChatCompletionUsage(
-                        prompt_tokens=0,
-                        completion_tokens=0,
-                        total_tokens=0,
-                        prompt_tokens_details={"cached_tokens": 0},
-                        completion_tokens_details={"reasoning_tokens": 0},
-                    ),
-                )
-    
-    # Continue with original logic for non-agent requests
     # Try to extract a session ID from the messages
     session_id = extract_session_id(messages)
     
