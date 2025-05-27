@@ -1,6 +1,6 @@
 import { Node, Edge } from 'reactflow';
 import * as yaml from 'js-yaml';
-import { Plugin, IOType } from '../types';
+import { Plugin, IOType, ConfigField } from '../types';
 import { ParsedWorkflowYaml, WorkflowParam, WorkflowStep } from './types';
 import { useWorkflowStore } from '../store/workflowStore';
 
@@ -532,7 +532,7 @@ export function convertYamlToReactFlow(
           // Extract sourceName and outputName from ${sourceName.outputName}
           const connectionPath = sourceValueStr.substring(2, sourceValueStr.length - 1);
           const [sourceNodeName, sourceOutputName] = connectionPath.split('.');
-          
+
           const sourceNode = nodeMap.get(sourceNodeName);
           if (!sourceNode) {
             console.warn(
@@ -544,7 +544,7 @@ export function convertYamlToReactFlow(
           const finalSourceHandle = `output-${sourceOutputName}`;
           const finalTargetHandle = `input-${targetInputName}`;
           const edgeId = `${sourceNode.id}-${finalSourceHandle}-${targetNode.id}-${finalTargetHandle}`;
-          
+
           const newEdge: Edge = {
             id: edgeId,
             source: sourceNode.id,
@@ -685,144 +685,83 @@ export function convertYamlToReactFlow(
   return { nodes, edges };
 }
 
+// Interface for the input object to convertReactFlowToYaml
+interface ReactFlowData {
+  nodes: Node<Plugin>[];
+  edges: Edge[];
+  id?: string | null;
+  name?: string | null;
+  description?: string | null;
+}
+
 /**
- * Converts React Flow nodes and edges back into a YAML string.
+ * Converts React Flow nodes and edges back into YAML string.
+ * Now accepts a single object argument.
  */
-export function convertReactFlowToYaml(nodes: Node<Plugin>[], edges: Edge[]): string {
-  const workflowMetadata = useWorkflowStore.getState();
+export function convertReactFlowToYaml(data: ReactFlowData): string {
+  const { nodes, edges, id, name, description } = data;
+  const workflowId = id || useWorkflowStore.getState().workflowId || 'unique_workflow_id';
+  const workflowName = name || useWorkflowStore.getState().workflowName || 'My Workflow';
+  const workflowDescription =
+    description ||
+    useWorkflowStore.getState().workflowDescription ||
+    'A description of the workflow.';
 
-  const targetHandles = new Set(edges.map(e => e.targetHandle));
-  const sourceNodes = nodes.filter(node => !edges.some(edge => edge.target === node.id));
+  const nodeConfigurations = useWorkflowStore.getState().nodeConfigurations;
+
+  // Define workflow parameters (if any, this is a placeholder for now)
   const params: WorkflowParam[] = [];
-  const addedParamNames = new Set<string>();
-
-  sourceNodes.forEach(node => {
-    (node.data.inputTypes || []).forEach(input => {
-      const inputHandleId = `input-${input.name}`;
-      if (!targetHandles.has(inputHandleId) && !addedParamNames.has(input.name)) {
-        params.push({
-          name: input.name,
-          required: true,
-          description: input.description || `Input for ${node.data.name}`,
-          type: input.type,
-        });
-        addedParamNames.add(input.name);
-      }
-    });
+  // Example: if your source nodes define global inputs for the workflow
+  nodes.forEach(node => {
+    // Assuming Plugin data structure is confirmed via PluginNodeData in App.tsx
+    const pluginData = node.data as Plugin;
+    if (node.type === 'source' && pluginData.configFields) {
+      pluginData.configFields.forEach((cf: ConfigField) => {
+        // Explicitly type cf
+        // Assuming a convention like cf.isWorkflowInput or similar field to identify global params
+        if ((cf as any).isWorkflowInput) {
+          params.push({
+            name: cf.name,
+            required: cf.required || false,
+            description: cf.description,
+            type: cf.type || 'string', // Use cf.type if available
+            // default: cf.default as string | undefined, // Only add if 'default' is valid for WorkflowParam
+          });
+        }
+      });
+    }
   });
 
   const steps: WorkflowStep[] = nodes.map(node => {
-    const dependencies = edges
+    const stepConfig = nodeConfigurations[node.id] || {};
+    const depends_on = edges // use snake_case
       .filter(edge => edge.target === node.id)
-      .map(edge => {
-        const sourceHandleName = edge.sourceHandle?.replace('output-', '');
-        const sourcePlugin = nodes.find(n => n.id === edge.source)?.data;
-        let isSpecificHandle = false;
-        if (
-          sourcePlugin &&
-          sourceHandleName && // Ensure sourceHandleName is not undefined
-          sourcePlugin.outputTypes.length > 0 // Ensure there are output types to check against
-        ) {
-          // A handle is specific if it's not the *only* output, OR if its name suggests it's specific
-          // (like 'true', 'false', or if the plugin has multiple outputs and this isn't the primary one)
-          isSpecificHandle =
-            sourcePlugin.outputTypes.some(ot => ot.name === sourceHandleName) &&
-            (sourcePlugin.outputTypes.length > 1 ||
-              !isPrimaryPort(
-                sourcePlugin.outputTypes.find(ot => ot.name === sourceHandleName)!,
-                sourcePlugin.outputTypes
-              ));
+      .map(edge => edge.source);
 
-          // Simpler check: if the handle name is literally "true" or "false", or if there are multiple outputs, consider it specific.
-          // This was the previous logic, the above is a bit more robust. Let's use a slightly refined one.
-          const specificKeywords = ['true', 'false']; // Add other specific, non-data output names if any
-          if (specificKeywords.includes(sourceHandleName.toLowerCase())) {
-            isSpecificHandle = true;
-          } else if (sourcePlugin.outputTypes.length > 1) {
-            // If there's more than one output, and this isn't a clearly primary/generic one, it might be specific.
-            // This part is tricky. The `isPrimaryPort` might be inverted here.
-            // For now, if a named handle is used and there are multiple outputs, assume it's for specific routing.
-            const port = sourcePlugin.outputTypes.find(ot => ot.name === sourceHandleName);
-            if (port && !isPrimaryPort(port, sourcePlugin.outputTypes)) {
-              // if it's NOT the primary, it's specific
-              isSpecificHandle = true;
-            } else if (
-              port &&
-              sourcePlugin.outputTypes.length > 1 &&
-              isPrimaryPort(port, sourcePlugin.outputTypes) &&
-              edge.label !== port.name
-            ) {
-              // If it IS primary, but the edge label (which comes from specifiedOutputHandleName) implies a choice
-              isSpecificHandle = true;
-            } else if (port && sourcePlugin.outputTypes.length > 1) {
-              // Default to specific if multiple outputs and name matches
-              isSpecificHandle = sourcePlugin.outputTypes.some(ot => ot.name === sourceHandleName);
-            }
-          }
-        }
-
-        // Fallback to the previous robust logic from user message if above is too complex or buggy.
-        // Previous robust logic (from user message):
-        if (sourcePlugin && sourceHandleName) {
-          isSpecificHandle =
-            sourcePlugin.outputTypes.some(ot => ot.name === sourceHandleName) &&
-            sourcePlugin.outputTypes.length > 1;
-          // If there's more than one output, and a handle name exists that matches one of them, it's specific.
-          // This is simpler and likely what's intended for `depends_on: step.true`
-          if (
-            ['true', 'false'].includes(sourceHandleName.toLowerCase()) &&
-            sourcePlugin.outputTypes.some(ot => ot.name === sourceHandleName)
-          ) {
-            isSpecificHandle = true;
-          }
-        }
-
-        if (isSpecificHandle && sourceHandleName) {
-          // Ensure sourceHandleName is defined
-          return `${edge.source}.${sourceHandleName}`;
-        }
-        return edge.source;
-      })
-      .filter((value, index, self) => self.indexOf(value) === index);
-
-    return {
+    const step: WorkflowStep = {
       name: node.id,
-      plugin: node.data.name,
-      depends_on: dependencies,
+      plugin: (node.data as Plugin).name, // Explicitly cast node.data
       fail_on_error: true,
+      depends_on: depends_on || [], // Initialize if not present
     };
+    if (Object.keys(stepConfig).length > 0) {
+      (step as any).config = stepConfig; // Add config if it exists and is expected
+    }
+    return step;
   });
 
-  const yamlObject: Omit<ParsedWorkflowYaml, 'steps'> & {
-    steps: WorkflowStep[];
-    params?: WorkflowParam[];
-  } = {
-    id: workflowMetadata.workflowId ?? `generated-${Date.now()}`,
-    name: workflowMetadata.workflowName ?? 'Exported Workflow',
-    description: workflowMetadata.workflowDescription ?? 'Workflow exported from workbench',
+  const yamlObject: ParsedWorkflowYaml = {
+    id: workflowId,
+    name: workflowName,
+    description: workflowDescription,
     params: params.length > 0 ? params : undefined,
-    steps: steps,
+    steps,
   };
 
   try {
-    let yamlString = yaml.dump(yamlObject, {
-      indent: 2,
-      noRefs: true,
-      sortKeys: (a, b) => {
-        const order = ['id', 'name', 'description', 'params', 'steps'];
-        return order.indexOf(a) - order.indexOf(b);
-      },
-    });
-
-    if (yamlObject.params) {
-      yamlString = yamlString.replace(/^params:/m, '\\nparams:');
-    }
-    yamlString = yamlString.replace(/^steps:/m, '\\nsteps:');
-    yamlString = yamlString.replace(/(\\n {2}- name:.*)(\\n {2}- name:)/g, '$1\\n$2');
-
-    return yamlString;
+    return yaml.dump(yamlObject, { sortKeys: false, lineWidth: -1 });
   } catch (e) {
-    console.error('Error generating YAML:', e);
-    return '# Error generating YAML';
+    console.error('Error converting workflow to YAML:', e);
+    throw new Error('Failed to serialize workflow to YAML.');
   }
 }
