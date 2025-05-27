@@ -38,7 +38,7 @@ class PluginInfo(BaseModel):
 
 
 # Create router
-router = APIRouter(prefix="/plugins", tags=["plugins"])
+router = APIRouter(prefix="/plugins")
 
 
 # Define dependencies

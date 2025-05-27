@@ -18,11 +18,7 @@ export const PluginPanel: React.FC<PluginPanelProps> = ({
   error,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [selectedPluginType, setSelectedPluginType] = useState<NodeType | null>(null);
-
-  // Get unique categories from plugins
-  const allCategories = [...new Set(plugins.map(plugin => plugin.category || 'Uncategorized'))];
 
   // Get unique plugin types
   const pluginTypes = [...new Set(plugins.map(plugin => plugin.type))];
@@ -51,20 +47,13 @@ export const PluginPanel: React.FC<PluginPanelProps> = ({
         }
       }
     }
-    // NOTE: We no longer use an 'else' block here.
-    // Manual filters are applied *after* Smart Builder (if active).
 
     // 2. Apply Manual Type Filter (if selected) - applies to the current list
     if (selectedPluginType !== null) {
       currentPlugins = currentPlugins.filter(plugin => plugin.type === selectedPluginType);
     }
 
-    // 3. Apply Manual Category Filter (if selected) - applies to the current list
-    if (selectedCategory !== null) {
-      currentPlugins = currentPlugins.filter(plugin => plugin.category === selectedCategory);
-    }
-
-    // 4. Apply Search Term Filter (to the result of previous steps)
+    // 3. Apply Search Term Filter (to the result of previous steps)
     if (searchTerm) {
       const lowerCaseSearchTerm = searchTerm.toLowerCase();
       currentPlugins = currentPlugins.filter(
@@ -76,14 +65,7 @@ export const PluginPanel: React.FC<PluginPanelProps> = ({
     }
 
     return currentPlugins;
-  }, [
-    plugins,
-    searchTerm,
-    isSmartBuilderActive,
-    selectedNode,
-    selectedPluginType,
-    selectedCategory,
-  ]);
+  }, [plugins, searchTerm, isSmartBuilderActive, selectedNode, selectedPluginType]);
 
   // Group plugins by category
   const pluginsByCategory = filteredPlugins.reduce(
@@ -117,6 +99,10 @@ export const PluginPanel: React.FC<PluginPanelProps> = ({
           return 'border-t-4 rounded-md';
         case 'composite':
           return 'border-t-4 rounded-t-md';
+        case 'pipeline':
+          return 'border-t-4 rounded-md';
+        case 'agent':
+          return 'border-t-4 rounded-lg';
         default:
           return 'border-t-4 rounded-md';
       }
@@ -197,7 +183,7 @@ export const PluginPanel: React.FC<PluginPanelProps> = ({
     <div className="flex flex-col h-full bg-white border-r border-gray-200 shadow-sm w-72">
       {/* Header */}
       <div className="p-4 border-b border-gray-200">
-        <h2 className="mb-4 text-lg font-bold text-gray-800">Plugin Toolbox</h2>
+        <h2 className="mb-4 text-lg font-bold text-gray-800">Toolbox</h2>
 
         {/* Search box */}
         <div className="relative mb-3">
@@ -252,36 +238,6 @@ export const PluginPanel: React.FC<PluginPanelProps> = ({
                 </button>
               );
             })}
-          </div>
-        </div>
-
-        {/* Category filters */}
-        <div>
-          <div className="mb-1 text-xs font-medium text-gray-700">Filter by Category:</div>
-          <div className="flex flex-wrap gap-1">
-            <button
-              onClick={() => setSelectedCategory(null)}
-              className={`px-2 py-1 text-xs rounded-md transition-colors ${
-                selectedCategory === null
-                  ? 'bg-gray-800 text-white'
-                  : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-              }`}
-            >
-              All
-            </button>
-            {allCategories.map(category => (
-              <button
-                key={category}
-                onClick={() => setSelectedCategory(category === selectedCategory ? null : category)}
-                className={`px-2 py-1 text-xs rounded-md transition-colors ${
-                  selectedCategory === category
-                    ? 'bg-gray-800 text-white'
-                    : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-                }`}
-              >
-                {category}
-              </button>
-            ))}
           </div>
         </div>
       </div>
@@ -357,13 +313,12 @@ export const PluginPanel: React.FC<PluginPanelProps> = ({
                 d="M9.172 16.172a4 4 0 015.656 0M9 10h.01M15 10h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
               />
             </svg>
-            {searchTerm || selectedCategory || selectedPluginType ? (
+            {searchTerm || selectedPluginType ? (
               <>
                 <div className="text-sm">No plugins match your filters</div>
                 <button
                   onClick={() => {
                     setSearchTerm('');
-                    setSelectedCategory(null);
                     setSelectedPluginType(null);
                   }}
                   className="mt-1 text-xs text-blue-500 hover:underline"

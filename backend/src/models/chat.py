@@ -29,6 +29,12 @@ class ChatCompletionRequest(BaseModel):
     task_id: Optional[str] = Field(
         None, description="Task ID for retrieving vector database knowledge", json_schema_extra={"example": "38193f74-4dad-46b2-85db-f30b454b3754"}
     )
+    agent_id: Optional[str] = Field(
+        None, description="Agent ID to use for conversation (when model is 'agent')", json_schema_extra={"example": "hello-world"}
+    )
+    session_id: Optional[str] = Field(
+        None, description="Session ID for conversation continuity (auto-generated if not provided)", json_schema_extra={"example": "session_123abc"}
+    )
 
 
 class Usage(BaseModel):
