@@ -1,6 +1,8 @@
 import { create } from 'zustand';
 import { Edge, NodeChange, EdgeChange, applyNodeChanges, applyEdgeChanges, Node } from 'reactflow';
-import { Plugin } from '../types';
+import { Plugin, ConfigField, PluginNodeData as PipelinePluginNodeData } from '../types';
+import { Agent, AgentConfig, AgentNodeData, HistoryStorageType } from '../types/agent';
+import * as yaml from 'js-yaml';
 
 // Define a type for node configuration values
 type NodeConfigurations = Record<string, Record<string, unknown>>;
@@ -13,21 +15,21 @@ interface WorkflowMetadata {
 }
 
 interface SetWorkflowPayload extends WorkflowMetadata {
-  nodes: Node<Plugin>[];
+  nodes: Node<PipelinePluginNodeData>[];
   edges: Edge[];
 }
 
 // Corrected WorkflowState interface
 interface WorkflowState {
-  nodes: Node<Plugin>[];
+  nodes: Node<PipelinePluginNodeData>[];
   edges: Edge[];
   selectedNodeId: string | null;
-  configNodeId: string | null; // Added to track which node is being configured
-  nodeConfigurations: NodeConfigurations; // Store node-specific configurations
-  workflowId: string | null; // Defined directly
-  workflowName: string | null; // Defined directly
-  workflowDescription: string | null; // Defined directly
-  addNode: (plugin: Plugin, position: { x: number; y: number }) => void;
+  configNodeId: string | null;
+  nodeConfigurations: NodeConfigurations;
+  workflowId: string | null;
+  workflowName: string | null;
+  workflowDescription: string | null;
+  addNode: (plugin: Plugin, position: { x: number; y: number }) => string;
   updateNodePosition: (nodeId: string, position: { x: number; y: number }) => void;
   addConnection: (connection: Edge) => void;
   removeNode: (nodeId: string) => void;
@@ -37,18 +39,41 @@ interface WorkflowState {
   getNodeConfiguration: (nodeId: string) => Record<string, unknown>;
   onNodesChange: (changes: NodeChange[]) => void;
   onEdgesChange: (changes: EdgeChange[]) => void;
-  setWorkflow: (payload: SetWorkflowPayload) => void; // Added action
-  clearWorkflow: () => void; // Add the clearWorkflow action type
-  isSmartBuilderActive: boolean; // Add smart builder state
-  toggleSmartBuilder: () => void; // Add smart builder toggle action
-  setEdges: (edges: Edge[]) => void; // Action to forcibly set edges
+  setWorkflow: (payload: SetWorkflowPayload) => void;
+  clearWorkflow: () => void;
+  isSmartBuilderActive: boolean;
+  toggleSmartBuilder: () => void;
+  setEdges: (edges: Edge[]) => void;
+
+  // Agent mode state
+  agentMode: boolean;
+  agentConfig: AgentConfig | null;
+  agentNodes: Node<AgentNodeData>[];
+  agentEdges: Edge[];
+  selectedAgentId: string | null;
+  agentOverrides: Record<string, Agent>; // Store overridden agent configurations
+
+  // Agent actions
+  setAgentMode: (mode: boolean) => void;
+  addAgent: (agentData: Agent, position: { x: number; y: number }) => string;
+  updateAgent: (agentId: string, agentData: Partial<Agent>) => void;
+  removeAgent: (agentId: string) => void;
+  connectAgents: (sourceId: string, targetId: string, label?: string) => void;
+  importAgentConfig: (config: AgentConfig) => void;
+  exportAgentConfig: () => string;
+  setAgentOverride: (agentId: string, overriddenAgent: Agent) => void;
+  clearAgentOverride: (agentId: string) => void;
+  isAgentOverridden: (agentId: string) => boolean;
+  getEffectiveAgent: (agentId: string) => Agent | null;
+  validateAndCleanEdges: () => void;
 }
 
 // Helper functions for localStorage persistence
-const STORAGE_KEY = 'workbench_workflow_state';
+const WORKFLOW_STORAGE_KEY = 'workbench_workflow_state';
+const AGENT_CONFIG_STORAGE_KEY = 'workbench_agent_config_state';
 
-const saveToLocalStorage = (state: WorkflowState) => {
-  const persistedState = {
+const saveWorkflowToLocalStorage = (state: WorkflowState) => {
+  const persistedWorkflowState = {
     nodes: state.nodes,
     edges: state.edges,
     nodeConfigurations: state.nodeConfigurations,
@@ -57,209 +82,461 @@ const saveToLocalStorage = (state: WorkflowState) => {
     workflowDescription: state.workflowDescription,
   };
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(persistedState));
-    console.log('[WorkflowStore] State saved to localStorage');
+    localStorage.setItem(WORKFLOW_STORAGE_KEY, JSON.stringify(persistedWorkflowState));
+    console.log('[WorkflowStore] Pipeline Workflow State saved to localStorage');
   } catch (error) {
-    console.error('[WorkflowStore] Error saving to localStorage:', error);
+    console.error('[WorkflowStore] Error saving Pipeline Workflow to localStorage:', error);
   }
 };
 
-const loadFromLocalStorage = (): Partial<WorkflowState> => {
+const saveAgentConfigToLocalStorage = (state: WorkflowState) => {
+  const persistedAgentConfigState = {
+    agentMode: state.agentMode,
+    agentConfig: state.agentConfig,
+    agentNodes: state.agentNodes,
+    agentEdges: state.agentEdges,
+    selectedAgentId: state.selectedAgentId,
+    agentOverrides: state.agentOverrides,
+  };
   try {
-    const savedState = localStorage.getItem(STORAGE_KEY);
+    localStorage.setItem(AGENT_CONFIG_STORAGE_KEY, JSON.stringify(persistedAgentConfigState));
+    console.log('[WorkflowStore] Agent Config State saved to localStorage');
+  } catch (error) {
+    console.error('[WorkflowStore] Error saving Agent Config to localStorage:', error);
+  }
+};
+
+const loadWorkflowFromLocalStorage = (): Partial<WorkflowState> => {
+  try {
+    const savedState = localStorage.getItem(WORKFLOW_STORAGE_KEY);
     if (savedState) {
       const parsedState = JSON.parse(savedState);
-      console.log('[WorkflowStore] State loaded from localStorage');
+      console.log('[WorkflowStore] Pipeline Workflow State loaded from localStorage');
       return parsedState;
     }
   } catch (error) {
-    console.error('[WorkflowStore] Error loading from localStorage:', error);
+    console.error('[WorkflowStore] Error loading Pipeline Workflow from localStorage:', error);
+  }
+  return {};
+};
+
+const loadAgentConfigFromLocalStorage = (): Partial<WorkflowState> => {
+  try {
+    const savedState = localStorage.getItem(AGENT_CONFIG_STORAGE_KEY);
+    if (savedState) {
+      const parsedState = JSON.parse(savedState);
+      console.log('[WorkflowStore] Agent Config State loaded from localStorage');
+      return parsedState;
+    }
+  } catch (error) {
+    console.error('[WorkflowStore] Error loading Agent Config from localStorage:', error);
   }
   return {};
 };
 
 // Initialize state from localStorage if available
-const persistedState = loadFromLocalStorage();
+const persistedWorkflowState = loadWorkflowFromLocalStorage();
+const persistedAgentConfigState = loadAgentConfigFromLocalStorage();
 
-// Ensure loaded edges have unique IDs
-const initialEdges = (persistedState.edges || []).map((edge, index) => ({
+// Helper function to validate edges against available nodes and their handles
+const validateEdges = (edges: Edge[], nodes: Node<PipelinePluginNodeData>[]): Edge[] => {
+  const nodeMap = new Map(nodes.map(node => [node.id, node]));
+
+  return edges.filter(edge => {
+    const sourceNode = nodeMap.get(edge.source);
+    const targetNode = nodeMap.get(edge.target);
+
+    // Check if both nodes exist
+    if (!sourceNode || !targetNode) {
+      console.warn(
+        `[WorkflowStore] Removing edge ${edge.id}: Missing node (source: ${edge.source}, target: ${edge.target})`
+      );
+      return false;
+    }
+
+    // Check source handle if specified
+    if (edge.sourceHandle) {
+      const expectedSourceHandleName = edge.sourceHandle.replace('output-', '');
+      const hasSourceHandle = sourceNode.data.outputTypes?.some(
+        output => output.name === expectedSourceHandleName
+      );
+      if (!hasSourceHandle) {
+        console.warn(
+          `[WorkflowStore] Removing edge ${edge.id}: Source handle "${edge.sourceHandle}" not found on node "${edge.source}"`
+        );
+        return false;
+      }
+    }
+
+    // Check target handle if specified
+    if (edge.targetHandle) {
+      const expectedTargetHandleName = edge.targetHandle.replace('input-', '');
+      const hasTargetHandle = targetNode.data.inputTypes?.some(
+        input => input.name === expectedTargetHandleName
+      );
+      if (!hasTargetHandle) {
+        console.warn(
+          `[WorkflowStore] Removing edge ${edge.id}: Target handle "${edge.targetHandle}" not found on node "${edge.target}". Available inputs: ${targetNode.data.inputTypes?.map(i => i.name).join(', ')}`
+        );
+        return false;
+      }
+    }
+
+    return true;
+  });
+};
+
+// Ensure loaded edges have unique IDs and are valid
+const initialPipelineEdges = (() => {
+  const edgesWithUniqueIds = (persistedWorkflowState.edges || []).map((edge, index) => {
+    return {
+      ...edge,
+      id: edge.id.match(/.*-\d{13}$/) ? edge.id : `${edge.id}-${Date.now()}-${index}`,
+    };
+  });
+
+  // Validate edges against nodes (if nodes are available)
+  const nodes = persistedWorkflowState.nodes || [];
+  if (nodes.length > 0) {
+    return validateEdges(edgesWithUniqueIds, nodes);
+  }
+
+  return edgesWithUniqueIds;
+})();
+
+const initialAgentEdges = (persistedAgentConfigState.agentEdges || []).map((edge, index) => ({
   ...edge,
-  // If ID doesn't look like it has a timestamp (e.g., ends with a number after a dash),
-  // append one. This is a simple check; a more robust check might be needed
-  // depending on exact old ID formats.
-  id: edge.id.match(/.*-\d{13}$/) ? edge.id : `${edge.id}-${Date.now()}-${index}`,
+  id: edge.id.match(/.*-\d{13}$/) ? edge.id : `agent-${edge.id}-${Date.now()}-${index}`,
 }));
 
 export const useWorkflowStore = create<WorkflowState>((set, get) => ({
-  nodes: persistedState.nodes || [],
-  edges: initialEdges, // Use the processed edges with unique IDs
+  nodes: persistedWorkflowState.nodes || [],
+  edges: initialPipelineEdges,
   selectedNodeId: null,
   configNodeId: null,
-  nodeConfigurations: persistedState.nodeConfigurations || {},
-  workflowId: persistedState.workflowId || null,
-  workflowName: persistedState.workflowName || null,
-  workflowDescription: persistedState.workflowDescription || null,
-  isSmartBuilderActive: false, // Initialize smart builder state
+  nodeConfigurations: persistedWorkflowState.nodeConfigurations || {},
+  workflowId: persistedWorkflowState.workflowId || null,
+  workflowName: persistedWorkflowState.workflowName || null,
+  workflowDescription: persistedWorkflowState.workflowDescription || null,
+  isSmartBuilderActive: false,
+
+  // Agent mode state initialization
+  agentMode: persistedAgentConfigState.agentMode || false,
+  agentNodes: persistedAgentConfigState.agentNodes || [],
+  agentEdges: initialAgentEdges,
+  agentConfig: persistedAgentConfigState.agentConfig || null,
+  selectedAgentId: persistedAgentConfigState.selectedAgentId || null,
+  agentOverrides: persistedAgentConfigState.agentOverrides || {},
 
   setEdges: newEdges => {
-    // Definition for setEdges
     set(state => {
-      const newState = { ...state, edges: newEdges };
-      saveToLocalStorage(newState); // Save updated state including new edges
-      return { edges: newEdges }; // Only return the changed part for Zustand
+      if (state.agentMode) {
+        const newState = { ...state, agentEdges: newEdges };
+        saveAgentConfigToLocalStorage(newState);
+        return { agentEdges: newEdges };
+      } else {
+        const newState = { ...state, edges: newEdges };
+        saveWorkflowToLocalStorage(newState);
+        return { edges: newEdges };
+      }
     });
-    console.log('[WorkflowStore] Edges forcibly updated.');
+    console.log('[WorkflowStore] Edges forcibly updated for current mode.');
   },
 
-  setSelectedNodeId: nodeId => set({ selectedNodeId: nodeId }),
+  setSelectedNodeId: nodeId =>
+    set(state => {
+      // If we're in pipeline mode and deselecting an agent node, clear agent context
+      if (!state.agentMode && !nodeId && state.selectedNodeId) {
+        const previousNode = state.nodes.find(n => n.id === state.selectedNodeId);
+        if (previousNode?.type === 'agent') {
+          // Clear agent context since we're deselecting an agent
+          const newState = {
+            selectedNodeId: nodeId,
+            agentNodes: [],
+            agentEdges: [],
+            agentConfig: null,
+          };
+          saveAgentConfigToLocalStorage({ ...state, ...newState });
+          return newState;
+        }
+      }
+
+      if (state.agentMode) {
+        return { selectedAgentId: nodeId };
+      }
+      return { selectedNodeId: nodeId };
+    }),
 
   setConfigNodeId: nodeId => set({ configNodeId: nodeId }),
 
   updateNodeConfiguration: (nodeId, configuration) => {
     set(state => {
-      const newState = {
-        nodeConfigurations: {
-          ...state.nodeConfigurations,
-          [nodeId]: configuration,
-        },
-      };
-      saveToLocalStorage({ ...state, ...newState });
-      return newState;
+      if (state.agentMode) {
+        const agentNodeToUpdate = state.agentNodes.find(n => n.id === nodeId);
+        if (agentNodeToUpdate) {
+          const updatedAgent = {
+            ...agentNodeToUpdate.data.agent,
+            ...(configuration as Partial<Agent>),
+          };
+          const updatedAgentData = {
+            ...agentNodeToUpdate.data,
+            agent: updatedAgent,
+            badges: extractBadges(updatedAgent),
+          };
+          const updatedReactFlowNode = { ...agentNodeToUpdate, data: updatedAgentData };
+
+          const updatedAgentNodes = state.agentNodes.map(n =>
+            n.id === nodeId ? updatedReactFlowNode : n
+          );
+
+          let newAgentConfig = state.agentConfig;
+          if (newAgentConfig) {
+            const agentIndex = newAgentConfig.agents.findIndex(a => a.id === nodeId);
+            if (agentIndex > -1) {
+              const updatedAgents = [...newAgentConfig.agents];
+              updatedAgents[agentIndex] = updatedAgent;
+              newAgentConfig = { ...newAgentConfig, agents: updatedAgents };
+            }
+          }
+          const newState = { ...state, agentNodes: updatedAgentNodes, agentConfig: newAgentConfig };
+          saveAgentConfigToLocalStorage(newState);
+          return newState;
+        }
+        return state;
+      } else {
+        // Pipeline mode
+        const newState = {
+          nodeConfigurations: {
+            ...state.nodeConfigurations,
+            [nodeId]: configuration,
+          },
+        };
+        saveWorkflowToLocalStorage({ ...state, ...newState });
+        return newState;
+      }
     });
-    console.log(`[WorkflowStore] Updated configuration for node: ${nodeId}`, configuration);
   },
 
   getNodeConfiguration: nodeId => {
-    return get().nodeConfigurations[nodeId] || {};
+    const state = get();
+    if (state.agentMode) {
+      const agentNode = state.agentNodes.find(an => an.id === nodeId);
+      if (agentNode && agentNode.data && agentNode.data.agent) {
+        // Return a structured configuration, not the whole agent object directly if it doesn't match Record<string, unknown>
+        // For now, we assume agent properties are what we want to configure.
+        // If Agent type itself is not Record<string, unknown>, this needs careful handling.
+        // A simple approach is to return specific configurable parts or the whole object if it's compatible.
+        // Casting to unknown first can bypass stricter checks if we are sure about the structure.
+        return { ...agentNode.data.agent } as Record<string, unknown>;
+      }
+      return {};
+    }
+    return state.nodeConfigurations[nodeId] || {};
   },
 
   addNode: (plugin, position) => {
-    const newNode: Node<Plugin> = {
-      id: `${plugin.type}-${plugin.name}-${Date.now()}`,
+    const newNodeId = `${plugin.type}-${plugin.name}-${Date.now()}`;
+    const newNode: Node<PipelinePluginNodeData> = {
+      id: newNodeId,
       type: 'plugin',
       position,
       data: plugin,
     };
-
     set(state => {
-      const newState = {
-        nodes: [...state.nodes, newNode],
-      };
-      saveToLocalStorage({ ...state, ...newState });
+      const newState = { ...state, nodes: [...state.nodes, newNode] };
+      saveWorkflowToLocalStorage(newState);
       return newState;
     });
+    return newNodeId;
   },
 
   updateNodePosition: (nodeId, position) => {
     set(state => {
-      const newState = {
-        nodes: state.nodes.map(node => (node.id === nodeId ? { ...node, position } : node)),
-      };
-      saveToLocalStorage({ ...state, ...newState });
-      return newState;
+      if (state.agentMode) {
+        const updatedAgentNodes = state.agentNodes.map(node =>
+          node.id === nodeId ? { ...node, position } : node
+        );
+        const newState = { ...state, agentNodes: updatedAgentNodes };
+        saveAgentConfigToLocalStorage(newState);
+        return newState;
+      } else {
+        const updatedPipelineNodes = state.nodes.map(node =>
+          node.id === nodeId ? { ...node, position } : node
+        );
+        const newState = { ...state, nodes: updatedPipelineNodes };
+        saveWorkflowToLocalStorage(newState);
+        return newState;
+      }
     });
   },
 
   addConnection: connection => {
-    const { edges } = get();
-    const connectionExists = edges.some(
-      edge =>
-        edge.source === connection.source &&
-        edge.target === connection.target &&
-        edge.sourceHandle === connection.sourceHandle &&
-        edge.targetHandle === connection.targetHandle
-    );
-
-    if (connectionExists) {
-      console.warn('Connection already exists');
-      return;
-    }
-
     set(state => {
-      const newState = {
-        edges: [...state.edges, connection],
-      };
-      saveToLocalStorage({ ...state, ...newState });
-      return newState;
+      if (state.agentMode) {
+        const connectionExists = state.agentEdges.some(
+          edge =>
+            edge.source === connection.source &&
+            edge.target === connection.target &&
+            edge.sourceHandle === connection.sourceHandle &&
+            edge.targetHandle === connection.targetHandle
+        );
+        if (connectionExists) {
+          console.warn('Agent connection already exists');
+          return state;
+        }
+        const newState = { ...state, agentEdges: [...state.agentEdges, connection] };
+        saveAgentConfigToLocalStorage(newState);
+        return newState;
+      } else {
+        const connectionExists = state.edges.some(
+          edge =>
+            edge.source === connection.source &&
+            edge.target === connection.target &&
+            edge.sourceHandle === connection.sourceHandle &&
+            edge.targetHandle === connection.targetHandle
+        );
+        if (connectionExists) {
+          console.warn('Pipeline connection already exists');
+          return state;
+        }
+        const newState = { ...state, edges: [...state.edges, connection] };
+        saveWorkflowToLocalStorage(newState);
+        return newState;
+      }
     });
   },
 
   removeNode: nodeId => {
     set(state => {
-      const newState = {
-        nodes: state.nodes.filter(node => node.id !== nodeId),
-        edges: state.edges.filter(edge => edge.source !== nodeId && edge.target !== nodeId),
-        selectedNodeId: state.selectedNodeId === nodeId ? null : state.selectedNodeId,
-      };
-      saveToLocalStorage({ ...state, ...newState });
-      return newState;
+      if (state.agentMode) {
+        const newAgentNodes = state.agentNodes.filter(node => node.id !== nodeId);
+        const newAgentEdges = state.agentEdges.filter(
+          edge => edge.source !== nodeId && edge.target !== nodeId
+        );
+        const newSelectedAgentId = state.selectedAgentId === nodeId ? null : state.selectedAgentId;
+        let newAgentConfig = state.agentConfig;
+        if (newAgentConfig) {
+          const remainingAgents = newAgentConfig.agents.filter(a => a.id !== nodeId);
+          newAgentConfig = {
+            ...newAgentConfig,
+            agents: remainingAgents,
+          };
+
+          // Update default_agent_name if the removed agent was the default
+          const removedAgent = state.agentConfig?.agents.find(a => a.id === nodeId);
+          if (removedAgent && newAgentConfig.default_agent_name === removedAgent.name) {
+            if (remainingAgents.length > 0) {
+              newAgentConfig.default_agent_name = remainingAgents[0].name;
+            }
+          }
+        }
+        const newState = {
+          ...state,
+          agentNodes: newAgentNodes,
+          agentEdges: newAgentEdges,
+          selectedAgentId: newSelectedAgentId,
+          agentConfig: newAgentConfig,
+        };
+        saveAgentConfigToLocalStorage(newState);
+        return newState;
+      } else {
+        const newNodes = state.nodes.filter(
+          node => node.id !== nodeId
+        ) as Node<PipelinePluginNodeData>[];
+        const newEdges = state.edges.filter(
+          edge => edge.source !== nodeId && edge.target !== nodeId
+        );
+        const newSelectedNodeId = state.selectedNodeId === nodeId ? null : state.selectedNodeId;
+        const newNodeConfigurations = { ...state.nodeConfigurations };
+        delete newNodeConfigurations[nodeId];
+        const newState = {
+          ...state,
+          nodes: newNodes,
+          edges: newEdges,
+          selectedNodeId: newSelectedNodeId,
+          nodeConfigurations: newNodeConfigurations,
+        };
+        saveWorkflowToLocalStorage(newState);
+        return newState;
+      }
     });
   },
 
   onNodesChange: (changes: NodeChange[]) => {
-    // --- DIAGNOSTIC LOGGING ---
-    changes.forEach(change => {
-      if (change.type === 'remove') {
-        console.log('[WorkflowStore] Node Remove Change:', change);
-      }
-      if (change.type === 'select') {
-        console.log('[WorkflowStore] Node Select Change:', change);
-      }
-    });
-    // --- END LOGGING ---
-
     set(state => {
-      const newState = {
-        nodes: applyNodeChanges(changes, state.nodes) as Node<Plugin>[],
-      };
-      saveToLocalStorage({ ...state, ...newState });
-      return newState;
-    });
-    changes.forEach(change => {
-      if (change.type === 'select' && change.selected) {
-        set({ selectedNodeId: change.id });
-      } else if (change.type === 'select' && !change.selected) {
-        if (get().selectedNodeId === change.id) {
-          set({ selectedNodeId: null });
-        }
+      if (state.agentMode) {
+        const newAgentNodes = applyNodeChanges(changes, state.agentNodes) as Node<AgentNodeData>[];
+        let newSelectedAgentId = state.selectedAgentId;
+        changes.forEach(change => {
+          if (change.type === 'select') {
+            if (change.selected) {
+              newSelectedAgentId = change.id;
+            } else if (newSelectedAgentId === change.id) {
+              newSelectedAgentId = null;
+            }
+          }
+        });
+        const newState = {
+          ...state,
+          agentNodes: newAgentNodes,
+          selectedAgentId: newSelectedAgentId,
+        };
+        saveAgentConfigToLocalStorage(newState);
+        return newState;
+      } else {
+        const newPipelineNodes = applyNodeChanges(
+          changes,
+          state.nodes
+        ) as Node<PipelinePluginNodeData>[];
+        let newSelectedNodeId = state.selectedNodeId;
+        changes.forEach(change => {
+          if (change.type === 'select') {
+            if (change.selected) {
+              newSelectedNodeId = change.id;
+            } else if (newSelectedNodeId === change.id) {
+              newSelectedNodeId = null;
+            }
+          }
+        });
+        const newState = { ...state, nodes: newPipelineNodes, selectedNodeId: newSelectedNodeId };
+        saveWorkflowToLocalStorage(newState);
+        return newState;
       }
     });
   },
 
   onEdgesChange: (changes: EdgeChange[]) => {
-    // --- DIAGNOSTIC LOGGING ---
-    changes.forEach(change => {
-      if (change.type === 'remove') {
-        console.log('[WorkflowStore] Edge Remove Change:', change);
-      }
-    });
-    // --- END LOGGING ---
-
     set(state => {
-      const newState = {
-        edges: applyEdgeChanges(changes, state.edges),
-      };
-      saveToLocalStorage({ ...state, ...newState });
-      return newState;
+      if (state.agentMode) {
+        const newAgentEdges = applyEdgeChanges(changes, state.agentEdges);
+        const newState = { ...state, agentEdges: newAgentEdges };
+        saveAgentConfigToLocalStorage(newState);
+        return newState;
+      } else {
+        const newPipelineEdges = applyEdgeChanges(changes, state.edges);
+        const newState = { ...state, edges: newPipelineEdges };
+        saveWorkflowToLocalStorage(newState);
+        return newState;
+      }
     });
   },
 
-  // Action to replace the entire workflow state
   setWorkflow: payload => {
-    console.log('[WorkflowStore] Setting new workflow:', payload);
+    console.log('[WorkflowStore] Setting new pipeline workflow:', payload);
     const newState = {
       nodes: payload.nodes,
       edges: payload.edges,
       workflowId: payload.id,
       workflowName: payload.name,
       workflowDescription: payload.description,
-      selectedNodeId: null, // Reset selection
+      selectedNodeId: null,
+      configNodeId: null,
+      nodeConfigurations: {},
     };
-    set(newState);
-    saveToLocalStorage({ ...get(), ...newState });
+    set(state => ({ ...state, ...newState, agentMode: false }));
+    saveWorkflowToLocalStorage({ ...get(), ...newState });
   },
 
-  // Action to clear the entire workflow state
   clearWorkflow: () => {
     const newState = {
       nodes: [],
@@ -267,22 +544,356 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
       workflowId: null,
       workflowName: null,
       workflowDescription: null,
-      selectedNodeId: null, // Reset selection as well
-      configNodeId: null, // Reset configuration modal
-      nodeConfigurations: {}, // Clear node configurations
+      selectedNodeId: null,
+      configNodeId: null,
+      nodeConfigurations: {},
+      agentNodes: [],
+      agentEdges: [],
+      agentConfig: null,
+      selectedAgentId: null,
+      agentOverrides: {},
     };
-    set(newState);
-    saveToLocalStorage({ ...get(), ...newState });
-    // Also clear localStorage
-    localStorage.removeItem(STORAGE_KEY);
-    console.log('[WorkflowStore] Workflow cleared.');
+    set(state => ({ ...state, ...newState }));
+    saveWorkflowToLocalStorage({ ...get(), ...newState });
+    saveAgentConfigToLocalStorage({ ...get(), ...newState });
+    localStorage.removeItem(WORKFLOW_STORAGE_KEY);
+    localStorage.removeItem(AGENT_CONFIG_STORAGE_KEY);
+    console.log('[WorkflowStore] Workflow and Agent Config cleared.');
   },
 
-  // Action to toggle the smart builder mode
   toggleSmartBuilder: () => {
     set(state => ({
       isSmartBuilderActive: !state.isSmartBuilderActive,
     }));
     console.log(`[WorkflowStore] Smart Builder toggled: ${!get().isSmartBuilderActive}`);
   },
+
+  setAgentMode: mode => {
+    set(state => {
+      const newSelectedNodeId = mode ? null : state.selectedNodeId;
+      const newSelectedAgentId = !mode ? null : state.selectedAgentId;
+
+      // If switching to agent mode but no agent is selected in pipeline mode,
+      // clear the agent context to start fresh
+      let newAgentNodes = state.agentNodes;
+      let newAgentEdges = state.agentEdges;
+      let newAgentConfig = state.agentConfig;
+
+      if (mode && !state.selectedNodeId) {
+        // Switching to agent mode with no selected pipeline node - clear agent context
+        newAgentNodes = [];
+        newAgentEdges = [];
+        newAgentConfig = null;
+      }
+
+      const newState = {
+        ...state,
+        agentMode: mode,
+        selectedNodeId: newSelectedNodeId,
+        selectedAgentId: newSelectedAgentId,
+        configNodeId: null,
+        agentNodes: newAgentNodes,
+        agentEdges: newAgentEdges,
+        agentConfig: newAgentConfig,
+      };
+      saveAgentConfigToLocalStorage(newState);
+      return newState;
+    });
+    console.log(`[WorkflowStore] Agent mode set to: ${mode}`);
+  },
+
+  addAgent: (agentData, position) => {
+    const newAgentId = `agent-${agentData.name.replace(/\s+/g, '-').toLowerCase()}-${Date.now()}`;
+    // Ensure the new agent has an ID matching the node ID
+    const fullAgentData = { ...agentData, id: newAgentId };
+
+    const newAgentNode: Node<AgentNodeData> = {
+      id: newAgentId,
+      type: 'agent',
+      position,
+      data: {
+        id: newAgentId,
+        agent: fullAgentData,
+        badges: extractBadges(fullAgentData),
+        state: 'idle',
+      },
+    };
+    set(state => {
+      const updatedAgentNodes = [...state.agentNodes, newAgentNode];
+      const updatedAgentConfigAgents = state.agentConfig
+        ? [...state.agentConfig.agents, fullAgentData]
+        : [fullAgentData];
+
+      const newAgentConfig = state.agentConfig
+        ? {
+            ...state.agentConfig,
+            agents: updatedAgentConfigAgents,
+            // If this is the first agent being added to an existing config, make it the default
+            default_agent_name:
+              state.agentConfig.agents.length === 0
+                ? fullAgentData.name
+                : state.agentConfig.default_agent_name,
+          }
+        : ({
+            default_agent_name: fullAgentData.name,
+            history_storage: 'sqlite' as HistoryStorageType, // Ensure type correctness
+            mcp_servers: {
+              praxis_server: {
+                type: 'sse',
+                url: 'http://127.0.0.1:8081/mcp',
+                cache_tools_list: true,
+              },
+            },
+            agents: updatedAgentConfigAgents,
+          } as AgentConfig);
+
+      const newState = { ...state, agentNodes: updatedAgentNodes, agentConfig: newAgentConfig };
+      saveAgentConfigToLocalStorage(newState);
+      return newState;
+    });
+    return newAgentId;
+  },
+
+  updateAgent: (agentId, updates) => {
+    set(state => {
+      let updatedAgentConfig = state.agentConfig;
+      let updatedAgentForNode: Agent | undefined;
+      if (updatedAgentConfig) {
+        const agentIndex = updatedAgentConfig.agents.findIndex(a => a.id === agentId);
+        if (agentIndex > -1) {
+          const currentAgent = updatedAgentConfig.agents[agentIndex];
+          updatedAgentForNode = { ...currentAgent, ...updates };
+          const updatedAgents = [...updatedAgentConfig.agents];
+          updatedAgents[agentIndex] = updatedAgentForNode;
+          updatedAgentConfig = { ...updatedAgentConfig, agents: updatedAgents };
+        }
+      }
+
+      const updatedAgentNodes = state.agentNodes.map(node =>
+        node.id === agentId && updatedAgentForNode
+          ? {
+              ...node,
+              data: {
+                ...node.data,
+                agent: updatedAgentForNode,
+                badges: extractBadges(updatedAgentForNode),
+              },
+            }
+          : node
+      );
+
+      const newState = { ...state, agentNodes: updatedAgentNodes, agentConfig: updatedAgentConfig };
+      saveAgentConfigToLocalStorage(newState);
+      return newState;
+    });
+  },
+
+  removeAgent: agentId => {
+    get().removeNode(agentId);
+  },
+
+  connectAgents: (sourceId, targetId, label) => {
+    const newEdge: Edge = {
+      id: `agentEdge-${sourceId}-${targetId}-${Date.now()}`,
+      source: sourceId,
+      target: targetId,
+      type: 'smoothstep',
+      animated: true,
+      label: label || '',
+    };
+    get().addConnection(newEdge);
+  },
+
+  importAgentConfig: (config: AgentConfig) => {
+    const newAgentNodes: Node<AgentNodeData>[] = [];
+    const newAgentEdges: Edge[] = [];
+    const processedConnections = new Set<string>();
+
+    // First, create all agent nodes
+    config.agents.forEach((agent: Agent, index: number) => {
+      const agentNodeId = agent.id || `imported-agent-${index}-${Date.now()}`;
+      // Ensure agent has an ID, consistent with how new agents are added
+      const agentWithId = { ...agent, id: agentNodeId };
+      newAgentNodes.push({
+        id: agentNodeId,
+        type: 'agent',
+        position: { x: Math.random() * 400, y: Math.random() * 400 },
+        data: {
+          id: agentNodeId,
+          agent: agentWithId,
+          badges: extractBadges(agentWithId),
+          state: 'idle',
+        },
+      });
+    });
+
+    // Then, create edges with bidirectional detection
+    config.agents.forEach((agent: Agent) => {
+      const sourceAgentId = agent.id;
+      agent.handoffNames.forEach((handoffName: string) => {
+        const targetAgent = config.agents.find((a: Agent) => a.name === handoffName);
+        if (targetAgent && targetAgent.id && sourceAgentId) {
+          // Create a unique key for this connection (sorted to handle bidirectional)
+          const connectionKey = [sourceAgentId, targetAgent.id].sort().join('-');
+
+          // Check if we've already processed this connection
+          if (!processedConnections.has(connectionKey)) {
+            processedConnections.add(connectionKey);
+
+            // Check if this is a bidirectional connection
+            const isBidirectional = targetAgent.handoffNames.includes(agent.name);
+
+            newAgentEdges.push({
+              id: `agentEdge-${sourceAgentId}-to-${targetAgent.id}-${Date.now()}`,
+              source: sourceAgentId,
+              target: targetAgent.id,
+              label: isBidirectional ? '⟷' : agent.description,
+              type: 'smoothstep',
+              animated: true,
+              style: isBidirectional
+                ? {
+                    stroke: '#FF9800',
+                    strokeWidth: 3,
+                  }
+                : undefined,
+              markerEnd: {
+                type: 'arrowclosed',
+                color: '#FF9800',
+              } as any,
+              markerStart: isBidirectional
+                ? ({
+                    type: 'arrowclosed',
+                    color: '#FF9800',
+                  } as any)
+                : undefined,
+            });
+          }
+        }
+      });
+    });
+
+    set(state => {
+      const updatedAgents = newAgentNodes.map(n => n.data.agent);
+      let updatedConfig = { ...config, agents: updatedAgents };
+
+      // Ensure default_agent_name is valid
+      if (updatedAgents.length === 1) {
+        updatedConfig.default_agent_name = updatedAgents[0].name;
+      } else if (updatedAgents.length > 1) {
+        const defaultAgentExists = updatedAgents.some(
+          agent => agent.name === updatedConfig.default_agent_name
+        );
+        if (!defaultAgentExists) {
+          updatedConfig.default_agent_name = updatedAgents[0].name;
+        }
+      }
+
+      const newState = {
+        ...state,
+        agentConfig: updatedConfig,
+        agentNodes: newAgentNodes,
+        agentEdges: newAgentEdges,
+        agentMode: true,
+      };
+      saveAgentConfigToLocalStorage(newState);
+      return newState;
+    });
+  },
+
+  exportAgentConfig: () => {
+    const state = get();
+    if (!state.agentConfig) return '';
+
+    // Create a copy of the agent config with overridden agents
+    const exportConfig = { ...state.agentConfig };
+    exportConfig.agents = exportConfig.agents.map(agent => {
+      // If this agent has an override, use the overridden version
+      const override = state.agentOverrides[agent.id];
+      return override || agent;
+    });
+
+    // Ensure default_agent_name is set correctly
+    if (exportConfig.agents.length === 1) {
+      // If there's only one agent, it should be the default
+      exportConfig.default_agent_name = exportConfig.agents[0].name;
+    } else if (exportConfig.agents.length > 1) {
+      // If there are multiple agents, ensure the default agent exists in the list
+      const defaultAgentExists = exportConfig.agents.some(
+        agent => agent.name === exportConfig.default_agent_name
+      );
+      if (!defaultAgentExists) {
+        // If the current default doesn't exist, use the first agent as default
+        exportConfig.default_agent_name = exportConfig.agents[0].name;
+      }
+    }
+
+    return agentConfigToYaml(exportConfig);
+  },
+
+  setAgentOverride: (agentId, overriddenAgent) => {
+    set(state => {
+      const newAgentOverrides = { ...state.agentOverrides, [agentId]: overriddenAgent };
+      const newState = { ...state, agentOverrides: newAgentOverrides };
+      saveAgentConfigToLocalStorage(newState);
+      return newState;
+    });
+  },
+
+  clearAgentOverride: agentId => {
+    set(state => {
+      const newAgentOverrides = { ...state.agentOverrides };
+      delete newAgentOverrides[agentId];
+      const newState = { ...state, agentOverrides: newAgentOverrides };
+      saveAgentConfigToLocalStorage(newState);
+      return newState;
+    });
+  },
+
+  isAgentOverridden: agentId => {
+    const state = get();
+    return !!state.agentOverrides[agentId];
+  },
+
+  getEffectiveAgent: agentId => {
+    const state = get();
+    return state.agentOverrides[agentId] || null;
+  },
+
+  validateAndCleanEdges: () => {
+    set(state => {
+      if (state.agentMode) {
+        // For agent mode, basic validation (agents don't have complex handle structures)
+        const validAgentEdges = state.agentEdges.filter(edge => {
+          const sourceExists = state.agentNodes.some(node => node.id === edge.source);
+          const targetExists = state.agentNodes.some(node => node.id === edge.target);
+          if (!sourceExists || !targetExists) {
+            console.warn(`[WorkflowStore] Removing invalid agent edge: ${edge.id}`);
+            return false;
+          }
+          return true;
+        });
+
+        const newState = { ...state, agentEdges: validAgentEdges };
+        saveAgentConfigToLocalStorage(newState);
+        return { agentEdges: validAgentEdges };
+      } else {
+        // For pipeline mode, validate against plugin handles
+        const validPipelineEdges = validateEdges(state.edges, state.nodes);
+        const newState = { ...state, edges: validPipelineEdges };
+        saveWorkflowToLocalStorage(newState);
+        return { edges: validPipelineEdges };
+      }
+    });
+    console.log('[WorkflowStore] Edge validation completed');
+  },
 }));
+
+// Import extractBadges utility function (assuming it will be created in agentUtils.ts)
+import { extractBadges } from '../utils/agentUtils';
+import { agentConfigToYaml } from '../utils/agentYamlParser';
+
+console.log('[WorkflowStore] Initialized with persisted pipeline state:', persistedWorkflowState);
+console.log(
+  '[WorkflowStore] Initialized with persisted agent config state:',
+  persistedAgentConfigState
+);

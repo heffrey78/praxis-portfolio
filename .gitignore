@@ -187,3 +187,18 @@ backend/diff.txt
 backend/debug.txt
 backend/patches/summarization_bug_fix.patch
 backend/slack-manifest.yml
+backend/mlruns
+
+# Ignore all agents except hello-world
+backend/agents/*
+!backend/agents/hello-world/
+!backend/agents/hello-world/**
+
+# Ignore history directories in all agents (including hello-world)
+backend/agents/**/history/*
+
+
+# Workbench
+workbench/src.txt
+workbench/test-results
+workbench/playwright-report

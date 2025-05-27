@@ -1,4 +1,4 @@
-import React, { useState, useRef, useCallback } from 'react';
+import React, { useState, useRef, useCallback, useEffect } from 'react';
 import { useWorkflowStore } from '../store/workflowStore';
 import { parseAndValidateYaml } from '../utils/yamlParser';
 import { convertYamlToReactFlow } from '../utils/workflowConverter';
@@ -6,6 +6,7 @@ import { layoutWorkflow } from '../utils/graphLayout';
 import { readFileContent } from '../utils/fileUtils';
 import { Plugin } from '../types';
 import { useReactFlow } from 'reactflow';
+import { parseAgentYaml, validateAgentConfig } from '../utils/agentYamlParser';
 
 interface ImportModalProps {
   isOpen: boolean;
@@ -17,9 +18,30 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, avail
   const [yamlInput, setYamlInput] = useState<string>('');
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
-  const setWorkflow = useWorkflowStore(state => state.setWorkflow);
+  const [warnings, setWarnings] = useState<string[]>([]);
+  const { setWorkflow, importAgentConfig, agentMode } = useWorkflowStore(state => ({
+    setWorkflow: state.setWorkflow,
+    importAgentConfig: state.importAgentConfig,
+    agentMode: state.agentMode,
+  }));
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { fitView } = useReactFlow();
+
+  // Add ESC key handler
+  useEffect(() => {
+    const handleEsc = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && isOpen) {
+        onClose();
+      }
+    };
+
+    if (isOpen) {
+      document.addEventListener('keydown', handleEsc);
+      return () => {
+        document.removeEventListener('keydown', handleEsc);
+      };
+    }
+  }, [isOpen, onClose]);
 
   const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -54,34 +76,52 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, avail
       return;
     }
     setError(null);
+    setWarnings([]);
     setIsLoading(true);
 
     try {
-      // 1. Parse YAML
-      const parsedYaml = parseAndValidateYaml(yamlInput);
+      // Check if this is an agent configuration
+      const isAgentYaml = yamlInput.includes('default_agent_name') || yamlInput.includes('agents:');
 
-      // 2. Convert to React Flow elements
-      const { nodes: rawNodes, edges } = convertYamlToReactFlow(parsedYaml, availablePlugins);
-      if (rawNodes.length === 0 && parsedYaml.steps.length > 0) {
-        throw new Error('Conversion resulted in zero nodes, check plugin names in YAML.');
+      if (isAgentYaml || agentMode) {
+        // Handle agent import
+        const agentConfig = parseAgentYaml(yamlInput);
+        const validation = validateAgentConfig(agentConfig);
+
+        if (!validation.isValid) {
+          throw new Error(validation.errors.join('\n'));
+        }
+
+        if (validation.warnings.length > 0) {
+          setWarnings(validation.warnings);
+        }
+
+        importAgentConfig(agentConfig);
+        setTimeout(() => fitView({ padding: 0.1, duration: 300 }), 50);
+        onClose();
+        setYamlInput('');
+      } else {
+        // Handle pipeline import
+        const parsedYaml = parseAndValidateYaml(yamlInput);
+        const { nodes: rawNodes, edges } = convertYamlToReactFlow(parsedYaml, availablePlugins);
+
+        if (rawNodes.length === 0 && parsedYaml.steps.length > 0) {
+          throw new Error('Conversion resulted in zero nodes, check plugin names in YAML.');
+        }
+
+        const nodes = layoutWorkflow(rawNodes, edges);
+        setWorkflow({
+          nodes,
+          edges,
+          id: parsedYaml.id,
+          name: parsedYaml.name,
+          description: parsedYaml.description,
+        });
+
+        setTimeout(() => fitView({ padding: 0.1, duration: 300 }), 50);
+        onClose();
+        setYamlInput('');
       }
-
-      // 3. Layout nodes
-      const nodes = layoutWorkflow(rawNodes, edges);
-
-      // 4. Update store
-      setWorkflow({
-        nodes,
-        edges,
-        id: parsedYaml.id,
-        name: parsedYaml.name,
-        description: parsedYaml.description,
-      });
-
-      // 5. Fit view and close
-      setTimeout(() => fitView({ padding: 0.1, duration: 300 }), 50); // Delay fitView slightly
-      onClose(); // Close modal on success
-      setYamlInput(''); // Clear input after successful import
     } catch (err: unknown) {
       console.error('Import Error:', err);
       let message = 'Import failed.';
@@ -94,7 +134,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, avail
     } finally {
       setIsLoading(false);
     }
-  }, [yamlInput, availablePlugins, setWorkflow, onClose, fitView]);
+  }, [yamlInput, availablePlugins, setWorkflow, importAgentConfig, agentMode, onClose, fitView]);
 
   const triggerFileSelect = () => {
     fileInputRef.current?.click();
@@ -112,7 +152,9 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, avail
         >
           &times;
         </button>
-        <h2 className="text-xl font-semibold mb-4 text-gray-800">Import Workflow from YAML</h2>
+        <h2 className="text-xl font-semibold mb-4 text-gray-800">
+          Import {agentMode ? 'Agent Configuration' : 'Workflow'} from YAML
+        </h2>
 
         {error && (
           <div
@@ -121,6 +163,22 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, avail
           >
             <strong className="font-bold">Error:</strong>
             <span className="block sm:inline ml-2">{error}</span>
+          </div>
+        )}
+
+        {warnings.length > 0 && (
+          <div
+            className="bg-yellow-100 border border-yellow-400 text-yellow-700 px-4 py-3 rounded relative mb-4"
+            role="alert"
+          >
+            <strong className="font-bold">Warnings:</strong>
+            <ul className="list-disc list-inside mt-2">
+              {warnings.map((warning, index) => (
+                <li key={index} className="text-sm">
+                  {warning}
+                </li>
+              ))}
+            </ul>
           </div>
         )}
 
