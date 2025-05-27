@@ -9,7 +9,7 @@ from contextlib import asynccontextmanager
 # from slowapi.util import get_remote_address
 # from slowapi.errors import RateLimitExceeded
 # from slowapi.middleware import SlowAPIMiddleware
-from src.api import chat, models, pipeline, evaluation
+from src.api import chat, models, pipeline, evaluation, chat_models
 from src.api import agent
 from src.api import plugin
 from src.api.webhooks.router import router as webhook_router
@@ -78,6 +78,7 @@ graphql_app = GraphQLRouter(
 app.include_router(graphql_app, prefix="/graphql")
 
 app.include_router(models.router, prefix="/api", tags=["Models"])
+app.include_router(chat_models.router, prefix="/api", tags=["Chat Models"])
 app.include_router(chat.router, prefix="/api", tags=["Chat"])
 app.include_router(pipeline.router, prefix="/api", tags=["Pipelines"])
 app.include_router(plugin.router, prefix="/api/v1", tags=["Plugins"])

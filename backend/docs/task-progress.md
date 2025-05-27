@@ -1824,3 +1824,134 @@ pdm run praxis agent run hello-world --message "Hello, can you help me test the 
 - Praxis MCP server running at configured URL
 - Agent configuration loader and factory system
 - MCP server manager for connection handling
+
+## Latest Task: Separated Model APIs - LLMs vs Chat Models
+
+### Completed (2025-01-25)
+
+#### Overview
+Implemented a clean separation between pure LLM models and chat models (LLMs + agents) with dedicated API endpoints and services.
+
+#### Previous Implementation
+Created a comprehensive API endpoint and GraphQL resolver to dynamically list available LLM models from multiple providers (OpenAI, Anthropic, Ollama).
+
+#### New Architecture Implementation
+
+1. **Separated Model Services**:
+   - **`ModelService`**: Now handles only pure LLM models (OpenAI, Anthropic, Ollama)
+   - **`ChatModelService`**: New service that includes both LLM models and agents for chat completions
+   - Clean separation of concerns with dedicated caching for each service
+
+2. **New API Endpoints**:
+   - **`/v1/models`**: Pure LLM models only (56 OpenAI + 6 Ollama models)
+   - **`/v1/chat/models`**: Everything usable in chat completions (LLMs + 9 agents)
+   - **`/v1/agents`**: Agent-specific metadata (tools, guardrails, handoff targets)
+
+3. **Enhanced GraphQL Support**:
+   - **`models`**: Query for pure LLM models
+   - **`chatModels`**: Query for chat models (LLMs + agents)
+   - **`agents`**: Query for agent configurations with full metadata
+   - Provider filtering available for all query types
+
+4. **Updated Testing**:
+   - Comprehensive tests for both `ModelService` and `ChatModelService`
+   - Separate API endpoint tests for `/v1/models` and `/v1/chat/models`
+   - Verification that agents are excluded from pure model lists
+
+#### Previous Implementation Details
+
+1. **Enhanced Provider Classes**:
+   - Added `get_available_models()` method to the base `ChatProvider` class
+   - Implemented dynamic model querying in `OpenAIChatProvider` (queries OpenAI API)
+   - Implemented dynamic model querying in `OllamaChatProvider` (queries Ollama API)
+   - Created new `AnthropicChatProvider` with static model list (Anthropic doesn't have a models API)
+   - All providers include caching to avoid excessive API calls
+
+2. **Provider Configuration**:
+   - Updated `ServiceRegistry` to support Anthropic provider
+   - Added proper provider class mapping and initialization
+
+#### Key Features
+
+- **Dynamic Querying**: OpenAI and Ollama models are queried in real-time from their APIs
+- **Graceful Degradation**: If a provider is unavailable, others still work
+- **Caching**: Results are cached to reduce API calls
+- **Unified Format**: All models use `provider:model_id` format for easy identification
+- **Filtering**: GraphQL supports filtering by provider
+- **Extensible**: Easy to add new providers by implementing the base class
+
+#### API Usage Examples
+
+**REST API**:
+```bash
+# Get all models
+GET /v1/models
+
+# Response format:
+{
+  "object": "list",
+  "data": [
+    {
+      "id": "openai:gpt-4",
+      "object": "model",
+      "created": 1234567890,
+      "owned_by": "OpenAI"
+    },
+    {
+      "id": "anthropic:claude-3-5-sonnet-20241022",
+      "object": "model",
+      "created": 1234567890,
+      "owned_by": "Anthropic"
+    },
+    ...
+  ]
+}
+```
+
+**GraphQL**:
+```graphql
+# Get all models
+query {
+  models {
+    id
+    object
+    created
+    ownedBy
+  }
+}
+
+# Get models from specific provider
+query {
+  models(provider: "openai") {
+    id
+    ownedBy
+  }
+}
+```
+
+### Next Steps
+
+1. **Add More Providers**:
+   - Implement Groq provider
+   - Implement Cohere provider
+   - Add support for local models (HuggingFace)
+
+2. **Enhanced Model Information**:
+   - Add model capabilities (context window, features)
+   - Include pricing information
+   - Add model deprecation status
+
+3. **UI Integration**:
+   - Update agent configuration UI to use the models API
+   - Add model search/filter functionality
+   - Show provider availability status
+
+4. **Performance Optimizations**:
+   - Implement background refresh of model cache
+   - Add provider health checks
+   - Consider Redis for distributed caching
+
+5. **Configuration Enhancements**:
+   - Allow enabling/disabling specific providers
+   - Add provider-specific model filters
+   - Support custom model aliases

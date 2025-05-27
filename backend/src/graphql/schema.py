@@ -7,10 +7,12 @@ from .context import GraphQLContext
 from .pipeline import Query as PipelineQuery, Mutation as PipelineMutation, PipelineDefinition, RerunStepResponse
 from .plugin import PluginQuery
 from .agent import AgentQuery
+from .model import ModelQuery
+from .chat_model import ChatModelQuery
 
 
 @strawberry.type
-class Query(PipelineQuery, PluginQuery, AgentQuery):
+class Query(PipelineQuery, PluginQuery, AgentQuery, ModelQuery, ChatModelQuery):
     """Root query type that combines all available queries."""
     pass
 

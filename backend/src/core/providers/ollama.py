@@ -5,6 +5,7 @@ from typing import Dict, List, Optional, AsyncGenerator
 import aiohttp
 from aiohttp import ClientError, ClientResponseError
 import json
+import time
 
 from .base import ChatProvider
 from .errors import (
@@ -25,6 +26,9 @@ class OllamaChatProvider(ChatProvider):
         config = config or {}
         self.base_url = config.get("base_url", "http://localhost:11434")
         self._models = config.get("models", [])
+        self._cached_models: Optional[List[str]] = None
+        self._models_cache_time: Optional[float] = None
+        self._cache_duration = 300  # Cache for 5 minutes (local service)
         
         # Initialize rate limiter - default to 60 RPM
         rpm = config.get("rate_limit_rpm", 60)
@@ -32,6 +36,68 @@ class OllamaChatProvider(ChatProvider):
             rate=rpm / 60,  # Convert RPM to RPS
             capacity=rpm,   # Burst capacity = 1 minute worth
         )
+        
+    async def get_available_models(self) -> List[str]:
+        """Dynamically query available models from Ollama API.
+        
+        Returns:
+            List of available model IDs
+        """
+        # Check cache
+        if (self._cached_models is not None and 
+            self._models_cache_time is not None and 
+            time.time() - self._models_cache_time < self._cache_duration):
+            return self._cached_models
+        
+        try:
+            async with aiohttp.ClientSession() as session:
+                async with session.get(f"{self.base_url}/api/tags") as response:
+                    if response.status == 200:
+                        data = await response.json()
+                        models = []
+                        
+                        # Extract model names from the response
+                        if "models" in data:
+                            for model in data["models"]:
+                                if isinstance(model, dict) and "name" in model:
+                                    models.append(model["name"])
+                                elif isinstance(model, str):
+                                    models.append(model)
+                        
+                        # Sort models for consistent ordering
+                        models.sort()
+                        
+                        # Update cache
+                        self._cached_models = models
+                        self._models_cache_time = time.time()
+                        
+                        return models
+                    else:
+                        # Ollama might not be running
+                        return []
+                        
+        except (ClientError, asyncio.TimeoutError):
+            # Ollama service not available
+            return []
+        except Exception:
+            # Any other error, return empty list
+            return []
+    
+    async def is_available(self) -> bool:
+        """Check if Ollama service is available.
+        
+        Returns:
+            True if Ollama is running and accessible
+        """
+        try:
+            async with aiohttp.ClientSession() as session:
+                async with session.get(
+                    f"{self.base_url}/api/tags",
+                    timeout=aiohttp.ClientTimeout(total=2)
+                ) as response:
+                    return response.status == 200
+        except:
+            return False
         
     @with_retries()
     async def chat(self, messages: List[Dict], **params) -> Dict:

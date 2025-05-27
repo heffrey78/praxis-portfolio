@@ -1,0 +1,269 @@
+"""Anthropic service provider implementation."""
+
+import asyncio
+import os
+import logging
+from typing import Dict, List, Optional, AsyncGenerator
+from anthropic import AsyncAnthropic, AnthropicError, APIError, RateLimitError as AnthropicRateLimitError
+
+from .base import ChatProvider
+from .errors import (
+    AuthenticationError,
+    RateLimitError,
+    ServiceUnavailableError,
+    InvalidRequestError,
+    ModelNotFoundError,
+    ContextLengthExceededError
+)
+from .utils import with_retries, RateLimiter
+
+logger = logging.getLogger(__name__)
+
+
+class AnthropicChatProvider(ChatProvider):
+    """Anthropic's Claude chat completion provider."""
+    
+    # Available Claude models
+    CLAUDE_MODELS = [
+        "claude-3-5-sonnet-20241022",
+        "claude-3-5-haiku-20241022",
+        "claude-3-opus-20240229",
+        "claude-3-sonnet-20240229",
+        "claude-3-haiku-20240307",
+        "claude-2.1",
+        "claude-2.0",
+        "claude-instant-1.2"
+    ]
+    
+    def __init__(self, config: Optional[Dict] = None):
+        super().__init__(config)
+        config = config or {}
+        
+        api_key = config.get("api_key") or os.getenv("ANTHROPIC_API_KEY")
+        if not api_key:
+            logger.warning("No Anthropic API key found")
+        
+        self.client = AsyncAnthropic(
+            api_key=api_key,
+            base_url=config.get("base_url"),
+        ) if api_key else None
+        
+        self._models = config.get("models", [])
+        
+        # Initialize rate limiter - default to 50 RPM for Claude
+        rpm = config.get("rate_limit_rpm", 50)
+        self.rate_limiter = RateLimiter(
+            rate=rpm / 60,  # Convert RPM to RPS
+            capacity=rpm,   # Burst capacity = 1 minute worth
+        )
+    
+    async def is_available(self) -> bool:
+        """Check if Anthropic API is configured and available.
+        
+        Returns:
+            True if API key is configured
+        """
+        return self.client is not None
+    
+    async def get_available_models(self) -> List[str]:
+        """Get available Claude models.
+        
+        Returns:
+            List of available model IDs
+        """
+        if not await self.is_available():
+            return []
+        
+        # Anthropic doesn't have a models endpoint, so we return the known models
+        return self.CLAUDE_MODELS.copy()
+    
+    @with_retries()
+    async def chat(self, messages: List[Dict], **params) -> Dict:
+        """Chat completion using Anthropic's API.
+        
+        Args:
+            messages: List of message dictionaries with 'role' and 'content'
+            **params: Additional parameters like model, temperature, etc.
+            
+        Returns:
+            Dict containing the chat completion response
+            
+        Raises:
+            Various ProviderError subclasses based on the error type
+        """
+        if not self.client:
+            raise AuthenticationError("Anthropic API key not configured", provider="anthropic")
+        
+        model = params.pop("model", self.config.get("default_model", "claude-3-5-sonnet-20241022"))
+        
+        # Convert messages to Anthropic format
+        system_message = None
+        anthropic_messages = []
+        
+        for msg in messages:
+            if msg["role"] == "system":
+                system_message = msg["content"]
+            else:
+                anthropic_messages.append({
+                    "role": msg["role"],
+                    "content": msg["content"]
+                })
+        
+        # Anthropic-specific parameters
+        anthropic_params = {
+            "model": model,
+            "messages": anthropic_messages,
+            "max_tokens": params.pop("max_tokens", 4096),
+        }
+        
+        if system_message:
+            anthropic_params["system"] = system_message
+        
+        # Add other supported parameters
+        for key in ["temperature", "top_p", "top_k"]:
+            if key in params:
+                anthropic_params[key] = params[key]
+        
+        try:
+            # Apply rate limiting
+            wait_time = await self.rate_limiter.acquire()
+            if wait_time > 0:
+                await asyncio.sleep(wait_time)
+            
+            response = await self.client.messages.create(**anthropic_params)
+            
+            # Extract text content from response
+            content = ""
+            if response.content:
+                for block in response.content:
+                    if hasattr(block, 'text'):
+                        content += block.text
+            
+            return {
+                "content": content,
+                "role": "assistant",
+                "model": response.model,
+                "usage": {
+                    "prompt_tokens": response.usage.input_tokens,
+                    "completion_tokens": response.usage.output_tokens,
+                    "total_tokens": response.usage.input_tokens + response.usage.output_tokens
+                }
+            }
+            
+        except AnthropicRateLimitError as e:
+            retry_after = 30  # Default retry after
+            if hasattr(e, 'response') and hasattr(e.response, 'headers'):
+                retry_after = int(e.response.headers.get("retry-after", 30))
+            raise RateLimitError(
+                f"Anthropic rate limit exceeded: {str(e)}",
+                provider="anthropic",
+                retry_after=retry_after
+            ) from e
+            
+        except APIError as e:
+            if "invalid_request" in str(e):
+                if "context_length" in str(e) or "max_tokens" in str(e):
+                    raise ContextLengthExceededError(
+                        str(e),
+                        provider="anthropic",
+                        max_tokens=200000  # Claude's context window
+                    )
+                raise InvalidRequestError(str(e), provider="anthropic")
+                
+            if "model_not_found" in str(e) or "does not exist" in str(e):
+                raise ModelNotFoundError(
+                    str(e),
+                    provider="anthropic",
+                    model=model
+                )
+                
+            raise ServiceUnavailableError(str(e), provider="anthropic")
+            
+        except AnthropicError as e:
+            if "authentication" in str(e).lower() or "api key" in str(e).lower():
+                raise AuthenticationError(str(e), provider="anthropic")
+            raise ServiceUnavailableError(str(e), provider="anthropic")
+            
+        except Exception as e:
+            raise ServiceUnavailableError(
+                f"Unexpected error: {str(e)}",
+                provider="anthropic"
+            ) from e
+
+    async def stream_chat(self, messages: List[Dict], **params) -> AsyncGenerator[str, None]:
+        """Streaming chat completion using Anthropic's API.
+        
+        Args:
+            messages: List of message dictionaries with 'role' and 'content'
+            **params: Additional parameters like model, temperature, etc.
+            
+        Yields:
+            str: Chunks of the chat completion response
+        """
+        if not self.client:
+            raise AuthenticationError("Anthropic API key not configured", provider="anthropic")
+        
+        model = params.pop("model", self.config.get("default_model", "claude-3-5-sonnet-20241022"))
+        
+        # Convert messages to Anthropic format
+        system_message = None
+        anthropic_messages = []
+        
+        for msg in messages:
+            if msg["role"] == "system":
+                system_message = msg["content"]
+            else:
+                anthropic_messages.append({
+                    "role": msg["role"],
+                    "content": msg["content"]
+                })
+        
+        # Anthropic-specific parameters
+        anthropic_params = {
+            "model": model,
+            "messages": anthropic_messages,
+            "max_tokens": params.pop("max_tokens", 4096),
+        }
+        
+        if system_message:
+            anthropic_params["system"] = system_message
+        
+        # Add other supported parameters
+        for key in ["temperature", "top_p", "top_k"]:
+            if key in params:
+                anthropic_params[key] = params[key]
+        
+        try:
+            # Apply rate limiting
+            wait_time = await self.rate_limiter.acquire()
+            if wait_time > 0:
+                await asyncio.sleep(wait_time)
+            
+            async with self.client.messages.stream(**anthropic_params) as stream:
+                async for text in stream.text_stream:
+                    yield text
+                    
+        except AnthropicRateLimitError as e:
+            retry_after = 30
+            if hasattr(e, 'response') and hasattr(e.response, 'headers'):
+                retry_after = int(e.response.headers.get("retry-after", 30))
+            raise RateLimitError(
+                f"Anthropic rate limit exceeded: {str(e)}",
+                provider="anthropic",
+                retry_after=retry_after
+            ) from e
+            
+        except Exception as e:
+            if "authentication" in str(e).lower() or "api key" in str(e).lower():
+                raise AuthenticationError(str(e), provider="anthropic")
+            raise ServiceUnavailableError(
+                f"Unexpected error in Anthropic stream: {str(e)}",
+                provider="anthropic"
+            ) from e
+
+    @property
+    def supported_models(self) -> List[str]:
+        """List of supported model identifiers."""
+        if self._models:
+            return [m["id"] for m in self._models if "chat" in m.get("capabilities", [])]
+        return self.CLAUDE_MODELS 

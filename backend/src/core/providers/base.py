@@ -47,6 +47,17 @@ class ChatProvider(ABC):
     def supported_models(self) -> List[str]:
         """List of supported model identifiers."""
         pass
+    
+    async def get_available_models(self) -> List[str]:
+        """Get dynamically available models from the provider.
+        
+        Default implementation returns the static supported_models list.
+        Providers can override this to query their API for available models.
+        
+        Returns:
+            List of available model IDs
+        """
+        return self.supported_models
 
 
 class TranscriptionService(ABC):
@@ -164,6 +175,8 @@ class ServiceRegistry:
                 self.register_chat_provider(provider_id, provider_config)
                 if "embedding" in provider_config.get("capabilities", []):
                     self.register_embedding(provider_id, provider_config)
+            elif provider_id == "anthropic":
+                self.register_chat_provider(provider_id, provider_config)
             elif provider_id == "ollama":
                 self.register_chat_provider(provider_id, provider_config)
             elif provider_id == "whisper":
@@ -234,6 +247,9 @@ class ServiceRegistry:
             "openai": {
                 "chat": "OpenAIChatProvider",
                 "embedding": "OpenAIEmbeddingService"
+            },
+            "anthropic": {
+                "chat": "AnthropicChatProvider"
             },
             "ollama": {
                 "chat": "OllamaChatProvider"

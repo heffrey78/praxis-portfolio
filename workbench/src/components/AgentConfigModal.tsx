@@ -3,6 +3,7 @@ import { Agent, McpServerConfig } from '../types/agent';
 import { useWorkflowStore } from '../store/workflowStore';
 import { Plugin } from '../types';
 import { testMcpConnection, validateMcpConfig, getExampleMcpConfigs } from '../utils/mcpUtils';
+import { fetchModelsFromGraphQL } from '../utils/modelFetcher';
 
 interface AgentConfigModalProps {
   isOpen: boolean;
@@ -22,13 +23,52 @@ export const AgentConfigModal: React.FC<AgentConfigModalProps> = ({
   const setAgentOverride = useWorkflowStore(state => state.setAgentOverride);
   const clearAgentOverride = useWorkflowStore(state => state.clearAgentOverride);
   const isAgentOverridden = useWorkflowStore(state => state.isAgentOverridden);
+  const getEffectiveAgent = useWorkflowStore(state => state.getEffectiveAgent);
 
   const [formData, setFormData] = useState<Agent | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [availableModels, setAvailableModels] = useState<string[]>([
+    'gpt-4',
+    'gpt-3.5-turbo',
+    'claude-3',
+  ]);
+  const [isLoadingModels, setIsLoadingModels] = useState<boolean>(false);
 
-  // Get current agent data
-  const currentAgent = agentNodeId ? agentNodes.find(n => n.id === agentNodeId)?.data.agent : null;
+  // Get current agent data - use effective agent (with overrides applied)
+  const baseAgent = agentNodeId ? agentNodes.find(n => n.id === agentNodeId)?.data.agent : null;
+  const effectiveAgent = agentNodeId ? getEffectiveAgent(agentNodeId) : null;
+  const currentAgent = effectiveAgent || baseAgent;
   const isOverridden = agentNodeId ? isAgentOverridden(agentNodeId) : false;
+
+  console.log('[AgentConfigModal] Agent data loaded:', {
+    agentNodeId,
+    baseAgent: baseAgent
+      ? { id: baseAgent.id, name: baseAgent.name, tools: baseAgent.availableTools }
+      : null,
+    effectiveAgent: effectiveAgent
+      ? { id: effectiveAgent.id, name: effectiveAgent.name, tools: effectiveAgent.availableTools }
+      : null,
+    isOverridden,
+    currentAgentTools: currentAgent?.availableTools || [],
+  });
+
+  // Fetch available models on component mount
+  useEffect(() => {
+    const loadModels = async () => {
+      setIsLoadingModels(true);
+      try {
+        const models = await fetchModelsFromGraphQL();
+        setAvailableModels(models);
+      } catch (error) {
+        console.error('Failed to fetch models:', error);
+        // Keep fallback models if fetch fails
+      } finally {
+        setIsLoadingModels(false);
+      }
+    };
+
+    loadModels();
+  }, []);
 
   useEffect(() => {
     if (isOpen && agentNodeId && currentAgent) {
@@ -90,17 +130,16 @@ export const AgentConfigModal: React.FC<AgentConfigModalProps> = ({
       // Clear the override
       clearAgentOverride(agentNodeId);
 
-      // Find the original agent data from the current agent config
-      // This should reset to the original configuration
-      if (currentAgent) {
-        // Reset form data to current agent (which should be the original after clearing override)
-        setFormData({ ...currentAgent });
-        updateAgent(agentNodeId, currentAgent);
+      // Use the base agent (original configuration) for reset
+      if (baseAgent) {
+        // Reset form data to base agent (original configuration)
+        setFormData({ ...baseAgent });
+        updateAgent(agentNodeId, baseAgent);
       }
 
       onClose();
     }
-  }, [agentNodeId, clearAgentOverride, currentAgent, updateAgent, onClose]);
+  }, [agentNodeId, clearAgentOverride, baseAgent, updateAgent, onClose]);
 
   const handleInputChange = useCallback((field: keyof Agent, value: any) => {
     setFormData(prev => (prev ? { ...prev, [field]: value } : null));
@@ -350,14 +389,14 @@ export const AgentConfigModal: React.FC<AgentConfigModalProps> = ({
     if (isOpen && error) {
       return (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50 backdrop-blur-sm">
-          <div className="bg-white rounded-lg shadow-xl p-6 w-full max-w-2xl relative">
+          <div className="relative w-full max-w-2xl p-6 bg-white rounded-lg shadow-xl">
             <button
               onClick={onClose}
-              className="absolute top-3 right-3 text-gray-400 hover:text-gray-600"
+              className="absolute text-gray-400 top-3 right-3 hover:text-gray-600"
             >
               &times;
             </button>
-            <h2 className="text-xl font-semibold mb-4 text-gray-800">Error</h2>
+            <h2 className="mb-4 text-xl font-semibold text-gray-800">Error</h2>
             <p className="text-red-500">{error}</p>
           </div>
         </div>
@@ -370,11 +409,11 @@ export const AgentConfigModal: React.FC<AgentConfigModalProps> = ({
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50 backdrop-blur-sm">
       <div className="bg-white rounded-lg shadow-xl p-0 w-full max-w-3xl relative max-h-[90vh] flex flex-col">
         {/* Header */}
-        <div className="flex justify-between items-center p-5 border-b border-gray-200">
+        <div className="flex items-center justify-between p-5 border-b border-gray-200">
           <h2 className="text-xl font-semibold text-gray-800">Configure Agent: {formData.name}</h2>
           <button
             onClick={onClose}
-            className="text-gray-400 hover:text-gray-600 transition-colors p-1 rounded-full"
+            className="p-1 text-gray-400 transition-colors rounded-full hover:text-gray-600"
             aria-label="Close modal"
           >
             <svg
@@ -395,22 +434,22 @@ export const AgentConfigModal: React.FC<AgentConfigModalProps> = ({
         </div>
 
         {error && (
-          <div className="m-4 bg-red-100 border-l-4 border-red-500 text-red-700 p-4" role="alert">
+          <div className="p-4 m-4 text-red-700 bg-red-100 border-l-4 border-red-500" role="alert">
             <p className="font-bold">Error</p>
             <p>{error}</p>
           </div>
         )}
 
         {/* Body - Scrollable Content */}
-        <div className="p-5 overflow-y-auto flex-grow space-y-6">
+        <div className="flex-grow p-5 space-y-6 overflow-y-auto">
           {/* General Settings */}
           <section>
-            <h3 className="text-lg font-medium text-gray-900 mb-3 border-b pb-2">
+            <h3 className="pb-2 mb-3 text-lg font-medium text-gray-900 border-b">
               General Settings
             </h3>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               <div>
-                <label htmlFor="agentName" className="block text-sm font-medium text-gray-700 mb-1">
+                <label htmlFor="agentName" className="block mb-1 text-sm font-medium text-gray-700">
                   Name <span className="text-red-500">*</span>
                 </label>
                 <input
@@ -424,7 +463,7 @@ export const AgentConfigModal: React.FC<AgentConfigModalProps> = ({
               <div>
                 <label
                   htmlFor="defaultModel"
-                  className="block text-sm font-medium text-gray-700 mb-1"
+                  className="block mb-1 text-sm font-medium text-gray-700"
                 >
                   Model
                 </label>
@@ -433,17 +472,23 @@ export const AgentConfigModal: React.FC<AgentConfigModalProps> = ({
                   value={formData.defaultModel}
                   onChange={e => handleInputChange('defaultModel', e.target.value)}
                   className="form-select"
+                  disabled={isLoadingModels}
                 >
-                  <option value="gpt-4">GPT-4</option>
-                  <option value="gpt-3.5-turbo">GPT-3.5 Turbo</option>
-                  <option value="claude-3">Claude 3</option>
-                  {/* Add other models as needed */}
+                  {isLoadingModels ? (
+                    <option value="">Loading models...</option>
+                  ) : (
+                    availableModels.map(model => (
+                      <option key={model} value={model}>
+                        {model}
+                      </option>
+                    ))
+                  )}
                 </select>
               </div>
               <div>
                 <label
                   htmlFor="historyStorage"
-                  className="block text-sm font-medium text-gray-700 mb-1"
+                  className="block mb-1 text-sm font-medium text-gray-700"
                 >
                   History Storage
                 </label>
@@ -460,7 +505,7 @@ export const AgentConfigModal: React.FC<AgentConfigModalProps> = ({
               <div>
                 <label
                   htmlFor="agentDescription"
-                  className="block text-sm font-medium text-gray-700 mb-1"
+                  className="block mb-1 text-sm font-medium text-gray-700"
                 >
                   Description
                 </label>
@@ -477,10 +522,10 @@ export const AgentConfigModal: React.FC<AgentConfigModalProps> = ({
 
           {/* Model Settings */}
           <section>
-            <h3 className="text-lg font-medium text-gray-900 mb-3 border-b pb-2">Model Settings</h3>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <h3 className="pb-2 mb-3 text-lg font-medium text-gray-900 border-b">Model Settings</h3>
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               <div>
-                <label htmlFor="modelTemp" className="block text-sm font-medium text-gray-700 mb-1">
+                <label htmlFor="modelTemp" className="block mb-1 text-sm font-medium text-gray-700">
                   Temperature
                 </label>
                 <input
@@ -497,7 +542,7 @@ export const AgentConfigModal: React.FC<AgentConfigModalProps> = ({
                 />
               </div>
               <div>
-                <label htmlFor="maxTokens" className="block text-sm font-medium text-gray-700 mb-1">
+                <label htmlFor="maxTokens" className="block mb-1 text-sm font-medium text-gray-700">
                   Max Tokens
                 </label>
                 <input
@@ -513,7 +558,7 @@ export const AgentConfigModal: React.FC<AgentConfigModalProps> = ({
               <div>
                 <label
                   htmlFor="toolChoice"
-                  className="block text-sm font-medium text-gray-700 mb-1"
+                  className="block mb-1 text-sm font-medium text-gray-700"
                 >
                   Tool Choice
                 </label>
@@ -533,7 +578,7 @@ export const AgentConfigModal: React.FC<AgentConfigModalProps> = ({
 
           {/* System Prompt */}
           <section>
-            <h3 className="text-lg font-medium text-gray-900 mb-3 border-b pb-2">
+            <h3 className="pb-2 mb-3 text-lg font-medium text-gray-900 border-b">
               System Prompt <span className="text-red-500">*</span>
             </h3>
             <textarea
@@ -541,7 +586,7 @@ export const AgentConfigModal: React.FC<AgentConfigModalProps> = ({
               onChange={e => handleInputChange('systemPrompt', e.target.value)}
               placeholder="You are a helpful assistant..."
               rows={10}
-              className="form-textarea w-full font-mono text-sm"
+              className="w-full font-mono text-sm form-textarea"
             />
             <div className="mt-1 text-xs text-right text-gray-500">
               {formData.systemPrompt.length} characters
@@ -550,10 +595,10 @@ export const AgentConfigModal: React.FC<AgentConfigModalProps> = ({
 
           {/* Tools Section */}
           <section>
-            <h3 className="text-lg font-medium text-gray-900 mb-3 border-b pb-2">
+            <h3 className="pb-2 mb-3 text-lg font-medium text-gray-900 border-b">
               Tools ({formData.availableTools.length})
             </h3>
-            <div className="space-y-2 mb-3 max-h-48 overflow-y-auto p-1 bg-gray-50 rounded">
+            <div className="p-1 mb-3 space-y-2 overflow-y-auto rounded max-h-48 bg-gray-50">
               {formData.availableTools.length > 0 ? (
                 formData.availableTools.map(toolName => (
                   <div
@@ -565,19 +610,19 @@ export const AgentConfigModal: React.FC<AgentConfigModalProps> = ({
                     </span>
                     <button
                       onClick={() => handleRemoveTool(toolName)}
-                      className="text-red-500 hover:text-red-700 text-xs font-semibold p-1 rounded hover:bg-red-100 transition-colors"
+                      className="p-1 text-xs font-semibold text-red-500 transition-colors rounded hover:text-red-700 hover:bg-red-100"
                     >
                       Remove
                     </button>
                   </div>
                 ))
               ) : (
-                <p className="text-sm text-gray-500 italic p-2">No tools added yet.</p>
+                <p className="p-2 text-sm italic text-gray-500">No tools added yet.</p>
               )}
             </div>
             <button
               onClick={() => setShowToolSelector(true)}
-              className="px-4 py-2 bg-blue-500 text-white rounded hover:bg-blue-600 text-sm transition-colors flex items-center gap-2 focus:outline-none focus:ring-2 focus:ring-blue-300"
+              className="flex items-center gap-2 px-4 py-2 text-sm text-white transition-colors bg-blue-500 rounded hover:bg-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-300"
             >
               <svg
                 className="w-4 h-4"
@@ -598,7 +643,7 @@ export const AgentConfigModal: React.FC<AgentConfigModalProps> = ({
             {showToolSelector && (
               <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50">
                 <div className="bg-white rounded-lg shadow-xl p-6 w-full max-w-md max-h-[80vh] overflow-hidden flex flex-col">
-                  <h3 className="text-lg font-semibold mb-4">Select Tools to Add</h3>
+                  <h3 className="mb-4 text-lg font-semibold">Select Tools to Add</h3>
                   <div className="flex-grow overflow-y-auto">
                     <div className="space-y-2">
                       {toolPlugins
@@ -606,21 +651,21 @@ export const AgentConfigModal: React.FC<AgentConfigModalProps> = ({
                         .map(plugin => (
                           <div
                             key={plugin.name}
-                            className="p-3 border rounded-md hover:bg-gray-50 cursor-pointer"
+                            className="p-3 border rounded-md cursor-pointer hover:bg-gray-50"
                             onClick={() => handleAddTool(plugin.name)}
                           >
-                            <div className="font-medium text-sm">{plugin.name}</div>
+                            <div className="text-sm font-medium">{plugin.name}</div>
                             {plugin.description && (
-                              <div className="text-xs text-gray-500 mt-1">{plugin.description}</div>
+                              <div className="mt-1 text-xs text-gray-500">{plugin.description}</div>
                             )}
                           </div>
                         ))}
                     </div>
                   </div>
-                  <div className="mt-4 flex justify-end">
+                  <div className="flex justify-end mt-4">
                     <button
                       onClick={() => setShowToolSelector(false)}
-                      className="px-4 py-2 text-sm text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-md"
+                      className="px-4 py-2 text-sm text-gray-700 bg-gray-100 rounded-md hover:bg-gray-200"
                     >
                       Cancel
                     </button>
@@ -632,10 +677,10 @@ export const AgentConfigModal: React.FC<AgentConfigModalProps> = ({
 
           {/* MCP Servers Section */}
           <section>
-            <h3 className="text-lg font-medium text-gray-900 mb-3 border-b pb-2">
+            <h3 className="pb-2 mb-3 text-lg font-medium text-gray-900 border-b">
               MCP Servers ({formData.mcpServers.length})
             </h3>
-            <div className="space-y-2 mb-3 max-h-48 overflow-y-auto p-1 bg-gray-50 rounded">
+            <div className="p-1 mb-3 space-y-2 overflow-y-auto rounded max-h-48 bg-gray-50">
               {formData.mcpServers.length > 0 ? (
                 formData.mcpServers.map((server, index) => {
                   const serverName = typeof server === 'string' ? server : server.name;
@@ -650,14 +695,14 @@ export const AgentConfigModal: React.FC<AgentConfigModalProps> = ({
                           ☁️ {serverName}
                         </span>
                         {typeof server !== 'string' && (
-                          <span className="text-xs text-gray-500 ml-6">
+                          <span className="ml-6 text-xs text-gray-500">
                             {serverTransport} • {server.url || server.command || 'No endpoint'}
                           </span>
                         )}
                       </div>
                       <button
                         onClick={() => handleRemoveMcpServer(server)}
-                        className="text-red-500 hover:text-red-700 text-xs font-semibold p-1 rounded hover:bg-red-100 transition-colors"
+                        className="p-1 text-xs font-semibold text-red-500 transition-colors rounded hover:text-red-700 hover:bg-red-100"
                       >
                         Remove
                       </button>
@@ -665,12 +710,12 @@ export const AgentConfigModal: React.FC<AgentConfigModalProps> = ({
                   );
                 })
               ) : (
-                <p className="text-sm text-gray-500 italic p-2">No MCP servers added yet.</p>
+                <p className="p-2 text-sm italic text-gray-500">No MCP servers added yet.</p>
               )}
             </div>
             <button
               onClick={() => setShowMcpServerForm(true)}
-              className="px-4 py-2 bg-green-500 text-white rounded hover:bg-green-600 text-sm transition-colors flex items-center gap-2 focus:outline-none focus:ring-2 focus:ring-green-300"
+              className="flex items-center gap-2 px-4 py-2 text-sm text-white transition-colors bg-green-500 rounded hover:bg-green-600 focus:outline-none focus:ring-2 focus:ring-green-300"
             >
               <svg
                 className="w-4 h-4"
@@ -690,10 +735,10 @@ export const AgentConfigModal: React.FC<AgentConfigModalProps> = ({
             {/* MCP Server Form Modal */}
             {showMcpServerForm && (
               <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50">
-                <div className="bg-white rounded-lg shadow-xl p-6 w-full max-w-md">
-                  <h3 className="text-lg font-semibold mb-4">Add MCP Server</h3>
+                <div className="w-full max-w-md p-6 bg-white rounded-lg shadow-xl">
+                  <h3 className="mb-4 text-lg font-semibold">Add MCP Server</h3>
                   <div className="mb-4">
-                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                    <label className="block mb-2 text-sm font-medium text-gray-700">
                       Server Name
                     </label>
                     <input
@@ -706,7 +751,7 @@ export const AgentConfigModal: React.FC<AgentConfigModalProps> = ({
                     />
                   </div>
                   <div className="mb-4">
-                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                    <label className="block mb-2 text-sm font-medium text-gray-700">
                       Transport
                     </label>
                     <select
@@ -725,7 +770,7 @@ export const AgentConfigModal: React.FC<AgentConfigModalProps> = ({
                     </select>
                   </div>
                   <div className="mb-4">
-                    <label className="block text-sm font-medium text-gray-700 mb-2">URL</label>
+                    <label className="block mb-2 text-sm font-medium text-gray-700">URL</label>
                     <input
                       type="text"
                       value={newMcpServer.url}
@@ -735,7 +780,7 @@ export const AgentConfigModal: React.FC<AgentConfigModalProps> = ({
                     />
                   </div>
                   <div className="mb-4">
-                    <label className="block text-sm font-medium text-gray-700 mb-2">Command</label>
+                    <label className="block mb-2 text-sm font-medium text-gray-700">Command</label>
                     <input
                       type="text"
                       value={newMcpServer.command}
@@ -745,7 +790,7 @@ export const AgentConfigModal: React.FC<AgentConfigModalProps> = ({
                     />
                   </div>
                   <div className="mb-4">
-                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                    <label className="block mb-2 text-sm font-medium text-gray-700">
                       Arguments
                     </label>
                     <div className="space-y-2">
@@ -759,7 +804,7 @@ export const AgentConfigModal: React.FC<AgentConfigModalProps> = ({
                           />
                           <button
                             onClick={() => handleRemoveArg(index)}
-                            className="text-red-500 hover:text-red-700 text-xs font-semibold p-1 rounded hover:bg-red-100 transition-colors"
+                            className="p-1 text-xs font-semibold text-red-500 transition-colors rounded hover:text-red-700 hover:bg-red-100"
                           >
                             Remove
                           </button>
@@ -768,13 +813,13 @@ export const AgentConfigModal: React.FC<AgentConfigModalProps> = ({
                     </div>
                     <button
                       onClick={handleAddArg}
-                      className="text-blue-500 hover:text-blue-700 text-xs font-semibold p-1 rounded hover:bg-blue-100 transition-colors"
+                      className="p-1 text-xs font-semibold text-blue-500 transition-colors rounded hover:text-blue-700 hover:bg-blue-100"
                     >
                       Add Argument
                     </button>
                   </div>
                   <div className="mb-4">
-                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                    <label className="block mb-2 text-sm font-medium text-gray-700">
                       Environment Variables
                     </label>
                     <div className="space-y-2">
@@ -794,7 +839,7 @@ export const AgentConfigModal: React.FC<AgentConfigModalProps> = ({
                           />
                           <button
                             onClick={() => handleRemoveEnvVar(key)}
-                            className="text-red-500 hover:text-red-700 text-xs font-semibold p-1 rounded hover:bg-red-100 transition-colors"
+                            className="p-1 text-xs font-semibold text-red-500 transition-colors rounded hover:text-red-700 hover:bg-red-100"
                           >
                             Remove
                           </button>
@@ -803,13 +848,13 @@ export const AgentConfigModal: React.FC<AgentConfigModalProps> = ({
                     </div>
                     <button
                       onClick={handleAddEnvVar}
-                      className="text-blue-500 hover:text-blue-700 text-xs font-semibold p-1 rounded hover:bg-blue-100 transition-colors"
+                      className="p-1 text-xs font-semibold text-blue-500 transition-colors rounded hover:text-blue-700 hover:bg-blue-100"
                     >
                       Add Environment Variable
                     </button>
                   </div>
                   <div className="mb-4">
-                    <label className="block text-sm font-medium text-gray-700 mb-2">Tools</label>
+                    <label className="block mb-2 text-sm font-medium text-gray-700">Tools</label>
                     <div className="space-y-2">
                       {newMcpServer.tools.map((tool, index) => (
                         <div key={index} className="flex items-center gap-2">
@@ -821,7 +866,7 @@ export const AgentConfigModal: React.FC<AgentConfigModalProps> = ({
                           />
                           <button
                             onClick={() => handleRemoveArg(index)}
-                            className="text-red-500 hover:text-red-700 text-xs font-semibold p-1 rounded hover:bg-red-100 transition-colors"
+                            className="p-1 text-xs font-semibold text-red-500 transition-colors rounded hover:text-red-700 hover:bg-red-100"
                           >
                             Remove
                           </button>
@@ -830,13 +875,13 @@ export const AgentConfigModal: React.FC<AgentConfigModalProps> = ({
                     </div>
                     <button
                       onClick={() => handleUpdateArg(newMcpServer.args.length, '')}
-                      className="text-blue-500 hover:text-blue-700 text-xs font-semibold p-1 rounded hover:bg-blue-100 transition-colors"
+                      className="p-1 text-xs font-semibold text-blue-500 transition-colors rounded hover:text-blue-700 hover:bg-blue-100"
                     >
                       Add Tool
                     </button>
                   </div>
                   <div className="mb-4">
-                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                    <label className="block mb-2 text-sm font-medium text-gray-700">
                       Cache Tools List
                     </label>
                     <input
@@ -863,13 +908,13 @@ export const AgentConfigModal: React.FC<AgentConfigModalProps> = ({
                           cacheToolsList: true,
                         });
                       }}
-                      className="px-4 py-2 text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-md transition-colors"
+                      className="px-4 py-2 text-gray-700 transition-colors bg-gray-100 rounded-md hover:bg-gray-200"
                     >
                       Cancel
                     </button>
                     <button
                       onClick={handleAddMcpServer}
-                      className="px-4 py-2 text-white bg-green-600 hover:bg-green-700 rounded-md transition-colors"
+                      className="px-4 py-2 text-white transition-colors bg-green-600 rounded-md hover:bg-green-700"
                     >
                       Add Server
                     </button>
@@ -881,7 +926,7 @@ export const AgentConfigModal: React.FC<AgentConfigModalProps> = ({
 
           {/* Guardrails Section */}
           <section>
-            <h3 className="text-lg font-medium text-gray-900 mb-3 border-b pb-2">
+            <h3 className="pb-2 mb-3 text-lg font-medium text-gray-900 border-b">
               Guardrails ({formData.guardrails.length})
             </h3>
             <div className="text-sm text-gray-500">
@@ -891,7 +936,7 @@ export const AgentConfigModal: React.FC<AgentConfigModalProps> = ({
         </div>
 
         {/* Footer - Action Buttons */}
-        <div className="flex justify-between items-center p-5 border-t border-gray-200 bg-gray-50">
+        <div className="flex items-center justify-between p-5 border-t border-gray-200 bg-gray-50">
           <div className="flex items-center">
             {isOverridden && (
               <button

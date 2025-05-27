@@ -19,9 +19,10 @@ export const AgentToolsModal: React.FC<AgentToolsModalProps> = ({
   const agentNodes = useWorkflowStore(state => state.agentNodes);
   const updateAgent = useWorkflowStore(state => state.updateAgent);
   const setAgentOverride = useWorkflowStore(state => state.setAgentOverride);
+  const getEffectiveAgent = useWorkflowStore(state => state.getEffectiveAgent);
 
-  // Get current agent data
-  const currentAgent = agentNodeId ? agentNodes.find(n => n.id === agentNodeId)?.data.agent : null;
+  // Get current agent data - use effective agent (with overrides applied)
+  const currentAgent = agentNodeId ? getEffectiveAgent(agentNodeId) : null;
 
   // Add ESC key handler
   useEffect(() => {
