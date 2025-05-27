@@ -129,8 +129,9 @@
 .agent-handle {
   background: var(--color-surface);
   border-color: var(--color-agent);
-  width: 14px;
-  height: 14px;
+  width: 12px;
+  height: 12px;
+  border-width: 2px;
 }
 
 .agent-handle:hover {
@@ -138,6 +139,13 @@
   border-color: var(--color-agent);
   box-shadow: 0 0 0 3px rgba(249, 115, 22, 0.2);
   transform: scale(1.2);
+}
+
+.agent-handle.connecting {
+  background: var(--color-agent);
+  border-color: var(--color-agent);
+  box-shadow: 0 0 0 4px rgba(249, 115, 22, 0.2);
+  transform: scale(1.3);
 }
 
 .plugin-handle {

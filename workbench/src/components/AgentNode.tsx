@@ -87,95 +87,156 @@ export const AgentNode: React.FC<NodeProps<AgentNodeData> & { availablePlugins?:
     );
 
     return (
-      <div
-        className={`
-          px-4 py-2 shadow-md bg-white border-2 rounded-md relative
-          ${selected ? 'border-orange-600' : 'border-gray-200'}
-          ${isEntryPoint ? 'ring-2 ring-green-400' : ''}
-          ${isOverridden ? 'ring-2 ring-yellow-400' : ''}
-        `}
-        style={{
-          borderColor: selected ? '#ea580c' : isEntryPoint ? '#22c55e' : '#e5e7eb',
-          borderWidth: selected || isEntryPoint ? 2 : 1,
-          minWidth: '200px',
-          backgroundColor: '#fed7aa',
-        }}
-        title={`Agent: ${data.agent.name}${isOverridden ? ' (Overridden)' : ''}`}
-        onDoubleClick={handleDoubleClick}
-        onDragOver={handleDragOver}
-        onDrop={handleDrop}
-      >
-        {/* Status badges - positioned above node */}
-        <div className="absolute -top-3 left-1/2 transform -translate-x-1/2 flex gap-1 z-10">
-          {isOverridden && (
-            <div
-              className="bg-gray-100 text-gray-500 rounded px-2 py-0.5 text-xs shadow-sm border border-gray-300"
-              title="Agent configuration has been overridden"
-            >
-              overridden
-            </div>
-          )}
-          {badges.tools && (
-            <div
-              className="bg-gray-700 text-white rounded-full w-5 h-5 flex items-center justify-center text-xs shadow-md border border-orange-400"
-              title={`Tools: ${data.agent.availableTools?.length || 0}`}
-              onClick={handleToolsClick}
-            >
-              🔧
-            </div>
-          )}
-          {badges.mcp && (
-            <div
-              className="bg-gray-700 text-white rounded-full w-5 h-5 flex items-center justify-center text-xs shadow-md border border-orange-400"
-              title={`MCP Servers: ${data.agent.mcpServers?.length || 0}`}
-            >
-              ☁️
-            </div>
-          )}
-          {badges.guardrails && (
-            <div
-              className="bg-gray-700 text-white rounded-full w-5 h-5 flex items-center justify-center text-xs shadow-md border border-orange-400"
-              title={`Guardrails: ${data.agent.guardrails?.length || 0}`}
-            >
-              🛡️
-            </div>
-          )}
-        </div>
-
-        {/* Main content */}
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <span className="text-2xl">{data.agent.name.includes('🤖') ? '' : '🤖'}</span>
-            <div className="flex flex-col">
-              <span className="text-gray-800 font-semibold text-sm">{data.agent.name}</span>
-              {isEntryPoint && (
-                <span className="text-xs text-green-600 font-bold">ENTRY POINT</span>
-              )}
-            </div>
-          </div>
+      <div className="relative">
+        <div
+          className={`
+            relative bg-white border-2 rounded-lg group
+            ${selected ? 'border-orange-600' : 'border-gray-200'}
+            ${isOverridden ? 'ring-2 ring-yellow-400' : ''}
+          `}
+          style={{
+            borderColor: selected ? '#ea580c' : 'var(--color-border)',
+            minWidth: '200px',
+            height: '80px',
+            backgroundColor: '#fed7aa',
+            boxShadow: selected ? '0 0 0 2px #ea580c20, var(--shadow-lg)' : 'var(--shadow-sm)',
+          }}
+          title={`Agent: ${data.agent.name}${isOverridden ? ' (Overridden)' : ''}`}
+          onDoubleClick={handleDoubleClick}
+          onDragOver={handleDragOver}
+          onDrop={handleDrop}
+        >
+          {/* Configuration Button - Top Right Corner */}
           <button
             onClick={handleConfigClick}
-            className="w-5 h-5 rounded hover:bg-orange-200 flex items-center justify-center"
-            aria-label="Configure agent"
+            className="absolute z-20 flex items-center justify-center bg-white border-2 rounded-full shadow-md hover:shadow-lg hover:scale-105"
+            style={{
+              borderColor: '#ea580c',
+              color: '#ea580c',
+              width: '32px',
+              height: '32px',
+              top: '-16px',
+              right: '-16px',
+            }}
             title="Configure agent"
           >
-            ⚙️
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
+              <circle cx="12" cy="12" r="3" />
+            </svg>
           </button>
+
+          {/* Status badges - positioned above node */}
+          <div className="absolute -top-3 left-1/2 transform -translate-x-1/2 flex gap-1 z-10">
+            {isOverridden && (
+              <div
+                className="bg-gray-100 text-gray-500 rounded px-2 py-0.5 text-xs shadow-sm border border-gray-300"
+                title="Agent configuration has been overridden"
+              >
+                overridden
+              </div>
+            )}
+            {badges.tools && (
+              <div
+                className="bg-gray-700 text-white rounded-full w-5 h-5 flex items-center justify-center text-xs shadow-md border border-orange-400"
+                title={`Tools: ${data.agent.availableTools?.length || 0}`}
+                onClick={handleToolsClick}
+              >
+                🔧
+              </div>
+            )}
+            {badges.mcp && (
+              <div
+                className="bg-gray-700 text-white rounded-full w-5 h-5 flex items-center justify-center text-xs shadow-md border border-orange-400"
+                title={`MCP Servers: ${data.agent.mcpServers?.length || 0}`}
+              >
+                ☁️
+              </div>
+            )}
+            {badges.guardrails && (
+              <div
+                className="bg-gray-700 text-white rounded-full w-5 h-5 flex items-center justify-center text-xs shadow-md border border-orange-400"
+                title={`Guardrails: ${data.agent.guardrails?.length || 0}`}
+              >
+                🛡️
+              </div>
+            )}
+          </div>
+
+          {/* Main content */}
+          <div className="p-4 pb-2">
+            <div className="flex items-center gap-3">
+              <span className="flex-shrink-0 text-xl" style={{ color: '#ea580c' }}>
+                🤖
+              </span>
+              <div className="flex-1 min-w-0">
+                <h3
+                  className="text-lg font-bold leading-tight truncate"
+                  style={{ color: 'var(--color-text-primary)' }}
+                  title={data.agent.name}
+                >
+                  {data.agent.name}
+                </h3>
+              </div>
+            </div>
+          </div>
+
+          {/* Handles */}
+          <Handle
+            type="target"
+            position={Position.Left}
+            className="agent-handle"
+            style={{
+              left: '-6px',
+              top: '50%',
+              transform: 'translateY(-50%)',
+            }}
+          />
+          <Handle
+            type="source"
+            position={Position.Right}
+            className="agent-handle"
+            style={{
+              right: '-6px',
+              top: '50%',
+              transform: 'translateY(-50%)',
+            }}
+          />
+
+          {/* Agent Tools Modal */}
+          {/* {showToolsModal && (
+            <AgentToolsModal
+              isOpen={showToolsModal}
+              onClose={() => setShowToolsModal(false)}
+              agentNodeId={id}
+              availablePlugins={availablePlugins}
+            />
+          )} */}
         </div>
 
-        {/* Handles */}
-        <Handle type="target" position={Position.Left} className="agent-handle" />
-        <Handle type="source" position={Position.Right} className="agent-handle" />
-
-        {/* Agent Tools Modal */}
-        {/* {showToolsModal && (
-          <AgentToolsModal
-            isOpen={showToolsModal}
-            onClose={() => setShowToolsModal(false)}
-            agentNodeId={id}
-            availablePlugins={availablePlugins}
-          />
-        )} */}
+        {/* Entry Point Badge - Centered on bottom border */}
+        {isEntryPoint && (
+          <div
+            className="absolute z-10 px-2 py-1 text-xs font-bold border rounded-md shadow-sm bg-white text-green-600"
+            style={{
+              bottom: '-10px',
+              left: '50%',
+              transform: 'translateX(-50%)',
+              borderColor: '#22c55e40',
+            }}
+          >
+            ENTRY POINT
+          </div>
+        )}
       </div>
     );
   }
