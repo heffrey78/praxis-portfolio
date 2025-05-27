@@ -416,10 +416,19 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
         const newSelectedAgentId = state.selectedAgentId === nodeId ? null : state.selectedAgentId;
         let newAgentConfig = state.agentConfig;
         if (newAgentConfig) {
+          const remainingAgents = newAgentConfig.agents.filter(a => a.id !== nodeId);
           newAgentConfig = {
             ...newAgentConfig,
-            agents: newAgentConfig.agents.filter(a => a.id !== nodeId),
+            agents: remainingAgents,
           };
+
+          // Update default_agent_name if the removed agent was the default
+          const removedAgent = state.agentConfig?.agents.find(a => a.id === nodeId);
+          if (removedAgent && newAgentConfig.default_agent_name === removedAgent.name) {
+            if (remainingAgents.length > 0) {
+              newAgentConfig.default_agent_name = remainingAgents[0].name;
+            }
+          }
         }
         const newState = {
           ...state,
@@ -616,11 +625,25 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
         : [fullAgentData];
 
       const newAgentConfig = state.agentConfig
-        ? { ...state.agentConfig, agents: updatedAgentConfigAgents }
+        ? {
+            ...state.agentConfig,
+            agents: updatedAgentConfigAgents,
+            // If this is the first agent being added to an existing config, make it the default
+            default_agent_name:
+              state.agentConfig.agents.length === 0
+                ? fullAgentData.name
+                : state.agentConfig.default_agent_name,
+          }
         : ({
             default_agent_name: fullAgentData.name,
             history_storage: 'sqlite' as HistoryStorageType, // Ensure type correctness
-            mcp_servers: {},
+            mcp_servers: {
+              praxis_server: {
+                type: 'sse',
+                url: 'http://127.0.0.1:8081/mcp',
+                cache_tools_list: true,
+              },
+            },
             agents: updatedAgentConfigAgents,
           } as AgentConfig);
 
@@ -750,9 +773,24 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
     });
 
     set(state => {
+      const updatedAgents = newAgentNodes.map(n => n.data.agent);
+      let updatedConfig = { ...config, agents: updatedAgents };
+
+      // Ensure default_agent_name is valid
+      if (updatedAgents.length === 1) {
+        updatedConfig.default_agent_name = updatedAgents[0].name;
+      } else if (updatedAgents.length > 1) {
+        const defaultAgentExists = updatedAgents.some(
+          agent => agent.name === updatedConfig.default_agent_name
+        );
+        if (!defaultAgentExists) {
+          updatedConfig.default_agent_name = updatedAgents[0].name;
+        }
+      }
+
       const newState = {
         ...state,
-        agentConfig: { ...config, agents: newAgentNodes.map(n => n.data.agent) }, // store agents with updated IDs
+        agentConfig: updatedConfig,
         agentNodes: newAgentNodes,
         agentEdges: newAgentEdges,
         agentMode: true,
@@ -773,6 +811,21 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
       const override = state.agentOverrides[agent.id];
       return override || agent;
     });
+
+    // Ensure default_agent_name is set correctly
+    if (exportConfig.agents.length === 1) {
+      // If there's only one agent, it should be the default
+      exportConfig.default_agent_name = exportConfig.agents[0].name;
+    } else if (exportConfig.agents.length > 1) {
+      // If there are multiple agents, ensure the default agent exists in the list
+      const defaultAgentExists = exportConfig.agents.some(
+        agent => agent.name === exportConfig.default_agent_name
+      );
+      if (!defaultAgentExists) {
+        // If the current default doesn't exist, use the first agent as default
+        exportConfig.default_agent_name = exportConfig.agents[0].name;
+      }
+    }
 
     return agentConfigToYaml(exportConfig);
   },

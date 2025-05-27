@@ -180,7 +180,13 @@ function WorkflowBuilder() {
             const importConfig = {
               default_agent_name: agentConfig.defaultAgentName,
               history_storage: 'sqlite' as const,
-              mcp_servers: {},
+              mcp_servers: {
+                praxis_server: {
+                  type: 'sse',
+                  url: 'http://127.0.0.1:8081/mcp',
+                  cache_tools_list: true,
+                },
+              },
               agents: agentConfig.agents.map(agent => ({
                 id: agent.id,
                 name: agent.name,
@@ -444,7 +450,13 @@ function WorkflowBuilder() {
           const importConfig = {
             default_agent_name: agentConfig.defaultAgentName,
             history_storage: 'sqlite' as const,
-            mcp_servers: {},
+            mcp_servers: {
+              praxis_server: {
+                type: 'sse',
+                url: 'http://127.0.0.1:8081/mcp',
+                cache_tools_list: true,
+              },
+            },
             agents: agentConfig.agents.map(agent => ({
               id: agent.id,
               name: agent.name,
@@ -617,7 +629,13 @@ function WorkflowBuilder() {
                       const importConfig = {
                         default_agent_name: agentConfig.defaultAgentName,
                         history_storage: 'sqlite' as const,
-                        mcp_servers: {},
+                        mcp_servers: {
+                          praxis_server: {
+                            type: 'sse',
+                            url: 'http://127.0.0.1:8081/mcp',
+                            cache_tools_list: true,
+                          },
+                        },
                         agents: agentConfig.agents.map(agent => ({
                           id: agent.id,
                           name: agent.name,

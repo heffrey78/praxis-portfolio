@@ -98,7 +98,7 @@ export const AgentToolbox: React.FC<AgentToolboxProps> = ({
     systemPrompt: 'You are a helpful AI assistant.',
     availableTools: [],
     handoffNames: [],
-    mcpServers: [],
+    mcpServers: ['praxis_server'],
     guardrails: [],
     historyStorage: 'sqlite',
   };
