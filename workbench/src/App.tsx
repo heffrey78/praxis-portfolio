@@ -435,14 +435,48 @@ function WorkflowBuilder() {
 
   const onNodeDoubleClick = useCallback(
     async (event: React.MouseEvent, node: Node) => {
-      if (node.type === 'agent') {
+      // Check if this is an agent node (either in Agent Mode or Pipeline Mode)
+      const isAgentNode = node.type === 'agent' || (node.data as any)?.type === NodeType.Agent;
+
+      if (isAgentNode) {
+        console.log('[App.onNodeDoubleClick] Agent node double-clicked:', {
+          nodeId: node.id,
+          nodeType: node.type,
+          dataType: (node.data as any)?.type,
+          agentName: (node.data as any)?.name,
+        });
+
         // If we're not in agent mode, switch to it first
         if (!agentMode) {
           setAgentMode(true);
         }
 
-        // Load the full agent configuration
+        // Check if we already have agent configuration loaded for this agent
+        const currentState = useWorkflowStore.getState();
         const agentPlugin = node.data as Plugin;
+
+        console.log('[App.onNodeDoubleClick] Current state check:', {
+          agentNodesCount: currentState.agentNodes.length,
+          agentOverridesCount: Object.keys(currentState.agentOverrides).length,
+          hasAgentConfig: !!currentState.agentConfig,
+        });
+
+        // If we already have agents loaded and this agent is among them, don't re-fetch
+        const existingAgent = currentState.agentNodes.find(
+          agentNode => agentNode.data.agent.name === agentPlugin.name
+        );
+
+        if (existingAgent && currentState.agentConfig) {
+          console.log('[App.onNodeDoubleClick] Agent already loaded, skipping fetch');
+          // We already have this agent loaded, just fit the view
+          setTimeout(() => {
+            fitView({ padding: 0.2, duration: 800 });
+          }, 100);
+          return;
+        }
+
+        console.log('[App.onNodeDoubleClick] Fetching agent configuration from backend');
+        // Only fetch from backend if we don't have the agent configuration loaded
         const agentConfig = await fetchFullAgentConfiguration(agentPlugin.name);
 
         if (agentConfig) {
@@ -503,7 +537,7 @@ function WorkflowBuilder() {
             className={`toggle-btn ${agentMode ? 'active' : ''}`}
             onClick={() => setAgentMode(true)}
           >
-            Agent Mode
+            Agent Mode (BETA)
           </button>
         </div>
         <div className="flex items-center space-x-2">
@@ -621,7 +655,21 @@ function WorkflowBuilder() {
                     // Switch to agent mode
                     setAgentMode(true);
 
-                    // Load the full agent configuration
+                    // Check if we already have agent configuration loaded for this agent
+                    const currentState = useWorkflowStore.getState();
+
+                    // If we already have agents loaded and this agent is among them, don't re-fetch
+                    const existingAgent = currentState.agentNodes.find(
+                      agentNode => agentNode.data.agent.name === plugin.name
+                    );
+
+                    if (existingAgent && currentState.agentConfig) {
+                      // We already have this agent loaded, just close the modal
+                      storeSetConfigNodeId(null);
+                      return;
+                    }
+
+                    // Only fetch from backend if we don't have the agent configuration loaded
                     const agentConfig = await fetchFullAgentConfiguration(plugin.name);
 
                     if (agentConfig) {

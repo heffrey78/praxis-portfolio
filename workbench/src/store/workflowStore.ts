@@ -100,7 +100,11 @@ const saveAgentConfigToLocalStorage = (state: WorkflowState) => {
   };
   try {
     localStorage.setItem(AGENT_CONFIG_STORAGE_KEY, JSON.stringify(persistedAgentConfigState));
-    console.log('[WorkflowStore] Agent Config State saved to localStorage');
+    console.log('[WorkflowStore] Agent Config State saved to localStorage:', {
+      agentOverridesCount: Object.keys(state.agentOverrides).length,
+      overrideIds: Object.keys(state.agentOverrides),
+      agentNodesCount: state.agentNodes.length,
+    });
   } catch (error) {
     console.error('[WorkflowStore] Error saving Agent Config to localStorage:', error);
   }
@@ -125,7 +129,13 @@ const loadAgentConfigFromLocalStorage = (): Partial<WorkflowState> => {
     const savedState = localStorage.getItem(AGENT_CONFIG_STORAGE_KEY);
     if (savedState) {
       const parsedState = JSON.parse(savedState);
-      console.log('[WorkflowStore] Agent Config State loaded from localStorage');
+      console.log('[WorkflowStore] Agent Config State loaded from localStorage:', {
+        agentOverridesCount: parsedState.agentOverrides
+          ? Object.keys(parsedState.agentOverrides).length
+          : 0,
+        overrideIds: parsedState.agentOverrides ? Object.keys(parsedState.agentOverrides) : [],
+        agentNodesCount: parsedState.agentNodes ? parsedState.agentNodes.length : 0,
+      });
       return parsedState;
     }
   } catch (error) {
@@ -569,33 +579,35 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
   },
 
   setAgentMode: mode => {
+    console.log('[WorkflowStore.setAgentMode] Called with mode:', mode);
+
     set(state => {
+      console.log('[WorkflowStore.setAgentMode] Current state before switch:', {
+        currentMode: state.agentMode,
+        agentNodesCount: state.agentNodes.length,
+        agentOverridesCount: Object.keys(state.agentOverrides).length,
+        overrideIds: Object.keys(state.agentOverrides),
+      });
+
       const newSelectedNodeId = mode ? null : state.selectedNodeId;
       const newSelectedAgentId = !mode ? null : state.selectedAgentId;
 
-      // If switching to agent mode but no agent is selected in pipeline mode,
-      // clear the agent context to start fresh
-      let newAgentNodes = state.agentNodes;
-      let newAgentEdges = state.agentEdges;
-      let newAgentConfig = state.agentConfig;
-
-      if (mode && !state.selectedNodeId) {
-        // Switching to agent mode with no selected pipeline node - clear agent context
-        newAgentNodes = [];
-        newAgentEdges = [];
-        newAgentConfig = null;
-      }
-
+      // Don't clear agent context - preserve it when switching modes
       const newState = {
         ...state,
         agentMode: mode,
         selectedNodeId: newSelectedNodeId,
         selectedAgentId: newSelectedAgentId,
         configNodeId: null,
-        agentNodes: newAgentNodes,
-        agentEdges: newAgentEdges,
-        agentConfig: newAgentConfig,
       };
+
+      console.log('[WorkflowStore.setAgentMode] New state after switch:', {
+        newMode: newState.agentMode,
+        agentNodesCount: newState.agentNodes.length,
+        agentOverridesCount: Object.keys(state.agentOverrides).length,
+        overrideIds: Object.keys(state.agentOverrides),
+      });
+
       saveAgentConfigToLocalStorage(newState);
       return newState;
     });
@@ -709,19 +721,35 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
     const newAgentEdges: Edge[] = [];
     const processedConnections = new Set<string>();
 
+    // Get current overrides to preserve them
+    const currentOverrides = get().agentOverrides;
+    console.log('[WorkflowStore.importAgentConfig] Existing overrides:', {
+      count: Object.keys(currentOverrides).length,
+      ids: Object.keys(currentOverrides),
+    });
+
     // First, create all agent nodes
     config.agents.forEach((agent: Agent, index: number) => {
       const agentNodeId = agent.id || `imported-agent-${index}-${Date.now()}`;
       // Ensure agent has an ID, consistent with how new agents are added
       const agentWithId = { ...agent, id: agentNodeId };
+
+      // Apply override if it exists
+      const effectiveAgent = currentOverrides[agentNodeId] || agentWithId;
+      console.log(`[WorkflowStore.importAgentConfig] Agent ${agentNodeId}:`, {
+        hasOverride: !!currentOverrides[agentNodeId],
+        originalTools: agentWithId.availableTools.length,
+        effectiveTools: effectiveAgent.availableTools.length,
+      });
+
       newAgentNodes.push({
         id: agentNodeId,
         type: 'agent',
         position: { x: Math.random() * 400, y: Math.random() * 400 },
         data: {
           id: agentNodeId,
-          agent: agentWithId,
-          badges: extractBadges(agentWithId),
+          agent: effectiveAgent,
+          badges: extractBadges(effectiveAgent),
           state: 'idle',
         },
       });
@@ -831,9 +859,44 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
   },
 
   setAgentOverride: (agentId, overriddenAgent) => {
+    console.log('[WorkflowStore.setAgentOverride] Called with:', {
+      agentId,
+      overriddenAgent: {
+        id: overriddenAgent.id,
+        name: overriddenAgent.name,
+        tools: overriddenAgent.availableTools,
+      },
+    });
+
     set(state => {
       const newAgentOverrides = { ...state.agentOverrides, [agentId]: overriddenAgent };
-      const newState = { ...state, agentOverrides: newAgentOverrides };
+
+      // Also update the agent node data to reflect the override
+      const updatedAgentNodes = state.agentNodes.map(node =>
+        node.id === agentId
+          ? {
+              ...node,
+              data: {
+                ...node.data,
+                agent: overriddenAgent,
+                badges: extractBadges(overriddenAgent),
+              },
+            }
+          : node
+      );
+
+      const newState = {
+        ...state,
+        agentOverrides: newAgentOverrides,
+        agentNodes: updatedAgentNodes,
+      };
+
+      console.log('[WorkflowStore.setAgentOverride] New state:', {
+        overridesCount: Object.keys(newAgentOverrides).length,
+        overrideIds: Object.keys(newAgentOverrides),
+        updatedNodeFound: updatedAgentNodes.some(n => n.id === agentId),
+      });
+
       saveAgentConfigToLocalStorage(newState);
       return newState;
     });
@@ -843,7 +906,31 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
     set(state => {
       const newAgentOverrides = { ...state.agentOverrides };
       delete newAgentOverrides[agentId];
-      const newState = { ...state, agentOverrides: newAgentOverrides };
+
+      // Restore the original agent data from agentConfig
+      let originalAgent: Agent | undefined;
+      if (state.agentConfig) {
+        originalAgent = state.agentConfig.agents.find(a => a.id === agentId);
+      }
+
+      const updatedAgentNodes = state.agentNodes.map(node =>
+        node.id === agentId && originalAgent
+          ? {
+              ...node,
+              data: {
+                ...node.data,
+                agent: originalAgent,
+                badges: extractBadges(originalAgent),
+              },
+            }
+          : node
+      );
+
+      const newState = {
+        ...state,
+        agentOverrides: newAgentOverrides,
+        agentNodes: updatedAgentNodes,
+      };
       saveAgentConfigToLocalStorage(newState);
       return newState;
     });
@@ -856,7 +943,18 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
 
   getEffectiveAgent: agentId => {
     const state = get();
-    return state.agentOverrides[agentId] || null;
+    // Return override if it exists, otherwise return the base agent from agentConfig
+    const override = state.agentOverrides[agentId];
+    if (override) {
+      return override;
+    }
+
+    // Return the base agent from agentConfig
+    if (state.agentConfig) {
+      return state.agentConfig.agents.find(a => a.id === agentId) || null;
+    }
+
+    return null;
   },
 
   validateAndCleanEdges: () => {

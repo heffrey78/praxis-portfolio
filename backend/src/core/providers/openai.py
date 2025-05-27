@@ -30,6 +30,9 @@ class OpenAIChatProvider(ChatProvider):
             base_url=config.get("base_url"),
         )
         self._models = config.get("models", [])
+        self._cached_models: Optional[List[str]] = None
+        self._models_cache_time: Optional[float] = None
+        self._cache_duration = 3600  # Cache for 1 hour
         
         # Initialize rate limiter - default to 60 RPM for GPT-4
         rpm = config.get("rate_limit_rpm", 60)
@@ -41,6 +44,47 @@ class OpenAIChatProvider(ChatProvider):
         # Create event for shutdown coordination
         self._shutdown = asyncio.Event()
         self._tasks: Set[asyncio.Task] = set()
+
+    async def get_available_models(self) -> List[str]:
+        """Dynamically query available models from OpenAI API.
+        
+        Returns:
+            List of available model IDs
+        """
+        import time
+        
+        # Check cache
+        if (self._cached_models is not None and 
+            self._models_cache_time is not None and 
+            time.time() - self._models_cache_time < self._cache_duration):
+            return self._cached_models
+        
+        try:
+            # Query OpenAI for available models
+            models_response = await self.client.models.list()
+            
+            # Filter for GPT models (chat models)
+            gpt_models = []
+            for model in models_response.data:
+                model_id = model.id
+                # Include GPT models and o1 models
+                if any(prefix in model_id for prefix in ["gpt-", "o1-", "chatgpt-"]):
+                    gpt_models.append(model_id)
+            
+            # Sort models for consistent ordering
+            gpt_models.sort()
+            
+            # Update cache
+            self._cached_models = gpt_models
+            self._models_cache_time = time.time()
+            
+            logger.info(f"Found {len(gpt_models)} OpenAI chat models")
+            return gpt_models
+            
+        except Exception as e:
+            logger.error(f"Failed to fetch OpenAI models: {str(e)}")
+            # Fall back to default models if API call fails
+            return self.supported_models
 
     def _get_loop(self) -> asyncio.AbstractEventLoop:
         """Get the current event loop or create a new one."""

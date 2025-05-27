@@ -11,6 +11,7 @@ export const AgentNode: React.FC<NodeProps<AgentNodeData> & { availablePlugins?:
   ({ data, id, selected = false, availablePlugins = [] }) => {
     const setConfigNodeId = useWorkflowStore(state => state.setConfigNodeId);
     const updateAgent = useWorkflowStore(state => state.updateAgent);
+    const setAgentOverride = useWorkflowStore(state => state.setAgentOverride);
     const isAgentOverridden = useWorkflowStore(state => state.isAgentOverridden);
     const agentConfig = useWorkflowStore(state => state.agentConfig);
     const badges = extractBadges(data.agent); // data.agent should be an Agent object
@@ -69,13 +70,33 @@ export const AgentNode: React.FC<NodeProps<AgentNodeData> & { availablePlugins?:
             if (!targetAgentId || targetAgentId === id) {
               // Add the tool to this agent
               const currentAgent = data.agent;
+              console.log('[AgentNode.handleDrop] Current agent before update:', {
+                id: currentAgent.id,
+                name: currentAgent.name,
+                tools: currentAgent.availableTools,
+              });
+
               if (!currentAgent.availableTools.includes(plugin.name)) {
                 const updatedAgent = {
                   ...currentAgent,
                   availableTools: [...currentAgent.availableTools, plugin.name],
                 };
+                console.log('[AgentNode.handleDrop] Updated agent:', {
+                  id: updatedAgent.id,
+                  name: updatedAgent.name,
+                  tools: updatedAgent.availableTools,
+                });
+
                 updateAgent(id, updatedAgent);
-                console.log(`Added tool "${plugin.name}" to agent "${currentAgent.name}"`);
+                // Mark this agent as overridden to persist the changes
+                setAgentOverride(id, updatedAgent);
+                console.log(
+                  `[AgentNode.handleDrop] Added tool "${plugin.name}" to agent "${currentAgent.name}" (ID: ${id})`
+                );
+              } else {
+                console.log(
+                  `[AgentNode.handleDrop] Tool "${plugin.name}" already exists on agent "${currentAgent.name}"`
+                );
               }
             }
           } catch (error) {
@@ -83,7 +104,7 @@ export const AgentNode: React.FC<NodeProps<AgentNodeData> & { availablePlugins?:
           }
         }
       },
-      [id, data.agent, updateAgent]
+      [id, data.agent, updateAgent, setAgentOverride]
     );
 
     return (

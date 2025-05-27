@@ -1,9 +1,10 @@
 // AgentToolbox component will be implemented here
 
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useState, useEffect } from 'react';
 import { Plugin, NODE_COLORS, NodeType } from '../types';
 import { Agent } from '../types/agent';
 import { useWorkflowStore } from '../store/workflowStore';
+import { fetchModelsFromGraphQL } from '../utils/modelFetcher';
 
 interface AgentToolboxProps {
   selectedAgentId: string | null;
@@ -21,6 +22,24 @@ export const AgentToolbox: React.FC<AgentToolboxProps> = ({
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [selectedPluginType, setSelectedPluginType] = useState<NodeType | null>(null);
+  const [defaultModel, setDefaultModel] = useState<string>('gpt-4');
+
+  // Fetch default model on component mount
+  useEffect(() => {
+    const loadDefaultModel = async () => {
+      try {
+        const models = await fetchModelsFromGraphQL();
+        if (models.length > 0) {
+          setDefaultModel(models[0]); // Use first available model as default
+        }
+      } catch (error) {
+        console.error('Failed to fetch models for default:', error);
+        // Keep fallback default 'gpt-4'
+      }
+    };
+
+    loadDefaultModel();
+  }, []);
 
   const selectedAgent = useWorkflowStore(
     state => state.agentNodes.find(node => node.id === selectedAgentId)?.data.agent
@@ -89,7 +108,7 @@ export const AgentToolbox: React.FC<AgentToolboxProps> = ({
     id: '',
     name: 'New Agent',
     description: 'A new AI agent',
-    defaultModel: 'gpt-4',
+    defaultModel: defaultModel,
     modelSettings: {
       temperature: 0.7,
       max_tokens: 2048,
