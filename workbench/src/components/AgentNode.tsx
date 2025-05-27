@@ -226,7 +226,7 @@ export const AgentNode: React.FC<NodeProps<AgentNodeData> & { availablePlugins?:
         {/* Entry Point Badge - Centered on bottom border */}
         {isEntryPoint && (
           <div
-            className="absolute z-10 px-2 py-1 text-xs font-bold border rounded-md shadow-sm bg-white text-green-600"
+            className="absolute z-10 px-2 py-1 text-xs font-bold border rounded-md shadow-sm bg-white text-green-600 whitespace-nowrap"
             style={{
               bottom: '-10px',
               left: '50%',

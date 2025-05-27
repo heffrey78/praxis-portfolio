@@ -486,8 +486,8 @@ function WorkflowBuilder() {
   );
 
   return (
-    <div className="flex flex-col h-screen w-screen">
-      <div className="bg-gray-800 text-white p-3 flex items-center justify-between shadow-md z-10">
+    <div className="flex flex-col w-screen h-screen">
+      <div className="z-10 flex items-center justify-between p-3 text-white bg-gray-800 shadow-md">
         <h1 className="text-xl font-semibold">Workflow Workbench</h1>
         <div className="mode-toggle">
           <button
@@ -587,7 +587,7 @@ function WorkflowBuilder() {
             <Controls />
             <MiniMap />
             <Panel position="top-right">
-              <div className="p-2 bg-gray-700 text-white text-xs rounded-bl-md">
+              <div className="p-2 text-xs text-white bg-gray-700 rounded-bl-md">
                 Mode: {agentMode ? 'Agent Builder' : 'Pipeline Builder'} / Name:{' '}
                 {agentMode
                   ? useWorkflowStore.getState().agentConfig?.default_agent_name || 'Untitled Agents'
@@ -751,11 +751,11 @@ const ContextMenu: React.FC<any> = ({ id, top, left, type, onClose }) => {
   return (
     <div
       style={{ top, left, position: 'absolute', zIndex: 1000 }}
-      className="bg-white shadow-lg rounded-md p-2 text-sm"
+      className="p-2 text-sm bg-white rounded-md shadow-lg"
     >
       <button
         onClick={handleDelete}
-        className="block w-full text-left px-2 py-1 hover:bg-gray-100 rounded"
+        className="block w-full px-2 py-1 text-left rounded hover:bg-gray-100"
       >
         Delete {type}
       </button>
