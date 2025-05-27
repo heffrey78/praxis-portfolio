@@ -46,7 +46,8 @@ export interface AgentConfig {
     {
       type: string;
       url: string;
-      config: Record<string, any>;
+      cache_tools_list?: boolean;
+      [key: string]: any;
     }
   >;
   agents: Agent[];

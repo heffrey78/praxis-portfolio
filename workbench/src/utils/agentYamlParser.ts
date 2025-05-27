@@ -50,7 +50,9 @@ export function parseAgentYaml(yamlString: string): AgentConfig {
         systemPrompt: agentData.prompt,
         availableTools: agentData.tools || [],
         handoffNames: agentData.handoff_names || [],
-        mcpServers: agentData.mcp_server_names || [],
+        mcpServers: Array.isArray(agentData.mcp_server_names)
+          ? agentData.mcp_server_names.map((name: string) => name)
+          : [],
         guardrails: agentData.output_guardrails || [],
         historyStorage: (parsed.history_storage || 'sqlite') as HistoryStorageType,
       };
@@ -88,43 +90,77 @@ export function parseAgentYaml(yamlString: string): AgentConfig {
 export function agentConfigToYaml(config: AgentConfig): string {
   try {
     // Transform agents to match the expected YAML structure
-    const yamlAgents = config.agents.map(agent => ({
-      name: agent.name,
-      prompt: agent.systemPrompt, // Inline prompt as per PRD
-      handoff_description: agent.description,
-      model: agent.defaultModel,
-      model_settings: {
-        tool_choice: agent.modelSettings.tool_choice,
-        temperature: agent.modelSettings.temperature,
-        max_tokens: agent.modelSettings.max_tokens,
-        // Include any other model settings
-        ...Object.entries(agent.modelSettings).reduce(
-          (acc, [key, value]) => {
-            if (!['tool_choice', 'temperature', 'max_tokens'].includes(key)) {
-              acc[key] = value;
-            }
-            return acc;
-          },
-          {} as Record<string, any>
-        ),
-      },
-      tools: agent.availableTools.length > 0 ? agent.availableTools : undefined,
-      mcp_server_names: agent.mcpServers.length > 0 ? agent.mcpServers : undefined,
-      handoff_names: agent.handoffNames.length > 0 ? agent.handoffNames : undefined,
-      output_guardrails: agent.guardrails.length > 0 ? agent.guardrails : undefined,
-    }));
+    const yamlAgents = config.agents.map(agent => {
+      // Extract MCP server names only (not full configs)
+      const mcpServerNames = agent.mcpServers
+        .map(server => {
+          if (typeof server === 'string') {
+            return server;
+          } else {
+            return server.name;
+          }
+        })
+        .filter(name => name); // Remove any empty names
 
-    const yamlObject = {
+      const agentYaml: any = {
+        name: agent.name,
+        prompt: agent.systemPrompt, // Inline prompt as per PRD
+        handoff_description: agent.description,
+        model: agent.defaultModel,
+        model_settings: {
+          tool_choice: agent.modelSettings.tool_choice,
+          ...(agent.modelSettings.temperature !== undefined && {
+            temperature: agent.modelSettings.temperature,
+          }),
+          ...(agent.modelSettings.max_tokens !== undefined && {
+            max_tokens: agent.modelSettings.max_tokens,
+          }),
+          // Include any other model settings
+          ...Object.entries(agent.modelSettings).reduce(
+            (acc, [key, value]) => {
+              if (!['tool_choice', 'temperature', 'max_tokens'].includes(key)) {
+                acc[key] = value;
+              }
+              return acc;
+            },
+            {} as Record<string, any>
+          ),
+        },
+      };
+
+      // Only include arrays if they have content
+      if (agent.availableTools.length > 0) {
+        agentYaml.tools = agent.availableTools;
+      }
+
+      if (mcpServerNames.length > 0) {
+        agentYaml.mcp_server_names = mcpServerNames;
+      }
+
+      if (agent.handoffNames.length > 0) {
+        agentYaml.handoff_names = agent.handoffNames;
+      }
+
+      if (agent.guardrails.length > 0) {
+        agentYaml.output_guardrails = agent.guardrails;
+      }
+
+      return agentYaml;
+    });
+
+    const yamlObject: any = {
       default_agent_name: config.default_agent_name,
       history_storage: config.history_storage,
-      mcp_servers: Object.keys(config.mcp_servers).length > 0 ? config.mcp_servers : undefined,
-      agents: yamlAgents,
     };
 
-    // Remove undefined fields for cleaner YAML
-    const cleanObject = JSON.parse(JSON.stringify(yamlObject));
+    // Add mcp_servers section if it exists and has content
+    if (config.mcp_servers && Object.keys(config.mcp_servers).length > 0) {
+      yamlObject.mcp_servers = config.mcp_servers;
+    }
 
-    return yaml.dump(cleanObject, {
+    yamlObject.agents = yamlAgents;
+
+    return yaml.dump(yamlObject, {
       sortKeys: false,
       lineWidth: -1,
       noRefs: true,
