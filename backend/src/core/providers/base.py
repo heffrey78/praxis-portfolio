@@ -4,6 +4,7 @@ from abc import ABC, abstractmethod
 from typing import Dict, List, Optional, Any, AsyncGenerator
 import yaml
 from pathlib import Path
+import threading
 
 
 class ChatProvider(ABC):
@@ -116,13 +117,17 @@ class ServiceRegistry:
     """Registry for AI service providers."""
     
     def __init__(self):
+        # Store provider configurations instead of instances
+        self._provider_configs: Dict[str, Dict] = {}
+        self._default_provider_ids: Dict[str, str] = {}
+        
+        # Cache for instantiated providers (lazy loading)
         self._chat_providers: Dict[str, ChatProvider] = {}
         self._transcription_services: Dict[str, TranscriptionService] = {}
         self._embedding_services: Dict[str, EmbeddingService] = {}
-        self._configs: Dict[str, Dict] = {}
-        self._default_chat_provider = None
-        self._default_transcription = None
-        self._default_embedding = None
+        
+        # Thread safety for lazy loading
+        self._lock = threading.RLock()
 
     def load_config(self, config_path: Path = Path("config/providers.yaml")):
         """Load provider configurations.
@@ -135,7 +140,7 @@ class ServiceRegistry:
             config_path = Path(config_path)
             
         if not config_path.exists():
-            raise FileNotFoundError(f"Provider config not found: {config_path}")
+            return  # Gracefully handle missing config
             
         with open(config_path) as f:
             config = yaml.safe_load(f)
@@ -165,70 +170,182 @@ class ServiceRegistry:
         Args:
             config: Provider configuration dictionary
         """
-        # Process providers
+        # Store provider configurations (don't instantiate yet)
         for provider_id, provider_config in config.get("providers", {}).items():
             # Interpolate environment variables in api_key
             if "api_key" in provider_config:
                 provider_config["api_key"] = self._interpolate_env_vars(provider_config["api_key"])
             
-            if provider_id == "openai":
-                self.register_chat_provider(provider_id, provider_config)
-                if "embedding" in provider_config.get("capabilities", []):
-                    self.register_embedding(provider_id, provider_config)
-            elif provider_id == "anthropic":
-                self.register_chat_provider(provider_id, provider_config)
-            elif provider_id == "ollama":
-                self.register_chat_provider(provider_id, provider_config)
-            elif provider_id == "whisper":
-                self.register_transcription(provider_id, provider_config)
+            # Store configuration for lazy loading
+            self._provider_configs[provider_id] = provider_config
+            
+            # Register provider capabilities based on provider type and config
+            try:
+                self._register_provider_capabilities(provider_id, provider_config)
+            except Exception as e:
+                # Log configuration loading failures but don't crash
+                import logging
+                logger = logging.getLogger(__name__)
+                logger.warning(f"Failed to register capabilities for provider '{provider_id}': {str(e)}")
 
-        # Process defaults
+        # Store default provider IDs (don't resolve to instances yet)
         defaults = config.get("defaults", {})
         if "chat" in defaults:
-            chat_id = defaults["chat"]
-            if chat_id in self._chat_providers:
-                self._default_chat_provider = self._chat_providers[chat_id]
+            self._default_provider_ids["chat"] = defaults["chat"]
         if "transcription" in defaults:
-            trans_id = defaults["transcription"]
-            if trans_id in self._transcription_services:
-                self._default_transcription = self._transcription_services[trans_id]
+            self._default_provider_ids["transcription"] = defaults["transcription"]
         if "embedding" in defaults:
-            embed_id = defaults["embedding"]
-            if embed_id in self._embedding_services:
-                self._default_embedding = self._embedding_services[embed_id]
+            self._default_provider_ids["embedding"] = defaults["embedding"]
+
+    def _register_provider_capabilities(self, provider_id: str, provider_config: Dict):
+        """Register provider for its supported capabilities.
+        
+        Args:
+            provider_id: Provider identifier
+            provider_config: Provider configuration
+        """
+        # Register based on provider type and explicit capabilities
+        if provider_id == "openai":
+            # OpenAI supports chat by default
+            self.register_chat_provider(provider_id, provider_config)
+            
+            # Check if embedding capability is explicitly configured
+            capabilities = provider_config.get("capabilities", [])
+            models = provider_config.get("models", [])
+            
+            # Register embedding if explicitly listed in capabilities or if embedding models are present
+            has_embedding_capability = "embedding" in capabilities
+            has_embedding_models = any(
+                "embedding" in model.get("capabilities", []) 
+                for model in models
+            )
+            
+            if has_embedding_capability or has_embedding_models:
+                self.register_embedding(provider_id, provider_config)
+                
+        elif provider_id == "anthropic":
+            self.register_chat_provider(provider_id, provider_config)
+            
+        elif provider_id == "ollama":
+            self.register_chat_provider(provider_id, provider_config)
+            
+        elif provider_id == "whisper":
+            self.register_transcription(provider_id, provider_config)
+            
+        else:
+            # For unknown providers, try to infer capabilities from config
+            capabilities = provider_config.get("capabilities", [])
+            if "chat" in capabilities:
+                self.register_chat_provider(provider_id, provider_config)
+            if "transcription" in capabilities:
+                self.register_transcription(provider_id, provider_config)
+            if "embedding" in capabilities:
+                self.register_embedding(provider_id, provider_config)
+
+    def _get_or_create_chat_provider(self, provider_id: str) -> ChatProvider:
+        """Get or create a chat provider instance (lazy loading).
+        
+        Args:
+            provider_id: Provider identifier
+            
+        Returns:
+            ChatProvider instance
+            
+        Raises:
+            ValueError: If provider not configured or failed to initialize
+        """
+        # Return cached instance if available (thread-safe check)
+        with self._lock:
+            if provider_id in self._chat_providers:
+                return self._chat_providers[provider_id]
+        
+            # Check if provider is configured
+            if provider_id not in self._provider_configs:
+                raise ValueError(f"Chat provider '{provider_id}' not configured")
+            
+            # Get configuration
+            config = self._provider_configs[provider_id]
+            
+            # Instantiate provider
+            try:
+                provider_class = self._get_provider_class(provider_id, "chat")
+                provider_instance = provider_class(config)
+                
+                # Cache the instance
+                self._chat_providers[provider_id] = provider_instance
+                return provider_instance
+                
+            except Exception as e:
+                raise ValueError(f"Failed to initialize chat provider '{provider_id}': {str(e)}") from e
+
+    def _get_or_create_transcription_service(self, service_id: str) -> TranscriptionService:
+        """Get or create a transcription service instance (lazy loading)."""
+        with self._lock:
+            if service_id in self._transcription_services:
+                return self._transcription_services[service_id]
+            
+            if service_id not in self._provider_configs:
+                raise ValueError(f"Transcription service '{service_id}' not configured")
+            
+            config = self._provider_configs[service_id]
+            
+            try:
+                service_class = self._get_provider_class(service_id, "transcription")
+                service_instance = service_class(config)
+                
+                self._transcription_services[service_id] = service_instance
+                return service_instance
+                
+            except Exception as e:
+                raise ValueError(f"Failed to initialize transcription service '{service_id}': {str(e)}") from e
+
+    def _get_or_create_embedding_service(self, service_id: str) -> EmbeddingService:
+        """Get or create an embedding service instance (lazy loading)."""
+        with self._lock:
+            if service_id in self._embedding_services:
+                return self._embedding_services[service_id]
+            
+            if service_id not in self._provider_configs:
+                raise ValueError(f"Embedding service '{service_id}' not configured")
+            
+            config = self._provider_configs[service_id]
+            
+            try:
+                service_class = self._get_provider_class(service_id, "embedding")
+                service_instance = service_class(config)
+                
+                self._embedding_services[service_id] = service_instance
+                return service_instance
+                
+            except Exception as e:
+                raise ValueError(f"Failed to initialize embedding service '{service_id}': {str(e)}") from e
 
     def register_chat_provider(self, provider_id: str, config: Dict):
-        """Register a chat completion provider.
+        """Register a chat completion provider configuration.
         
         Args:
             provider_id: Unique identifier for the provider
             config: Provider configuration
         """
-        provider_class = self._get_provider_class(provider_id, "chat")
-        self._chat_providers[provider_id] = provider_class(config)
-        self._configs[provider_id] = config
+        self._provider_configs[provider_id] = config
 
     def register_transcription(self, provider_id: str, config: Dict):
-        """Register a transcription service.
+        """Register a transcription service configuration.
         
         Args:
             provider_id: Unique identifier for the service
             config: Service configuration
         """
-        service_class = self._get_provider_class(provider_id, "transcription")
-        self._transcription_services[provider_id] = service_class(config)
-        self._configs[provider_id] = config
+        self._provider_configs[provider_id] = config
 
     def register_embedding(self, provider_id: str, config: Dict):
-        """Register an embedding service.
+        """Register an embedding service configuration.
         
         Args:
             provider_id: Unique identifier for the service
             config: Service configuration
         """
-        service_class = self._get_provider_class(provider_id, "embedding")
-        self._embedding_services[provider_id] = service_class(config)
-        self._configs[provider_id] = config
+        self._provider_configs[provider_id] = config
 
     def _get_provider_class(self, provider_id: str, capability: str) -> Any:
         """Get the appropriate provider class based on ID and capability.
@@ -283,14 +400,12 @@ class ServiceRegistry:
             ValueError: If provider not found or no default set
         """
         if provider_id is None:
-            if self._default_chat_provider is None:
+            # Use default provider
+            if "chat" not in self._default_provider_ids:
                 raise ValueError("No default chat provider configured")
-            return self._default_chat_provider
+            provider_id = self._default_provider_ids["chat"]
             
-        if provider_id not in self._chat_providers:
-            raise ValueError(f"Chat provider '{provider_id}' not found")
-            
-        return self._chat_providers[provider_id]
+        return self._get_or_create_chat_provider(provider_id)
 
     def get_transcription(self, service_id: Optional[str] = None) -> TranscriptionService:
         """Get transcription service by ID or default.
@@ -305,14 +420,11 @@ class ServiceRegistry:
             ValueError: If service not found or no default set
         """
         if service_id is None:
-            if self._default_transcription is None:
+            if "transcription" not in self._default_provider_ids:
                 raise ValueError("No default transcription service configured")
-            return self._default_transcription
+            service_id = self._default_provider_ids["transcription"]
             
-        if service_id not in self._transcription_services:
-            raise ValueError(f"Transcription service '{service_id}' not found")
-            
-        return self._transcription_services[service_id]
+        return self._get_or_create_transcription_service(service_id)
 
     def get_embedding(self, service_id: Optional[str] = None) -> EmbeddingService:
         """Get embedding service by ID or default.
@@ -327,11 +439,8 @@ class ServiceRegistry:
             ValueError: If service not found or no default set
         """
         if service_id is None:
-            if self._default_embedding is None:
+            if "embedding" not in self._default_provider_ids:
                 raise ValueError("No default embedding service configured")
-            return self._default_embedding
+            service_id = self._default_provider_ids["embedding"]
             
-        if service_id not in self._embedding_services:
-            raise ValueError(f"Embedding service '{service_id}' not found")
-            
-        return self._embedding_services[service_id]
+        return self._get_or_create_embedding_service(service_id)
