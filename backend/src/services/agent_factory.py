@@ -40,7 +40,7 @@ class AgentFactory:
         # Initialize plugin tool adapter
         self.plugin_tool_adapter = PluginToolAdapter(artifact_manager)
     
-    def create_agents(self, config: Dict[str, Any]) -> Dict[str, Agent]:
+    async def create_agents(self, config: Dict[str, Any]) -> Dict[str, Agent]:
         """
         Create all agents from a configuration.
         
@@ -55,6 +55,9 @@ class AgentFactory:
         
         if not agent_dir:
             raise ValueError("Agent directory not found in config")
+        
+        # Connect MCP servers first
+        await self.mcp_manager.connect_all()
         
         # Two-pass approach for handling handoffs
         temp_agents_data = self._prepare_agents_data(agents_config, agent_dir)
@@ -170,8 +173,15 @@ class AgentFactory:
             # Create ModelSettings
             model_settings = ModelSettings(**agent_data.get("model_settings_dict", {}))
             
-            # Resolve MCP servers (just names for now, instances added at runtime)
+            # Resolve MCP servers to actual instances
             mcp_server_names = agent_data.get("mcp_server_names", [])
+            mcp_servers = []
+            for server_name in mcp_server_names:
+                server = self.mcp_manager.get_server(server_name)
+                if server:
+                    mcp_servers.append(server)
+                else:
+                    print(f"Warning: MCP server '{server_name}' not found for agent '{name}'")
             
             # Create final agent
             try:
@@ -181,7 +191,7 @@ class AgentFactory:
                     tools=base_agent.tools,
                     handoffs=handoff_targets,
                     output_guardrails=resolved_guardrails,
-                    mcp_servers=mcp_server_names,  # Pass names, will be resolved at runtime
+                    mcp_servers=mcp_servers,  # Pass actual server instances
                     model=base_agent.model,
                     model_settings=model_settings,
                     handoff_description=base_agent.handoff_description

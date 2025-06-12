@@ -84,8 +84,8 @@ class AgentService:
             artifact_manager
         )
         
-        # Create agents
-        self.agent_map = self.agent_factory.create_agents(self.config)
+        # Create agents (will be initialized asynchronously)
+        self.agent_map = {}
         self.default_agent_name = self.config.get('default_agent_name')
         
         if not self.default_agent_name:
@@ -97,6 +97,9 @@ class AgentService:
             self.mcp_manager,
             enable_mlflow
         )
+        
+        # Flag to track initialization
+        self._initialized = False
     
     def _load_configuration(self) -> Dict[str, Any]:
         """Load agent configuration."""
@@ -138,6 +141,12 @@ class AgentService:
             self.mcp_manager.register_server_config(name, server_config)
             print(f"Registered MCP server: {name}")
     
+    async def _ensure_initialized(self) -> None:
+        """Ensure agents are initialized."""
+        if not self._initialized:
+            self.agent_map = await self.agent_factory.create_agents(self.config)
+            self._initialized = True
+    
     async def run_conversation(
         self,
         session_id: str,
@@ -155,6 +164,7 @@ class AgentService:
         Returns:
             Agent response
         """
+        await self._ensure_initialized()
         return await self.conversation_runner.run_conversation(
             session_id,
             user_message,
@@ -171,10 +181,15 @@ class AgentService:
         """Register a guardrail dynamically."""
         self.guardrail_registry.register(name, func)
     
-    def list_agents(self) -> list[str]:
+    async def list_agents(self) -> list[str]:
         """List all configured agents."""
+        await self._ensure_initialized()
         return list(self.agent_map.keys())
     
     def get_agent(self, name: str) -> Optional[Agent]:
         """Get a specific agent by name."""
-        return self.agent_map.get(name) 
+        return self.agent_map.get(name)
+    
+    async def cleanup(self) -> None:
+        """Cleanup resources including MCP connections."""
+        await self.mcp_manager.disconnect_all() 

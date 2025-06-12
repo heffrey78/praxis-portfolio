@@ -115,12 +115,15 @@ async def run_agent_interactive(agent_name: str, session_id: Optional[str] = Non
         else:
             console.print(f"[yellow]Continuing session: {session_id}[/yellow]")
         
+        # Get available agents
+        available_agents = await agent_service.list_agents()
+        
         # Show welcome message
         welcome_text = f"""
 [bold]Welcome to Praxis Agent: {agent_name}![/bold]
 
 Session ID: [cyan]{session_id}[/cyan]
-Available agents: [cyan]{', '.join(agent_service.list_agents())}[/cyan]
+Available agents: [cyan]{', '.join(available_agents)}[/cyan]
 
 Type your message to interact with the agent.
 Type [cyan]/help[/cyan] for commands or [cyan]/bye[/cyan] to exit.
@@ -146,7 +149,8 @@ Press [cyan]Ctrl+C[/cyan] to interrupt, [cyan]Ctrl+D[/cyan] to exit.
                         show_agent_status(agent_service, session_id)
                         continue
                     elif command == '/agents':
-                        console.print(f"[cyan]Available agents:[/cyan] {', '.join(agent_service.list_agents())}")
+                        agents = await agent_service.list_agents()
+                        console.print(f"[cyan]Available agents:[/cyan] {', '.join(agents)}")
                         continue
                     else:
                         console.print(f"[red]Unknown command: {command}[/red]")
@@ -173,6 +177,12 @@ Press [cyan]Ctrl+C[/cyan] to interrupt, [cyan]Ctrl+D[/cyan] to exit.
         logger.error(f"Error running agent {agent_name}: {e}", exc_info=True)
         console.print(f"[red]Error running agent: {e}[/red]")
         raise typer.Exit(1)
+    finally:
+        # Cleanup
+        try:
+            await agent_service.cleanup()
+        except Exception as cleanup_error:
+            logger.error(f"Error during cleanup: {cleanup_error}")
 
 def show_agent_help() -> None:
     """Show help for agent commands."""
@@ -314,6 +324,12 @@ async def run_agent_oneshot(agent_name: str, message: str, session_id: Optional[
         logger.error(f"Error in one-shot agent run: {e}", exc_info=True)
         console.print(f"[red]Error: {e}[/red]")
         raise typer.Exit(1)
+    finally:
+        # Cleanup
+        try:
+            await agent_service.cleanup()
+        except Exception as cleanup_error:
+            logger.error(f"Error during cleanup: {cleanup_error}")
 
 @app.command(name="show")
 def show_agent(
@@ -323,6 +339,10 @@ def show_agent(
     )
 ):
     """Show detailed information about an agent configuration."""
+    asyncio.run(_show_agent_async(agent_name))
+
+async def _show_agent_async(agent_name: str):
+    """Async implementation of show_agent."""
     try:
         # Validate agent exists
         available_agents = get_available_agents()
@@ -344,7 +364,10 @@ def show_agent(
         console.print(f"\n[bold]{agent_name}[/bold]")
         console.print(f"\n[bold]Configuration Path:[/bold] agents/{agent_name}/agent_config.yaml")
         console.print(f"[bold]Default Agent:[/bold] {agent_service.default_agent_name}")
-        console.print(f"[bold]Available Agents:[/bold] {', '.join(agent_service.list_agents())}")
+        
+        # Get available agents
+        available_agents = await agent_service.list_agents()
+        console.print(f"[bold]Available Agents:[/bold] {', '.join(available_agents)}")
         
         # Show MCP servers if any
         mcp_servers = agent_service.config.get('mcp_servers', {})
@@ -357,4 +380,10 @@ def show_agent(
         
     except Exception as e:
         console.print(f"[red]Error showing agent: {e}[/red]")
-        raise typer.Exit(1) 
+        raise typer.Exit(1)
+    finally:
+        # Cleanup
+        try:
+            await agent_service.cleanup()
+        except Exception as cleanup_error:
+            logger.error(f"Error during cleanup: {cleanup_error}") 

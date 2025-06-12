@@ -202,3 +202,4 @@ backend/agents/**/history/*
 workbench/src.txt
 workbench/test-results
 workbench/playwright-report
+backend/service-account-key.json

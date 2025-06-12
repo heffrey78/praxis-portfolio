@@ -10,6 +10,15 @@ mcp_servers:
     url: "http://127.0.0.1:8081/mcp"
     cache_tools_list: true  # Optional: cache tools list for better performance
 
+  filesystem:
+    type: "filesystem"
+    # Filesystem MCP server for current working directory
+    command: "npx"
+    args:
+      - "-y"
+      - "@modelcontextprotocol/server-filesystem"
+      - "/Users/jwinter/projects/praxis/backend"
+
 agents:
   - name: Hello World Agent
     prompt: hello_world_agent.yaml  # External file prompt (existing behavior)
@@ -17,8 +26,8 @@ agents:
     model: gpt-4.1-nano
     model_settings:
       tool_choice: auto
-    tools: ['web_scrape']  # Keep existing tools
-    mcp_server_names: ['praxis_server']  # Add the MCP server to this agent
+    tools: []  # Keep existing tools
+    mcp_server_names: ['filesystem']  # Add the filesystem MCP server to this agent
     handoff_names: [Inline Prompt Agent]  # Can hand off to inline agent
     output_guardrails: []  # No guardrails
     

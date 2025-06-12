@@ -41,6 +41,59 @@ Open a new terminal and run:
 pdm run mcp-dev
 ```
 
+### MLflow - Experiment Tracking
+
+Praxis includes integrated MLflow tracking for monitoring agent conversations and pipeline experiments. MLflow automatically tracks metrics, parameters, and artifacts during agent interactions.
+
+#### Starting MLflow UI
+
+To view your experiment tracking data:
+
+```bash
+# Start MLflow UI 
+pdm run mlflow ui
+```
+
+The MLflow UI will be available at: **http://localhost:5000**
+
+#### What MLflow Tracks
+
+MLflow automatically captures the following data during agent conversations:
+
+**Metrics:**
+- `execution_time_seconds` - Duration of each agent conversation
+- `response_length` - Length of agent responses
+
+**Tags:**
+- `session_id` - Unique conversation session identifier
+- `agent_name` - Which agent handled the conversation
+- `model` - AI model used (e.g., gpt-4, claude-3)
+- `tools_count` - Number of tools available to the agent
+
+**Artifacts:**
+- `conversation_history/` - Complete conversation history as JSON files
+
+#### Data Storage
+
+- **Location**: `mlruns/` directory in project root
+- **Experiment Name**: "OpenAI Agent"
+- **Auto-tracking**: Enabled by default for all agent conversations
+
+#### Advanced MLflow Commands
+
+```bash
+# List all experiments
+pdm run mlflow experiments list
+
+# Search runs with specific criteria
+pdm run mlflow runs list --experiment-id 0
+
+# Export artifacts from a specific run
+pdm run mlflow artifacts download --run-id <run-id>
+```
+
+For detailed MLflow usage and configuration, see [`docs/mlflow-guide.md`](docs/mlflow-guide.md).
+
 #### Pipelines
 
 Below is a list of all available pipelines. You can view details for any pipeline with:

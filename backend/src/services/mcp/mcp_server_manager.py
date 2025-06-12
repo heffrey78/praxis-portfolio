@@ -2,10 +2,11 @@
 from typing import Dict, Any, Optional
 
 try:
-    from agents.mcp import MCPServerSse
+    from agents.mcp import MCPServerSse, MCPServerStdio
     MCP_AVAILABLE = True
 except ImportError:
     MCPServerSse = None
+    MCPServerStdio = None
     MCP_AVAILABLE = False
 
 
@@ -82,6 +83,34 @@ class MCPServerManager:
             self.server_instances[name] = server
             
             return server
+        elif server_type == 'filesystem':
+            if not MCP_AVAILABLE:
+                raise RuntimeError("MCP functionality not available - agents.mcp import failed")
+            if MCPServerStdio is None:
+                raise RuntimeError("MCPServerStdio class not available")
+                
+            command = config.get('command')
+            args = config.get('args', [])
+            
+            if not command:
+                raise ValueError(f"Filesystem server '{name}' missing 'command'")
+            
+            cache_tools = config.get('cache_tools_list', False)
+            
+            # Create and connect the server
+            server = MCPServerStdio(
+                params={
+                    "command": command,
+                    "args": args
+                },
+                cache_tools_list=cache_tools
+            )
+            await server.connect()
+            
+            server_info["instance"] = server
+            self.server_instances[name] = server
+            
+            return server
         else:
             raise ValueError(f"Unsupported server type '{server_type}'")
     
@@ -100,8 +129,11 @@ class MCPServerManager:
             return
         
         server = self.server_instances[name]
-        if hasattr(server, 'cleanup'):
-            await server.cleanup()
+        try:
+            if hasattr(server, 'cleanup'):
+                await server.cleanup()
+        except Exception as e:
+            print(f"Warning: Error cleaning up server '{name}': {e}")
         
         del self.server_instances[name]
         if name in self.server_configs:

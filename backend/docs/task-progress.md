@@ -1955,3 +1955,103 @@ query {
    - Allow enabling/disabling specific providers
    - Add provider-specific model filters
    - Support custom model aliases
+
+# Task Progress Documentation
+
+## Latest Task: MLflow Documentation Enhancement (2025-01-10)
+
+### ✅ Completed Tasks
+
+#### 1. Added MLflow Section to README.md
+- **Location**: Added between MCP Server and Pipelines sections
+- **Content Added**:
+  - Quick start instructions for MLflow UI (`pdm run mlflow ui`)
+  - Overview of what MLflow tracks (metrics, tags, artifacts)
+  - Data storage information (`mlruns/` directory)
+  - Advanced MLflow commands
+  - Reference to detailed guide (`docs/mlflow-guide.md`)
+
+#### 2. Created Comprehensive MLflow Guide
+- **File**: `docs/mlflow-guide.md`
+- **Sections Covered**:
+  - Overview and purpose of MLflow in Praxis
+  - Quick start guide (3-step process)
+  - Integration details and automatic tracking
+  - Complete data tracking reference (metrics, tags, artifacts)
+  - MLflow UI navigation guide
+  - Advanced usage with custom commands
+  - Programmatic querying examples
+  - Configuration options (enable/disable, storage location)
+  - Data management (backup, export, cleanup)
+  - Comprehensive troubleshooting section
+  - Best practices for production use
+  - Remote server setup instructions
+  - Extension guidelines for custom metrics/artifacts
+
+#### 3. Integration Analysis Completed
+- **Verified MLflow Integration Points**:
+  - `src/services/conversation_runner.py` - Main tracking logic
+  - `src/services/agent_service.py` - Service configuration
+  - `src/cli/agent.py` - CLI integration
+  - Automatic tracking for all agent conversations
+  - Experiment name: "OpenAI Agent"
+  - Storage location: `mlruns/` directory
+
+### 📊 MLflow Features Documented
+
+#### Tracked Metrics
+- `execution_time_seconds` - Conversation duration
+- `response_length` - Agent response character count
+
+#### Tracked Tags  
+- `session_id` - Unique conversation identifier
+- `agent_name` - Agent handling the conversation  
+- `model` - AI model used (gpt-4, claude-3, etc.)
+- `tools_count` - Number of available tools
+
+#### Artifacts
+- `conversation_history/` - Complete conversation transcripts as JSON
+
+### 🚀 Quick Usage Summary
+```bash
+# Start MLflow UI
+pdm run mlflow ui
+
+# Generate tracking data
+pdm run praxis agent run hello-world
+
+# View at http://localhost:5000
+```
+
+### 📝 Documentation Structure
+- **README.md**: Quick reference and getting started
+- **docs/mlflow-guide.md**: Comprehensive guide with examples
+- **Integration**: Automatic tracking enabled by default
+- **UI Access**: http://localhost:5000 when running
+
+### 🔧 Technical Implementation
+- MLflow dependency: `mlflow>=2.22.0` in pyproject.toml
+- Auto-tracking: Enabled by default in `ConversationRunner`
+- Data persistence: Local storage in `mlruns/` directory
+- UI server: Gunicorn-based web interface on port 5000
+
+### ✅ Testing Status
+- MLflow UI successfully starts with `pdm run mlflow ui`
+- Existing MLflow data confirmed in `mlruns/` directory
+- Documentation references verified and linked properly
+- Integration points confirmed in codebase
+
+### 📋 Next Steps Recommended
+1. Run test suite to ensure no regressions
+2. Test agent conversation to verify MLflow tracking
+3. Validate MLflow UI accessibility
+4. Consider adding custom metrics for enhanced tracking
+
+### 🎯 User Benefits
+- **Monitoring**: Track agent performance and execution times
+- **Debugging**: Access complete conversation histories  
+- **Analysis**: Compare different agents and models
+- **Optimization**: Identify performance bottlenecks
+- **Backup**: Export and archive conversation data
+
+This task provides comprehensive MLflow integration documentation that enables users to effectively monitor, analyze, and optimize their Praxis agent interactions.

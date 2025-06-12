@@ -79,14 +79,6 @@ class ConversationRunner:
         
         print(f"Starting with agent: {current_agent.name}")
         
-        # Connect MCP servers
-        await self.mcp_manager.connect_all()
-        
-        # Update agent with connected MCP servers
-        if hasattr(current_agent, "mcp_servers") and isinstance(current_agent.mcp_servers, list):
-            connected_servers = self.mcp_manager.get_servers_for_agent(current_agent.mcp_servers)
-            current_agent.mcp_servers = connected_servers
-        
         # Prepare conversation input
         filtered_input_items = self._filter_history(full_history_items)
         current_input_items = list(filtered_input_items)
@@ -133,9 +125,6 @@ class ConversationRunner:
             import traceback
             traceback.print_exc()
             return "An error occurred while processing your request."
-        finally:
-            # Cleanup MCP connections
-            await self.mcp_manager.disconnect_all()
     
     def _filter_history(self, full_history_items: List[Any]) -> List[TResponseInputItem]:
         """Filter out tool calls and outputs from history."""
