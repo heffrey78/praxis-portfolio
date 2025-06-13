@@ -29,7 +29,7 @@ class BaseApiTest:
             description="Downloads and processes web content",
             params=[
                 ParamDefinition(
-                    name="input_url",
+                    name="url",
                     required=True,
                     description="URL of the web content to process",
                     type="string"
@@ -178,7 +178,7 @@ class TestListPipelines(BaseApiTest):
         assert isinstance(pipeline["params"], list)
         assert len(pipeline["params"]) == 1
         param = pipeline["params"][0]
-        assert param["name"] == "input_url"
+        assert param["name"] == "url"
         assert param["required"] is True
         assert "description" in param
         assert param["type"] == "string"
@@ -244,7 +244,7 @@ class TestGetPipeline(BaseApiTest):
         assert isinstance(pipeline["params"], list)
         assert len(pipeline["params"]) == 1
         param = pipeline["params"][0]
-        assert param["name"] == "input_url"
+        assert param["name"] == "url"
         assert param["required"] is True
         assert "description" in param
         assert param["type"] == "string"
@@ -398,15 +398,15 @@ class TestRunPipeline(BaseApiTest):
             
             # Verify params were passed correctly
             task_params = task_details["params"]
-            assert "input_url" in task_params
-            assert task_params["input_url"] == "https://example.com/content"
+            assert "url" in task_params
+            assert task_params["url"] == "https://example.com/content"
     
     @pytest.mark.asyncio
     async def test_run_pipeline_missing_required_param(self, test_client, container, test_pipeline_definition):
         """
         Scenario: Attempt to run a pipeline with missing required parameter
           Given the API server is running
-          And a pipeline with ID "test_pipeline" exists with a required parameter "input_url"
+          And a pipeline with ID "test_pipeline" exists with a required parameter "url"
           When I send a POST request to "/api/v1/pipelines/run" without the required parameter
           Then I should receive a 422 Unprocessable Entity response
           And the response should contain validation error details
@@ -437,15 +437,15 @@ class TestRunPipeline(BaseApiTest):
         found_error = False
         # The error message should now be about missing params
         error_detail = error_data["detail"]
-        if isinstance(error_detail, str) and "Missing required parameters" in error_detail and "input_url" in error_detail:
+        if isinstance(error_detail, str) and "Missing required parameters" in error_detail and "url" in error_detail:
              found_error = True
         # Handle potential list format from FastAPI validation
         elif isinstance(error_detail, list) and error_detail:
-             if "Missing required parameters" in str(error_detail[0]) and "input_url" in str(error_detail[0]):
+             if "Missing required parameters" in str(error_detail[0]) and "url" in str(error_detail[0]):
                   found_error = True
 
     
-        assert found_error, f"Validation error should mention missing 'input_url'. Got: {error_detail}"
+        assert found_error, f"Validation error should mention missing 'url'. Got: {error_detail}"
     
     @pytest.mark.asyncio
     async def test_run_nonexistent_pipeline(self, test_client, mock_pipeline_registry):

@@ -242,7 +242,7 @@ async def _run_pipeline_in_background(
     The pipeline will run asynchronously in the background.
     """
 )
-async def run_dynamic_pipeline(
+async def run_pipeline(
     opts: PipelineRunOptions,
     background_tasks: BackgroundTasks
 ):
