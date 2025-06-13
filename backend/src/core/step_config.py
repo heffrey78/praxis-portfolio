@@ -2,6 +2,17 @@ from dataclasses import dataclass, field
 from typing import List, Dict, Any, Optional, Union
 
 @dataclass
+class ConditionalDependency:
+    """Represents a dependency with an inline condition."""
+    step: str
+    when: Optional[str] = None  # Condition expression
+    
+    def __str__(self):
+        if self.when:
+            return f"{self.step} (when: {self.when})"
+        return self.step
+
+@dataclass
 class LoopConfig:
     """Configuration for a loop step."""
     body: List["StepConfig"] = field(default_factory=list)  # Steps to execute in loop
@@ -80,7 +91,7 @@ class StepConnections:
 class StepConfig:
     name: str
     plugin: str
-    depends_on: List[str] = field(default_factory=list)
+    depends_on: List[Union[str, ConditionalDependency]] = field(default_factory=list)
     critical: bool = True
     fail_on_error: Optional[bool] = None
     loop_config: Optional[LoopConfig] = None
@@ -90,6 +101,22 @@ class StepConfig:
     def __post_init__(self):
         if self.depends_on is None:
             self.depends_on = []
+        
+        # Process dependencies to handle ConditionalDependency
+        processed_deps = []
+        for dep in self.depends_on:
+            if isinstance(dep, str):
+                # Keep string dependencies as-is for backward compatibility
+                processed_deps.append(dep)
+            elif isinstance(dep, ConditionalDependency):
+                processed_deps.append(dep)
+            elif isinstance(dep, dict):
+                # Convert dict to ConditionalDependency
+                processed_deps.append(ConditionalDependency(**dep))
+            else:
+                raise ValueError(f"Invalid dependency type: {type(dep)}. Expected str, ConditionalDependency, or dict.")
+        self.depends_on = processed_deps
+        
         if self.fail_on_error is None:
             self.fail_on_error = self.critical
         if self.loop_config is not None and not isinstance(self.loop_config, LoopConfig):

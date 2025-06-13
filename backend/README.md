@@ -110,26 +110,7 @@ praxis pipeline run <pipeline-id> --param key1=value1 --param key2=value2
 
 | Pipeline ID                  | Description                                      | Required Parameters         | Example Command                                                                 |
 |------------------------------|--------------------------------------------------|----------------------------|---------------------------------------------------------------------------------|
-| `commit_message_generation`  | Pipeline for generating, editing, and confirming git commit messages | _None_                     | `praxis pipeline run commit_message_generation`                                  |
-| `conditional_ticket_routing` | Extracts data (priority) from text and routes based on a condition | `ticket_description`        | `praxis pipeline run conditional_ticket_routing --param "ticket_description=..."`|
-| `documentation_update_pipeline` | Updates documentation based on git changes     | _None_                     | `praxis pipeline run documentation_update_pipeline`                              |
-| `local_audio_analysis`       | Analyzes local audio files                       | `file_path`                | `praxis pipeline run local_audio_analysis --param "file_path=path/to/audio.mp3"` |
-| `local_video_full_analysis`  | Analyzes local video files                       | `file_path`                | `praxis pipeline run local_video_full_analysis --param "file_path=path/to/video.mp4"` |
-| `local_video_transcribe`     | Transcribes local video files                    | `file_path`                | `praxis pipeline run local_video_transcribe --param "file_path=path/to/video.mp4"` |
-| `madlibs_interactive`        | Guides user through a Madlibs story creation     | `template_path`            | `praxis pipeline run madlibs_interactive --param "template_path=template.txt"`   |
-| `pdf_full_analysis`          | Comprehensive analysis for PDF documents         | `file_path`                | `praxis pipeline run pdf_full_analysis --param "file_path=document.pdf"`         |
-| `rss_feed_analysis`          | Processes and analyzes multiple RSS feeds        | `feed_urls`                | `praxis pipeline run rss_feed_analysis --param "feed_urls=url1,url2"`            |
-| `rss_feed_basic`             | Basic processing of RSS feeds                    | `feed_urls`                | `praxis pipeline run rss_feed_basic --param "feed_urls=url1,url2"`               |
-| `text_analysis`              | NLP analysis pipeline including categorization   | `transcript`               | `praxis pipeline run text_analysis --param "transcript=..."`                     |
-| `transcript_full_analysis`   | Full analysis for transcripts                    | `file_path`                | `praxis pipeline run transcript_full_analysis --param "file_path=transcript.txt"`|
-| `url_processor`              | Extracts URLs from text, scrapes, summarizes     | `text_input`               | `praxis pipeline run url_processor --param "text_input=Check out https://..."`   |
 | `web_scrape`                 | Scrapes and analyzes web content                 | `url`                      | `praxis pipeline run web_scrape --param "url=https://example.com"`               |
-| `youtube_analysis`           | Analyzes YouTube videos                         | `video_url`                | `praxis pipeline run youtube_analysis --param "video_url=https://..."`           |
-| `youtube_basic`              | Downloads YouTube videos                        | `video_url`                | `praxis pipeline run youtube_basic --param "video_url=https://..."`              |
-| `youtube_batch_analysis`     | Processes multiple YouTube videos               | `video_urls`               | `praxis pipeline run youtube_batch_analysis --param "video_urls=url1,url2"`      |
-| `youtube_full_analysis`      | Full analysis for YouTube videos                | `video_url`                | `praxis pipeline run youtube_full_analysis --param "video_url=https://..."`      |
-| `youtube_transcribe`         | Transcribes YouTube videos                      | `video_url`                | `praxis pipeline run youtube_transcribe --param "video_url=https://..."`         |
-| `youtube_with_audio`         | Downloads YouTube videos and extracts audio     | `video_url`                | `praxis pipeline run youtube_with_audio --param "video_url=https://..."`         |
 
 > _Tip: Use `praxis pipeline show <pipeline-id>` for detailed information about a specific pipeline, including all parameters and steps._
 
@@ -183,7 +164,7 @@ praxis plugin run <plugin-name> --param key=value
 praxis plugin run content_summarize --param text=@input.txt
 
 # Run with custom config
-praxis plugin run audio_transcribe --param audio_path=input.mp3 --config config.json
+praxis plugin run web_scrape --param url="https://example.com"
 ```
 
 ### Available Plugins
@@ -194,238 +175,21 @@ This section details the plugins available for use in pipelines or direct execut
 
 These plugins primarily fetch or load initial content.
 
-*   **`audio_extract`**:
-    *   **Description**: Plugin for extracting audio from video files.
-    *   **Requirements**: `video_path` (Path to video file)
-    *   **Outputs**: `audio_path` (Path to extracted audio file), `metadata` (Extraction metadata)
-    *   **CLI Example**: `pdm run praxis plugin run audio_extract -p video_path=input.mp4`
-
-*   **`audio_open`**:
-    *   **Description**: Plugin for opening local audio files. Copies the file to the artifact directory and optionally validates it.
-    *   **Requirements**: `file_path` (Path to local audio file)
-    *   **Outputs**: `audio_path` (Path to copied audio file), `audio_metadata` (Audio metadata)
-    *   **CLI Example**: `pdm run praxis plugin run audio_open -p file_path=path/to/my_audio.mp3`
-
-*   **`audio_transcribe`**:
-    *   **Description**: Plugin for transcribing audio files using Whisper.
-    *   **Requirements**: `audio_path` (Path to audio file)
-    *   **Outputs**: `transcript`, `timestamped_transcript`, `segments`, `transcript_path`, `segments_path`, `metadata`
-    *   **CLI Example**: `pdm run praxis plugin run audio_transcribe -p audio_path=input.mp3 -c '{"model": "base"}'`
-
-*   **`pdf_to_markdown`**:
-    *   **Description**: Plugin for converting PDF documents to Markdown format. Extracts text and images.
-    *   **Requirements**: `file_path` (Path to PDF file)
-    *   **Outputs**: `text` (Markdown text), `metadata` (PDF metadata)
-    *   **CLI Example**: `pdm run praxis plugin run pdf_to_markdown -p file_path=document.pdf`
-
-*   **`video_download`**:
-    *   **Description**: Plugin for downloading videos from YouTube or other supported platforms using yt-dlp.
-    *   **Requirements**: `video_url` (URL of the video)
-    *   **Outputs**: `video_path` (Path to downloaded video), `video_metadata` (Video metadata)
-    *   **CLI Example**: `pdm run praxis plugin run video_download -p video_url="https://youtube.com/watch?v=..."`
-
-*   **`video_open`**:
-    *   **Description**: [Description needed - Likely opens local video files, similar to audio_open]
-    *   **Requirements**: `file_path`
-    *   **Outputs**: `video_path`, `video_metadata`
-    *   **CLI Example**: `pdm run praxis plugin run video_open -p file_path=path/to/my_video.mp4`
-
 *   **`web_scrape`**:
-    *   **Description**: [Description needed - Scrapes content from a web URL]
+    *   **Description**: Scrapes content from a web URL and extracts structured information
     *   **Requirements**: `url`
     *   **Outputs**: `transcript`, `transcript_path`, `metadata`, `metadata_path`, `output_dir`
     *   **CLI Example**: `pdm run praxis plugin run web_scrape -p url="https://example.com"`
-
-*   **`load_transcript`**:
-    *   **Description**: [Description needed - Loads a transcript from a file]
-    *   **Requirements**: `file_path`
-    *   **Outputs**: `transcript`, `transcript_path`
-    *   **CLI Example**: `pdm run praxis plugin run load_transcript -p file_path=transcript.txt`
-
-*   **`multi_feed_reader`**:
-    *   **Description**: [Description needed - Reads and processes multiple RSS feeds]
-    *   **Requirements**: `feed_urls` (List)
-    *   **Outputs**: `feed_items`, `feed_metadata`, `text`
-    *   **CLI Example**: `pdm run praxis plugin run multi_feed_reader -p feed_urls='["url1", "url2"]'`
-
-*   **`multi_video_download`**:
-    *   **Description**: [Description needed - Downloads multiple videos]
-    *   **Requirements**: `urls` (List)
-    *   **Outputs**: `video_paths` (List), `video_metadata` (List)
-    *   **CLI Example**: `pdm run praxis plugin run multi_video_download -p urls='["url1", "url2"]'`
-
 
 #### Transform Plugins
 
 These plugins modify or analyze content already in the pipeline context.
 
-*   **`chapter_detect`**:
-    *   **Description**: [Description needed - Detects chapters in a transcript]
-    *   **Requirements**: `transcript`
-    *   **Outputs**: `chapters`
-    *   **CLI Example**: `pdm run praxis plugin run chapter_detect -p transcript=@transcript.txt`
-
-*   **`content_overview`**:
-    *   **Description**: [Description needed - Generates a high-level overview from a transcript]
-    *   **Requirements**: `transcript`
-    *   **Outputs**: `overview`
-    *   **CLI Example**: `pdm run praxis plugin run content_overview -p transcript=@transcript.txt`
-
-*   **`content_qa`**:
-    *   **Description**: [Description needed - Generates Question/Answer pairs from a transcript, potentially using chapters]
-    *   **Requirements**: `transcript`, `chapters`
-    *   **Outputs**: `qa_pairs`
-    *   **CLI Example**: `pdm run praxis plugin run content_qa -p transcript=@transcript.txt -p chapters=@chapters.json`
-
 *   **`content_summarize`**:
-    *   **Description**: [Description needed - Summarizes text content]
+    *   **Description**: Summarizes text content using AI to extract key points and themes
     *   **Requirements**: `text`
     *   **Outputs**: `summary`, `key_points`, `themes`, `metadata`
     *   **CLI Example**: `pdm run praxis plugin run content_summarize -p text=@input.txt`
-
-*   **`data_extractor`**:
-    *   **Description**: Extracts structured data from text using an AI provider based on a JSON schema.
-    *   **Requirements**: `content` OR `transcript` OR `article_text`
-    *   **Outputs**: `extracted_data`, `artifact_path`
-    *   **CLI Examples**:
-        *   Using a config file:
-            ```bash
-            pdm run praxis plugin run data_extractor -p content=@input.txt -c config.json
-            ```
-            (where `config.json` contains the `extraction_schema`)
-        *   Extracting ticket details with inline config:
-            ```bash
-            pdm run praxis plugin run data_extractor -p content="The ticket is high priority and assigned to Alice." -c '{"extraction_schema": {"type": "object", "properties": {"priority": {"type": "string", "enum": ["High", "Medium", "Low"]}, "assignee": {"type": "string"}}, "required": ["priority"]}, "provider_config": {"model": "gpt-4o"}, "output_context_key": "extracted_data"}'
-            ```
-        *   Extracting event details with inline config (note escaped quotes):
-            ```bash
-            pdm run praxis plugin run data_extractor -p content="Join us for the Annual Tech Summit on July 25th, 2024 at the Grand Conference Center. Keynote by Dr. Evelyn Reed. Get tickets at events.example.com." -c "{\"extraction_schema\": {\"type\": \"object\", \"properties\": {\"event_name\": {\"type\": \"string\", \"description\": \"The official name of the event\"}, \"event_date\": {\"type\": \"string\", \"description\": \"The date of the event (e.g., 'July 25th, 2024')\"}, \"location\": {\"type\": \"string\", \"description\": \"The venue or location of the event\"}, \"keynote_speaker\": {\"type\": \"string\", \"description\": \"The name of the keynote speaker (if mentioned)\"}, \"registration_url\": {\"type\": \"string\", \"format\": \"uri\", \"description\": \"The URL for event registration or tickets\"}}, \"required\": [\"event_name\", \"event_date\", \"location\"]}, \"provider_config\": {\"model\": \"gpt-4o\"}, \"output_context_key\": \"event_details\"}"
-            ```
-
-*   **`text_categorizer`**:
-    *   **Description**: [Description needed - Categorizes text content]
-    *   **Requirements**: `transcript`
-    *   **Outputs**: `text_categories`, `category_confidence_scores`
-    *   **CLI Example**: `pdm run praxis plugin run text_categorizer -p transcript=@transcript.txt`
-
-*   **`transcripts_merge`**:
-    *   **Description**: [Description needed - Merges multiple partial transcript files/data]
-    *   **Requirements**: `partial_transcripts`
-    *   **Outputs**: `transcript`, `transcript_path`, `merge_metadata`
-    *   **CLI Example**: `pdm run praxis plugin run transcripts_merge -p partial_transcripts='["t1.txt", "t2.json"]'` (Note: Exact parameter format might differ)
-
-*   **`multi_audio_extract`**:
-    *   **Description**: [Description needed - Extracts audio from multiple video files]
-    *   **Requirements**: `video_paths` (List)
-    *   **Outputs**: `audio_paths` (List), `audio_metadata` (List)
-    *   **CLI Example**: `pdm run praxis plugin run multi_audio_extract -p video_paths='["v1.mp4", "v2.mp4"]'`
-
-*   **`multi_audio_transcribe`**:
-    *   **Description**: [Description needed - Transcribes multiple audio files]
-    *   **Requirements**: `audio_files` (List)
-    *   **Outputs**: `transcripts` (List), `metadata` (List)
-    *   **CLI Example**: `pdm run praxis plugin run multi_audio_transcribe -p audio_files='["a1.mp3", "a2.wav"]'`
-
-*   **`vector_store`**:
-    *   **Description**: [Description needed - Creates vector embeddings and stores them, likely in Milvus]
-    *   **Requirements**: `text`
-    *   **Outputs**: `collection_name`, `chunk_count`, `vector_count`, `artifact_path`
-    *   **CLI Example**: `pdm run praxis plugin run vector_store -p text=@input.txt -c '{"collection_name": "my_docs"}'`
-
-
-#### Flow Control Plugins
-
-*   **`condition_if`**:
-    *   **Description**: Evaluates one or more conditions based on context data to control pipeline branching. Supports AND/OR combinations. Downstream steps depend on `step_name.true` or `step_name.false`.
-    *   **Requirements**: Reads arbitrary paths from context based on config.
-    *   **Outputs**: `condition_result` (boolean result added to context).
-    *   **Config**: See example below.
-    *   **CLI Example**: `pdm run praxis plugin run condition_if -p test_data='{"person": {"age": 30}}' -c config.json` (where `config.json` defines conditions like checking `person.age`)
-    *   **Config Example (`config.json` or YAML `config:` block):**
-      ```json
-      {
-        "combine_with": "AND",
-        "conditions": [
-          {
-            "input_value_path": "person.age",
-            "operator": "greater_than",
-            "comparison_value": 25
-          },
-          {
-            "input_value_path": "person.city",
-            "operator": "exists"
-          }
-        ]
-      }
-      ```
-
-#### Other Plugins (Interaction, Flow, etc.)
-
-*   **`code_structure`**:
-    *   **Description**: [Description needed - Analyzes code structure and generates UML/JSON]
-    *   **Requirements**: `root_dir`, `output_dir`
-    *   **Outputs**: `uml_file`, `json_file`
-    *   **CLI Example**: `pdm run praxis plugin run code_structure -p root_dir=./src -p output_dir=./docs/generated`
-
-*   **`commit_confirmation`**:
-    *   **Description**: [Description needed - Likely interacts with user/git for commit confirmation]
-    *   **Requirements**: `commit_message`
-    *   **Outputs**: `commit_confirmed`, `commit_result`
-    *   **CLI Example**: `pdm run praxis plugin run commit_confirmation -p commit_message="feat: example"`
-
-*   **`commit_message_generation`**:
-    *   **Description**: [Description needed - Generates a commit message based on git diff]
-    *   **Requirements**: `git_diff`
-    *   **Outputs**: `commit_message`
-    *   **CLI Example**: `pdm run praxis plugin run commit_message_generation -p git_diff=@changes.diff`
-
-*   **`display_message`**:
-    *   **Description**: [Description needed - Displays a message during pipeline execution]
-    *   **Requirements**: None
-    *   **Outputs**: None
-    *   **CLI Example**: `pdm run praxis plugin run display_message -c '{"message": "Step Complete!"}'`
-
-*   **`documentation_updater`**:
-    *   **Description**: [Description needed - Updates documentation based on git diff]
-    *   **Requirements**: `git_diff`
-    *   **Outputs**: `documentation_updated`
-    *   **CLI Example**: `pdm run praxis plugin run documentation_updater -p git_diff=@changes.diff`
-
-*   **`git_diff_handling`**:
-    *   **Description**: [Description needed - Gets the staged git diff]
-    *   **Requirements**: None
-    *   **Outputs**: `git_diff`
-    *   **CLI Example**: `pdm run praxis plugin run git_diff_handling`
-
-*   **`interactive_prompt`**:
-    *   **Description**: [Description needed - Prompts the user for input during pipeline execution]
-    *   **Requirements**: `current_question`
-    *   **Outputs**: `user_response`
-    *   **CLI Example**: `pdm run praxis plugin run interactive_prompt -p current_question="Proceed?"`
-
-*   **`loop_controller`**:
-    *   **Description**: [Description needed - Controls looping within a pipeline (likely used internally)]
-    *   **Requirements**: None
-    *   **Outputs**: `loop_completed`, `loop_iterations`
-    *   **CLI Example**: (Likely not intended for direct CLI use)
-
-*   **`madlibs_generator`**:
-    *   **Description**: [Description needed - Generates a story from a template and answers]
-    *   **Requirements**: `template`, `answers`
-    *   **Outputs**: `story_text`, `story_path`
-    *   **CLI Example**: `pdm run praxis plugin run madlibs_generator -p template=@template.txt -p answers='{"noun": "dog", "verb": "ran"}'`
-
-*   **`madlibs_processor`**:
-    *   **Description**: [Description needed - Processes a madlibs template, asking questions]
-    *   **Requirements**: `template_path`
-    *   **Outputs**: `remaining_questions`, `current_question`, `answers`, `question_index`, `total_questions`
-    *   **CLI Example**: `pdm run praxis plugin run madlibs_processor -p template_path=template.txt`
-
-*   **`nano_editor`**:
-    *   **Description**: [Description needed - Opens nano editor, likely for commit messages]
-    *   **Requirements**: `commit_message` (initial content)
-    *   **Outputs**: None (modifies file via editor)
-    *   **CLI Example**: `pdm run praxis plugin run nano_editor -p commit_message=@COMMIT_EDITMSG`
 
 
 ## Setting up a Praxis Slack Integration
@@ -569,9 +333,9 @@ Once set up, you can use the `/analyze` command in any public or private channel
     *   Check `logs/backend.log` for detailed logs from `SlackAdapter`, including API calls to Slack and transcript compilation.
 
 *   **Test Pipeline Directly via CLI:**
-    To isolate issues with the summarization logic itself:
+    To isolate issues with the pipeline logic itself:
     ```bash
-    pdm run praxis pipeline run slack_thread_summary --param transcript="This is a test transcript for the pipeline." --debug
+    pdm run praxis pipeline run web_scrape --param url="https://example.com" --debug
     ```
 
 *   **Simulate Slack's Webhook Call (using `curl`):**
@@ -633,7 +397,7 @@ Praxis can be integrated with Slack to run pipelines using slash commands.
         ```
         /praxis-run pipeline <pipeline_id> [param1=value1] [param2=value2] ...
         ```
-        -   `<pipeline_id>`: The ID of the pipeline to run (e.g., `text_analysis`, `youtube_full_analysis`).
+        -   `<pipeline_id>`: The ID of the pipeline to run (e.g., `web_scrape`).
         -   `[param1=value1] ...`: Optional pipeline parameters. Each parameter should be a key-value pair.
 
         -   **Examples**:
@@ -695,7 +459,7 @@ Praxis can be integrated with Slack to run pipelines using slash commands.
 -   **Output**: An ephemeral message detailing the specified pipeline (description, parameters with types and descriptions) or plugin (description, input fields with types and descriptions, config fields with types and descriptions).
     -   **Example**:
         ```
-        /praxis-help pipeline youtube_full_analysis
+        /praxis-help pipeline web_scrape
         ```
         ```
         /praxis-help plugin content_summarize
@@ -723,7 +487,7 @@ Praxis can be integrated with Slack to run pipelines using slash commands.
 
     -   **Examples**:
         ```
-        /praxis-agent what pipelines are available that can process YouTube videos?
+        /praxis-agent what pipelines are available?
         ```
         ```
         /praxis-agent run the web_scrape plugin with url=https://news.ycombinator.com and tell me the main headlines.

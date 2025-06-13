@@ -2055,3 +2055,151 @@ pdm run praxis agent run hello-world
 - **Backup**: Export and archive conversation data
 
 This task provides comprehensive MLflow integration documentation that enables users to effectively monitor, analyze, and optimize their Praxis agent interactions.
+
+### SWE Multi-Agent System Setup (2024-01-XX)
+
+Successfully created a complete multi-agent task creation pipeline for the SWE (Software Engineering) agent system.
+
+#### What Was Completed:
+
+1. **Updated Project Manager Prompt** (`backend/agents/swe/prompts/pm.yaml`)
+   - Transformed from Hello World agent to comprehensive PM orchestrator
+   - Added pipeline orchestration logic
+   - Defined quality gates and handoff validation rules
+   - Included state management and error handling
+
+2. **Created Agent Configuration** (`backend/agents/swe/agent_config.yaml`)
+   - Configured all 7 agents with proper handoffs
+   - Added filesystem and Praxis MCP server access
+   - Set up proper model configurations (gpt-4o)
+   - Established handoff flow: PM → Requirements → PM → Task Structure → PM, etc.
+
+3. **Created All Agent Prompts**:
+   - **Requirements Interview Agent** (`requirements_interview.yaml`)
+     - Deep-dive interview techniques
+     - Six pillars of investigation
+     - Comprehensive requirements brief template
+   
+   - **Task Structure Analyzer** (`task_structure.yaml`)
+     - Task ID generation (TASK-XXXX-YY-ZZ format)
+     - Priority and effort estimation logic
+     - User story formatting
+   
+   - **Technical Context Researcher** (`technical_context.yaml`)
+     - Codebase analysis methodology
+     - API investigation guidelines
+     - Performance and security review
+   
+   - **Specification Writer** (`specification_writer.yaml`)
+     - Acceptance criteria best practices
+     - Gherkin scenario templates
+     - Implementation phase planning
+   
+   - **Test Plan Designer** (`test_plan_designer.yaml`)
+     - Test pyramid strategy
+     - Comprehensive test types (unit, integration, E2E, performance, security)
+     - Specific test case examples
+   
+   - **Task Validator** (`task_validator.yaml`)
+     - Complete validation checklist
+     - Issue severity levels
+     - Final task document compilation
+
+#### Key Features Implemented:
+
+1. **MCP Tool Integration**
+   - All agents have appropriate filesystem MCP access
+   - Technical Context Researcher has Praxis MCP tools for pipeline analysis
+   - Clear guidance on when to use each tool
+
+2. **Artifact Flow**
+   - Each agent creates specific artifacts (requirements-brief.md, task-header.md, etc.)
+   - Clear input/output requirements for each agent
+   - Validation ensures artifact consistency
+
+3. **Quality Gates**
+   - Specific handoff criteria for each agent
+   - Validation rules prevent progression without meeting standards
+   - Error handling with retry logic (max 2 attempts)
+
+4. **Templates and Standards**
+   - Comprehensive templates for each artifact type
+   - Consistent formatting across all documents
+   - Measurable criteria throughout
+
+## Next Steps
+
+### Option 1: Test the Multi-Agent System (Recommended)
+- Create test scenarios for the pipeline
+- Run through a complete task creation flow
+- Identify any gaps or improvements needed
+
+### Option 2: Create Supporting Infrastructure
+- Implement the task registry system
+- Create directories for artifact storage
+- Set up validation checklist and task directive documents
+
+### Option 3: Enhance Agent Capabilities
+- Add more sophisticated error recovery
+- Implement learning from past tasks
+- Create agent performance metrics
+
+### Option 4: Integration with Praxis Core
+- Connect the agent system to Praxis pipelines
+- Create MCP tools for agent orchestration
+- Build monitoring and logging
+
+### Option 5: Documentation and Training
+- Create user guide for the multi-agent system
+- Document best practices for task creation
+- Build example task library
+
+## Technical Notes
+
+- All agents use gpt-4o for consistency and capability
+- Filesystem MCP server provides file operations
+- Praxis MCP server enables pipeline-specific operations
+- Handoff pattern ensures PM maintains control flow
+- Each agent has specific, focused responsibilities
+
+## Latest Task: Test Plugin Input Resolver Modernization
+**Date**: 2024-01-25
+**Status**: Completed ✅
+
+### What Was Completed
+1. **Modernized Test Plugin Architecture**:
+   - Updated `tests/core/test_plugin_input_resolver.py` to use modern Pydantic-based plugin syntax
+   - Removed complex legacy override system and simplified to clean, declarative approach
+   - Eliminated distinction between "modern" and "legacy" plugins since we're standardizing on one approach
+
+2. **Removed Legacy Components**:
+   - Removed `LegacyTestPlugin` class and associated test
+   - Removed `_is_modern_override` and complex inheritance patterns
+   - Cleaned up unnecessary abstraction layers
+
+3. **Simplified Naming**:
+   - Removed "Modern" prefix from all plugin classes and test names
+   - Updated section comments to reflect unified plugin architecture
+   - Standardized on clean, descriptive names without legacy distinctions
+
+4. **Aligned with Development Guidelines**:
+   - Followed patterns from `src/plugins/source/web_scrape/` plugin reference
+   - Used declarative `input = PluginInputModel` syntax
+   - Implemented modern constructor pattern with `artifact_manager`, `config`, `provider_manager`
+   - Used modern `async def run(self, inputs: Model, context) -> Model` signature
+
+### Key Changes Made
+- **Plugin Classes**: Simplified from complex `BaseTestPlugin` with overrides to clean inheritance
+- **Test Structure**: Streamlined test organization and naming
+- **Code Quality**: Improved readability and maintainability following DRY principles
+- **Architecture Alignment**: Tests now reflect the actual production plugin architecture
+
+### What's Next
+- Run full test suite to ensure all modernized tests pass
+- Consider applying similar modernization to other test files if needed
+- Update any documentation that references the old plugin patterns
+
+### Files Modified
+- `tests/core/test_plugin_input_resolver.py` - Complete modernization of test plugin architecture
+
+This modernization ensures our test suite accurately reflects the production plugin architecture and follows current development best practices.

@@ -1,5 +1,5 @@
 import logging
-from typing import Any, Dict
+from typing import Any
 
 from pydantic import BaseModel
 
@@ -38,19 +38,11 @@ class PluginOutputHandler:
 
         output_for_context: Any = None
 
-        # Check if it's a modern Pydantic plugin with a defined OutputModel
-        # and the output matches that model.
-        if plugin_instance._is_modern_pydantic_plugin() and \
-           hasattr(plugin_instance, 'OutputModel') and \
-           plugin_instance.OutputModel and \
-           isinstance(raw_plugin_output, plugin_instance.OutputModel):
-            logger.debug(f"Step {step.name} output is instance of its OutputModel. Dumping to dict for context.")
+        # Check if output is a Pydantic BaseModel
+        if isinstance(raw_plugin_output, BaseModel):
+            logger.debug(f"Step {step.name} output is a Pydantic BaseModel. Dumping to dict for context.")
             output_for_context = raw_plugin_output.model_dump(mode='json')
-        # Handle other Pydantic BaseModel instances that might not be the specific OutputModel
-        elif isinstance(raw_plugin_output, BaseModel):
-            logger.debug(f"Step {step.name} output is a generic Pydantic BaseModel. Dumping to dict for context.")
-            output_for_context = raw_plugin_output.model_dump(mode='json')
-        # For legacy or non-Pydantic outputs, assume it's already a dict or compatible
+        # For non-Pydantic outputs (e.g., dict or other types)
         else:
             logger.debug(f"Step {step.name} output is not a Pydantic model. Using as-is for context.")
             output_for_context = raw_plugin_output

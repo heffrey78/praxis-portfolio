@@ -1,11 +1,9 @@
 """Plugin-related resources for the MCP server."""
 
 import json
-from typing import Any, Dict, List, Optional
 
 from mcp.server.fastmcp import FastMCP, Context
 
-from src.core.dependency_container import DependencyContainer
 
 
 def register_plugin_resources(server: FastMCP) -> None:
@@ -53,7 +51,7 @@ def register_plugin_resources(server: FastMCP) -> None:
                     if hasattr(plugin_class, "output") and hasattr(plugin_class.output, "Config"):
                         plugin_info["output_types"] = getattr(plugin_class.output.Config, "output_types", [])
                 except Exception:
-                    # Legacy plugin pattern
+                    # Plugin pattern fallback
                     plugin_info["input_types"] = getattr(plugin_class, "INPUT_TYPES", [])
                     plugin_info["output_types"] = getattr(plugin_class, "OUTPUT_TYPES", [])
                 
@@ -126,7 +124,7 @@ def register_plugin_resources(server: FastMCP) -> None:
                         "required": field.required
                     }
         except Exception:
-            # Legacy plugin pattern
+            # Plugin pattern fallback
             plugin_info["input_types"] = getattr(plugin_class, "INPUT_TYPES", [])
             plugin_info["output_types"] = getattr(plugin_class, "OUTPUT_TYPES", [])
             plugin_info["type_descriptions"] = getattr(plugin_class, "TYPE_DESCRIPTIONS", {})

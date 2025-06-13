@@ -1,21 +1,16 @@
 import strawberry
-from typing import Optional, List, Dict, Any, Union
+from typing import Optional, List, Any
 from strawberry.types import Info
 from src.core.dependency_container import DependencyContainer
 from src.core.context import PipelineContext
 from src.core.dag_executor import StepProgress
 import asyncio
-import json
-from pathlib import Path
 from dataclasses import dataclass, field
 import yaml
 from datetime import datetime
 import logging
-from src.core.pipeline_definition import PipelineDefinition as CorePipelineDefinition, ParamDefinition as CoreParamDefinition, StepConfig as CoreStepConfig
-from src.core.task_manager import TaskManager
 from src.core.pipeline_operations import execute_step_rerun
 from .context import GraphQLContext
-from src.api.pipeline import PipelineStatusResponse as CorePipelineStatusResponse, StepStatusResponse as CoreStepStatusResponse, ArtifactInfo as CoreArtifactInfo # Import API models
 
 logger = logging.getLogger(__name__)
 
@@ -24,15 +19,6 @@ logger = logging.getLogger(__name__)
 class PipelineRunInput:
     """Input type for running a dynamic pipeline."""
     pipeline: str
-    url: str
-    structured_overview: bool = strawberry.field(default=False)
-    sections: bool = strawberry.field(default=False)
-    qa_generation: bool = strawberry.field(default=False)
-    content_summary: bool = strawberry.field(default=False)
-    section_summaries: bool = strawberry.field(default=False)
-    overwrite_existing: bool = strawberry.field(default=False)
-    whisper_model: str = strawberry.field(default="tiny")
-    language_model: str = strawberry.field(default="gpt-4o-mini")
 
 @strawberry.type
 @dataclass
@@ -129,7 +115,7 @@ class DeletePipelineTaskResponse:
 class Mutation:
     @strawberry.mutation
     async def pipeline_run(self, input: PipelineRunInput, info: Info) -> PipelineRunPayload:
-        """Run a dynamic pipeline with the specified configuration.
+        """Run a pipeline with the specified configuration.
         
         Args:
             input: The pipeline configuration options
@@ -144,15 +130,7 @@ class Mutation:
         # Convert input to dict with correct key names
         options = {
             "pipeline": input.pipeline,
-            "url": input.url,
-            "structured_overview": input.structured_overview,
-            "sections": input.sections,
-            "qa_generation": input.qa_generation,
-            "content_summary": input.content_summary,
-            "section_summaries": input.section_summaries,
-            "overwrite_existing": input.overwrite_existing,
-            "whisper_model": input.whisper_model,
-            "language_model": input.language_model
+
         }
         
         # Get container and services
@@ -289,14 +267,13 @@ async def _run_pipeline_in_background(task_id: str, options: dict, container: De
 
         # Map parameters to pipeline-specific names
         pipeline_params = {
-            "video_url": options["url"],  # Map url to video_url for youtube_basic pipeline
+            "url": options["url"],
             "structured_overview": options["structured_overview"],
             "sections": options["sections"],
             "qa_generation": options["qa_generation"],
             "content_summary": options["content_summary"],
             "section_summaries": options["section_summaries"],
             "overwrite_existing": options["overwrite_existing"],
-            "whisper_model": options["whisper_model"],
             "language_model": options["language_model"]
         }
 

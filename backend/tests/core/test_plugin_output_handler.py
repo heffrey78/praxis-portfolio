@@ -1,7 +1,7 @@
 import pytest
-from unittest.mock import MagicMock, AsyncMock
+from unittest.mock import MagicMock
 from pydantic import BaseModel
-from typing import Optional, Dict, Any, List, Type
+from typing import Optional, Dict, Any, Type
 import logging
 
 from src.core.plugin_output_handler import PluginOutputHandler
@@ -9,7 +9,6 @@ from src.core.connections import EnhancedContext
 from src.core.pipeline_definition import StepConfig
 from src.plugins.plugin_base import PluginBase
 from src.core.artifact_manager import ArtifactManager
-from src.core.context import PipelineContext
 
 # --- Mock Pydantic Models ---
 class MockOutputData(BaseModel):

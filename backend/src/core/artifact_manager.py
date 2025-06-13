@@ -1,12 +1,10 @@
 """Manages artifact storage and retrieval using a command pattern."""
 
-import os
 import json
 import logging
 from typing import Dict, Any, Optional, Union, List, TYPE_CHECKING
 from threading import Lock
 from pathlib import Path
-from datetime import datetime
 from .artifacts import (
     ArtifactCommand,
     ArtifactOperation,

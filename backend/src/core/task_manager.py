@@ -4,9 +4,8 @@ import json
 import shutil
 from datetime import datetime, UTC
 from pathlib import Path
-import os
 import logging
-from filelock import FileLock, Timeout
+from filelock import FileLock
 from .artifact_manager import ArtifactManager
 from .artifacts.commands import ArtifactCommand, CommandStatus
 from .artifacts.middleware import create_middleware_handler, MiddlewareHandler
@@ -288,7 +287,7 @@ class TaskManager:
                     has_sibling_task_ids = any(key != "tasks" for key in actual_tasks.keys())
 
                     if has_sibling_task_ids:
-                        logger.warning(f"Corrupted task_history.json structure detected (nested 'tasks' with sibling task IDs). Attempting to heal.")
+                        logger.warning("Corrupted task_history.json structure detected (nested 'tasks' with sibling task IDs). Attempting to heal.")
                         healed_tasks = {}
                         # Get the inner "tasks" map
                         nested_tasks_sub_map = actual_tasks.get("tasks", {}) 
@@ -305,7 +304,7 @@ class TaskManager:
                         # Subsequent TaskManager operations that read then write will fix the file.
                         return healed_tasks
                     else: # Structure is {"tasks": {"tasks": {...}}} but no siblings, so the inner "tasks" is the actual map
-                        logger.warning(f"Task_history.json has nested 'tasks' key, using inner map.")
+                        logger.warning("Task_history.json has nested 'tasks' key, using inner map.")
                         return actual_tasks["tasks"]
 
                 elif isinstance(actual_tasks, dict): # Normal case: {"tasks": {"id1": ..., "id2": ...}}

@@ -158,7 +158,7 @@ Press [cyan]Ctrl+C[/cyan] to interrupt, [cyan]Ctrl+D[/cyan] to exit.
                         continue
                 
                 # Send message to agent
-                console.print(f"[bold green]Assistant:[/bold green] ", end="")
+                console.print("[bold green]Assistant:[/bold green] ", end="")
                 response = await agent_service.run_conversation(
                     session_id=session_id,
                     user_message=user_input,
@@ -309,7 +309,7 @@ async def run_agent_oneshot(agent_name: str, message: str, session_id: Optional[
             session_id = str(uuid.uuid4())
         
         console.print(f"[bold blue]You:[/bold blue] {message}")
-        console.print(f"[bold green]Assistant:[/bold green] ", end="")
+        console.print("[bold green]Assistant:[/bold green] ", end="")
         
         # Send message to agent
         response = await agent_service.run_conversation(
@@ -372,7 +372,7 @@ async def _show_agent_async(agent_name: str):
         # Show MCP servers if any
         mcp_servers = agent_service.config.get('mcp_servers', {})
         if mcp_servers:
-            console.print(f"\n[bold]MCP Servers:[/bold]")
+            console.print("\n[bold]MCP Servers:[/bold]")
             for name, config in mcp_servers.items():
                 console.print(f"  - {name}: {config.get('url', 'N/A')} ({config.get('type', 'unknown')})")
         

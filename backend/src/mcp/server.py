@@ -1,11 +1,8 @@
 """MCP server implementation for Praxis."""
 
-import asyncio
-import logging
-from typing import Optional, Dict, Any, List, Set, Tuple
+from typing import Any
 from contextlib import asynccontextmanager
 from collections.abc import AsyncIterator
-from pathlib import Path
 
 try:
     from mcp.server.fastmcp import FastMCP, Context
@@ -18,7 +15,6 @@ except ImportError:
 from src.core.dependency_container import DependencyContainer
 from mcp.server.fastmcp.utilities.logging import get_logger
 from src.core.context import PipelineContext
-from pydantic import AnyUrl
 
 logger = get_logger(__name__)
 
@@ -80,30 +76,30 @@ def create_server(**settings: Any) -> FastMCP:
 
         print("\n--- MCP Inspector Connection Details ---")
         print(f"Praxis MCP Server running on: http://{host}:{port}")
-        print(f"MCP Inspector UI is usually at: http://localhost:6274")
+        print("MCP Inspector UI is usually at: http://localhost:6274")
         print("Connect to this server from the MCP Inspector using:")
 
         print("\n  Using SSE (Server-Sent Events):")
-        print(f"    Transport Type: SSE")
+        print("    Transport Type: SSE")
         print(f"    URL: http://{host}:{port}{sse_path}") # sse_path is args.mount_path or its default
 
         print("\n  Using Streamable HTTP:")
-        print(f"    Transport Type: streamable-http")
+        print("    Transport Type: streamable-http")
         # For streamable-http, the MCP Inspector will connect to the base URL.
         # The actual tool/prompt paths are relative to this.
         # The `mount_path` from CLI args is more relevant for the default SSE path if not specified,
         # or if we had a global prefix for all HTTP routes, but FastMCP handles routes specifically.
         print(f"    URL: http://{host}:{port}")
-        print(f"    (Endpoints like /tools/list, /prompts/call are relative to this base URL)")
+        print("    (Endpoints like /tools/list, /prompts/call are relative to this base URL)")
 
         print("\n  Using STDIO (Standard Input/Output):")
-        print(f"    This is typically used when running 'pdm run mcp' directly or with '--transport stdio'.")
-        print(f"    Use MCP Inspector's CLI mode with your server command:")
+        print("    This is typically used when running 'pdm run mcp' directly or with '--transport stdio'.")
+        print("    Use MCP Inspector's CLI mode with your server command:")
         # Construct the example command. Note: pdm run mcp itself will pass --transport stdio if no other http transport is chosen
         # So the user command is `pdm run mcp` (which implies stdio if http args missing) or `pdm run mcp -- --transport stdio` for explicit.
-        print(f"    Example: npx @modelcontextprotocol/inspector --cli pdm run mcp -- --transport stdio")
-        print(f"    If you start with HTTP mode (e.g. pdm run mcp -- --transport sse --port 8080), use those details above.")
-        print(f"    (Your server command and its arguments should follow 'npx ... --cli ... --')")
+        print("    Example: npx @modelcontextprotocol/inspector --cli pdm run mcp -- --transport stdio")
+        print("    If you start with HTTP mode (e.g. pdm run mcp -- --transport sse --port 8080), use those details above.")
+        print("    (Your server command and its arguments should follow 'npx ... --cli ... --')")
         print("--- End MCP Inspector Connection Details ---\n")
 
         # Pre-load plugin information to prevent race conditions

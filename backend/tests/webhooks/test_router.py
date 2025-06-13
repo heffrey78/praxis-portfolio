@@ -5,7 +5,6 @@ import httpx
 from unittest.mock import AsyncMock
 
 from src.main import app
-from src.core.dependency_container import DependencyContainer
 
 
 @pytest.mark.asyncio

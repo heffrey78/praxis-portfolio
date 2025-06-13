@@ -1,7 +1,6 @@
 """Service for managing and listing available chat models (LLMs + agents) for chat completions."""
 
-import asyncio
-from typing import List, Dict, Optional
+from typing import List, Optional
 from datetime import datetime
 import time
 

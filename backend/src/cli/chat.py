@@ -1,33 +1,23 @@
 '''Chat functionality for the CLI.'''
-import asyncio
-import sys
-from typing import Optional, List, Dict, Any, AsyncGenerator, Tuple
+from typing import Optional, List, Any, Tuple
 import typer
 from rich.console import Console
 from rich.prompt import Prompt
 from rich.panel import Panel
-from rich.text import Text
 # from rich.live import Live # Not currently used
 # from rich.markdown import Markdown # Not currently used directly for printing stream
-from pathlib import Path
 import logging
 import uuid
-import os
 from contextlib import AsyncExitStack # Still useful for managing MCPTools instance if needed
 import httpx # Added for httpx.ConnectError
 
-from src.core.dependency_container import DependencyContainer
 
 from agno.agent.agent import Agent
 from agno.tools.mcp import MCPTools # This should now have the updated constructor
-from agno.memory.agent import AgentMemory, AgentRun # Added AgentRun
 # Assuming Memory() from v2 defaults to in-memory or InMemoryMemoryDb is not needed for basic in-memory store.
 from agno.models.openai.chat import OpenAIChat as AgnoOpenAIChat
 from agno.run.response import RunResponse
-from agno.models.message import Message as AgnoMessage
 
-from mcp import ClientSession
-from mcp.client.sse import sse_client
 # streamablehttp_client import will be attempted locally within transport selection logic
 
 logger = logging.getLogger('praxis')
@@ -75,7 +65,7 @@ class ChatSession:
             if not self.mcp_tools_instance:
                  # This case should ideally be caught by MCPTools raising an error during its __aenter__ if connection fails.
                  raise ConnectionError("Failed to establish MCPTools with the server for an unknown reason.")
-            logger.info(f"MCPTools connected and initialized.")
+            logger.info("MCPTools connected and initialized.")
             
             reasoning_model_instance = None
             effective_model_name = self.cli_reasoning_model_name 
@@ -162,7 +152,7 @@ class ChatSession:
             return "Error: Agent not initialized."
         if display_prefixes:
             self.console.print(f"\n[bold blue]You:[/bold blue] {message}")
-            self.console.print(f"[bold green]Assistant:[/bold green] ", end="")
+            self.console.print("[bold green]Assistant:[/bold green] ", end="")
         response_content = ""
         try:
             response_stream = await self.agent.arun(message, stream=True)

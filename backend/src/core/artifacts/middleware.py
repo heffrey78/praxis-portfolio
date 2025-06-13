@@ -4,7 +4,7 @@ from typing import Callable, Awaitable, List, Optional, Protocol, Any
 from .commands import ArtifactCommand
 import logging
 import asyncio
-from functools import wraps, partial
+from functools import wraps
 
 logger = logging.getLogger(__name__)
 

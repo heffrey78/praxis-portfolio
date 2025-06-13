@@ -1,10 +1,9 @@
 """Tests for the AgentInfoService."""
 import pytest
-from pathlib import Path
 from unittest.mock import patch, mock_open
 import yaml
 
-from src.services.agent_info_service import AgentInfoService, AgentInfo, MCPServerConfig
+from src.services.agent_info_service import AgentInfoService
 
 
 @pytest.fixture

@@ -1,12 +1,11 @@
 """Task-related resources for the MCP server."""
 
 import json
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict
 from pathlib import Path
 
 from mcp.server.fastmcp import FastMCP, Context
 
-from src.core.dependency_container import DependencyContainer
 
 
 def register_task_resources(server: FastMCP) -> None:

@@ -3,7 +3,6 @@ Simple test for task_history list command to verify our test approach works.
 """
 import os
 import subprocess
-from pathlib import Path
 
 
 def run_command(command, cwd=None, env=None):

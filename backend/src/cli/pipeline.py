@@ -11,14 +11,10 @@ import asyncio
 import threading
 from concurrent.futures import ThreadPoolExecutor
 import questionary
-import os
 import signal
 import atexit
-from datetime import datetime
-import pytz
 from pydantic import BaseModel
 
-from src.core.providers import ServiceRegistry, ChatProvider
 
 from src.core.dependency_container import DependencyContainer
 from src.core.context import PipelineContext
@@ -330,7 +326,7 @@ class PipelineExecutor:
             finally:
                 self._tasks.discard(task)
             logger.debug("Pipeline run completed")
-        except Exception as e:
+        except Exception:
             raise
 
 def print_step_progress(pipeline_id: str, progress: StepProgress) -> None:
@@ -615,7 +611,7 @@ def collect_interactive_params(pipeline: PipelineDefinition) -> Dict[str, str]:
 
 def show_execution_plan(pipeline: PipelineDefinition, params: Dict[str, str]) -> None:
     """Display execution plan for dry run."""
-    console.print(f"\n[bold]Execution Plan:[/bold]")
+    console.print("\n[bold]Execution Plan:[/bold]")
     console.print(f"Pipeline: {pipeline.name}")
     console.print(f"Description: {pipeline.description}")
     
@@ -1250,7 +1246,7 @@ def rerun_pipeline_step(
             raise typer.Exit(1)
 
         if not success:
-            console.print(f"[red]Internal error: Failed to get necessary components for rerun.[/red]")
+            console.print("[red]Internal error: Failed to get necessary components for rerun.[/red]")
             raise typer.Exit(1)
 
         # Report result
@@ -1343,7 +1339,7 @@ def migrate_connections(
             
             # Create output path with suffix
             output = Path(f"{original_path}.connections.yaml")
-        except Exception as e:
+        except Exception:
             # Fallback path if we can't access registry internals
             output = Path(f"pipelines/{pipeline_name}.connections.yaml")
             console.print(f"[yellow]Warning: Using default output path: {output}[/yellow]")

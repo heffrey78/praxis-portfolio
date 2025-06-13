@@ -6,11 +6,7 @@ The tests follow the Arrange-Act-Assert pattern with Given/When/Then style comme
 """
 
 import pytest
-import os
-import json
 import logging
-from pathlib import Path
-from typing import Dict, Any
 import asyncio
 
 from src.core.artifact_manager import ArtifactManager

@@ -1,8 +1,6 @@
-import pytest
 from src.core.dependency_container import DependencyContainer
 from src.core.artifact_manager import ArtifactManager
 from src.core.step_registry import StepRegistry
-import os
 from pathlib import Path
 
 def test_dependency_container_initialization():

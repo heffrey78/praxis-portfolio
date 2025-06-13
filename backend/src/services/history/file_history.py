@@ -1,6 +1,5 @@
 """File-based conversation history manager."""
 import json
-import os
 from pathlib import Path
 from typing import List, Dict, Any, Tuple, Optional
 from .base import ConversationHistoryManager

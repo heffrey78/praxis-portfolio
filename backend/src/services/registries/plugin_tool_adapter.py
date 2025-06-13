@@ -1,18 +1,14 @@
 """Plugin to Tool Adapter for OpenAI Agents Framework."""
-import inspect
-import json
-from typing import Any, Dict, Optional, Type, get_type_hints, get_args
+from typing import Any, Dict, Optional, Type
 from pathlib import Path
 from agents.tool import function_tool, FunctionTool
 from agents.run_context import RunContextWrapper
 # Import BaseModel from plugin_base to avoid type conflicts
-from src.plugins.plugin_base import BaseModel
 
 from src.plugins.plugin_base import PluginBase
 from src.core.context import PipelineContext
 from src.core.artifact_manager import ArtifactManager
 from src.core.plugin_discovery import PluginDiscovery
-from src.core.step_registry import StepRegistry
 
 
 class PluginToolAdapter:
@@ -191,7 +187,7 @@ async def {plugin_name}_wrapper({param_str}) -> Dict[str, Any]:
         else:
             # Fallback for plugins without input models
             async def generic_wrapper(ctx: RunContextWrapper[Any], **kwargs) -> Dict[str, Any]:
-                """Generic wrapper for legacy plugin execution."""
+                """Generic wrapper for plugin execution."""
                 return await self._execute_plugin(plugin_class, plugin_name, kwargs)
             
             return generic_wrapper
@@ -231,25 +227,11 @@ async def {plugin_name}_wrapper({param_str}) -> Dict[str, Any]:
             except Exception as e:
                 return {"error": str(e)}
         else:
-            # Handle legacy plugins that use context directly
-            # Add kwargs to context
-            for key, value in kwargs.items():
-                if key != 'config':
-                    pipeline_context[key] = value
-            
-            # Run the plugin
-            try:
-                await plugin_instance.run(pipeline_context)
-                
-                # Extract outputs from context
-                output_data = {}
-                for output_key in plugin_class.outputs:
-                    if output_key in pipeline_context:
-                        output_data[output_key] = pipeline_context[output_key]
-                
-                return output_data
-            except Exception as e:
-                return {"error": str(e)}
+            # This should not happen as all plugins must have input models
+            raise ValueError(
+                f"Plugin '{plugin_name}' does not have a valid InputModel. "
+                f"All plugins must define InputModel with Pydantic models."
+            )
     
     def _generate_tool_description(self, plugin_class: Type[PluginBase]) -> str:
         """Generate a description for the tool based on plugin metadata."""
@@ -265,16 +247,12 @@ async def {plugin_name}_wrapper({param_str}) -> Dict[str, Any]:
         elif hasattr(plugin_class, 'input') and getattr(plugin_class, 'input', None):
             input_model = getattr(plugin_class, 'input')
             description_parts.append(f"Inputs: {', '.join(input_model.__fields__.keys())}")
-        elif plugin_class.requirements:
-            description_parts.append(f"Requires: {', '.join(plugin_class.requirements)}")
         
         if hasattr(plugin_class, 'OutputModel') and plugin_class.OutputModel:
             description_parts.append(f"Outputs: {', '.join(plugin_class.OutputModel.__fields__.keys())}")
         elif hasattr(plugin_class, 'output') and getattr(plugin_class, 'output', None):
             output_model = getattr(plugin_class, 'output')
             description_parts.append(f"Outputs: {', '.join(output_model.__fields__.keys())}")
-        elif plugin_class.outputs:
-            description_parts.append(f"Produces: {', '.join(plugin_class.outputs)}")
         
         return " | ".join(description_parts) if description_parts else f"Plugin: {plugin_class.__name__}"
     

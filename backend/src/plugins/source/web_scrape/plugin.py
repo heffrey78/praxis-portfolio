@@ -1,8 +1,6 @@
 from typing import Dict, Any, Optional, Tuple
-import os
 import json
 import logging
-from pathlib import Path
 
 from src.plugins.plugin_base import PluginBase
 from src.core.context import PipelineContext
@@ -137,11 +135,6 @@ class WebScrapePlugin(PluginBase):
 
             logger.info(f"Scraped content saved to {text_file_path}")
             
-            # Set values directly in context for backward compatibility with tests
-            context["transcript"] = result.text
-            context["metadata"] = result.metadata
-            context["transcript_path"] = text_file_path
-            context["metadata_path"] = metadata_file_path
 
             # Return the output model instance
             # The framework will automatically place fields into the context

@@ -1,11 +1,11 @@
-from typing import Dict, Set, List, Optional, Any, Union, Type, get_type_hints
+from typing import Dict, Set, Optional, Any, Type
 import logging
 from pydantic import BaseModel
 
 logger = logging.getLogger(__name__)
 
 # Import compatibility helpers
-from src.plugins.plugin_base import get_model_fields, get_schema_extra, get_field_description
+from src.plugins.plugin_base import get_model_fields, get_schema_extra
 
 class TypeRegistry:
     """Registry for semantic type mappings between context field names.
@@ -19,8 +19,7 @@ class TypeRegistry:
         # Map semantic types to the field names that implement them
         self._type_mappings: Dict[str, Set[str]] = {
             "text_content": {"text", "transcript", "content", "timestamped_transcript"},
-            "audio": {"audio_path", "audio_file"},
-            "media": {"video_path", "audio_path", "image_path", "file_path"},
+            "media": {"image_path", "file_path"},
             "segments": {"segments", "chunks"},
         }
         
@@ -76,7 +75,7 @@ class TypeRegistry:
                 logger.debug(f"Field '{field_name}' in '{model_class.__name__}' (model type unknown/None or field did not inherit) matched global _field_to_semantic: '{determined_semantic_type_for_field}'")
             elif field_name in self._type_mappings.keys(): 
                 # Field has no explicit, model type is unknown/None, not in global _field_to_semantic,
-                # but its name IS a defined semantic type (e.g. a field named "audio").
+                # but its name IS a defined semantic type (e.g. a field named "text").
                 determined_semantic_type_for_field = field_name
                 logger.debug(f"Field '{field_name}' in '{model_class.__name__}' (no other type found) is itself a semantic_type name. Assigning: '{field_name}'")
             else:
@@ -137,8 +136,6 @@ class TypeRegistry:
         if "transcript" in name: return "transcript"
         if "chapters" in name: return "chapters" # e.g., ChapterListOutput
         if "summary" in name: return "summary"
-        if "audio" in name: return "audio"
-        if "video" in name: return "video"
         if "image" in name: return "image"
         if "text" in name or "content" in name: return "text_content"
         # Add more common inferences here
@@ -194,10 +191,9 @@ def get_type_registry() -> TypeRegistry:
     if _registry is None:
         _registry = TypeRegistry()
         # Register built-in models
-        from src.core.type_models import TextContent, TranscriptContent, AudioPath, MediaPath, Segments
+        from src.core.type_models import TextContent, TranscriptContent, MediaPath, Segments
         _registry.register_model_class(TextContent)
         _registry.register_model_class(TranscriptContent)
-        _registry.register_model_class(AudioPath)
         _registry.register_model_class(MediaPath)
         _registry.register_model_class(Segments)
     return _registry 

@@ -1,6 +1,6 @@
 """Base registry for managing callable registrations."""
 from abc import ABC, abstractmethod
-from typing import Dict, Any, Callable, Optional, List
+from typing import Dict, Callable, Optional, List
 
 
 class BaseRegistry(ABC):

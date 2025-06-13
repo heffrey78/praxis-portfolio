@@ -2,11 +2,9 @@
 
 import logging
 import time
-import json
 import os
 from pathlib import Path
-from typing import Dict, Optional, Any, Union, List
-from functools import lru_cache
+from typing import Dict, Optional, Any
 
 # Define logger early
 logger = logging.getLogger(__name__)
@@ -15,7 +13,6 @@ logger = logging.getLogger(__name__)
 from agno.embedder.openai import OpenAIEmbedder
 from agno.vectordb.base import VectorDb
 from agno.knowledge.agent import AgentKnowledge
-from agno.document.base import Document
 
 try:
     from agno.vectordb.milvus.milvus import Milvus

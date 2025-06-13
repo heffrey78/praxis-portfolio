@@ -1,6 +1,6 @@
 """Pipeline as Plugin implementation for the Praxis system."""
 
-from typing import Dict, Any, Optional, Set, List, ClassVar
+from typing import Dict, Any, Optional, ClassVar
 from src.plugins.plugin_base import PluginBase
 from src.core.context import PipelineContext
 from src.core.plugin_types import PluginType
@@ -35,25 +35,6 @@ class PipelinePlugin(PluginBase):
         """
         self.pipeline_definition = pipeline_definition
         self._dependency_container = None
-        
-        # Derive requirements and outputs from pipeline params and steps
-        derived_requirements = [param.name for param in pipeline_definition.params if param.required]
-        
-        # For outputs, we'll use the pipeline ID as the main output type
-        derived_outputs = [f"{pipeline_definition.id}_result"]
-        
-        # Set class-level attributes for this instance
-        self.__class__.requirements = derived_requirements
-        self.__class__.outputs = derived_outputs
-        self.__class__.INPUT_TYPES = set(param.name for param in pipeline_definition.params)
-        self.__class__.OUTPUT_TYPES = {f"{pipeline_definition.id}_result"}
-        self.__class__.TYPE_DESCRIPTIONS = {
-            param.name: param.description or f"Parameter {param.name} for pipeline {pipeline_definition.id}"
-            for param in pipeline_definition.params
-        }
-        self.__class__.TYPE_DESCRIPTIONS[f"{pipeline_definition.id}_result"] = (
-            f"Result from executing pipeline {pipeline_definition.id}: {pipeline_definition.description}"
-        )
         
         super().__init__(artifact_manager, config, provider_manager)
         

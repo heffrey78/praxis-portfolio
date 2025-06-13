@@ -2,7 +2,7 @@
 
 import asyncio
 import re
-from typing import List, Dict, Optional
+from typing import List, Optional
 from datetime import datetime
 import time
 
@@ -91,7 +91,6 @@ class ModelService:
         variant_patterns = [
             r'-16k$',           # 16k variants
             r'-latest$',        # latest variants (except chatgpt-4o-latest which is canonical)
-            r'-audio-preview',  # audio preview variants
             r'-realtime-preview', # realtime preview variants
             r'-search-preview', # search preview variants
         ]

@@ -7,8 +7,7 @@ This module contains tests for the MCP server prompt templates, focusing on:
 """
 
 import pytest
-import asyncio
-from unittest.mock import patch, MagicMock, AsyncMock
+from unittest.mock import patch, MagicMock
 from pathlib import Path
 
 from src.mcp.prompts.pipeline import register_pipeline_prompts

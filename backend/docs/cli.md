@@ -11,7 +11,6 @@
 2. [Main CLI Structure](#main-cli-structure)
 3. [Core Services](#core-services)
 4. [Pipeline Execution Flow](#pipeline-execution-flow)
-5. [Dynamic Pipeline Generation](#dynamic-pipeline-generation)
 6. [Plugin Execution](#plugin-execution)
 7. [Task History Management](#task-history-management)
 8. [Error Handling & Parallel Execution](#error-handling--parallel-execution)
@@ -29,7 +28,6 @@ The architecture enables:
 1. **Flexible** and **extensible** pipeline definitions
 2. **Type-safe parameter handling**
 3. **Parallel execution** of pipeline steps
-4. **Dynamic pipeline generation** based on input/output types
 5. **Individual plugin execution** for testing and debugging
 6. **Task history management** for reviewing past runs
 
@@ -50,10 +48,6 @@ The architecture enables:
   - **run**: Execute a pipeline with parameters
   - **history**: List recent task history
   - **export**: Export task artifacts
-  
-- **dynamic**: Generate dynamic pipelines based on input/output types
-  - **generate**: Create a pipeline connecting input to output types
-  - **show_capabilities**: Display plugin capabilities
   
 - **plugin**: Manage and execute individual plugins
   - **list**: List available plugins
@@ -137,25 +131,6 @@ The architecture enables:
 - **File**: [`src/core/orchestrator.py`](../src/core/orchestrator.py)
 - **Purpose**: Coordinates overall pipeline execution
 - **Why**: Separates orchestration logic from execution details
-
----
-
-## Dynamic Pipeline Generation
-
-### 1. PipelineBuilder
-- **File**: [`src/core/pipeline_builder.py`](../src/core/pipeline_builder.py)
-- **Purpose**: Builds pipelines connecting input types to output types
-- **Why**: Enables creating pipelines automatically based on desired inputs/outputs
-
-### 2. Plugin Graph
-- **File**: [`src/cli/dynamic.py`](../src/cli/dynamic.py)
-- **Function**: `build_pipeline_steps()`
-- **Purpose**: Creates a DAG of plugins to transform input to output
-- **Why**: Automates the complex process of connecting compatible plugins
-
-### 3. Type System
-- **Purpose**: Plugins declare input and output types
-- **Why**: Enables automatic pipeline creation by matching outputs to inputs
 
 ---
 
@@ -245,9 +220,8 @@ The architecture enables:
 
 **Example**:
 ```python
-context["video_url"] = "https://youtube.com/..."
-# Step: video_download -> context["video_path"] = "/path/to/video"
-# Step: audio_extract -> context["audio_path"] = "/path/to/audio"
+context["url"] = "https://youtube.com/..."
+# Step: web_scrape -> context["text"] = "..."
 ```
 
 ---
@@ -269,10 +243,7 @@ context["video_url"] = "https://youtube.com/..."
 5. **Why define parameters in YAML instead of code?**  
    - Encourages a **configuration-as-code** approach. Non-developers can tweak parameters in YAML without modifying code.
 
-6. **Why support dynamic pipeline generation?**  
-   - It automates the complex process of connecting compatible plugins, reducing development time for new pipelines.
-
-7. **Why have a ServiceRegistry for AI providers?**  
+6. **Why have a ServiceRegistry for AI providers?**  
    - It enables switching between different AI service providers without code changes, supporting multiple models and providers.
 
 ---

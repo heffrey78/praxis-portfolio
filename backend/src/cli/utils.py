@@ -1,7 +1,6 @@
 """Shared utilities for CLI commands."""
 import logging
 import typer
-from typing import Callable
 from src.core.logging import setup_logging
 
 # Get logger but don't configure it here

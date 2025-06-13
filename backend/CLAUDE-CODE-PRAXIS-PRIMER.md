@@ -17,7 +17,6 @@ The MCP server runs at `http://127.0.0.1:8081/mcp` and provides tools for Claude
 - `get_pipeline_status` - Monitor pipeline execution progress  
 - `get_pipelines` - List all available pipelines
 - `get_pipeline_by_id` - Get detailed pipeline information
-- `generate_dynamic_pipeline` - Auto-generate workflows from input/output types
 
 **Plugin Tools:**
 - `run_plugin` - Execute individual processing steps
@@ -33,28 +32,14 @@ The MCP server runs at `http://127.0.0.1:8081/mcp` and provides tools for Claude
 
 ### Content Analysis & Processing
 
-**YouTube Video Analysis:**
-```bash
-# Full analysis including transcription, summary, Q&A generation
-run_pipeline("youtube_full_analysis", {"video_url": "https://youtube.com/watch?v=..."})
-
-# Just transcription
-run_pipeline("youtube_transcribe", {"video_url": "https://youtube.com/watch?v=..."})
-```
 
 **Document Processing:**
 ```bash
-# PDF to markdown with full analysis
-run_pipeline("pdf_full_analysis", {"file_path": "document.pdf"})
 
 # Web scraping and analysis
 run_pipeline("web_scrape", {"url": "https://example.com"})
 ```
 
-**Audio Processing:**
-```bash
-# Local audio transcription and analysis
-run_pipeline("local_audio_analysis", {"file_path": "audio.mp3"})
 ```
 
 ### Research & Information Gathering
@@ -69,82 +54,22 @@ run_plugin("web_search", {
 })
 ```
 
-**RSS Feed Analysis:**
-```bash
-# Process multiple RSS feeds
-run_pipeline("rss_feed_analysis", {"feed_urls": ["url1", "url2"]})
-```
-
-### Development Assistance
-
-**Git Operations:**
-```bash
-# Generate commit messages from git diff
-run_pipeline("commit_message_generation")
-
-# Update documentation based on changes
-run_pipeline("documentation_update_pipeline")
-```
-
-**Code Analysis:**
-```bash
-# Analyze code structure
-run_plugin("code_structure", {
-    "root_dir": "./src",
-    "output_dir": "./docs/generated"
-})
-```
-
-### Data Extraction & Transformation
-
-**Structured Data Extraction:**
-```bash
-# Extract specific data using JSON schema
-run_plugin("data_extractor", {
-    "content": "text to analyze",
-    "config": {
-        "extraction_schema": {
-            "type": "object",
-            "properties": {
-                "key_field": {"type": "string"}
-            }
-        }
-    }
-})
-```
 
 ## Key Pipelines Reference
 
 | Pipeline | Purpose | Required Params | Use Case |
 |----------|---------|-----------------|----------|
-| `youtube_full_analysis` | Complete YouTube video processing | `video_url` | Research, content curation |
 | `web_scrape` | Web content extraction & analysis | `url` | Information gathering |
-| `pdf_full_analysis` | PDF processing & analysis | `file_path` | Document research |
-| `text_analysis` | NLP analysis of text content | `transcript` | Content categorization |
-| `commit_message_generation` | Git commit message generation | None | Development workflow |
-| `url_processor` | Extract & process URLs from text | `text_input` | Link analysis |
+
 
 ## Key Plugins Reference
 
 ### Source Plugins (Data Input)
-- `web_search` - Search web with AI summaries
-- `video_download` - Download YouTube videos
-- `audio_open` - Load local audio files
-- `pdf_to_markdown` - Convert PDFs to markdown
 - `web_scrape` - Scrape web content
 
 ### Transform Plugins (Data Processing)
 - `content_summarize` - Summarize text content
-- `audio_transcribe` - Transcribe audio using Whisper
-- `content_qa` - Generate Q&A pairs from content
-- `data_extractor` - Extract structured data with schemas
-- `chapter_detect` - Detect chapters in transcripts
-- `vector_store` - Create vector embeddings
 
-### Analysis Plugins
-- `task_history_search` - Search through task history
-- `task_history_analytics` - Analyze task patterns
-- `content_overview` - Generate content overviews
 
 ## Best Practices
 
@@ -175,8 +100,6 @@ run_plugin("data_extractor", {
 - Common errors: missing parameters, file not found, rate limits
 
 ### 5. Performance Tips
-- Large media files may take time to process
-- Use appropriate audio/video quality settings
 - Monitor progress with status tools
 - Clean up task history periodically
 
@@ -195,8 +118,8 @@ run_plugin("data_extractor", {
 pipelines = get_pipelines()
 
 # 2. Run full YouTube analysis
-task_id = run_pipeline("youtube_full_analysis", {
-    "video_url": "https://youtube.com/watch?v=example"
+task_id = run_pipeline("web_scrape", {
+    "url": "https://www.example.com"
 })
 
 # 3. Monitor progress
@@ -205,12 +128,6 @@ status = get_pipeline_status(task_id)
 # 4. Export results when complete
 artifacts = export_task_artifacts(task_id, "./analysis_results")
 
-# 5. Access specific outputs:
-# - transcript.txt - Full transcription
-# - summary.txt - AI-generated summary
-# - chapters.txt - Detected chapters
-# - qa_pairs.txt - Generated Q&A
-# - overview.txt - Content overview
 ```
 
 This integration transforms Claude Code into a powerful content analysis and processing tool, capable of handling complex multimedia workflows and research tasks that would otherwise require multiple specialized tools.

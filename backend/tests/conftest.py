@@ -1,18 +1,12 @@
 import pytest
 import tempfile
 import shutil
-import json
-from datetime import datetime, UTC
 from pathlib import Path
 import httpx
 from src.core.dependency_container import DependencyContainer
 from src.core.pipeline_definition import PipelineDefinition, ParamDefinition, StepConfig
 from src.plugins.plugin_base import PluginBase
 from src.main import app
-import os
-import warnings
-import asyncio
-from unittest.mock import MagicMock, patch
 
 # Configure pytest to filter common warnings - NOTE: These are now in the root conftest.py and pytest.ini
 def pytest_configure(config):

@@ -1,8 +1,6 @@
 import pytest
-import asyncio
 import json
-from unittest.mock import AsyncMock, MagicMock, patch, call
-from typing import Dict, Any, Optional, List
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from src.api.webhooks.slack_command_adapter import PraxisCommandAdapter
 from src.core.dependency_container import DependencyContainer

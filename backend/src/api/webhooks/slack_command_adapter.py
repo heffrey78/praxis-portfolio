@@ -12,7 +12,7 @@ from .base import WebhookAdapter
 from src.core.dependency_container import DependencyContainer
 from src.config import settings
 from src.core.context import PipelineContext
-from src.core.pipeline_definition import PipelineDefinition, ParamDefinition # For HELP_PIPELINE
+from src.core.pipeline_definition import PipelineDefinition # For HELP_PIPELINE
 from src.services.plugin_service import PluginInfo # For HELP_PLUGIN
 
 logger = logging.getLogger(__name__)
@@ -83,7 +83,7 @@ class PraxisCommandAdapter(WebhookAdapter):
         user_id = form_data.get("user_id") # For potential future use (logging, permissions)
         
         logger.info(f"PraxisCommandAdapter.parse: Received command: {invoked_command} {command_text}")
-        logger.debug(f"PraxisCommandAdapter.parse: Form data: {{k: v for k, v in form_data.items()}}")
+        logger.debug("PraxisCommandAdapter.parse: Form data: {k: v for k, v in form_data.items()}")
 
         params_for_core: Dict[str, Any] = {"raw_command_text": command_text, "invoked_command": invoked_command}
         meta: Dict[str, Any] = {
@@ -388,7 +388,7 @@ class PraxisCommandAdapter(WebhookAdapter):
 
     async def respond(self, result: Any, extras: Dict[str, Any]) -> None:
         # Ensure this is the very first line for entry logging
-        logger.info(f"PraxisCommandAdapter.respond: ---- METHOD ENTRY ----")
+        logger.info("PraxisCommandAdapter.respond: ---- METHOD ENTRY ----")
         try:
             # Log raw arguments immediately
             logger.info(f"PraxisCommandAdapter.respond: Received result arg: {json.dumps(result, default=str)}")

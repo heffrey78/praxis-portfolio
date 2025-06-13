@@ -1,8 +1,12 @@
 from dataclasses import dataclass, field
 from typing import Dict, Set, Any, Optional, List
 import time
+import logging
 
 from src.core.step_config import StepConfig
+from src.core.condition_parser import ConditionParser
+
+logger = logging.getLogger(__name__)
 
 @dataclass
 class StepState:
@@ -12,7 +16,6 @@ class StepState:
     start_time: Optional[float] = None
     end_time: Optional[float] = None
     error: Optional[Exception] = None
-    outcome: Optional[bool] = None  # For conditional steps
     artifacts: List[Any] = field(default_factory=list)
 
 
@@ -48,6 +51,9 @@ class DAGState:
         self.step_numbers: Dict[str, int] = {
             step.name: i + 1 for i, step in enumerate(steps)
         }
+        
+        # Initialize condition parser for inline conditions
+        self._condition_parser = ConditionParser()
     
     def start_execution(self) -> None:
         """Mark the start of DAG execution."""
@@ -125,34 +131,6 @@ class DAGState:
         
         self.skipped_steps.add(step_name)
     
-    def set_conditional_outcome(self, step_name: str, outcome: bool) -> None:
-        """
-        Set the outcome of a conditional step.
-        
-        Args:
-            step_name: Name of the conditional step
-            outcome: Boolean outcome of the condition
-        """
-        if step_name not in self.step_states:
-            raise ValueError(f"Unknown step: {step_name}")
-            
-        state = self.step_states[step_name]
-        state.outcome = outcome
-    
-    def get_conditional_outcome(self, step_name: str) -> Optional[bool]:
-        """
-        Get the outcome of a conditional step.
-        
-        Args:
-            step_name: Name of the conditional step
-            
-        Returns:
-            Boolean outcome if set, None otherwise
-        """
-        if step_name not in self.step_states:
-            raise ValueError(f"Unknown step: {step_name}")
-            
-        return self.step_states[step_name].outcome
     
     def has_step(self, step_name: str) -> bool:
         """
@@ -166,20 +144,19 @@ class DAGState:
         """
         return step_name in self.step_states
     
-    def is_step_ready(self, step_name: str, parsed_dependencies: Dict[str, Any]) -> bool:
+    def is_step_ready(self, step_name: str, parsed_dependencies: Dict[str, Any], context: Optional[Dict[str, Any]] = None) -> bool:
         """
         Check if a step is ready to be executed.
         
         A step is ready if:
         1. It is not already completed, failed, or running
         2. All its non-conditional dependencies are completed
-        3. All its conditional dependencies are either:
-           a. Completed with the required outcome, or
-           b. Failed/skipped with the inverse of the required outcome
+        3. All its conditional dependencies are completed and the inline condition evaluates to True
         
         Args:
             step_name: Name of the step to check
             parsed_dependencies: Dictionary mapping step names to parsed dependencies
+            context: Optional context dictionary for evaluating inline conditions
             
         Returns:
             True if the step is ready, False otherwise
@@ -203,14 +180,24 @@ class DAGState:
                     # If dependency not completed, step is not ready
                     return False
                 
-                # Get the actual outcome
-                actual_outcome = self.get_conditional_outcome(dep_name)
-                if actual_outcome is None:
-                    # No outcome recorded, step is not ready
+                # Evaluate inline condition expression
+                if context is None:
+                    logger.warning(f"Context not provided for evaluating condition '{dep.condition_expr}' in step '{step_name}'")
                     return False
                 
-                # Check if outcome matches requirement
-                if actual_outcome != dep.required_outcome:
+                try:
+                    condition_result = self._condition_parser.evaluate(dep.condition_expr, context)
+                    if not condition_result:
+                        logger.debug(
+                            f"Step '{step_name}' dependency on '{dep_name}' "
+                            f"not satisfied: condition '{dep.condition_expr}' is False"
+                        )
+                        return False
+                except Exception as e:
+                    logger.error(
+                        f"Error evaluating condition '{dep.condition_expr}' "
+                        f"for step '{step_name}': {e}"
+                    )
                     return False
             else:
                 # For regular dependencies, just check completion

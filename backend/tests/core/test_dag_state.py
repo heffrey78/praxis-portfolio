@@ -1,6 +1,5 @@
 import pytest
 import time
-from unittest.mock import Mock
 
 from src.core.dag_state import DAGState, StepState
 from src.core.step_config import StepConfig
@@ -35,10 +34,10 @@ class TestDAGState:
                 ParsedDependency(step_name="step2")
             ],
             "step4": [
-                ParsedDependency(step_name="step2", is_conditional=True, required_outcome=True)
+                ParsedDependency(step_name="step2", is_conditional=True, condition_expr="value > 10")
             ],
             "step5": [
-                ParsedDependency(step_name="step2", is_conditional=True, required_outcome=False)
+                ParsedDependency(step_name="step2", is_conditional=True, condition_expr="value <= 10")
             ]
         }
     
@@ -150,23 +149,6 @@ class TestDAGState:
         state = dag_state.step_states[step_name]
         assert state.status == "skipped"
     
-    def test_conditional_outcome(self, dag_state):
-        """Test setting and getting conditional outcomes."""
-        # Arrange
-        step_name = "step1"
-        outcome = True
-        
-        # Act - Set outcome
-        dag_state.set_conditional_outcome(step_name, outcome)
-        
-        # Assert - Outcome is set
-        assert dag_state.get_conditional_outcome(step_name) is True
-        
-        # Act - Change outcome
-        dag_state.set_conditional_outcome(step_name, False)
-        
-        # Assert - Outcome is updated
-        assert dag_state.get_conditional_outcome(step_name) is False
     
     def test_is_step_ready_basic(self, dag_state, parsed_dependencies):
         """Test basic step readiness checks."""
@@ -199,34 +181,34 @@ class TestDAGState:
         assert dag_state.is_step_ready("step3", parsed_dependencies) is False
     
     def test_is_step_ready_with_conditional_dependencies_true(self, dag_state, parsed_dependencies):
-        """Test step readiness with conditional dependencies requiring true outcome."""
+        """Test step readiness with conditional dependencies."""
         # Arrange
         dag_state.mark_step_completed("step2")
-        dag_state.set_conditional_outcome("step2", True)
+        context = {"value": 15}  # value > 10 condition will be true
         
-        # Act & Assert - step4 should be ready (depends on step2.true, and step2 is complete with outcome=True)
-        assert dag_state.is_step_ready("step4", parsed_dependencies) is True
+        # Act & Assert - step4 should be ready (depends on condition value > 10)
+        assert dag_state.is_step_ready("step4", parsed_dependencies, context) is True
         
-        # Arrange - Change outcome to False
-        dag_state.set_conditional_outcome("step2", False)
+        # Arrange - Change context to make condition false
+        context = {"value": 5}  # value > 10 condition will be false
         
-        # Act & Assert - step4 should not be ready (outcome doesn't match requirement)
-        assert dag_state.is_step_ready("step4", parsed_dependencies) is False
+        # Act & Assert - step4 should not be ready
+        assert dag_state.is_step_ready("step4", parsed_dependencies, context) is False
     
     def test_is_step_ready_with_conditional_dependencies_false(self, dag_state, parsed_dependencies):
-        """Test step readiness with conditional dependencies requiring false outcome."""
+        """Test step readiness with opposite conditional dependencies."""
         # Arrange
         dag_state.mark_step_completed("step2")
-        dag_state.set_conditional_outcome("step2", False)
+        context = {"value": 5}  # value <= 10 condition will be true
         
-        # Act & Assert - step5 should be ready (depends on step2.false, and step2 is complete with outcome=False)
-        assert dag_state.is_step_ready("step5", parsed_dependencies) is True
+        # Act & Assert - step5 should be ready (depends on condition value <= 10)
+        assert dag_state.is_step_ready("step5", parsed_dependencies, context) is True
         
-        # Arrange - Change outcome to True
-        dag_state.set_conditional_outcome("step2", True)
+        # Arrange - Change context to make condition false
+        context = {"value": 15}  # value <= 10 condition will be false
         
-        # Act & Assert - step5 should not be ready (outcome doesn't match requirement)
-        assert dag_state.is_step_ready("step5", parsed_dependencies) is False
+        # Act & Assert - step5 should not be ready
+        assert dag_state.is_step_ready("step5", parsed_dependencies, context) is False
     
     def test_get_remaining_steps(self, dag_state):
         """Test getting remaining steps."""
@@ -342,11 +324,6 @@ class TestDAGState:
         with pytest.raises(ValueError):
             dag_state.mark_step_skipped("invalid_step")
             
-        with pytest.raises(ValueError):
-            dag_state.set_conditional_outcome("invalid_step", True)
-            
-        with pytest.raises(ValueError):
-            dag_state.get_conditional_outcome("invalid_step")
             
         with pytest.raises(ValueError):
             dag_state.get_step_execution_time("invalid_step") 

@@ -7,7 +7,6 @@ from src.services.chat_service import generate_chat_completion, vector_store_man
 from src.auth import get_api_key
 from typing import AsyncGenerator
 import json
-from src.config import settings
 import os
 from pathlib import Path
 
@@ -136,7 +135,6 @@ async def test_vector_store(
     Returns:
         Dict with information about the vector store status.
     """
-    from src.services.chat_service import vector_store_manager
     
     try:
         # Get information about the artifacts directory

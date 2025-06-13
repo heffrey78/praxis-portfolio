@@ -6,10 +6,8 @@ import logging
 import time
 from typing import Type, Callable, TypeVar, ParamSpec, Awaitable, Optional, Protocol, runtime_checkable
 import random
-from datetime import timedelta
 
 from .errors import (
-    ProviderError,
     RateLimitError,
     ServiceUnavailableError,
     AuthenticationError,

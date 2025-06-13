@@ -1,5 +1,5 @@
-from typing import List, Dict, Any, Optional, Union, Set
-from pydantic import BaseModel, Field, model_validator, ConfigDict
+from typing import List, Dict, Any, Optional
+from pydantic import BaseModel, Field, ConfigDict
 
 class TextContent(BaseModel):
     """Base model for text content."""
@@ -25,17 +25,6 @@ class TranscriptContent(TextContent):
         }
     )
 
-class AudioPath(BaseModel):
-    """Path to an audio file."""
-    path: str = Field(..., description="Filesystem path to an audio file")
-    
-    model_config = ConfigDict(
-        json_schema_extra={
-            "semantic_type": "audio",
-            "compatible_with": ["audio_path", "audio_file"]
-        }
-    )
-
 class MediaPath(BaseModel):
     """Path to a media file."""
     path: str = Field(..., description="Filesystem path to a media file")
@@ -43,7 +32,7 @@ class MediaPath(BaseModel):
     model_config = ConfigDict(
         json_schema_extra={
             "semantic_type": "media",
-            "compatible_with": ["media_path", "file_path", "video_path", "audio_path", "image_path"]
+            "compatible_with": ["media_path", "file_path", "image_path"]
         }
     )
 

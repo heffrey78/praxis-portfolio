@@ -7,7 +7,6 @@ This module contains tests for the MCP server components, focusing on:
 - Tool execution
 """
 
-import asyncio
 import pytest
 from unittest.mock import patch, MagicMock
 
@@ -50,15 +49,6 @@ def test_create_server():
         assert mock_fastmcp_class.called
         
         # Verify that register functions were called
-        from src.mcp.resources.pipelines import register_pipeline_resources
-        from src.mcp.resources.plugins import register_plugin_resources
-        from src.mcp.resources.tasks import register_task_resources
-        from src.mcp.tools.pipeline import register_pipeline_tools
-        from src.mcp.tools.plugin import register_plugin_tools
-        from src.mcp.tools.task import register_task_tools
-        from src.mcp.prompts.pipeline import register_pipeline_prompts
-        from src.mcp.prompts.plugin import register_plugin_prompts
-        from src.mcp.prompts.task import register_task_prompts
         
         # Check that the server has all necessary registration methods
         assert hasattr(server, "resource")

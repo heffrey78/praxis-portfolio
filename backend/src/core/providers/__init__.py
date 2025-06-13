@@ -2,12 +2,10 @@
 
 from .base import (
     ChatProvider,
-    TranscriptionService,
     EmbeddingService,
     ServiceRegistry
 )
 from .openai import OpenAIChatProvider, OpenAIEmbeddingService
-from .whisper import WhisperTranscriptionService
 from .ollama import OllamaChatProvider
 from .anthropic import AnthropicChatProvider
 from .errors import (
@@ -22,12 +20,10 @@ from .errors import (
 
 __all__ = [
     'ChatProvider',
-    'TranscriptionService',
     'EmbeddingService',
     'ServiceRegistry',
     'OpenAIChatProvider',
     'OpenAIEmbeddingService',
-    'WhisperTranscriptionService',
     'OllamaChatProvider',
     'AnthropicChatProvider',
     'ProviderError',

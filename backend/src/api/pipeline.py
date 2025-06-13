@@ -1,17 +1,12 @@
-from fastapi import APIRouter, HTTPException, Depends, BackgroundTasks
+from fastapi import APIRouter, HTTPException, BackgroundTasks
 from fastapi.responses import FileResponse
 import yaml
-from pydantic import BaseModel, Field, ConfigDict, field_validator, model_validator
+from pydantic import BaseModel, Field, ConfigDict, model_validator
 from typing import Dict, Any, Optional, List
-from uuid import uuid4
-import asyncio
-import json
-import os
-from pathlib import Path
 
 from src.core.dependency_container import DependencyContainer
 from src.core.context import PipelineContext
-from src.utils.pipeline_logger import log_pipeline_status, log_artifact_creation
+from src.utils.pipeline_logger import log_artifact_creation
 from src.logger import get_logger
 from src.core.dag_executor import StepProgress
 from src.core.pipeline_operations import execute_step_rerun
@@ -25,17 +20,12 @@ class PipelineRunOptions(BaseModel):
     base_pipeline: str = Field(
         ..., 
         description="ID of the base pipeline to run",
-        json_schema_extra={"example": "youtube_transcribe"}
+        json_schema_extra={"example": "web_scrape"}
     )
     url: Optional[str] = Field(
         None, 
         description="Generic URL to process (will be mapped to the appropriate parameter based on pipeline)",
-        json_schema_extra={"example": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"}
-    )
-    video_url: Optional[str] = Field(
-        None, 
-        description="URL of the YouTube video to process",
-        json_schema_extra={"example": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"}
+        json_schema_extra={"example": "https://example.com/content"}
     )
     structuredOverview: bool = Field(
         False,
@@ -45,25 +35,13 @@ class PipelineRunOptions(BaseModel):
         False,
         description="Split content into logical sections"
     )
-    qaGeneration: bool = Field(
-        False,
-        description="Generate Q&A pairs from the content"
-    )
     contentSummary: bool = Field(
         False,
         description="Generate a summary of the content"
     )
-    sectionSummaries: bool = Field(
-        False,
-        description="Generate summaries for each section"
-    )
     overwriteExisting: bool = Field(
         False,
         description="Overwrite existing artifacts if they exist"
-    )
-    whisperModel: str = Field(
-        "tiny",
-        description="Whisper model to use for transcription"
     )
     languageModel: str = Field(
         "gpt-4o-mini",
@@ -73,15 +51,12 @@ class PipelineRunOptions(BaseModel):
     model_config = ConfigDict(
         json_schema_extra = {
             "example": {
-                "base_pipeline": "youtube_transcribe",
-                "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+                "base_pipeline": "web_scrape",
+                "url": "https://example.com/content",
                 "structuredOverview": True,
                 "sections": True,
-                "qaGeneration": False,
                 "contentSummary": True,
-                "sectionSummaries": False,
                 "overwriteExisting": False,
-                "whisperModel": "tiny",
                 "languageModel": "gpt-4o-mini"
             }
         }
@@ -93,18 +68,11 @@ class PipelineRunOptions(BaseModel):
         Normalize URL parameters based on pipeline type.
         
         This validator ensures that pipelines get the proper URL parameter regardless
-        of whether the client used 'url' or a specific parameter like 'video_url'.
+        of whether the client used different URL parameter names.
         """
         pipeline_id = self.base_pipeline
         
-        # Handle YouTube pipelines
-        if pipeline_id.startswith('youtube_'):
-            # If video_url is not provided but url is, copy url to video_url
-            if self.video_url is None and self.url is not None:
-                self.video_url = self.url
-            # If video_url is provided but url isn't, also set url for backward compatibility
-            elif self.video_url is not None and self.url is None:
-                self.url = self.video_url
+        # URL is already set, no special handling needed
     
             
         return self
@@ -310,14 +278,11 @@ async def run_dynamic_pipeline(
         # This logic might need refinement based on how pipelines expect params
         options = opts.model_dump()
         pipeline_params = {
-            "video_url": options.get("video_url") or options.get("url"),
+            "url": options.get("url"),
             "structured_overview": options["structuredOverview"],
             "sections": options["sections"],
-            "qa_generation": options["qaGeneration"],
             "content_summary": options["contentSummary"],
-            "section_summaries": options["sectionSummaries"],
             "overwrite_existing": options["overwriteExisting"],
-            "whisper_model": options["whisperModel"],
             "language_model": options["languageModel"]
         }
         if pipeline.id.startswith("local_") and options.get("url"):

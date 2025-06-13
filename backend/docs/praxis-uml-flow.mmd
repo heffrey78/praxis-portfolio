@@ -21,10 +21,6 @@ classDiagram
         +export_task()
     }
 
-    class DynamicCommands {
-        +generate()
-        +show_capabilities()
-    }
 
     class PluginCommands {
         +list_plugins()
@@ -110,12 +106,6 @@ classDiagram
         +group_name: Optional~str~
     }
 
-    %% Dynamic Pipeline Generation
-    class PipelineBuilder {
-        +register_plugin(name: str, plugin_class: Type) : void
-        +build_plugin_graph(input_type: str, output_types: Set~str~) : Dict
-        +get_all_output_types() : Set~str~
-    }
 
     %% Plugin & Registry
     class PluginBase {
@@ -142,13 +132,6 @@ classDiagram
     }
 
     class PluginConfigModel {
-    }
-
-    class LegacyPluginBase {
-        +INPUT_TYPES: List~str~
-        +OUTPUT_TYPES: List~str~
-        +TYPE_DESCRIPTIONS: Dict~str, str~
-        +async run(context: PipelineContext): void
     }
 
     class StepRegistry {
@@ -248,21 +231,6 @@ classDiagram
     }
 
     %% Example Plugins
-    class VideoDownloadPlugin {
-        +async run(context: PipelineContext): void
-    }
-
-    class AudioExtractPlugin {
-        +async run(context: PipelineContext): void
-    }
-
-    class AudioTranscribePlugin {
-        +input: AudioTranscribeInput
-        +output: AudioTranscribeOutput
-        +config: AudioTranscribeConfig
-        +async run(context: PipelineContext): void
-        -process_audio(context: PipelineContext, config: TranscribeConfig): TranscribeResult
-    }
 
     class ContentSummarizePlugin {
         +input: SummarizeInput
@@ -282,12 +250,10 @@ classDiagram
     %% CLI Structure
     CLI --> TyerApp : "creates"
     TyerApp --> PipelineCommands : "registers"
-    TyerApp --> DynamicCommands : "registers"
     TyerApp --> PluginCommands : "registers"
     TyerApp --> TaskHistoryCommands : "registers"
     PipelineCommands --> PipelineExecutor : "uses"
     PipelineExecutor --> PipelineOrchestrator : "calls asynchronously"
-    DynamicCommands --> PipelineBuilder : "uses"
     PluginCommands --> PluginExecutor : "uses"
     TaskHistoryCommands --> TaskManager : "uses"
 
@@ -315,13 +281,8 @@ classDiagram
 
     %% Plugin Registry & Discovery
     StepRegistry --> PluginBase : "returns plugin instance"
-    PluginBase <|-- VideoDownloadPlugin
-    PluginBase <|-- AudioExtractPlugin
-    PluginBase <|-- AudioTranscribePlugin
     PluginBase <|-- ContentSummarizePlugin
-    PluginBase <|-- ContentQAPlugin
     PluginDiscovery --> PluginBase : "discovers"
-    PluginBase --|> LegacyPluginBase : "extends (legacy)"
     PluginBase --> PluginInputModel : "uses as input"
     PluginBase --> PluginOutputModel : "uses as output"
     PluginBase --> PluginConfigModel : "uses as config"
@@ -336,9 +297,6 @@ classDiagram
     ServiceRegistry --> ChatProvider : "provides"
     ChatProvider <|-- OpenAIProvider : "implements"
     ChatProvider <|-- AzureOpenAIProvider : "implements"
-
-    %% Dynamic Pipeline Generation
-    PipelineBuilder --> StepRegistry : "uses plugins from"
     
     %% LLM Integration
     AudioTranscribePlugin --> ChatProvider : "uses for transcription"

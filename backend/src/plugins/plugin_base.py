@@ -1,12 +1,10 @@
 from abc import ABC, abstractmethod
-from typing import List, Dict, Any, Optional, Set, TYPE_CHECKING, ClassVar, Type, get_type_hints, Union
+from typing import List, Dict, Any, Optional, Set, TYPE_CHECKING, ClassVar, Type, Union
 from src.core.context import PipelineContext
 from src.core.artifact_manager import ArtifactManager
 from src.core.plugin_types import PluginType
 import logging
 import asyncio
-import inspect
-import json
 
 # Pydantic compatibility helpers
 def get_model_fields(model_class) -> Dict:
@@ -79,25 +77,17 @@ class PluginBase(ABC):
     This means that config values will override constructor parameters,
     which in turn override class defaults.
 
-    Plugin Requirements and Outputs:
-    - requirements: List of strings specifying required context keys that must be present
-      before the plugin can run. These are validated before run() is called.
-    - outputs: List of strings specifying the context keys this plugin will produce
-      when run() completes successfully.
-    - INPUT_TYPES: Set of data types this plugin can accept as input
-    - OUTPUT_TYPES: Set of data types this plugin produces as output
-    
     Declarative Models (Pydantic):
     - InputModel: Pydantic model defining the required input fields
     - OutputModel: Pydantic model defining the produced output fields
     - ConfigModel: Pydantic model for plugin configuration
+    
+    All plugins must define at least InputModel or OutputModel.
 
     Example:
         class MyPlugin(PluginBase):
-            requirements = ["input_text"]  # Must exist in context before running
-            outputs = ["processed_text"]   # Will be added to context after running
-            INPUT_TYPES = {"text"}        # Plugin accepts text data
-            OUTPUT_TYPES = {"processed_text"}  # Plugin produces processed text
+            InputModel = MyInputModel    # Pydantic model for inputs
+            OutputModel = MyOutputModel  # Pydantic model for outputs
 
             async def run(self, context):
                 text = context["input_text"]
@@ -120,8 +110,7 @@ class PluginBase(ABC):
                 context["processed_text"] = process(text)
     """
     
-    requirements: ClassVar[List[str]] = []
-    outputs: ClassVar[List[str]] = []
+    # Type information (optional, for backward compatibility)
     INPUT_TYPES: ClassVar[Set[str]] = set()   # Plugin can accept these data types
     OUTPUT_TYPES: ClassVar[Set[str]] = set()  # Plugin produces these data types
     TYPE_DESCRIPTIONS: ClassVar[Dict[str, str]] = {}  # Descriptions for input/output types
@@ -247,24 +236,6 @@ class PluginBase(ABC):
                 registry.register_model_class(actual_input_model_class)
                 model_fields_info = get_model_fields(actual_input_model_class)
                 
-                if not cls.requirements: # Only if not explicitly set
-                    required_model_fields = []
-                    for field_name, field_info in model_fields_info.items():
-                        is_required = False
-                        if hasattr(field_info, 'is_required') and callable(field_info.is_required):
-                            is_required = field_info.is_required()
-                        elif field_info.default is inspect.Parameter.empty and field_info.default_factory is None:
-                            from typing import Union, get_origin, get_args # Ensure Union is imported for get_origin
-                            outer_type = field_info.annotation
-                            if get_origin(outer_type) is Union and type(None) in get_args(outer_type):
-                                pass 
-                            else:
-                                is_required = True
-                        
-                        if is_required:
-                             required_model_fields.append(field_name)
-                    cls.requirements = required_model_fields
-                    self.logger.debug(f"Derived requirements for {cls.__name__} from InputModel: {cls.requirements}")
 
                 if not cls.INPUT_TYPES:
                     cls.INPUT_TYPES = set(model_fields_info.keys())
@@ -280,8 +251,6 @@ class PluginBase(ABC):
             if has_output_model and output_model_on_class: # Use the fetched attribute
                 registry.register_model_class(output_model_on_class)
                 model_fields_info = get_model_fields(output_model_on_class)
-                if not cls.outputs:
-                    cls.outputs = list(model_fields_info.keys())
                 if not cls.OUTPUT_TYPES:
                     cls.OUTPUT_TYPES = set(model_fields_info.keys())
                     
@@ -441,31 +410,18 @@ class PluginBase(ABC):
     def validate_requirements(self, context: PipelineContext) -> None:
         """Validates that all plugin requirements are met by the given context.
 
-        This method performs two main checks:
-        1. Legacy Requirements: Checks if all string keys listed in the plugin's
-           `requirements` attribute are present in the context. The context's
-           `__contains__` method may handle type compatibility.
-        2. Pydantic InputModel: If the plugin defines an `InputModel` (Pydantic model),
-           this method gathers corresponding data from the context (respecting field
-           aliases) and attempts to instantiate the `InputModel`. This triggers
-           Pydantic's built-in validation.
+        This method validates the Pydantic InputModel if the plugin defines one.
+        It gathers corresponding data from the context (respecting field aliases)
+        and attempts to instantiate the `InputModel`, triggering Pydantic's
+        built-in validation.
 
         Args:
             context: The `PipelineContext` to validate against.
 
         Raises:
-            ValueError: If any legacy requirements (string keys) are missing from the context.
             PluginInputError: If Pydantic `InputModel` validation fails (e.g., type errors,
-                              missing required fields not caught by the legacy check).
+                              missing required fields).
         """
-        missing = []
-        for req in self.requirements:
-            if req not in context:  # PipelineContext.__contains__ checks compatibility
-                missing.append(req)
-        
-        if missing:
-            raise ValueError(f"Missing required inputs: {missing}")
-            
         # If pydantic is available and we have an InputModel, perform validation
         if (PYDANTIC_AVAILABLE and 
             hasattr(self.__class__, 'InputModel') and 
@@ -567,9 +523,6 @@ class PluginBase(ABC):
                     )
                     return None # Mimic old failure behavior
             return kwargs # Fallback to kwargs if no InputModel found despite being modern (unlikely)
-        else: # Legacy plugin
-            # For legacy, return kwargs as they are likely the resolved inputs.
-            return kwargs
 
     def _is_modern_pydantic_plugin(self) -> bool:
         """Check if the plugin is a modern Pydantic plugin."""

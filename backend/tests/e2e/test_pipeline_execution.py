@@ -8,9 +8,7 @@ import pytest
 import os
 import re
 import json
-import uuid
 import subprocess
-import tempfile
 from pathlib import Path
 
 
@@ -124,22 +122,6 @@ def create_test_file(temp_dir, filename, content):
     return file_path
 
 
-@pytest.fixture
-def sample_transcript():
-    """Return a sample transcript text for testing."""
-    return """
-    Artificial intelligence is transforming industries globally.
-    Machine learning models are becoming increasingly sophisticated.
-    Natural language processing allows computers to understand human language.
-    Computer vision gives machines the ability to interpret images and video.
-    These technologies are converging to create powerful AI systems.
-    """
-
-
-@pytest.fixture
-def sample_text_file(temp_dir, sample_transcript):
-    """Create a sample text file with transcript content."""
-    return create_test_file(temp_dir, "sample_transcript.txt", sample_transcript)
 
 
 def run_pipeline_and_check_artifacts(pipeline_name, params, expected_artifacts):
@@ -182,45 +164,8 @@ def run_pipeline_and_check_artifacts(pipeline_name, params, expected_artifacts):
     return task_id
 
 
-def test_text_analysis_pipeline(temp_dir, sample_transcript):
-    """Test the text_analysis pipeline with a text input."""
-    # Create artifacts directory
-    artifacts_dir = temp_dir / "artifacts"
-    artifacts_dir.mkdir(exist_ok=True)
-    
-    # Create a task_history.json file
-    with open(artifacts_dir / "task_history.json", "w") as f:
-        f.write('{"tasks": {}}')
-    
-    # Run the pipeline with text input
-    params = {"transcript": sample_transcript}
-    expected_artifacts = ["categories"]  # Update to match actual artifacts
-    
-    task_id = run_pipeline_and_check_artifacts(
-        "text_analysis", 
-        params, 
-        expected_artifacts
-    )
-    
-    # Additional assertions if needed
 
 
-def test_text_analysis_pipeline_from_file():
-    """Test the text_analysis pipeline with a text file input."""
-    # Run the pipeline with the sample text file from assets
-    text_file_path = Path(__file__).parent.parent / "assets" / "text.txt"
-    
-    # Make sure the file exists
-    assert text_file_path.exists(), f"Test file does not exist: {text_file_path}"
-    
-    params = {"transcript": f"@{text_file_path}"}
-    expected_artifacts = ["categories"]
-    
-    task_id = run_pipeline_and_check_artifacts(
-        "text_analysis", 
-        params, 
-        expected_artifacts
-    )
 
 
 @pytest.mark.skip(reason="Requires git repository setup")
@@ -232,42 +177,6 @@ def test_commit_message_generation_pipeline():
     
     task_id = run_pipeline_and_check_artifacts(
         "commit_message_generation", 
-        params, 
-        expected_artifacts
-    )
-
-
-def test_local_audio_analysis_pipeline():
-    """Test the local_audio_analysis pipeline."""
-    # Run the pipeline with the sample audio file from assets
-    audio_file_path = Path(__file__).parent.parent / "assets" / "audio.mp3"
-    
-    # Make sure the file exists
-    assert audio_file_path.exists(), f"Test file does not exist: {audio_file_path}"
-    
-    params = {"file_path": str(audio_file_path)}
-    expected_artifacts = ["transcript", "segments", "audio_metadata"]
-    
-    task_id = run_pipeline_and_check_artifacts(
-        "local_audio_analysis", 
-        params, 
-        expected_artifacts
-    )
-
-
-def test_local_video_transcribe_pipeline():
-    """Test the local_video_transcribe pipeline."""
-    # Run the pipeline with the sample video file from assets
-    video_file_path = Path(__file__).parent.parent / "assets" / "video.mp4"
-    
-    # Make sure the file exists
-    assert video_file_path.exists(), f"Test file does not exist: {video_file_path}"
-    
-    params = {"file_path": str(video_file_path)}
-    expected_artifacts = ["transcript", "segments", "audio_metadata", "video_metadata"]
-    
-    task_id = run_pipeline_and_check_artifacts(
-        "local_video_transcribe", 
         params, 
         expected_artifacts
     )
@@ -317,34 +226,4 @@ def test_rss_feed_basic_pipeline():
     )
 
 
-def test_youtube_basic_pipeline():
-    """Test the youtube_basic pipeline."""
-    # Use a short, stable YouTube video for testing
-    # Rick Astley's "Never Gonna Give You Up" is a popular and stable test video
-    params = {"video_url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"}
-    
-    # We just check if it completes successfully, since the actual file name varies
-    # and is saved in the root of the artifacts directory
-    task_id = run_pipeline_and_check_artifacts(
-        "youtube_basic", 
-        params, 
-        []
-    )
-
-
-def test_transcript_full_analysis_pipeline():
-    """Test the transcript_full_analysis pipeline."""
-    # Run the pipeline with the sample text file from assets
-    text_file_path = Path(__file__).parent.parent / "assets" / "text.txt"
-    
-    # Make sure the file exists
-    assert text_file_path.exists(), f"Test file does not exist: {text_file_path}"
-    
-    params = {"file_path": str(text_file_path)}
-    expected_artifacts = ["categories", "overview", "summary"]
-    
-    task_id = run_pipeline_and_check_artifacts(
-        "transcript_full_analysis", 
-        params, 
-        expected_artifacts
-    ) 
+ 

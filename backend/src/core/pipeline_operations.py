@@ -1,17 +1,16 @@
 """Core operations related to pipeline execution, modification, and reruns."""
 
-import asyncio
 import logging
 from typing import Dict, Any, Optional, Tuple, List
 from pathlib import Path
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 from datetime import datetime
 import pytz
 import inspect
 
 from .dependency_container import DependencyContainer
-from .context import PipelineContext, ArtifactInfo
-from .pipeline_definition import PipelineDefinition, StepConfig
+from .context import PipelineContext
+from .pipeline_definition import StepConfig
 from .dag_executor import StepStatus
 from ..plugins.plugin_base import PluginBase
 
@@ -91,12 +90,9 @@ async def reconstruct_context(
     except ValueError as e:
         return None, None, None, str(e) # Plugin not found
         
-    # 5. Get the input model from the instance (could be dynamic for legacy)
+    # 5. Get the input model from the instance 
     input_model = getattr(plugin_instance, 'input', None)
     if not input_model or not issubclass(input_model, BaseModel):
-         # This check might be redundant now if registry guarantees a model, but keep for safety?
-         # Or rely on StepRegistry to always provide a model for legacy?
-         # Let's assume registry handles it and remove this check or log a warning if None.
          logger.warning(f"Plugin instance for '{plugin_name}' does not have expected 'input' model attribute.")
          # We can proceed if input_model is None (step has no declared inputs)
 
@@ -356,8 +352,11 @@ async def execute_step_rerun(task_id: str, step_name: str, container: Dependency
                 logger.error(f"Rerun: Error preparing inputs or calling modern plugin {plugin_name}: {e_modern_call}", exc_info=True)
                 raise
         else:
-            logger.debug(f"Rerun: Plugin {plugin_name} detected as legacy or signature mismatch. Calling run(context).")
-            await plugin_instance.run(context)
+            # Plugin must have an InputModel or signature that expects inputs
+            raise ValueError(
+                f"Plugin {plugin_name} does not have a valid InputModel or does not expect inputs parameter. "
+                f"Legacy plugins without Pydantic models are no longer supported."
+            )
         # --- End of updated plugin invocation logic ---
 
         status = StepStatus.COMPLETED.value

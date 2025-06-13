@@ -1,6 +1,6 @@
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import List, Dict, Any, Optional
-from src.core.step_config import StepConfig, StepConnections, ConnectionInput
+from src.core.step_config import StepConfig, ConnectionInput
 
 @dataclass
 class ParamDefinition:

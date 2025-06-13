@@ -13,7 +13,6 @@ flowchart TD
     
     %% Subcommands
     Subcommands --> Pipeline[pipeline<br>Command Group]
-    Subcommands --> Dynamic[dynamic<br>Command Group]
     Subcommands --> Plugin[plugin<br>Command Group]
     Subcommands --> TaskHistory[task_history<br>Command Group]
     
@@ -75,19 +74,6 @@ flowchart TD
         ReadySteps --> |Handle Loop Steps| LoopExecution
         RunWithRetries --> |Run Plugin| Plugin
         LoopExecution --> |Execute Loop Body| DAG
-    end
-    
-    %% Dynamic Pipeline Generation
-    subgraph DynamicGen[Dynamic Pipeline Generation]
-        direction TB
-        PipelineBuilder[PipelineBuilder]
-        BuildGraph[build_plugin_graph]
-        BuildSteps[build_pipeline_steps]
-        
-        Dynamic --> |Generate Pipeline| PipelineBuilder
-        PipelineBuilder --> |Build Graph| BuildGraph
-        BuildGraph --> |Create Pipeline Steps| BuildSteps
-        BuildSteps --> |Save YAML| SavePipeline[Save Pipeline Definition]
     end
     
     %% Plugin Execution

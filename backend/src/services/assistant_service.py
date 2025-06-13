@@ -1,15 +1,9 @@
 """Assistant service for handling conversations with the agent."""
 
 import logging
-from typing import List, Optional, Dict, Any, Union, Iterator
-from pathlib import Path
+from typing import List, Optional, Any
 from agno.agent.agent import Agent
-from agno.run.response import RunResponse
-from agno.models.message import Message as AgnoMessage
 from agno.models.openai.chat import OpenAIChat
-from src.models.chat import Message
-import uuid
-from src.logger import get_logger
 
 logger = logging.getLogger(__name__)
 

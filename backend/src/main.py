@@ -20,7 +20,7 @@ from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.middleware.httpsredirect import HTTPSRedirectMiddleware
 from fastapi.openapi.utils import get_openapi
 from src.utils.helpers import get_current_timestamp
-from src.graphql.context import GraphQLContext, get_context
+from src.graphql.context import get_context
 
 
 # limiter = Limiter(key_func=get_remote_address, default_limits=["100/minute"])

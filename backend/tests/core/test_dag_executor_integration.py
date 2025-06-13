@@ -1,8 +1,7 @@
 # tests/core/test_dag_executor_integration.py
 
-import asyncio
 import pytest
-from typing import Any, Dict, List, Optional, Type
+from typing import Any, Dict, Optional, Type
 from pydantic import BaseModel
 
 from src.core.step_config import StepConfig
@@ -103,7 +102,7 @@ def mock_step_registry(mock_dependency_container_with_services): # Depends on a 
         print(f"  _plugin_info['simple_plugin_a'].output_model: {getattr(plugin_info_a, 'output_model', 'N/A')}")
         print(f"  _plugin_info['simple_plugin_a'].input_model: {getattr(plugin_info_a, 'input_model', 'N/A')}")
     else:
-        print(f"  _plugin_info['simple_plugin_a'] not found!")
+        print("  _plugin_info['simple_plugin_a'] not found!")
     print(f"  get_output_model('simple_plugin_a') returns: {registry.get_output_model('simple_plugin_a')}")
     print(f"  get_input_model('simple_plugin_a') returns: {registry.get_input_model('simple_plugin_a')}")
 
@@ -147,7 +146,7 @@ async def test_simple_linear_pipeline_execution(final_mock_dependency_container,
         print(f"    _plugin_info['simple_plugin_a'].output_model: {getattr(plugin_info_a_test, 'output_model', 'N/A')}")
         print(f"    _plugin_info['simple_plugin_a'].input_model: {getattr(plugin_info_a_test, 'input_model', 'N/A')}")
     else:
-        print(f"    _plugin_info['simple_plugin_a'] not found!")
+        print("    _plugin_info['simple_plugin_a'] not found!")
     print(f"    get_output_model('simple_plugin_a') returns: {registry_in_container.get_output_model('simple_plugin_a')}")
     print(f"    get_input_model('simple_plugin_a') returns: {registry_in_container.get_input_model('simple_plugin_a')}")
 

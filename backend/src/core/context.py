@@ -4,10 +4,7 @@ from threading import Lock
 from copy import deepcopy
 import logging
 from src.core.artifact_manager import ArtifactManager
-from src.core.artifacts import ArtifactCommand
 from src.core.providers import ChatProvider
-import json
-import os
 from dataclasses import dataclass
 
 if TYPE_CHECKING:

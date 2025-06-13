@@ -2,9 +2,8 @@
 
 import pytest
 from unittest.mock import AsyncMock, patch, MagicMock
-from datetime import datetime
 
-from src.models.chat import Model, ModelList
+from src.models.chat import Model
 from src.services.model_service import ModelService
 from src.services.chat_model_service import ChatModelService
 

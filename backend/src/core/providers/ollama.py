@@ -9,7 +9,6 @@ import time
 
 from .base import ChatProvider
 from .errors import (
-    AuthenticationError,
     RateLimitError,
     ServiceUnavailableError,
     InvalidRequestError,

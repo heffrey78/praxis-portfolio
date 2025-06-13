@@ -2,13 +2,9 @@
 
 import yaml
 import json
-from typing import Any, Dict, List, Optional
 
 from mcp.server.fastmcp import FastMCP, Context
-from mcp.server.fastmcp.resources import FunctionResource
-from pydantic.networks import AnyUrl
 
-from src.core.dependency_container import DependencyContainer
 
 
 # Actual handler function for getting a specific pipeline needs to be defined before register_pipeline_resources

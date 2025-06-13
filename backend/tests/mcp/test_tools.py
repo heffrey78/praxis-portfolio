@@ -7,8 +7,7 @@ This module contains tests for the MCP server tool handlers, focusing on:
 """
 
 import pytest
-import asyncio
-from unittest.mock import patch, MagicMock, AsyncMock
+from unittest.mock import MagicMock, AsyncMock
 
 from src.mcp.tools.pipeline import register_pipeline_tools
 from src.mcp.tools.plugin import register_plugin_tools

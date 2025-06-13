@@ -1,12 +1,10 @@
 import asyncio
 from typing import Dict, Any, Optional, Type, TYPE_CHECKING
 import logging
-from pathlib import Path
 
 # from src.core.dependency_container import DependencyContainer # Moved to TYPE_CHECKING block
 from src.core.context import PipelineContext
-from src.plugins.plugin_base import PluginBase, get_model_fields # Assuming get_model_fields is still relevant
-from src.core.plugin_discovery import PluginDiscovery # For discovering plugins
+from src.plugins.plugin_base import get_model_fields # Assuming get_model_fields is still relevant
 from pydantic import BaseModel
 import inspect # For inspecting plugin run signatures
 import json # For saving outputs
@@ -156,8 +154,9 @@ class PluginExecutionService:
                 final_outputs = plugin_output_model.model_dump(mode='json')
             elif isinstance(plugin_output_model, dict): # Added case for direct dict output
                 final_outputs = plugin_output_model
-            elif hasattr(plugin_instance, 'outputs') and plugin_instance.outputs: # Fallback for legacy
-                final_outputs = {key: context.get(key) for key in plugin_instance.outputs if key in context}
+            else:
+                # Plugin didn't return outputs
+                final_outputs = {}
             
             logger.info(f"Task {task_id}: Plugin {plugin_id} executed. Outputs: {final_outputs}")
             await context.save_artifact("outputs.json", json.dumps(final_outputs, indent=2))

@@ -1,4 +1,0 @@
-- externalize the plugin system
-- remove dynamic cli functionality (add to backlog)
-- move agents agents to external services rather than plugins
-- rip out video frontend

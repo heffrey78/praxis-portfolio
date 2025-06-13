@@ -5,7 +5,6 @@ import pytest
 import os
 import subprocess
 import json
-from pathlib import Path
 
 
 def run_command(command, cwd=None, env=None):
@@ -58,7 +57,7 @@ def test_plugin_list():
 def test_plugin_info():
     """Test the plugin info command."""
     # Run the command for a specific plugin
-    exit_code, stdout, stderr = run_praxis_command(["plugin", "info", "audio_extract"])
+    exit_code, stdout, stderr = run_praxis_command(["plugin", "info", "web_scrape"])
     
     # Check that the command succeeded
     assert exit_code == 0, f"Command failed with stderr: {stderr}"

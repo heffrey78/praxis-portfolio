@@ -9,12 +9,10 @@ from src.core.artifact_manager import ArtifactManager
 from src.plugins.transform.content_summarize.models import (
     ContentSummarizeInput,
     ContentSummarizeOutput,
-    ContentSummarizeConfig,
-    Theme
+    ContentSummarizeConfig
 )
 from src.plugins.transform.content_summarize.types import (
-    SummarizeConfig,
-    SummarizeResult
+    SummarizeConfig
 )
 from src.plugins.transform.content_summarize.utils import (
     create_mock_summary,

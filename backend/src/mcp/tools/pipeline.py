@@ -1,7 +1,7 @@
 """Pipeline-related tools for the MCP server."""
 
 import asyncio
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, List, Optional
 
 from mcp.server.fastmcp import FastMCP, Context
 
@@ -106,61 +106,6 @@ def register_pipeline_tools(server: FastMCP) -> None:
             raise ValueError(f"Task '{task_id}' not found")
             
         return details
-        
-    @server.tool()
-    async def generate_dynamic_pipeline(ctx: Context, input_type: str, output_types: List[str]) -> Dict[str, Any]:
-        """Generate a dynamic pipeline connecting input to output types.
-        
-        Args:
-            input_type: Input data type
-            output_types: Desired output data types
-            
-        Returns:
-            Dict[str, Any]: Generated pipeline definition
-            
-        Raises:
-            ValueError: If no valid pipeline can be generated
-        """
-        # Get the Praxis context from the server context
-        praxis_ctx = ctx.request_context.lifespan_context
-        container = praxis_ctx['container']
-        
-        # Get core components
-        pipeline_builder = container.get_instance(container.PipelineBuilder)
-        if not pipeline_builder:
-            raise ValueError("Pipeline builder not available in this Praxis instance")
-        
-        # Convert output types to a set
-        output_types_set = set(output_types)
-        
-        # Build the plugin graph
-        try:
-            graph = pipeline_builder.build_plugin_graph(input_type, output_types_set)
-        except Exception as e:
-            raise ValueError(f"Failed to generate pipeline: {str(e)}")
-            
-        if not graph:
-            raise ValueError(f"No valid pipeline found connecting '{input_type}' to {output_types}")
-            
-        # Convert the graph to a pipeline definition
-        pipeline_id = f"dynamic_{input_type}_to_{'_'.join(sorted(output_types_set))}"
-        
-        pipeline = {
-            "id": pipeline_id,
-            "name": f"Dynamic Pipeline: {input_type} → {', '.join(sorted(output_types_set))}",
-            "description": f"Dynamically generated pipeline connecting {input_type} to {', '.join(sorted(output_types_set))}",
-            "params": [
-                {
-                    "name": input_type,
-                    "required": True,
-                    "description": f"Input {input_type}",
-                    "type": "string"
-                }
-            ],
-            "steps": graph.get("steps", [])
-        }
-        
-        return pipeline 
     
     @server.tool()
     async def get_pipelines(ctx: Context) -> List[Dict[str, Any]]:

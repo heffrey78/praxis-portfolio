@@ -1,5 +1,4 @@
 from strawberry.fastapi import BaseContext
-from typing import Optional
 from src.core.dependency_container import DependencyContainer
 
 

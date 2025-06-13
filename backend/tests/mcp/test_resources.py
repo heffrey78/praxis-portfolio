@@ -6,23 +6,17 @@ This module contains tests for the MCP server resource handlers, focusing on:
 - Task resources
 """
 
-import unittest
 import json
 import pytest
-from unittest.mock import patch, MagicMock, mock_open
+from unittest.mock import patch, MagicMock
 from pathlib import Path
-from starlette.requests import Request
-from starlette.responses import PlainTextResponse, StreamingResponse
 
-from src.mcp.resources.pipelines import register_pipeline_resources, get_pipeline_actual_handler, FunctionResource
+from src.mcp.resources.pipelines import register_pipeline_resources, get_pipeline_actual_handler
 from src.mcp.resources.plugins import register_plugin_resources
 from src.mcp.resources.tasks import register_task_resources, _list_artifacts
 from src.core.dependency_container import DependencyContainer
 from src.core.pipeline_definition import PipelineDefinition
 from mcp.server.fastmcp.server import Context, FastMCP
-from mcp.server.fastmcp.resources import Resource
-from mcp.server.fastmcp.exceptions import ResourceError
-from mcp.server.lowlevel.server import Server as MCPServer
 
 
 class TestPipelineResources:

@@ -44,14 +44,14 @@ Fields are considered compatible when:
 
 ```yaml
 steps:
-  - name: extract_audio
-    plugin: audio_extract
+  - name: extract_text
+    plugin: web_scrape
     
   - name: transcribe
-    plugin: audio_transcribe
-    depends_on: [extract_audio]
+    plugin: content_summarize
+    depends_on: [extract_text]
     # No connections needed - automatically resolves
-    # audio_path from extract_audio to audio_path in transcribe
+    # text from extract_text to text in content_summarize
 ```
 
 ### Ambiguous Connection (Requires Explicit Mapping)
@@ -59,16 +59,16 @@ steps:
 ```yaml
 steps:
   - name: transcribe
-    plugin: audio_transcribe
+    plugin: content_summarize
     
   - name: analyze
     plugin: content_analyze
     depends_on: [transcribe]
     connections:
       inputs:
-        text: ${transcribe.transcript}
-        # Explicit connection required because transcribe outputs
-        # multiple text fields: transcript and timestamped_text
+        text: ${content_summarize.text}
+        # Explicit connection required because content_summarize outputs
+        # multiple text fields: text and timestamped_text
 ```
 
 ## Troubleshooting

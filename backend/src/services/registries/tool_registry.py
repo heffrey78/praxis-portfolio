@@ -1,5 +1,5 @@
 """Tool registry for managing agent tools."""
-from typing import Callable, Optional
+from typing import Callable
 from .base import BaseRegistry
 
 

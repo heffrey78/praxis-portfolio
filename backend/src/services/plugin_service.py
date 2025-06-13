@@ -1,5 +1,5 @@
 """Service for working with plugins and extracting plugin metadata."""
-from typing import Dict, List, Optional, Any, Type, Set, TypeVar, cast
+from typing import Dict, List, Optional, Any, Type, TypeVar
 import logging
 from dataclasses import dataclass
 from pathlib import Path
@@ -260,7 +260,7 @@ class PluginService:
 
     def _extract_plugin_info(self, plugin_id: str, plugin_class: Any) -> PluginInfo:
         """
-        Extract plugin information in a consistent format for both modern and legacy plugins.
+        Extract plugin information in a consistent format for plugins.
         
         Args:
             plugin_id: The identifier for the plugin
@@ -328,16 +328,6 @@ class PluginService:
                         ))
             except Exception as e:
                 logger.warning(f"Error extracting input types for plugin {plugin_id}: {str(e)}")
-        elif hasattr(plugin_class, "INPUT_TYPES"):
-            # Legacy pattern
-            type_descriptions = getattr(plugin_class, "TYPE_DESCRIPTIONS", {})
-            for type_name in plugin_class.INPUT_TYPES:
-                type_schema = schema_map.get(type_name)
-                input_types.append(TypeInfo(
-                    name=type_name,
-                    description=type_descriptions.get(type_name, ""),
-                    json_schema=type_schema
-                ))
         
         # Extract output types
         output_types = []
@@ -380,16 +370,6 @@ class PluginService:
                         ))
             except Exception as e:
                 logger.warning(f"Error extracting output types for plugin {plugin_id}: {str(e)}")
-        elif hasattr(plugin_class, "OUTPUT_TYPES"):
-            # Legacy pattern
-            type_descriptions = getattr(plugin_class, "TYPE_DESCRIPTIONS", {})
-            for type_name in plugin_class.OUTPUT_TYPES:
-                type_schema = schema_map.get(type_name)
-                output_types.append(TypeInfo(
-                    name=type_name,
-                    description=type_descriptions.get(type_name, ""),
-                    json_schema=type_schema
-                ))
         
         # Extract config fields
         config_fields = []
@@ -418,7 +398,7 @@ class PluginService:
             logger.debug(f"Plugin {plugin_id}: Found config model via 'config' attribute.")
         
         if config_model_cls:
-            debug_plugin_ids = ["audio_extract", "audio_transcribe", "data_extractor", "log_view", "web_scrape", "vector_store"]
+            debug_plugin_ids = ["log_view", "web_scrape"]
 
             try:
                 # Logic for Pydantic v1 style models (iterating __fields__)

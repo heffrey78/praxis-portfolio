@@ -3,10 +3,9 @@
 This module handles the resolution of connections between steps in a pipeline,
 determining how outputs from one step connect to inputs of subsequent steps.
 """
-from typing import Dict, Any, List, Tuple, Optional, Set, Union, cast
+from typing import Dict, Any, List, Tuple, Optional, Set
 import re
 import logging
-from pathlib import Path
 from copy import deepcopy
 
 from src.core.step_config import StepConfig, ConnectionInput
@@ -332,7 +331,7 @@ class ConnectionResolver:
                 # Pydantic v1
                 source_fields = output_model.__fields__
             else:
-                raise ValueError(f"Could not extract fields from output model")
+                raise ValueError("Could not extract fields from output model")
                 
             if source_field not in source_fields:
                 raise ValueError(
@@ -648,8 +647,8 @@ class EnhancedContext(PipelineContext):
             result_data = step_output[result_keys[0]]
             if isinstance(result_data, dict):
                 # Check for common pipeline output fields
-                common_pipeline_fields = {'transcript', 'text', 'content', 'video_path', 'audio_path', 
-                                        'download', 'extract_audio', 'segments', 'metadata'}
+                common_pipeline_fields = {'transcript', 'text', 'content', 
+                                        'download', 'segments', 'metadata'}
                 if any(field in result_data for field in common_pipeline_fields):
                     return True
         

@@ -1,10 +1,6 @@
 """GraphQL schema definition for Praxis API."""
 import strawberry
-from strawberry.types import Info
-from typing import List, Optional, Dict, Any
-from datetime import datetime
-from .context import GraphQLContext
-from .pipeline import Query as PipelineQuery, Mutation as PipelineMutation, PipelineDefinition, RerunStepResponse
+from .pipeline import Query as PipelineQuery, Mutation as PipelineMutation
 from .plugin import PluginQuery
 from .agent import AgentQuery
 from .model import ModelQuery

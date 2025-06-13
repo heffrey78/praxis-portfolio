@@ -221,7 +221,6 @@ steps:
 plugin_type: ClassVar[PluginType] = PluginType.DEFAULT
 ```
 
-**Reason**: Provides backward compatibility while enabling type-specific behavior for pipeline plugins.
 
 #### 5. Container Integration
 
@@ -462,16 +461,6 @@ parent_context = {
 - **Context Isolation**: Sub-pipelines create separate contexts, which has memory overhead
 - **Progress Overhead**: Nested progress reporting adds some computational cost
 - **Resource Management**: Deep nesting may require adjusted resource limits
-
-## Migration and Compatibility
-
-### Backward Compatibility
-
-The pipeline plugin system is fully backward compatible:
-
-- Existing pipelines continue to work unchanged
-- Regular plugins are unaffected
-- No breaking changes to existing APIs
 
 ### Migration Path
 

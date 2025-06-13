@@ -76,11 +76,7 @@ The server should expose the following tools:
    - Export artifacts from a completed task
    - Returns paths to exported files
 
-5. **Generate Dynamic Pipeline** (`generate_dynamic_pipeline`)
-   - Generate a pipeline that connects input to output types
-   - Returns the generated pipeline ID
-
-6. **Clear Task History** (`clear_task_history`)
+5. **Clear Task History** (`clear_task_history`)
    - Clear task execution history
    - Returns number of cleared tasks
 
@@ -226,17 +222,7 @@ graph TD
 3. Implement the run_plugin tool
 4. Extend testing coverage for new functionality
 
-### 4.3 Phase 3: Dynamic Pipelines and Advanced Features
-
-**Goal**: Add dynamic pipeline generation and advanced features.
-
-1. Implement the generate_dynamic_pipeline tool
-2. Add task history management
-3. Implement export_task_artifacts tool
-4. Implement clear_task_history tool
-5. Complete test coverage for all functionality
-
-### 4.4 Phase 4: Prompt Templates and Usability Enhancements
+### 4.3 Phase 4: Prompt Templates and Usability Enhancements
 
 **Goal**: Add prompt templates and usability enhancements.
 

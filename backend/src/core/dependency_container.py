@@ -96,7 +96,7 @@ class DependencyContainer(ContainerBase):
                             logger.debug(f"DIAGNOSTIC ASYNC (url_processor): First step data is not a dictionary: {data['steps'][0]}")
                         
                         try:
-                            diag_yaml_path = f"/tmp/url_processor_parsed_step0_config_ASYNC.json"
+                            diag_yaml_path = "/tmp/url_processor_parsed_step0_config_ASYNC.json"
                             with open(diag_yaml_path, "w") as f_diag_yaml:
                                 json.dump(first_step_config_data, f_diag_yaml, indent=2)
                             logger.debug(f"DIAGNOSTIC ASYNC (url_processor): Saved first step config to {diag_yaml_path}")
@@ -190,7 +190,7 @@ class DependencyContainer(ContainerBase):
                         # Also dump this to a file for detailed inspection
                         try:
                             import json # Ensure json is imported here if not globally
-                            diag_yaml_path = f"/tmp/url_processor_parsed_step0_config.json"
+                            diag_yaml_path = "/tmp/url_processor_parsed_step0_config.json"
                             with open(diag_yaml_path, "w") as f_diag_yaml:
                                 json.dump(first_step_config_data, f_diag_yaml, indent=2)
                             logger.debug(f"DIAGNOSTIC (url_processor): Saved first step config to {diag_yaml_path}")
@@ -249,7 +249,7 @@ class DependencyContainer(ContainerBase):
                 logger.debug(f"DIAGNOSTIC (_parse_step_configs for 'extract_urls_from_text'): Step data: {step}")
                 logger.debug(f"DIAGNOSTIC (_parse_step_configs for 'extract_urls_from_text'): Config obtained by step.get('config', {{}}): {parsed_config_for_step}")
                 try:
-                    diag_path = f"/tmp/parse_step_configs_extract_urls_from_text_config.json"
+                    diag_path = "/tmp/parse_step_configs_extract_urls_from_text_config.json"
                     with open(diag_path, "w") as f_diag_psc:
                         json.dump(parsed_config_for_step, f_diag_psc, indent=2)
                     logger.debug(f"DIAGNOSTIC (_parse_step_configs for 'extract_urls_from_text'): Saved config to {diag_path}")

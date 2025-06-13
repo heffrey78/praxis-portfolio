@@ -18,23 +18,20 @@
 
 1. **Basic Terms**  
    - **Pipeline**: A list of steps for processing content (like videos). We define them in YAML files that specify what goes first and what depends on what.
-   - **Plugins**: Think of them like mini-apps that do a single job—download a video, transcribe audio, summarize text, etc.
+   - **Plugins**: Think of them like mini-apps that do a single job, web scrape, summarize text, etc.
 
 2. **Parallel Steps**  
    - If two steps don't need each other's output, they can run at the same time.  
 
 3. **Core Files**  
    - `src/pipelines/*.yaml` hold the instructions (like a recipe) for each pipeline.  
-   - `src/plugins/` has Python code that does each task (like `audio_extract.py`, `video_download.py`).  
+   - `src/plugins/*` has Python modules that does each task.  
 
 4. **Dependency Container**  
    - We have a *container* that keeps track of important services like the task manager and artifact manager, so the code can get them whenever needed. (File reference: `src/core/dependency_container.py`)
 
 5. **How It Runs**  
    - When you run `praxis pipeline run youtube_basic`, the system reads that pipeline file, checks which steps are needed, determines the order, then runs them in the most efficient way.
-
-6. **Dynamic Pipelines**
-   - You can also create pipelines on-the-fly with `praxis dynamic generate` which automatically builds a pipeline based on what input type you have and what output types you want.
 
 ---
 
@@ -76,7 +73,6 @@
 6. **CLI Structure**
    - The CLI is built with **Typer** and has several command groups:
      - `pipeline`: Manage and run content processing pipelines
-     - `dynamic`: Generate dynamic pipelines based on input/output types
      - `plugin`: Manage and execute individual plugins
      - `task_history`: Manage task history
 
@@ -599,11 +595,6 @@ praxis pipeline run youtube_basic --video_url="https://youtube.com/watch?v=ABC12
    praxis plugin run content_summarize --param transcript=@input.txt
    ```
 
-5. **Generate a dynamic pipeline**:
-   ```bash
-   # Interactive dynamic pipeline creation
-   praxis dynamic --interactive
-   ```
 
 That's enough for new devs to see the code in action on their first day.
 

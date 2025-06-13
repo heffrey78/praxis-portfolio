@@ -1,5 +1,3 @@
-import os
-import shutil
 import tempfile
 import uuid
 import pytest
@@ -35,9 +33,9 @@ def task_id() -> str:
 
 
 @pytest.fixture(scope="session")
-def sample_video_url() -> str:
-    """Return a sample YouTube video URL for testing."""
-    return "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+def sample_url() -> str:
+    """Return a sample URL for testing."""
+    return "https://example.com/content"
 
 
 @pytest.fixture(scope="session")

@@ -1,11 +1,10 @@
 """Plugin-related prompts for the MCP server."""
 
-from typing import Any, Dict, List, Optional
+from typing import List
 
 from mcp.server.fastmcp import FastMCP, Context
 from mcp.server.fastmcp.prompts import base
 
-from src.core.dependency_container import DependencyContainer
 
 
 def register_plugin_prompts(server: FastMCP) -> None:
@@ -54,10 +53,6 @@ def register_plugin_prompts(server: FastMCP) -> None:
                     required_str = " (Required)" if field.required else " (Optional)"
                     description = field.field_info.description or f"Parameter {field_name}"
                     param_info.append(f"- {field_name}{required_str}: {description}")
-            # Then try legacy pattern
-            elif hasattr(plugin_class, "requirements"):
-                for req in plugin_class.requirements:
-                    param_info.append(f"- {req} (Required): Required input parameter")
         except Exception:
             # Fallback to basic information
             param_info.append("Parameters could not be determined automatically.")
@@ -75,7 +70,7 @@ def register_plugin_prompts(server: FastMCP) -> None:
             if hasattr(plugin_class, "output") and hasattr(plugin_class.output, "Config"):
                 output_types = getattr(plugin_class.output.Config, "output_types", [])
         except Exception:
-            # Try legacy plugin pattern
+            # Try plugin pattern fallback
             input_types = getattr(plugin_class, "INPUT_TYPES", [])
             output_types = getattr(plugin_class, "OUTPUT_TYPES", [])
         

@@ -1,9 +1,7 @@
 import json
-from typing import Any, Dict, List
 from fastapi import HTTPException
 from pydantic import ValidationError
 import openai
-from openai.types.chat import ChatCompletion
 
 from src.config import settings
 from src.logger import get_logger
@@ -96,7 +94,7 @@ Evaluate the answer and return ONLY the JSON object as specified in the system p
             )
             
             if not response or not response.choices or not response.choices[0].message.content:
-                logger.error(f"Unexpected empty response from OpenAI")
+                logger.error("Unexpected empty response from OpenAI")
                 raise HTTPException(status_code=500, detail="Evaluation failed: Invalid response from LLM.")
                 
             llm_output = response.choices[0].message.content.strip()

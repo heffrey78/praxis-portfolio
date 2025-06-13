@@ -2,16 +2,8 @@
 import pytest
 from typer.testing import CliRunner
 from src.cli.pipeline import app as pipeline_app
-from src.cli.dynamic import app as dynamic_app
-from src.core.context import PipelineContext
 from src.core.dependency_container import DependencyContainer
 from src.core.pipeline_definition import PipelineDefinition, ParamDefinition, StepConfig
-from src.core.dag_executor import StepProgress, DAGExecutionError
-from src.plugins.plugin_base import PluginBase
-import io
-import sys
-import asyncio
-from pathlib import Path
 from unittest.mock import patch, MagicMock
 
 runner = CliRunner()
@@ -23,14 +15,14 @@ def mock_container():
     
     # Create test pipeline definition
     test_pipeline = PipelineDefinition(
-        id="youtube_basic",
-        name="Basic YouTube Pipeline",
+        id="test_pipeline",
+        name="Basic Test Pipeline",
         description="Test pipeline",
         params=[
             ParamDefinition(
-                name="video_url",
+                name="input_url",
                 required=True,
-                description="Video URL",
+                description="Input URL",
                 type="string"
             )
         ],
@@ -45,8 +37,8 @@ def mock_container():
     
     # Mock pipeline registry
     registry = MagicMock()
-    registry.get.side_effect = lambda name: test_pipeline if name == "youtube_basic" else None
-    registry.get_all.return_value = {"youtube_basic": test_pipeline}
+    registry.get.side_effect = lambda name: test_pipeline if name == "test_pipeline" else None
+    registry.get_all.return_value = {"test_pipeline": test_pipeline}
     container.get_pipeline_registry.return_value = registry
     
     # Mock orchestrator with async run_pipeline
@@ -72,8 +64,8 @@ def test_cli_pipeline_command(mock_container):
     with patch("src.cli.pipeline.DependencyContainer", return_value=mock_container):
         result = runner.invoke(pipeline_app, [
             "run", 
-            "youtube_basic",
-            "--param", "video_url=https://example.com",
+            "test_pipeline",
+            "--param", "input_url=https://example.com",
             "--no-interactive"  # Ensure we don't enter interactive mode
         ])
         assert result.exit_code == 0
@@ -100,12 +92,12 @@ def test_pipeline_list(mock_container):
         assert "Name" in result.stdout
         assert "Description" in result.stdout
         assert "Required Parameters" in result.stdout
-        assert "youtube_basic" in result.stdout
+        assert "test_pipeline" in result.stdout
 
 def test_pipeline_show(mock_container):
     """Test showing pipeline details."""
     with patch("src.cli.pipeline.DependencyContainer", return_value=mock_container):
-        result = runner.invoke(pipeline_app, ["show", "youtube_basic"])
+        result = runner.invoke(pipeline_app, ["show", "test_pipeline"])
         assert result.exit_code == 0
         assert "Parameters:" in result.stdout
         assert "Steps:" in result.stdout
@@ -113,15 +105,15 @@ def test_pipeline_show(mock_container):
 def test_pipeline_run_missing_params(mock_container):
     """Test running pipeline with missing parameters."""
     with patch("src.cli.pipeline.DependencyContainer", return_value=mock_container):
-        result = runner.invoke(pipeline_app, ["run", "youtube_basic", "--no-interactive"])
+        result = runner.invoke(pipeline_app, ["run", "test_pipeline", "--no-interactive"])
         assert result.exit_code == 1
         assert "Error: Missing required parameters:" in result.stdout
-        assert "video_url: Video URL" in result.stdout
+        assert "input_url: Input URL" in result.stdout
 
 def test_pipeline_run_invalid_param_format(mock_container):
     """Test running pipeline with invalid parameter format."""
     with patch("src.cli.pipeline.DependencyContainer", return_value=mock_container):
-        result = runner.invoke(pipeline_app, ["run", "youtube_basic", "--param", "invalid"])
+        result = runner.invoke(pipeline_app, ["run", "test_pipeline", "--param", "invalid"])
         assert result.exit_code == 1
         assert "Invalid parameter format" in result.stdout
 
@@ -130,9 +122,9 @@ def test_pipeline_run_quiet_mode(mock_container):
     with patch("src.cli.pipeline.DependencyContainer", return_value=mock_container):
         result = runner.invoke(pipeline_app, [
             "run",
-            "youtube_basic",
+            "test_pipeline",
             "--quiet",
-            "--param", "video_url=https://example.com"
+            "--param", "input_url=https://example.com"
         ])
         assert result.exit_code == 0
         assert "⚡" not in result.stdout
@@ -143,8 +135,8 @@ async def test_pipeline_progress_reporting(mock_container):
     with patch("src.cli.pipeline.DependencyContainer", return_value=mock_container):
         result = runner.invoke(pipeline_app, [
             "run", 
-            "youtube_basic", 
-            "--param", "video_url=https://example.com"
+            "test_pipeline", 
+            "--param", "input_url=https://example.com"
         ])
         assert result.exit_code == 0
         assert "Running Pipeline:" in result.stdout
@@ -159,8 +151,8 @@ async def test_pipeline_progress_with_failure(mock_container):
     with patch("src.cli.pipeline.DependencyContainer", return_value=mock_container):
         result = runner.invoke(pipeline_app, [
             "run", 
-            "youtube_basic", 
-            "--param", "video_url=https://example.com"
+            "test_pipeline", 
+            "--param", "input_url=https://example.com"
         ])
         assert result.exit_code == 1
         assert "Error:" in result.stdout
@@ -186,88 +178,6 @@ def container(temp_artifacts_dir):
     
     return container
 
-def test_pipeline_artifacts_in_task_dir(container, temp_artifacts_dir):
-    """Test that pipeline artifacts are saved in the task-specific directory."""
-    # Create a simple pipeline definition
-    pipeline_def = PipelineDefinition(
-        id="test_pipeline",
-        name="Test Pipeline",
-        description="Test pipeline for artifact location",
-        params=[
-            ParamDefinition(name="test_param", required=True, description="Test param", type="string")
-        ],
-        steps=[
-            StepConfig(name="test_step", plugin="test_plugin", depends_on=[])
-        ]
-    )
-    
-    # Register plugin
-    registry = container.get_step_registry()
-    
-    class MockPlugin(PluginBase):
-        # Data types for dynamic pipeline generation
-        INPUT_TYPES = {"test_input"}
-        OUTPUT_TYPES = {"test_output"}
-        
-        # Type descriptions
-        TYPE_DESCRIPTIONS = {
-            "test_input": "Test input parameter",
-            "test_output": "Test output result"
-        }
-        
-        async def create_mock_output(self) -> str:
-            """Create mock output for testing."""
-            return "Test output"
-        
-        async def run(self, context):
-            print(f"[debug] Plugin running with task_id: {context.task_id}")
-            print(f"[debug] Temp artifacts dir: {temp_artifacts_dir}")
-            
-            # Create mock output
-            output = await self.create_mock_output()
-            
-            # Save the artifact using the context
-            print("[debug] Saving artifact through context")
-            await context.save_artifact("test_output.txt", output)
-            
-            # Ensure the file is written
-            task_dir = Path(context.artifacts_dir)
-            output_file = task_dir / "test_output.txt"
-            output_file.write_text(output)
-            
-            context["test_output"] = output
-            print("[debug] Plugin execution complete")
-    
-    registry.register_plugin("test_plugin", MockPlugin)
-    
-    # Register the pipeline
-    container.get_pipeline_registry().register(pipeline_def)
-    
-    # Mock the container creation in CLI
-    with patch("src.cli.pipeline.DependencyContainer", return_value=container):
-        # Run pipeline through CLI
-        print("[debug] Running pipeline through CLI")
-        result = runner.invoke(pipeline_app, [
-            "run",
-            "test_pipeline",
-            "--param", "test_param=test_value"
-        ])
-        print(f"[debug] Pipeline result: {result.stdout}")
-        
-        # Verify task directory exists
-        task_dirs = list(temp_artifacts_dir.glob("*"))
-        print(f"[debug] Found task dirs: {task_dirs}")
-        assert len(task_dirs) > 0
-        
-        # Find the task directory (should be a directory, and not task_history.json or its .lock file)
-        task_dir = next(d for d in task_dirs if d.is_dir() and d.name != "task_history.json" and not d.name.endswith(".lock"))
-        print(f"[debug] Using task directory: {task_dir}")
-        
-        # Verify artifact was created
-        artifact_files = list(task_dir.glob("test_output.txt"))
-        print(f"[debug] Found artifact files: {artifact_files}")
-        assert len(artifact_files) > 0
-        assert artifact_files[0].read_text() == "Test output"
 
 def test_run_pipeline_container_error():
     """Test error handling when container initialization fails."""
@@ -275,8 +185,8 @@ def test_run_pipeline_container_error():
         mock_container_cls.side_effect = Exception("Failed to initialize container")
         result = runner.invoke(pipeline_app, [
             "run",
-            "youtube_basic",
-            "--param", "video_url=https://example.com/video"
+            "test_pipeline",
+            "--param", "input_url=https://example.com"
         ])
         assert result.exit_code == 1
         assert "Error: Failed to initialize container" in result.stdout 

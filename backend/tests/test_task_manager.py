@@ -3,7 +3,6 @@ import json
 import shutil
 from src.core.task_manager import TaskManager
 from datetime import datetime, timedelta, UTC
-from pathlib import Path
 
 def test_task_creation(temp_artifacts_dir):
     """Test that tasks are created with unique IDs and proper directories."""

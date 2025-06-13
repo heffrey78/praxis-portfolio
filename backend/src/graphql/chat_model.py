@@ -3,7 +3,6 @@
 import strawberry
 from strawberry.types import Info
 from typing import List, Optional
-from datetime import datetime
 
 from src.services.chat_model_service import ChatModelService
 from src.logger import get_logger

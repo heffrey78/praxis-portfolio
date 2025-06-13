@@ -4,7 +4,7 @@ import json
 import tempfile
 import os
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 from agents import Agent, Runner, RunConfig, TResponseInputItem
 from .mcp.mcp_server_manager import MCPServerManager
 from .history.base import ConversationHistoryManager

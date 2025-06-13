@@ -29,8 +29,51 @@ class PipelinePluginFactory:
         Returns:
             A new plugin class that wraps the pipeline
         """
+        from pydantic import Field, create_model
+        from typing import Optional as TypingOptional
+        
         # Create a unique class name for this pipeline plugin
         class_name = f"Pipeline_{pipeline_definition.id.replace('-', '_').replace('.', '_')}_Plugin"
+        
+        # Create dynamic InputModel based on pipeline params
+        input_fields = {}
+        for param in pipeline_definition.params:
+            # Map param types to Python types
+            python_type = str  # default
+            if param.type == "string":
+                python_type = str
+            elif param.type == "int" or param.type == "integer":
+                python_type = int
+            elif param.type == "float":
+                python_type = float
+            elif param.type == "bool" or param.type == "boolean":
+                python_type = bool
+            elif param.type == "list":
+                python_type = list
+            elif param.type == "dict":
+                python_type = dict
+            
+            # Create field with proper optionality
+            if param.required:
+                input_fields[param.name] = (python_type, Field(description=param.description or f"Parameter {param.name}"))
+            else:
+                input_fields[param.name] = (TypingOptional[python_type], Field(default=None, description=param.description or f"Optional parameter {param.name}"))
+        
+        # Create dynamic InputModel if there are params
+        DynamicInputModel = None
+        if input_fields:
+            DynamicInputModel = create_model(
+                f"{class_name}_Input",
+                **input_fields
+            )
+        
+        # Create dynamic OutputModel with the pipeline result
+        DynamicOutputModel = create_model(
+            f"{class_name}_Output",
+            **{
+                f"{pipeline_definition.id}_result": (dict, Field(description=f"Result from {pipeline_definition.name}"))
+            }
+        )
         
         # Capture dependency_container in closure
         dependency_container_ref = self.dependency_container
@@ -38,6 +81,11 @@ class PipelinePluginFactory:
         # Create the class dynamically
         class DynamicPipelinePlugin(PipelinePlugin):
             """Dynamically created pipeline plugin class."""
+            
+            # Set the dynamic models as class attributes
+            if DynamicInputModel:
+                InputModel = DynamicInputModel
+            OutputModel = DynamicOutputModel
             
             def __init__(
                 self,

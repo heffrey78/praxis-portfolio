@@ -3,7 +3,7 @@
 import asyncio
 import os
 import logging
-from typing import Dict, List, Optional, Set, Any, AsyncGenerator
+from typing import Dict, List, Optional, Set, AsyncGenerator
 from openai import AsyncOpenAI, OpenAIError, APIError, RateLimitError as OpenAIRateLimitError
 
 from .base import ChatProvider, EmbeddingService

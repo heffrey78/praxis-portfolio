@@ -1,7 +1,6 @@
 """Tests for the FileHistoryManager."""
 import pytest
 import tempfile
-import json
 from pathlib import Path
 from src.services.history.file_history import FileHistoryManager
 

@@ -7,7 +7,6 @@ from pathlib import Path
 
 from mcp.server.fastmcp import FastMCP, Context
 
-from src.core.dependency_container import DependencyContainer
 
 
 def register_task_tools(server: FastMCP) -> None:

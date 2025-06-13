@@ -1,11 +1,10 @@
 """GraphQL resolvers and types for plugin information."""
-from typing import List, Optional, Dict, Any
+from typing import List, Optional
 import logging
 import strawberry
 from strawberry.types import Info
 
-from src.graphql.context import GraphQLContext
-from src.services.plugin_service import PluginService, TypeInfo, ConfigField, PluginInfo
+from src.services.plugin_service import PluginInfo
 
 logger = logging.getLogger(__name__)
 

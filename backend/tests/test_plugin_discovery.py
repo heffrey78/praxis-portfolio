@@ -1,10 +1,5 @@
-import pytest
 from pathlib import Path
 from src.core.plugin_discovery import PluginDiscovery
-from src.plugins.plugin_base import PluginBase
-from src.plugins.source.video_download import VideoDownloadPlugin
-from src.plugins.source.web_scrape import WebScrapePlugin
-from src.plugins.transform.audio_extract import AudioExtractPlugin
 
 
 def test_plugin_type_descriptions():

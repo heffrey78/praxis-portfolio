@@ -1,7 +1,7 @@
 """GraphQL types and resolvers for agent information."""
 import strawberry
 from strawberry import Info
-from typing import List, Optional, Dict, Any
+from typing import List, Optional
 import logging
 
 from src.api.agent import AgentInfo, MCPServerConfig

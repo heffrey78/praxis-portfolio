@@ -1,22 +1,18 @@
 import logging
-from typing import Dict, List, Set, Any, Optional, Union
-import re
+from typing import Dict, List, Optional, Union
 from dataclasses import dataclass
 
-from src.core.step_config import StepConfig
+from src.core.step_config import StepConfig, ConditionalDependency
 from src.core.step_registry import StepRegistry
 
 logger = logging.getLogger(__name__)
-
-# Regex to parse conditional dependencies (step_name.true or step_name.false)
-CONDITIONAL_DEP_REGEX = re.compile(r"^([a-zA-Z0-9_\-]+)\.(true|false)$", re.IGNORECASE)
 
 @dataclass
 class ParsedDependency:
     """Represents a parsed dependency from a step configuration."""
     step_name: str
     is_conditional: bool = False
-    required_outcome: Optional[bool] = None  # True or False if conditional
+    condition_expr: Optional[str] = None  # Inline condition expression
 
 
 class DAGValidator:
@@ -76,7 +72,7 @@ class DAGValidator:
             # Verify plugin exists
             try:
                 self._step_registry.get_plugin_class(step.plugin)
-            except ValueError as e:
+            except ValueError:
                 if step.fail_on_error:
                     raise ValueError(f"Unknown plugin '{step.plugin}' referenced in step '{step.name}'")
                 logger.warning(
@@ -90,26 +86,28 @@ class DAGValidator:
             
         return parsed_dependencies
         
-    def _parse_dependency(self, dep_str: str) -> ParsedDependency:
+    def _parse_dependency(self, dep: Union[str, ConditionalDependency]) -> ParsedDependency:
         """
-        Parse a dependency string into a ParsedDependency object.
+        Parse a dependency into a ParsedDependency object.
         
         Args:
-            dep_str: String representation of a dependency (e.g. "step1" or "step1.true")
+            dep: String representation of a dependency (e.g. "step1" or "step1.true")
+                 or a ConditionalDependency object
             
         Returns:
             Parsed dependency object
         """
-        match = CONDITIONAL_DEP_REGEX.match(dep_str)
-        if match:
-            step_name, outcome_str = match.groups()
+        if isinstance(dep, ConditionalDependency):
             return ParsedDependency(
-                step_name=step_name,
-                is_conditional=True,
-                required_outcome=outcome_str.lower() == 'true'
+                step_name=dep.step,
+                is_conditional=bool(dep.when),
+                condition_expr=dep.when
             )
+        elif isinstance(dep, str):
+            # Simple string dependencies
+            return ParsedDependency(step_name=dep)
         else:
-            return ParsedDependency(step_name=dep_str)
+            raise ValueError(f"Invalid dependency type: {type(dep)}")
             
     def _has_cycle(self, graph: Dict[str, List[str]]) -> bool:
         """

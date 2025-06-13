@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from src.core.dependency_container import DependencyContainer
-from src.services.plugin_service import PluginService, TypeInfo as ServiceTypeInfo, ConfigField as ServiceConfigField, PluginInfo as ServicePluginInfo
+from src.services.plugin_service import PluginService, PluginInfo as ServicePluginInfo
 
 
 # Define Pydantic models for API responses

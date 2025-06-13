@@ -1,11 +1,9 @@
-from typing import Dict, Any, Optional, Type, Set, List, Tuple, Union, cast
+from typing import Dict, Any, Optional, Type, Set, List, cast
 import logging
 import json
 from pathlib import Path
-import asyncio
 from pydantic import BaseModel
 import inspect
-from pydantic.fields import FieldInfo
 from pydantic_core import PydanticUndefined
 
 from .context import PipelineContext
@@ -76,16 +74,6 @@ class PluginExecutor:
                 if field_info_obj.is_required():
                     input_schema_required.append(field_name)
                 input_schema_properties[field_name] = field_details
-        else: # Legacy plugin or no InputModel found by preferred/fallback names
-            legacy_requirements = getattr(plugin_class, 'requirements', [])
-            if isinstance(legacy_requirements, list):
-                requirements.extend(legacy_requirements)
-            for req_name in requirements: # Populate schema props for legacy if not already there
-                if req_name not in input_schema_properties:
-                    input_schema_properties[req_name] = {
-                        'type': 'Any', 
-                        'description': type_descriptions.get(req_name, '')
-                    }
 
         if config_model_to_inspect:
             for field_name, field_info_obj in config_model_to_inspect.model_fields.items():
@@ -187,10 +175,12 @@ class PluginExecutor:
             required_params = { 
                 k for k, v in input_model_type.__fields__.items() 
             }
-        else: 
-            # Fallback to legacy requirements if no Pydantic input model
-            all_input_fields = set(getattr(plugin_class, 'requirements', []))
-            required_params = all_input_fields # Assume all legacy requirements are mandatory
+        else:
+            # No input model found - plugin must have Pydantic models
+            raise ValueError(
+                f"Plugin {plugin_class.__name__} does not have a valid InputModel. "
+                f"All plugins must define InputModel with Pydantic models."
+            )
 
         # Handle plugins with alternative input requirements (map aliases)
         self._handle_alternative_requirements(plugin_class, params, all_input_fields)
@@ -282,7 +272,7 @@ class PluginExecutor:
             # Process and validate parameters based on plugin_class.input model if available
             processed_params = self._process_parameters(plugin_class, params)
             
-            # Create context (already includes processed_params if legacy)
+            # Create context
             context = self._create_context(processed_params, artifacts_dir)
             
             # Initialize plugin instance
@@ -358,18 +348,19 @@ class PluginExecutor:
                     logger.error(f"Error preparing inputs or calling modern plugin {plugin_name}: {e}", exc_info=True)
                     raise
             else:
-                logger.debug(f"Plugin {plugin_name} (modern_attr: {is_modern_by_input_attr}, modern_sig: {expects_modern_signature}) detected as legacy or signature mismatch. Calling {plugin_name}.run(context).")
-                plugin_output_model = await plugin.run(context=context)
+                # Plugin must have an InputModel or signature that expects inputs
+                raise ValueError(
+                    f"Plugin {plugin_name} does not have a valid InputModel or does not expect inputs parameter. "
+                    f"Legacy plugins without Pydantic models are no longer supported."
+                )
             
             final_outputs = {}
             if isinstance(plugin_output_model, BaseModel):
                 logger.debug(f"Plugin {plugin_name} returned a Pydantic model. Using model_dump(mode='json').")
                 final_outputs = plugin_output_model.model_dump(mode='json')
-            elif plugin_class.outputs: # Fallback for legacy plugins or if run returns None but plugin_class.outputs is defined
-                logger.debug(f"Plugin {plugin_name} did not return a Pydantic model or returned None. Extracting from context via plugin_class.outputs.")
-                final_outputs = {key: context.get(key) for key in plugin_class.outputs if key in context}
             else:
-                logger.debug(f"Plugin {plugin_name} did not return a Pydantic model and plugin_class.outputs is not defined. Output will be empty.")
+                logger.debug(f"Plugin {plugin_name} did not return a Pydantic model. Output will be empty.")
+                final_outputs = {}
 
             # Save outputs summary
             await context.save_artifact(

@@ -6,7 +6,6 @@ import re
 import json
 import os
 import subprocess
-from pathlib import Path
 
 
 def run_command(command, cwd=None, env=None):

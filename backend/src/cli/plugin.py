@@ -6,7 +6,6 @@ import typer
 import questionary
 from rich.console import Console
 from rich.table import Table
-from rich.panel import Panel
 from rich.text import Text
 import asyncio
 from rich.prompt import Confirm, Prompt
@@ -107,7 +106,7 @@ def plugin_default_command_callback(
                             console.print("[yellow]Warning: Invalid JSON or non-existent file path for config. Proceeding without config.[/yellow]")
         
         artifacts_dir_str = Prompt.ask(
-            f"\nEnter directory for plugin artifacts",
+            "\nEnter directory for plugin artifacts",
             default="./artifacts"
         )
         artifacts_dir = Path(artifacts_dir_str)
@@ -193,9 +192,9 @@ def _categorize_plugins(plugins: Dict[str, Dict[str, Any]]) -> Dict[str, Dict[st
     }
     
     for name, info in plugins.items():
-        if name.startswith(("video_", "audio_", "pdf_", "web_")):
+        if name.startswith(("pdf_", "web_")):
             categories["Source"][name] = info
-        elif name.startswith(("content_", "text_", "chapter_", "transcripts_")):
+        elif name.startswith(("content_", "text_")):
             categories["Transform"][name] = info
         else:
             categories["Other"][name] = info

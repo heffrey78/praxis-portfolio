@@ -1,13 +1,11 @@
 """Command handler for artifact operations."""
 
-from typing import Dict, List, Optional
+from typing import List, Optional
 from pathlib import Path
 import json
 import logging
-from datetime import datetime
-from .commands import ArtifactCommand, CommandStatus, ArtifactOperation
+from .commands import ArtifactCommand, CommandStatus
 from .middleware import ArtifactMiddleware, create_middleware_handler, MiddlewareError
-from functools import partial
 
 logger = logging.getLogger(__name__)
 

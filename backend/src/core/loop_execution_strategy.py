@@ -1,4 +1,4 @@
-from typing import Any, Callable, Dict, List, Optional, Union, TYPE_CHECKING
+from typing import Any, Callable, List, Optional, Union, TYPE_CHECKING
 import asyncio
 import logging
 
@@ -9,7 +9,6 @@ from src.core.context import PipelineContext
 if TYPE_CHECKING:
     from src.core.dependency_container import DependencyContainer
     from src.core.step_registry import StepRegistry
-    from src.core.dag_executor import DAGExecutor # Import DAGExecutor here for type hinting
 
 logger = logging.getLogger(__name__)
 

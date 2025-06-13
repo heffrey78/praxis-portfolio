@@ -10,7 +10,6 @@ from src.core.dependency_container import DependencyContainer # Keep this import
 from src.config import settings # Use global settings object for SLACK_BOT_TOKEN
 
 # Import new adapter
-from .slack_command_adapter import PraxisCommandAdapter # This import should be here or in __init__.py
 
 # Import slack_sdk components
 from slack_sdk.web.async_client import AsyncWebClient # Use async client

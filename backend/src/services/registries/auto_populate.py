@@ -1,7 +1,7 @@
 """Auto-population utilities for registries."""
 import importlib
 import inspect
-from typing import Dict, Any, Callable
+from typing import Dict, Callable
 from .tool_registry import ToolRegistry
 from .guardrail_registry import GuardrailRegistry
 

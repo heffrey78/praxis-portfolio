@@ -1,7 +1,6 @@
 import hashlib
 import hmac
 import time
-from typing import Dict, Union
 
 from fastapi import Request, HTTPException, status
 

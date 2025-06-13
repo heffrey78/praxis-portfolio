@@ -3,7 +3,6 @@
 import strawberry
 from strawberry.types import Info
 from typing import List, Optional
-from datetime import datetime
 
 from src.services.model_service import ModelService
 from src.logger import get_logger

@@ -1,6 +1,0 @@
-mutation PipelineRun($input: PipelineRunInput!) {
-  pipelineRun(input: $input) {
-    taskId
-    status
-  }
-} 

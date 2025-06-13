@@ -1,13 +1,10 @@
 """
 Tests for task_history commands
 """
-import pytest
-import re
 import json
 import os
 import subprocess
 import uuid
-from pathlib import Path
 
 
 def run_command(command, cwd=None, env=None):

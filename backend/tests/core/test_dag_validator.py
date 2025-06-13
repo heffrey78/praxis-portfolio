@@ -122,35 +122,6 @@ class TestDAGValidator:
         assert isinstance(result, ParsedDependency)
         assert result.step_name == "step1"
         assert result.is_conditional is False
-        assert result.required_outcome is None
-    
-    def test_parse_dependency_conditional_true(self, validator):
-        """Test parsing a conditional dependency requiring a True outcome."""
-        # Arrange
-        dep_str = "step1.true"
-        
-        # Act
-        result = validator._parse_dependency(dep_str)
-        
-        # Assert
-        assert isinstance(result, ParsedDependency)
-        assert result.step_name == "step1"
-        assert result.is_conditional is True
-        assert result.required_outcome is True
-    
-    def test_parse_dependency_conditional_false(self, validator):
-        """Test parsing a conditional dependency requiring a False outcome."""
-        # Arrange
-        dep_str = "step1.false"
-        
-        # Act
-        result = validator._parse_dependency(dep_str)
-        
-        # Assert
-        assert isinstance(result, ParsedDependency)
-        assert result.step_name == "step1"
-        assert result.is_conditional is True
-        assert result.required_outcome is False
     
     def test_has_cycle_acyclic_graph(self, validator):
         """Test cycle detection with an acyclic graph."""
@@ -197,28 +168,3 @@ class TestDAGValidator:
         # Assert
         assert result is True
         
-    def test_validate_steps_with_conditional_dependencies(self, validator):
-        """Test validation with conditional dependencies."""
-        # Arrange
-        steps = [
-            StepConfig(name="step1", plugin="test_plugin", depends_on=[]),
-            StepConfig(name="step2", plugin="test_plugin", depends_on=["step1.true"]),
-            StepConfig(name="step3", plugin="test_plugin", depends_on=["step1.false"])
-        ]
-        
-        # Act
-        result = validator.validate_steps(steps)
-        
-        # Assert
-        assert isinstance(result, dict)
-        assert len(result) == 3
-        # Check step2's conditional dependency
-        assert len(result["step2"]) == 1
-        assert result["step2"][0].step_name == "step1"
-        assert result["step2"][0].is_conditional is True
-        assert result["step2"][0].required_outcome is True
-        # Check step3's conditional dependency
-        assert len(result["step3"]) == 1
-        assert result["step3"][0].step_name == "step1"
-        assert result["step3"][0].is_conditional is True
-        assert result["step3"][0].required_outcome is False 

@@ -7,12 +7,8 @@ using the Arrange-Act-Assert pattern with Given/When/Then style comments.
 
 import pytest
 import httpx
-from unittest.mock import AsyncMock, patch, MagicMock
-from fastapi.testclient import TestClient
-from pathlib import Path
-import json
+from unittest.mock import AsyncMock, patch
 import uuid
-from typing import Dict, Any, Optional
 
 from src.main import app
 from src.core.dependency_container import DependencyContainer
@@ -28,27 +24,27 @@ class BaseApiTest:
     def test_pipeline_definition(self) -> PipelineDefinition:
         """Fixture to create a sample pipeline for testing."""
         return PipelineDefinition(
-            id="youtube_basic",
-            name="YouTube Basic Pipeline",
-            description="Downloads and processes a YouTube video",
+            id="test_pipeline",
+            name="Web Content Pipeline",
+            description="Downloads and processes web content",
             params=[
                 ParamDefinition(
-                    name="video_url",
+                    name="input_url",
                     required=True,
-                    description="URL of the YouTube video to process",
+                    description="URL of the web content to process",
                     type="string"
                 )
             ],
             steps=[
                 StepConfig(
                     name="download",
-                    plugin="video_download",
+                    plugin="web_scrape",
                     depends_on=[],
                     fail_on_error=True
                 ),
                 StepConfig(
                     name="transcribe",
-                    plugin="audio_transcribe",
+                    plugin="content_summarize",
                     depends_on=["download"],
                     fail_on_error=True
                 )
@@ -60,7 +56,7 @@ class BaseApiTest:
         """Fixture to create a mock pipeline registry with test data."""
         # Create mock registry
         mock_registry = mocker.MagicMock()
-        mock_registry.get_all.return_value = {"youtube_basic": test_pipeline_definition}
+        mock_registry.get_all.return_value = {"test_pipeline": test_pipeline_definition}
         mock_registry.get.return_value = test_pipeline_definition
         
         # Patch the DependencyContainer to use our mock registry
@@ -115,12 +111,12 @@ class BaseApiTest:
         """Generate a unique task ID for testing."""
         return str(uuid.uuid4())
     
-    async def create_test_task(self, task_manager, pipeline_id: str = "youtube_basic", status: str = "created") -> str:
+    async def create_test_task(self, task_manager, pipeline_id: str = "test_pipeline", status: str = "created") -> str:
         """Helper to create a test task with specified status."""
         task_id = self.generate_task_id()
         params = {
             "base_pipeline": pipeline_id,
-            "url": "https://youtu.be/example",
+            "url": "https://example.com/content",
             "contentSummary": True
         }
         
@@ -182,7 +178,7 @@ class TestListPipelines(BaseApiTest):
         assert isinstance(pipeline["params"], list)
         assert len(pipeline["params"]) == 1
         param = pipeline["params"][0]
-        assert param["name"] == "video_url"
+        assert param["name"] == "input_url"
         assert param["required"] is True
         assert "description" in param
         assert param["type"] == "string"
@@ -194,14 +190,14 @@ class TestListPipelines(BaseApiTest):
         # Verify first step
         step1 = pipeline["steps"][0]
         assert step1["name"] == "download"
-        assert step1["plugin"] == "video_download"
+        assert step1["plugin"] == "web_scrape"
         assert step1["depends_on"] == []
         assert step1["fail_on_error"] is True
         
         # Verify second step with dependency
         step2 = pipeline["steps"][1]
         assert step2["name"] == "transcribe"
-        assert step2["plugin"] == "audio_transcribe"
+        assert step2["plugin"] == "content_summarize"
         assert step2["depends_on"] == ["download"]
         assert step2["fail_on_error"] is True 
 
@@ -219,8 +215,8 @@ class TestGetPipeline(BaseApiTest):
         """
         Scenario: Retrieve a specific pipeline definition by ID
           Given the API server is running
-          And a pipeline with ID "youtube_basic" exists
-          When I send a GET request to "/api/v1/pipelines/youtube_basic"
+          And a pipeline with ID "test_pipeline" exists
+          When I send a GET request to "/api/v1/pipelines/test_pipeline"
           Then I should receive a 200 OK response
           And the response should contain the pipeline definition details
         """
@@ -230,7 +226,7 @@ class TestGetPipeline(BaseApiTest):
         # (handled by fixtures)
         
         # When: Sending a GET request to retrieve a specific pipeline
-        pipeline_id = "youtube_basic"
+        pipeline_id = "test_pipeline"
         response = await test_client.get(f"/api/v1/pipelines/{pipeline_id}")
         
         # Then: Response should be successful
@@ -248,7 +244,7 @@ class TestGetPipeline(BaseApiTest):
         assert isinstance(pipeline["params"], list)
         assert len(pipeline["params"]) == 1
         param = pipeline["params"][0]
-        assert param["name"] == "video_url"
+        assert param["name"] == "input_url"
         assert param["required"] is True
         assert "description" in param
         assert param["type"] == "string"
@@ -259,12 +255,12 @@ class TestGetPipeline(BaseApiTest):
         
         # Verify steps details
         download_step = next(step for step in pipeline["steps"] if step["name"] == "download")
-        assert download_step["plugin"] == "video_download"
+        assert download_step["plugin"] == "web_scrape"
         assert download_step["depends_on"] == []
         assert download_step["fail_on_error"] is True
         
         transcribe_step = next(step for step in pipeline["steps"] if step["name"] == "transcribe")
-        assert transcribe_step["plugin"] == "audio_transcribe"
+        assert transcribe_step["plugin"] == "content_summarize"
         assert transcribe_step["depends_on"] == ["download"]
         assert transcribe_step["fail_on_error"] is True
     
@@ -327,7 +323,7 @@ class TestRunPipeline(BaseApiTest):
         """
         Scenario: Successfully run a pipeline with valid parameters
           Given the API server is running
-          And a pipeline with ID "youtube_basic" exists
+          And a pipeline with ID "test_pipeline" exists
           When I send a POST request to "/api/v1/pipelines/run" with valid parameters
           Then I should receive a 200 OK response
           And the response should contain a task ID
@@ -337,7 +333,7 @@ class TestRunPipeline(BaseApiTest):
         
         # Given: API server is running with a valid pipeline
         # Set up task tracking
-        pipeline_id = "youtube_basic"
+        pipeline_id = "test_pipeline"
         task_manager = container.get_task_manager()
         task_spy = mocker.spy(task_manager, 'create_task')
         
@@ -347,14 +343,11 @@ class TestRunPipeline(BaseApiTest):
         # Prepare request parameters
         params = {
             "base_pipeline": pipeline_id,
-            "url": "https://www.youtube.com/watch?v=example",
+            "url": "https://example.com/content",
             "contentSummary": True,
             "sections": False,
             "structuredOverview": False,
-            "qaGeneration": False,
-            "sectionSummaries": False,
             "overwriteExisting": False,
-            "whisperModel": "tiny",
             "languageModel": "gpt-4"
         }
         
@@ -405,15 +398,15 @@ class TestRunPipeline(BaseApiTest):
             
             # Verify params were passed correctly
             task_params = task_details["params"]
-            assert "video_url" in task_params
-            assert task_params["video_url"] == "https://www.youtube.com/watch?v=example"
+            assert "input_url" in task_params
+            assert task_params["input_url"] == "https://example.com/content"
     
     @pytest.mark.asyncio
     async def test_run_pipeline_missing_required_param(self, test_client, container, test_pipeline_definition):
         """
         Scenario: Attempt to run a pipeline with missing required parameter
           Given the API server is running
-          And a pipeline with ID "youtube_basic" exists with a required parameter "video_url"
+          And a pipeline with ID "test_pipeline" exists with a required parameter "input_url"
           When I send a POST request to "/api/v1/pipelines/run" without the required parameter
           Then I should receive a 422 Unprocessable Entity response
           And the response should contain validation error details
@@ -424,7 +417,7 @@ class TestRunPipeline(BaseApiTest):
         
         # When: Sending a run request with missing required parameter
         params = {
-            "base_pipeline": "youtube_basic"
+            "base_pipeline": "test_pipeline"
             # Missing required url parameter
         }
         
@@ -444,15 +437,15 @@ class TestRunPipeline(BaseApiTest):
         found_error = False
         # The error message should now be about missing params
         error_detail = error_data["detail"]
-        if isinstance(error_detail, str) and "Missing required parameters" in error_detail and "video_url" in error_detail:
+        if isinstance(error_detail, str) and "Missing required parameters" in error_detail and "input_url" in error_detail:
              found_error = True
         # Handle potential list format from FastAPI validation
         elif isinstance(error_detail, list) and error_detail:
-             if "Missing required parameters" in str(error_detail[0]) and "video_url" in str(error_detail[0]):
+             if "Missing required parameters" in str(error_detail[0]) and "input_url" in str(error_detail[0]):
                   found_error = True
 
     
-        assert found_error, f"Validation error should mention missing 'video_url'. Got: {error_detail}"
+        assert found_error, f"Validation error should mention missing 'input_url'. Got: {error_detail}"
     
     @pytest.mark.asyncio
     async def test_run_nonexistent_pipeline(self, test_client, mock_pipeline_registry):
@@ -472,7 +465,7 @@ class TestRunPipeline(BaseApiTest):
         # When: Sending a run request for a nonexistent pipeline
         params = {
             "base_pipeline": nonexistent_id,
-            "url": "https://www.youtube.com/watch?v=example",
+            "url": "https://example.com/content",
             "contentSummary": True
         }
         

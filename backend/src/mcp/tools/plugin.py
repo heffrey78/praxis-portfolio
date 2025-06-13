@@ -1,7 +1,5 @@
 """Plugin-related tools for the MCP server."""
 
-import asyncio
-import tempfile
 from typing import Any, Dict, List, Optional
 from pathlib import Path
 from dataclasses import asdict
@@ -153,10 +151,11 @@ def register_plugin_tools(server: FastMCP) -> None:
                     logger.error(f"MCP tool: Error preparing inputs or calling modern plugin {plugin_id}: {e_modern_call}", exc_info=True)
                     raise
             else:
-                logger.debug(f"MCP tool: Plugin {plugin_id} (modern_attr: {is_modern_by_input_attr}, modern_sig: {expects_modern_signature}) detected as legacy or signature mismatch. Calling {plugin_id}.run(context). params were: {params}")
-                # Ensure legacy plugins still get their params from context if they expect them there.
-                # The context object already has params loaded into its _data.
-                plugin_output_model = await plugin.run(context) # Capture the returned model
+                # Plugin must have an InputModel or signature that expects inputs
+                raise ValueError(
+                    f"Plugin {plugin_id} does not have a valid InputModel or does not expect inputs parameter. "
+                    f"Legacy plugins without Pydantic models are no longer supported."
+                )
             # --- End of modern plugin handling ---
             
             # Initialize result
@@ -168,13 +167,8 @@ def register_plugin_tools(server: FastMCP) -> None:
             if isinstance(plugin_output_model, BaseModel):
                 logger.debug(f"MCP tool: Plugin {plugin_id} returned a Pydantic model. Using model_dump().")
                 plugin_data = plugin_output_model.model_dump()
-            elif hasattr(plugin, "outputs") and plugin.outputs: # Legacy: plugin.outputs list
-                logger.debug(f"MCP tool: Plugin {plugin_id} did not return a Pydantic model, using legacy plugin.outputs list.")
-                for output_key in plugin.outputs:
-                    if output_key in context:
-                        plugin_data[output_key] = context[output_key]
             else: # Fallback: try to get everything from context not in original params
-                logger.debug(f"MCP tool: Plugin {plugin_id} did not return a Pydantic model and no legacy outputs defined. Collecting non-input context items.")
+                logger.debug(f"MCP tool: Plugin {plugin_id} did not return a Pydantic model. Collecting non-input context items.")
                 for key in context._data.keys():
                     if key not in params and not key.startswith("_"): # Ensure not to re-include input params or internal context vars
                         plugin_data[key] = context[key]

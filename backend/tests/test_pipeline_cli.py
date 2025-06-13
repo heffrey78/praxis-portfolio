@@ -1,6 +1,5 @@
 import pytest
 from unittest.mock import patch, MagicMock
-from pathlib import Path
 from typer.testing import CliRunner
 from src.cli.main import app
 from src.core.task_manager import TaskManager

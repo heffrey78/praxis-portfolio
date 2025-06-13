@@ -1,12 +1,11 @@
 """Task-related prompts for the MCP server."""
 
-from typing import Any, Dict, List, Optional
+from typing import List
 import json
 
 from mcp.server.fastmcp import FastMCP, Context
 from mcp.server.fastmcp.prompts import base
 
-from src.core.dependency_container import DependencyContainer
 
 
 def register_task_prompts(server: FastMCP) -> None:

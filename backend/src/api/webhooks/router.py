@@ -1,9 +1,8 @@
-from fastapi import APIRouter, HTTPException, Request, BackgroundTasks, Form, Depends, status, Response
-import asyncio
+from fastapi import APIRouter, HTTPException, Request, BackgroundTasks, status, Response
 import httpx
 import logging
 import json
-from typing import Optional, Dict, Any, Tuple, List
+from typing import Optional, Dict, Any, List
 
 from .slack import SlackAdapter
 from .slack_command_adapter import PraxisCommandAdapter
@@ -15,9 +14,8 @@ from src.utils.slack_utils import verify_slack_request
 from src.core.dependency_container import DependencyContainer
 from src.config import settings
 from slack_sdk.web.async_client import AsyncWebClient
-from src.core.pipeline_definition import PipelineDefinition, ParamDefinition
-from src.core.context import PipelineContext
-from src.services.plugin_service import PluginService, PluginInfo, TypeInfo as PluginTypeInfo, ConfigField as PluginConfigField
+from src.core.pipeline_definition import PipelineDefinition
+from src.services.plugin_service import PluginService, PluginInfo
 from src.cli.chat import run_agnostic_agent_for_slack
 
 logger = logging.getLogger(__name__)
@@ -357,7 +355,7 @@ async def handle_slack_interactivity(request: Request, background_tasks: Backgro
             # This block is for the `dispatch_action: true` scenario, which we've removed for pipeline selection.
             # So, this path should not be hit for `pipeline_select_action` anymore.
             # We will keep the logic for `plugin_select_action` as it still uses `dispatch_action: true`.
-            logger.warning(f"pipeline_select_action received in block_actions. This should now be handled by view_submission for pipelines.")
+            logger.warning("pipeline_select_action received in block_actions. This should now be handled by view_submission for pipelines.")
             # To be safe, we can return here to prevent any unintended processing for pipelines.
             return
 
@@ -495,7 +493,7 @@ async def handle_slack_interactivity(request: Request, background_tasks: Backgro
         logger.info(f"view_submission: flow_type='{flow_type}'")
 
         if view_callback_id == "praxis_pipeline_select_modal" and flow_type == "pipeline_selection_initial":
-            logger.info(f"Handling submission from initial pipeline selection modal (praxis_pipeline_select_modal).")
+            logger.info("Handling submission from initial pipeline selection modal (praxis_pipeline_select_modal).")
             
             state_values = view_data.get("state", {}).get("values", {})
             # The selected value will be under the block_id of the actions block and the action_id of the select element.
@@ -600,7 +598,7 @@ async def handle_slack_interactivity(request: Request, background_tasks: Backgro
             }
 
         elif view_callback_id == "praxis_plugin_select_modal" and flow_type == "plugin_selection_initial":
-            logger.info(f"Handling submission from initial plugin selection modal (praxis_plugin_select_modal).")
+            logger.info("Handling submission from initial plugin selection modal (praxis_plugin_select_modal).")
             
             state_values = view_data.get("state", {}).get("values", {})
             # The selected value will be under the block_id of the input block and the action_id of the select element.

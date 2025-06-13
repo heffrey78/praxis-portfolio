@@ -3,7 +3,6 @@ import asyncio
 from typing import Optional
 from rich.console import Console
 from src.cli import pipeline
-from src.cli import dynamic
 from src.cli import plugin
 from src.cli import task_history
 from src.cli import agent
@@ -21,11 +20,6 @@ app.add_typer(
     pipeline.app,
     name="pipeline",
     help="Manage and run content processing pipelines"
-)
-app.add_typer(
-    dynamic.app,
-    name="dynamic",
-    help="Generate dynamic pipelines based on input/output types"
 )
 app.add_typer(
     plugin.app,
@@ -86,9 +80,9 @@ def main(
     )
 ):
     """
-    Praxis - Audio/Video Content Tools
+    Praxis
     
-    A toolkit for processing audio and video content through customizable pipelines.
+    A toolkit for processing customizable pipelines.
     
     When called without a subcommand, starts an interactive AI chat session.
     Use -p/--prompt for one-shot interactions with the AI.

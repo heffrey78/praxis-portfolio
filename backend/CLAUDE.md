@@ -2,6 +2,13 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+## ⚠️ CRITICAL: ALWAYS USE PDM FOR ALL PYTHON OPERATIONS ⚠️
+
+**NEVER run Python commands directly. ALWAYS prefix with `pdm run`:**
+- ❌ `pytest` → ✅ `pdm run pytest`
+- ❌ `python script.py` → ✅ `pdm run python script.py`
+- ❌ `mypy` → ✅ `pdm run mypy`
+
 ## Commands
 
 ### (Python)
@@ -18,13 +25,13 @@ pdm run mcp-dev
 # Run CLI
 pdm run praxis
 
-# Run tests
-pytest                              # All tests
-pytest -vv -s                      # Verbose with stdout
-pytest --cov=. --cov-report=term-missing  # With coverage
-pytest tests/test_specific.py      # Specific test file
-pytest -k "test_name"              # Specific test by name
-pytest -m unit                     # Only unit tests
+# Run tests - ALWAYS USE PDM RUN!
+pdm run pytest                              # All tests
+pdm run pytest -vv -s                      # Verbose with stdout
+pdm run pytest --cov=. --cov-report=term-missing  # With coverage
+pdm run pytest tests/test_specific.py      # Specific test file
+pdm run pytest -k "test_name"              # Specific test by name
+pdm run pytest -m unit                     # Only unit tests
 
 # Linting and type checking
 pdm run ruff check src tests       # Linting
@@ -115,8 +122,6 @@ pdm run praxis plugin run <plugin_name> --param input=@file.txt
 pdm run praxis task_history list
 pdm run praxis task_history show <task_id>
 
-# Generate dynamic pipelines interactively
-pdm run praxis dynamic --interactive
 ```
 
 ### Important Files
@@ -132,18 +137,11 @@ pdm run praxis dynamic --interactive
 For Claude Code users: See `CLAUDE-CODE-PRAXIS-PRIMER.md` for comprehensive guidance on leveraging Praxis's powerful content processing capabilities through the MCP server. The MCP server at `http://127.0.0.1:8081/mcp` provides tools for pipeline execution, plugin management, and task monitoring that can dramatically enhance Claude Code's content analysis capabilities.
 
 Key MCP capabilities include:
-- YouTube video analysis and transcription
-- PDF processing and document analysis  
 - Web scraping and content extraction
-- Audio transcription and analysis
-- Structured data extraction with custom schemas
-- Git workflow automation
-- Vector storage and retrieval
 
 Start the MCP server with: `pdm run mcp-dev`
 
 Remember: Keep it simple, test thoroughly, and follow existing patterns in the codebase.
-
 
 
 ALWAYS use ONLY Environments for ANY and ALL file, code, or shell operations—NO EXCEPTIONS—even for simple or generic requests.
@@ -151,3 +149,5 @@ ALWAYS use ONLY Environments for ANY and ALL file, code, or shell operations—N
 DO NOT install or use the git cli with the environment_run_cmd tool. All environment tools will handle git operations for you. Changing ".git" yourself will compromise the integrity of your environment.
 
 You MUST inform the user how to view your work using `git checkout <branch_name>`. Failure to do this will make your work inaccessible to others.
+
+- Always use PDM for all Python operations

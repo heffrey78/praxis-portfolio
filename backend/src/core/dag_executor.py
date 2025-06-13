@@ -1,26 +1,22 @@
-from typing import Dict, List, Set, Any, Callable, Optional, TYPE_CHECKING, Union, Tuple
+from typing import Dict, List, Any, Callable, Optional, TYPE_CHECKING, Union, Tuple
 import asyncio
 import logging
 from enum import Enum
-from src.core.step_config import StepConfig, LoopConfig
+from src.core.step_config import StepConfig
 from src.core.step_registry import StepRegistry
 from src.core.context import PipelineContext
 from src.plugins.plugin_base import PluginBase
 from dataclasses import dataclass
 import os
 import time
-import re
 from src.core.connections import ConnectionResolver, EnhancedContext
 from src.core.pipeline_definition import PipelineDefinition
-from pydantic import BaseModel # Import BaseModel
-import inspect
 
 # Import the new resolver
 from src.core.plugin_input_resolver import PluginInputResolver
 from src.core.plugin_invoker import PluginInvoker # New import
 
 # Import errors that exist
-from src.core.errors import PluginExecutionError
 
 # Import new DAG components
 from src.core.dag_state import DAGState  # Import new DAGState
@@ -47,29 +43,6 @@ class RetryablePluginError(PluginError):
         super().__init__(message)
         self.is_retryable = True
 
-# Add function from plugin_models if import resolution failed
-def _has_modern_signature_shape(run_method) -> bool:
-    """
-    Checks if the plugin's run method signature matches a modern pattern
-    based on parameter names: (self, inputs, context) or (self, context).
-    inspect.signature on a bound method does not include 'self'.
-    """
-    try:
-        sig = inspect.signature(run_method)
-        parameter_names = list(sig.parameters.keys())
-
-        # Modern signature: def run(self, inputs: Model, context: Context)
-        # inspect.signature gives ['inputs', 'context']
-        if len(parameter_names) == 2 and parameter_names[0] == 'inputs' and parameter_names[1] == 'context':
-            return True
-        # Modern context-only signature: def run(self, context: Context)
-        # inspect.signature gives ['context']
-        elif len(parameter_names) == 1 and parameter_names[0] == 'context':
-            return True
-    except Exception: # Broad exception for safety with inspect
-        logger.debug(f"Could not determine signature for {getattr(run_method, '__qualname__', 'unknown method')}", exc_info=True)
-        pass # Default to False on any inspection error
-    return False
 
 if TYPE_CHECKING:
     from src.core.dependency_container import DependencyContainer
@@ -116,9 +89,6 @@ class DAGExecutionError(Exception):
         self.error = error
         super().__init__(f"Step '{step_name}' failed: {str(error)}")
 
-# Regex to parse conditional dependencies (step_name.true or step_name.false)
-CONDITIONAL_DEP_REGEX = re.compile(r"^([a-zA-Z0-9_\-]+)\.(true|false)$", re.IGNORECASE)
-
 # Define constants for retry logic
 RETRY_DELAY = 1.0  # Default retry delay in seconds
 
@@ -132,11 +102,11 @@ class DAGExecutor:
         if isinstance(container, StepRegistry):
             self._step_registry = container
             self._container = None
-            logger.info(f"DAGExecutor.__init__: Initialized with StepRegistry. self._container is None.")
+            logger.info("DAGExecutor.__init__: Initialized with StepRegistry. self._container is None.")
         else:
             self._step_registry = container.get_step_registry()
             self._container = container
-            logger.info(f"DAGExecutor.__init__: Initialized with DependencyContainer. self._container is SET.")
+            logger.info("DAGExecutor.__init__: Initialized with DependencyContainer. self._container is SET.")
         
         self.max_workers = max_workers or min(32, (os.cpu_count() or 4))
         self._semaphore = asyncio.Semaphore(self.max_workers)
@@ -185,7 +155,15 @@ class DAGExecutor:
         
         # Group steps by their dependencies
         for step in steps:
-            deps_key = ",".join(sorted(step.depends_on))
+            # Convert dependencies to strings for grouping
+            dep_strs = []
+            for dep in step.depends_on:
+                if isinstance(dep, str):
+                    dep_strs.append(dep)
+                elif hasattr(dep, 'step'):
+                    # ConditionalDependency or similar
+                    dep_strs.append(dep.step)
+            deps_key = ",".join(sorted(dep_strs))
             if deps_key not in dependency_groups:
                 dependency_groups[deps_key] = []
             dependency_groups[deps_key].append(step.name)
@@ -333,17 +311,6 @@ class DAGExecutor:
                     f"Input validation failed for Pydantic model '{plugin_instance.InputModel.__name__}' in step {step.name}"
                 )
             
-            is_modern_call = False
-            signature_has_modern_shape = _has_modern_signature_shape(plugin_instance.run)
-
-            if signature_has_modern_shape:
-                sig_params = list(inspect.signature(plugin_instance.run).parameters.keys())
-                if len(sig_params) >= 2: 
-                    if isinstance(actual_plugin_payload, BaseModel):
-                        is_modern_call = True
-                elif len(sig_params) == 1: 
-                    is_modern_call = True
-            
             async with self._semaphore:
                 logger.debug(f"Step {step.name}: Acquired semaphore. Current concurrency: {self._semaphore._value + 1}/{self.max_concurrent_steps}")
                 self._report_progress(step.name, StepStatus.RUNNING)
@@ -352,7 +319,6 @@ class DAGExecutor:
                     plugin=plugin_instance,
                     context=context_for_plugin_run_final,
                     inputs=actual_plugin_payload,
-                    is_modern_call=is_modern_call,
                     step_name=step.name
                 )
                                 
@@ -511,7 +477,7 @@ class DAGExecutor:
                 # Get ready steps from the DAGState
                 ready_steps = []
                 for step in step_configs:
-                    if self._state.is_step_ready(step.name, self._parsed_dependencies):
+                    if self._state.is_step_ready(step.name, self._parsed_dependencies, self._current_context._data if hasattr(self._current_context, '_data') else None):
                         ready_steps.append(step)
                 
                 if not ready_steps and not tasks:
@@ -596,19 +562,7 @@ class DAGExecutor:
                         # Unpack result and artifacts
                         task_result, saved_artifacts = await task
                         
-                        # Check if the completed step was a conditional plugin and store its outcome
-                        original_step_config = next((s for s in step_configs if s.name == step_name), None)
-                        if original_step_config and original_step_config.plugin == "condition_if":
-                            if isinstance(task_result, bool):
-                                # Store the outcome in our state
-                                self._state.set_conditional_outcome(step_name, task_result)
-                                logger.info(f"Stored outcome for conditional step '{step_name}': {task_result}")
-                            else:
-                                logger.error(f"Conditional step '{step_name}' did not return a boolean value! Got: {type(task_result)}")
-                                self._state.mark_step_failed(step_name, TypeError("Conditional plugin did not return boolean"))
-                                self._report_progress(step_name, "failed", TypeError("Conditional plugin did not return boolean"))
-                                if original_step_config.fail_on_error:
-                                    raise DAGExecutionError(step_name, TypeError("Conditional plugin did not return boolean"))
+                        # No need to check for condition_if plugin outcomes anymore
                         
                         # Only mark step as completed if it exists in our DAG state
                         if self._state.has_step(step_name):

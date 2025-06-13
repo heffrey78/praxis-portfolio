@@ -60,32 +60,6 @@ class ChatProvider(ABC):
         return self.supported_models
 
 
-class TranscriptionService(ABC):
-    """Abstract base class for transcription services."""
-    
-    def __init__(self, config: Optional[Dict] = None):
-        self.config = config or {}
-    
-    @abstractmethod
-    async def transcribe(self, audio_file: str, **params) -> Dict:
-        """Audio transcription endpoint.
-        
-        Args:
-            audio_file: Path to the audio file
-            **params: Additional provider-specific parameters
-            
-        Returns:
-            Dict containing the transcription response
-        """
-        pass
-
-    @property
-    @abstractmethod
-    def supported_formats(self) -> List[str]:
-        """List of supported audio formats."""
-        pass
-
-
 class EmbeddingService(ABC):
     """Abstract base class for embedding services."""
     
@@ -117,11 +91,9 @@ class ServiceRegistry:
     
     def __init__(self):
         self._chat_providers: Dict[str, ChatProvider] = {}
-        self._transcription_services: Dict[str, TranscriptionService] = {}
         self._embedding_services: Dict[str, EmbeddingService] = {}
         self._configs: Dict[str, Dict] = {}
         self._default_chat_provider = None
-        self._default_transcription = None
         self._default_embedding = None
 
     def load_config(self, config_path: Path = Path("config/providers.yaml")):
@@ -179,8 +151,6 @@ class ServiceRegistry:
                 self.register_chat_provider(provider_id, provider_config)
             elif provider_id == "ollama":
                 self.register_chat_provider(provider_id, provider_config)
-            elif provider_id == "whisper":
-                self.register_transcription(provider_id, provider_config)
 
         # Process defaults
         defaults = config.get("defaults", {})
@@ -188,10 +158,6 @@ class ServiceRegistry:
             chat_id = defaults["chat"]
             if chat_id in self._chat_providers:
                 self._default_chat_provider = self._chat_providers[chat_id]
-        if "transcription" in defaults:
-            trans_id = defaults["transcription"]
-            if trans_id in self._transcription_services:
-                self._default_transcription = self._transcription_services[trans_id]
         if "embedding" in defaults:
             embed_id = defaults["embedding"]
             if embed_id in self._embedding_services:
@@ -206,17 +172,6 @@ class ServiceRegistry:
         """
         provider_class = self._get_provider_class(provider_id, "chat")
         self._chat_providers[provider_id] = provider_class(config)
-        self._configs[provider_id] = config
-
-    def register_transcription(self, provider_id: str, config: Dict):
-        """Register a transcription service.
-        
-        Args:
-            provider_id: Unique identifier for the service
-            config: Service configuration
-        """
-        service_class = self._get_provider_class(provider_id, "transcription")
-        self._transcription_services[provider_id] = service_class(config)
         self._configs[provider_id] = config
 
     def register_embedding(self, provider_id: str, config: Dict):
@@ -254,9 +209,6 @@ class ServiceRegistry:
             "ollama": {
                 "chat": "OllamaChatProvider"
             },
-            "whisper": {
-                "transcription": "WhisperTranscriptionService"
-            }
         }
         
         if provider_id not in provider_map:
@@ -291,28 +243,6 @@ class ServiceRegistry:
             raise ValueError(f"Chat provider '{provider_id}' not found")
             
         return self._chat_providers[provider_id]
-
-    def get_transcription(self, service_id: Optional[str] = None) -> TranscriptionService:
-        """Get transcription service by ID or default.
-        
-        Args:
-            service_id: Optional service ID
-            
-        Returns:
-            TranscriptionService instance
-            
-        Raises:
-            ValueError: If service not found or no default set
-        """
-        if service_id is None:
-            if self._default_transcription is None:
-                raise ValueError("No default transcription service configured")
-            return self._default_transcription
-            
-        if service_id not in self._transcription_services:
-            raise ValueError(f"Transcription service '{service_id}' not found")
-            
-        return self._transcription_services[service_id]
 
     def get_embedding(self, service_id: Optional[str] = None) -> EmbeddingService:
         """Get embedding service by ID or default.

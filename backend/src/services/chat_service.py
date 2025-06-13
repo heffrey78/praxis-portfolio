@@ -2,10 +2,9 @@ import time
 import uuid
 import os
 import json
-import traceback
 from pathlib import Path
 from src.logger import get_logger
-from typing import List, Optional, AsyncGenerator, Union, Iterator, Any
+from typing import List, Optional, AsyncGenerator, Union, Iterator
 from src.models.chat import (
     Model,
     ChatCompletionRequest,
@@ -22,7 +21,6 @@ from src.services.agent_service import AgentService
 from src.services.vector_store_manager import VectorStoreManager
 from src.utils.input_validation import validate_input
 from src.core.artifact_manager import ArtifactManager
-from src.config import settings
 from agno.run.response import RunResponse
 
 logger = get_logger()
@@ -335,7 +333,7 @@ async def generate_chat_completion(
             transcript_path = text_dir / "transcript.txt"
             overview_path = json_dir / "overview.json"
             chapters_path = json_dir / "chapters.json"
-            video_metadata_path = task_dir / "video_metadata.json" # Path for video metadata
+            content_metadata_path = task_dir / "metadata.json" # Path for content metadata
             
             context_added = False # Flag if any large context was processed
             title_context_added = False # Flag specifically for title
@@ -348,17 +346,17 @@ async def generate_chat_completion(
             if json_dir.exists():
                 logger.info(f"Files in json directory: {[f.name for f in json_dir.iterdir() if f.is_file()]}")
             
-            # Add video title context
-            if video_metadata_path.exists():
+            # Add content title context
+            if content_metadata_path.exists():
                 try:
-                    with open(video_metadata_path, 'r') as f:
-                        video_meta = json.load(f)
-                    if isinstance(video_meta, dict) and video_meta.get("title"):
-                        title_text = video_meta["title"]
-                        logger.info(f'Added video title context: "{title_text}"')
+                    with open(content_metadata_path, 'r') as f:
+                        content_meta = json.load(f)
+                    if isinstance(content_meta, dict) and content_meta.get("title"):
+                        title_text = content_meta["title"]
+                        logger.info(f'Added content title context: "{title_text}"')
                         title_context_added = True
                 except Exception as e:
-                    logger.warning(f"Failed to add video metadata context: {e}")
+                    logger.warning(f"Failed to add content metadata context: {e}")
             
             # --- Process other context BUT DO NOT INJECT --- 
             # Add transcript context
@@ -411,7 +409,7 @@ async def generate_chat_completion(
                     messages.insert(0, title_msg)
                 else:
                     messages.insert(1, title_msg)
-                logger.info("Injected video title system message into the prompt.")
+                logger.info("Injected content title system message into the prompt.")
 
             # Log if other context was found but not used
             if context_added:

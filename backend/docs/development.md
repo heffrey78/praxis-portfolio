@@ -32,7 +32,7 @@ This document provides guidelines and best practices for **implementing and exte
 
 ## Overview
 
-The **Pipeline Architecture** uses a **DAG-based orchestrator** to run **modular processing steps** (plugins) in a **flexible, parallelizable** manner. Each plugin handles a single responsibility (e.g., downloading a video, extracting audio, summarizing text) and declares any prerequisites. The **PipelineOrchestrator** reads a YAML or JSON pipeline definition. The **`DAGExecutor`** then, in concert with specialized components like **`DAGValidator`** (for structure validation), **`DAGState`** (for managing execution state), **`PluginInputResolver`** (for preparing plugin inputs), **`PluginInvoker`** (for calling plugin `run` methods), **`PluginOutputHandler`** (for processing plugin results), and **`LoopExecutionStrategy`** (for managing loops), schedules and runs these plugins based on their dependencies.
+The **Pipeline Architecture** uses a **DAG-based orchestrator** to run **modular processing steps** (plugins) in a **flexible, parallelizable** manner. Each plugin handles a single responsibility (e.g., web scraping, summarizing text) and declares any prerequisites. The **PipelineOrchestrator** reads a YAML or JSON pipeline definition. The **`DAGExecutor`** then, in concert with specialized components like **`DAGValidator`** (for structure validation), **`DAGState`** (for managing execution state), **`PluginInputResolver`** (for preparing plugin inputs), **`PluginInvoker`** (for calling plugin `run` methods), **`PluginOutputHandler`** (for processing plugin results), and **`LoopExecutionStrategy`** (for managing loops), schedules and runs these plugins based on their dependencies.
 
 ### Goals
 
@@ -251,8 +251,8 @@ For each input of a step, the system:
 
 ```yaml
 steps:
-  - name: transcribe
-    plugin: audio_transcribe
+  - name: web_scrape
+    plugin: web_scrape
     depends_on: []
     
   - name: summarize
@@ -283,12 +283,12 @@ The `connections` section is optional for unambiguous cases but required when mu
 - **Why**: Isolates complex loop handling logic, making the main `DAGExecutor` cleaner and loop behaviors easier to manage and extend.
 
 ### PluginInputResolver
-- **Role**: Prepares the input data that each plugin requires to execute. It resolves input values based on defined connections (from an `EnhancedContext`'s `connection_map`) and handles fallbacks to the general pipeline context if necessary. It prepares data for both modern Pydantic-based plugins and legacy plugins.
+- **Role**: Prepares the input data that each plugin requires to execute. It resolves input values based on defined connections (from an `EnhancedContext`'s `connection_map`) and handles fallbacks to the general pipeline context if necessary.
 - **Why**: Decouples the `DAGExecutor` and `PluginInvoker` from the details of how plugin inputs are gathered and constructed, promoting cleaner interfaces.
 
 ### PluginInvoker
-- **Role**: Handles the direct invocation of a plugin's `run` method. It determines whether to call a plugin using a modern signature (e.g., `run(inputs: Model, context: Context)`) or a legacy signature (e.g., `run(context: Context)`), passing the appropriate arguments prepared by the `PluginInputResolver`.
-- **Why**: Centralizes the logic for actually calling plugin code, accommodating different plugin interface styles.
+- **Role**: Handles the direct invocation of a plugin's `run` method using the modern signature (e.g., `run(inputs: Model, context: Context)`), passing the appropriate arguments prepared by the `PluginInputResolver`.
+- **Why**: Centralizes the logic for actually calling plugin code.
 
 ### PluginOutputHandler
 - **Role**: Takes the raw output returned by a plugin's `run` method (which could be a Pydantic model, a dictionary, or other types) and processes it. This includes merging the output back into the main pipeline context (`EnhancedContext`) so that downstream steps can access it.
@@ -299,7 +299,7 @@ The `connections` section is optional for unambiguous cases but required when mu
 - **Why**: Keeps plugin lookup dynamic (no giant `if/else` block).
 
 ### Plugins
-- **Examples**: `VideoDownloadPlugin`, `AudioExtractPlugin`, etc.  
+- **Examples**: `WebScrapePlugin`, `ContentSummarizePlugin`, etc.  
 - **Why**: Each plugin does one task well, encouraging modular design and easier testing.
 
 ---
@@ -311,7 +311,7 @@ Below is a *recommended* approach to **incrementally** implement or extend this 
 1. **Configure the Registry**:  
    ```python
    registry = StepRegistry()
-   registry.register_plugin("video_download", VideoDownloadPlugin)
+   registry.register_plugin("web_scrape", WebScrapePlugin)
    # ...
    ```
 2. **Load a Pipeline**:  
@@ -339,17 +339,6 @@ Below is a *recommended* approach to **incrementally** implement or extend this 
            # ... logic ...
            return MyPluginOutput(my_output_field=result)
    ```
-   ```python
-   # Legacy Plugin Example
-   class LegacyPlugin(PluginBase):
-       requirements = ["input_key"]
-       outputs = ["output_key"]
-
-       async def run(self, context: PipelineContext):
-           input_value = context["input_key"]
-           # ... logic ...
-           context["output_key"] = result
-   ```
 6. **Parallel Execution** (Managed by `DAGExecutor`):  
    - `DAGExecutor` uses `asyncio` and a `Semaphore` to run independent steps concurrently.
    - The `DAGState` component helps in identifying which steps can be scheduled.
@@ -363,7 +352,7 @@ Below is a *recommended* approach to **incrementally** implement or extend this 
 ## Adding or Modifying Plugins
 
 1. **Create a new file** in `plugins/` named after the new task.  
-2. **Inherit** from `PluginBase`, implement `run(context)`.  
+2. **Inherit** from `PluginBase`, define `InputModel` and `OutputModel`, implement `run(inputs, context)`.  
 3. **Register** the new plugin in `step_registry.py` or let `plugin_discovery` handle it.  
 4. **Add** the step to a pipeline definition.
 

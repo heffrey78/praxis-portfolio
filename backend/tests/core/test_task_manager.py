@@ -1,6 +1,5 @@
 """Tests for TaskManager functionality."""
 import pytest
-from pathlib import Path
 from src.core.task_manager import TaskManager
 
 @pytest.fixture
