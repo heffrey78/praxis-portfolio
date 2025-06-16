@@ -2,7 +2,7 @@ import importlib
 import logging
 import pkgutil
 from pathlib import Path
-from typing import Dict, List, Tuple, Type
+from typing import Any, Dict, List, Tuple, Type
 
 from src.plugins.plugin_base import PluginBase, get_field_description, get_model_fields
 
@@ -35,7 +35,7 @@ class PluginDiscovery:
 
     def _extract_pydantic_descriptions(self, model_class) -> Dict[str, str]:
         """Extract field descriptions from a Pydantic model."""
-        descriptions = {}
+        descriptions: Dict[str, str] = {}
         if not model_class:
             return descriptions
 
@@ -149,7 +149,7 @@ class PluginDiscovery:
         Returns:
             List of (plugin_name, plugin_class) tuples
         """
-        plugins = []
+        plugins: List[Tuple[str, Any]] = []
 
         parts = modname.split(".")
         if len(parts) < 4:  # src.plugins.[source/transform].name

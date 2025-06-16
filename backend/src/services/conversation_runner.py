@@ -11,7 +11,7 @@ from typing import Any, Dict, List
 import mlflow
 
 try:
-    from agents import Agent, RunConfig, Runner, TResponseInputItem  # type: ignore[import-untyped]
+    from agents import Agent, RunConfig, Runner, TResponseInputItem  # type: ignore[attr-defined]
 
     _agents_available = True
 except ImportError:

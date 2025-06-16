@@ -471,7 +471,10 @@ class TaskManager:
                     )
                 else:
                     # This shouldn't happen, but handle gracefully
-                    formatted_record = f"Task {original_task_id}: Unable to format record"
+                    formatted_record = {
+                        "task_id": original_task_id,
+                        "error": "Unable to format record - invalid task data type"
+                    }
                 final_task_list.append(formatted_record)
 
             return final_task_list

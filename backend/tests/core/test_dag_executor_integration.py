@@ -236,22 +236,12 @@ async def test_simple_linear_pipeline_execution(
             plugin="simple_plugin_b",
             depends_on=["step_a"],
             connections=StepConnections(
-                inputs={"input_from_a": "${plugin_a_result}"}
+                inputs={"input_from_a": "${step_a.plugin_a_result}"}
             ),
         ),
     ]
 
     await executor.executeDAG(context=initial_context, steps=pipeline_steps)
-
-    # Debug: Print context contents
-    print("\n=== DEBUG: Context contents after pipeline execution ===")
-    if hasattr(initial_context, "get_data"):
-        context_data = initial_context.get_data()
-        for key, value in context_data.items():
-            print(f"  {key}: {value}")
-    else:
-        print("  Context doesn't have get_data method")
-    print("=== END DEBUG ===\n")
 
     # Assertions for DAGState (via executor._state after execution)
     assert executor._state is not None

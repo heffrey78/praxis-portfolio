@@ -168,7 +168,7 @@ class PluginService:
         Returns:
             Dictionary mapping field names to their JSON schema representations
         """
-        schema_map = {}
+        schema_map: Dict[str, Any] = {}
 
         # Try to get schemas from models
         if hasattr(plugin_class, "input") and plugin_class.input:

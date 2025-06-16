@@ -79,10 +79,10 @@ class ConnectionResolver:
             try:
                 if hasattr(input_model, "model_fields"):
                     # Pydantic v2
-                    model_fields = input_model.model_fields
+                    model_fields = getattr(input_model, "model_fields", {})
                 elif hasattr(input_model, "__fields__"):
                     # Pydantic v1
-                    model_fields = input_model.__fields__
+                    model_fields = getattr(input_model, "__fields__", {})
                 else:
                     logger.warning(
                         f"Could not extract fields from input model for step '{step.name}'"
@@ -381,10 +381,10 @@ class ConnectionResolver:
         try:
             if hasattr(output_model, "model_fields"):
                 # Pydantic v2
-                source_fields = output_model.model_fields
+                source_fields = getattr(output_model, "model_fields", {})
             elif hasattr(output_model, "__fields__"):
                 # Pydantic v1
-                source_fields = output_model.__fields__
+                source_fields = getattr(output_model, "__fields__", {})
             else:
                 raise ValueError("Could not extract fields from output model")
 
@@ -515,10 +515,10 @@ class ConnectionResolver:
             try:
                 if hasattr(output_model, "model_fields"):
                     # Pydantic v2
-                    output_fields = output_model.model_fields
+                    output_fields = getattr(output_model, "model_fields", {})
                 elif hasattr(output_model, "__fields__"):
                     # Pydantic v1
-                    output_fields = output_model.__fields__
+                    output_fields = getattr(output_model, "__fields__", {})
                 else:
                     continue
 

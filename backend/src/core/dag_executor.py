@@ -29,6 +29,7 @@ from src.core.plugin_output_handler import PluginOutputHandler
 from src.core.step_config import StepConfig
 from src.core.step_registry import StepRegistry
 from src.plugins.plugin_base import PluginBase
+from src.core.artifact_manager import ArtifactManager
 
 
 # Define error classes locally since imports are causing issues
@@ -489,6 +490,22 @@ class DAGExecutor:
                 step=step,
                 context=context_for_plugin_run_final,  # type: ignore
             )
+            
+            # Propagate outputs from plugin context back to main context
+            if isinstance(self._current_context, EnhancedContext) and hasattr(context_for_plugin_run_final, "get_data"):
+                # Get the step output data from the plugin context
+                plugin_context_data = context_for_plugin_run_final.get_data()
+                
+                # Update the main context with any new data from the plugin context
+                for key, value in plugin_context_data.items():
+                    self._current_context[key] = value
+                    logger.debug(f"Propagated '{key}' from plugin context to main context for step {step.name}")
+            
+            # Also update saved artifacts if needed
+            if hasattr(context_for_plugin_run_final, "get_saved_artifacts"):
+                saved_artifacts.extend(
+                    context_for_plugin_run_final.get_saved_artifacts()
+                )
 
             return plugin_output, saved_artifacts
 
