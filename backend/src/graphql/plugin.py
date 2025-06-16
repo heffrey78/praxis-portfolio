@@ -1,6 +1,7 @@
 """GraphQL resolvers and types for plugin information."""
 
 import logging
+from dataclasses import dataclass, field
 from typing import List, Optional
 
 import strawberry
@@ -13,6 +14,7 @@ logger = logging.getLogger(__name__)
 
 # Convert our dataclasses to strawberry types
 @strawberry.type
+@dataclass
 class GQLTypeInfo:
     """Information about a plugin input or output type."""
 
@@ -23,6 +25,7 @@ class GQLTypeInfo:
 
 
 @strawberry.type
+@dataclass
 class GQLConfigField:
     """Information about a configuration field for a plugin."""
 
@@ -34,15 +37,16 @@ class GQLConfigField:
 
 
 @strawberry.type
+@dataclass
 class GQLPluginType:
     """Comprehensive information about a plugin."""
 
     id: str
     name: str
     type: str = ""  # Plugin type based on folder (flow, transform, source, interaction)
-    input_types: List[GQLTypeInfo]
-    output_types: List[GQLTypeInfo]
-    config_fields: List[GQLConfigField]
+    input_types: List[GQLTypeInfo] = field(default_factory=list)
+    output_types: List[GQLTypeInfo] = field(default_factory=list)
+    config_fields: List[GQLConfigField] = field(default_factory=list)
     description: str = ""
     version: str = ""
 

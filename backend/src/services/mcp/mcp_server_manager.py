@@ -14,10 +14,10 @@ except ImportError:
     # Create type aliases when agents module is not available
     class _MCPServerSseStub:
         pass
-    
+
     class _MCPServerStdioStub:
         pass
-    
+
     MCPServerSse = _MCPServerSseStub  # type: ignore[misc]
     MCPServerStdio = _MCPServerStdioStub  # type: ignore[misc]
     _mcp_available = False
@@ -29,7 +29,7 @@ MCP_AVAILABLE = _mcp_available
 class MCPServerManager:
     """Manages MCP server connections."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         """Initialize MCP server manager."""
         self.server_configs: Dict[str, Dict[str, Any]] = {}
         self.server_instances: Dict[str, Any] = {}

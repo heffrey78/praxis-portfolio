@@ -97,9 +97,10 @@ def get_event_loop() -> asyncio.AbstractEventLoop:
 class PipelineExecutor:
     """Synchronous wrapper for pipeline execution."""
 
-    _instances = set()  # Track all instances for cleanup
+    _instances: set["PipelineExecutor"] = set()  # Track all instances for cleanup
     _cleanup_lock = threading.Lock()
     _is_shutting_down = False
+    _cleanup_registered = False
 
     def __init__(self, container: DependencyContainer):
         self.container = container
@@ -1403,7 +1404,7 @@ async def reconstruct_context(
     # The StepConfig dataclass doesn't have 'config'. We should fetch this from original params if needed,
     # or assume it's handled internally by the plugin based on context params.
     # Passing {} for now.
-    plugin_config = {}
+    plugin_config: Dict[str, Any] = {}
     try:
         # Pass necessary managers/clients if plugin constructor expects them
         # Modern plugins might take them via DependencyContainer later, but some might still expect them here.

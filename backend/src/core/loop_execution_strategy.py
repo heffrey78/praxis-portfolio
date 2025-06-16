@@ -8,7 +8,7 @@ from src.core.step_config import LoopConfig, StepConfig
 # from src.core.dag_executor import DAGExecutor # Moved to TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from src.core.dependency_container import DependencyContainer
+    from src.core.dag_executor import ContainerLike
     from src.core.step_registry import StepRegistry
 
 logger = logging.getLogger(__name__)
@@ -25,7 +25,7 @@ class LoopExecutionStrategy:
 
     def __init__(
         self,
-        parent_executor_container: Union["DependencyContainer", "StepRegistry"],
+        parent_executor_container: Union["ContainerLike", "StepRegistry"],
         parent_executor_max_workers: int,
         parent_executor_use_connections: bool,
         progress_callback: Optional[Callable[[Any], None]] = None,

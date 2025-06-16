@@ -4,7 +4,13 @@ import logging
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional
 
-from agents import Agent
+try:
+    from openai_agents import Agent
+except ImportError:
+    # Fallback for test environments
+    from typing import Any
+
+    Agent = Any
 
 from .agent_factory import AgentFactory
 from .config.agent_config_loader import AgentConfigLoader
@@ -90,7 +96,7 @@ class AgentService:
         )
 
         # Create agents (will be initialized asynchronously)
-        self.agent_map = {}
+        self.agent_map: Dict[str, Agent] = {}
         self.default_agent_name: str = self.config.get("default_agent_name", "")
 
         if not self.default_agent_name:

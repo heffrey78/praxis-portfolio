@@ -46,7 +46,7 @@ def agent_callback(ctx: typer.Context):
 def get_available_agents() -> List[tuple[str, str]]:
     """Get list of available agents with their descriptions."""
     agents_dir = Path("agents")
-    available_agents = []
+    available_agents: List[tuple[str, str]] = []
 
     if not agents_dir.exists():
         return available_agents
@@ -401,8 +401,8 @@ async def _show_agent_async(agent_name: str):
         console.print(f"[bold]Default Agent:[/bold] {agent_service.default_agent_name}")
 
         # Get available agents
-        available_agents = await agent_service.list_agents()
-        console.print(f"[bold]Available Agents:[/bold] {', '.join(available_agents)}")
+        agent_list = await agent_service.list_agents()
+        console.print(f"[bold]Available Agents:[/bold] {', '.join(agent_list)}")
 
         # Show MCP servers if any
         mcp_servers = agent_service.config.get("mcp_servers", {})

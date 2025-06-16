@@ -6,26 +6,113 @@ import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import (
+    Any,
+    Dict,
+    List,
+    Protocol,
+    TypedDict,
+    Union,
+)
 
 import mlflow
-
-try:
-    from agents import Agent, RunConfig, Runner, TResponseInputItem  # type: ignore[attr-defined]
-
-    _agents_available = True
-except ImportError:
-    # Create type stubs for when agents module is not available
-    Agent = Any  # type: ignore[misc]
-    RunConfig = Any  # type: ignore[misc]
-    Runner = Any  # type: ignore[misc]
-    TResponseInputItem = Any  # type: ignore[misc]
-    _agents_available = False
 
 from .history.base import ConversationHistoryManager
 from .mcp.mcp_server_manager import MCPServerManager
 
 logger = logging.getLogger(__name__)
+
+
+# Type definitions for message items
+class MessageItem(TypedDict, total=False):
+    """Type for message items in conversation history."""
+
+    role: str
+    content: str
+
+
+# Define Agent protocol for internal use
+class AgentProtocol(Protocol):
+    """Protocol defining the Agent interface we need."""
+
+    name: str
+    model: Union[str, Any, None]  # Real agent can have Model object or None
+    tools: List[Any]  # More flexible type for tools
+
+
+# Define Response protocol
+class ResponseProtocol(Protocol):
+    """Protocol for response objects."""
+
+    final_output: str
+    last_agent: AgentProtocol
+
+    def to_input_list(self) -> List[Dict[str, Any]]:
+        """Convert to input list."""
+        ...
+
+
+# Stub implementations
+class _AgentStub:
+    """Stub Agent implementation."""
+
+    def __init__(self, name: str = "stub-agent", **kwargs: Any) -> None:
+        self.name = name
+        self.model = kwargs.get("model", "gpt-4")
+        self.tools = kwargs.get("tools", [])
+
+
+class _RunConfigStub:
+    """Stub RunConfig implementation."""
+
+
+class _MockResponse:
+    """Mock response for testing."""
+
+    def __init__(self, agent: AgentProtocol) -> None:
+        self.final_output = "Mock response"
+        self.last_agent = agent
+
+    def to_input_list(self) -> List[Dict[str, Any]]:
+        return [{"role": "assistant", "content": self.final_output}]
+
+
+class _RunnerStub:
+    """Stub Runner implementation."""
+
+    @staticmethod
+    async def run(agent: Any, input_items: Any, **kwargs: Any) -> ResponseProtocol:
+        """Stub run method."""
+        # Unused arguments are part of the interface
+        _ = input_items
+        _ = kwargs
+        return _MockResponse(agent)
+
+
+# Import from the actual openai-agents package
+try:
+    from openai_agents import Agent, RunConfig, Runner, TResponseInputItem
+
+    _agents_available = True
+except ImportError:
+    # For environments where openai-agents is not installed
+    # Use the local stub for testing
+    try:
+        import agents
+
+        Agent = agents.Agent
+        # These don't exist in the stub, so define them
+        RunConfig = Any
+        Runner = _RunnerStub
+        TResponseInputItem = Dict[str, Any]
+        _agents_available = False
+    except ImportError:
+        # Fallback to complete stubs
+        Agent = _AgentStub
+        RunConfig = Any
+        Runner = _RunnerStub
+        TResponseInputItem = Dict[str, Any]
+        _agents_available = False
 
 
 class ConversationRunner:
@@ -63,10 +150,10 @@ class ConversationRunner:
         self,
         session_id: str,
         user_message: str,
-        agent_map: Dict[str, Agent],
+        agent_map: Dict[str, AgentProtocol],
         default_agent_name: str,
         stream: bool = False,
-    ) -> Any:
+    ) -> Union[str, Any]:  # Returns string or async generator
         """
         Run a conversation turn.
 
@@ -132,7 +219,7 @@ class ConversationRunner:
             # Return response
             if stream:
 
-                async def stream_generator():
+                async def stream_generator() -> Any:
                     yield response.final_output
 
                 return stream_generator()
@@ -146,10 +233,10 @@ class ConversationRunner:
             return "An error occurred while processing your request."
 
     def _filter_history(
-        self, full_history_items: List[Any]
-    ) -> List[TResponseInputItem]:
+        self, full_history_items: List[Dict[str, Any]]
+    ) -> List[Dict[str, Any]]:
         """Filter out tool calls and outputs from history."""
-        filtered_items = []
+        filtered_items: List[Dict[str, Any]] = []
         for item in full_history_items:
             if (
                 isinstance(item, dict)
@@ -165,13 +252,14 @@ class ConversationRunner:
 
     async def _execute_with_mlflow(
         self,
-        agent: Agent,
-        input_items: List[TResponseInputItem],
+        agent: AgentProtocol,
+        input_items: List[Dict[str, Any]],
         session_id: str,
         run_kwargs: Dict[str, Any],
-    ) -> Any:
+    ) -> ResponseProtocol:
         """Execute agent run with MLflow tracking."""
         if not self.enable_mlflow:
+            # Runner.run returns ResponseProtocol
             return await Runner.run(agent, input_items, **run_kwargs)
 
         # Create MLflow run

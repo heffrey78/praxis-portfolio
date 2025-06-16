@@ -1,26 +1,31 @@
+from __future__ import annotations
+
 import asyncio
 import logging
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import TYPE_CHECKING, Any, List, Optional
+from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 import strawberry
 import yaml
-from strawberry.types import Info
 
 from src.core.context import PipelineContext
-from src.core.dag_executor import StepProgress
 from src.core.dependency_container import DependencyContainer
 from src.core.pipeline_operations import execute_step_rerun
 
+from .scalars import JSONScalar  # noqa: TC001
+
 if TYPE_CHECKING:
+    from strawberry.types import Info
+
+    from src.core.dag_executor import StepProgress
+
     from .context import GraphQLContext
 
 logger = logging.getLogger(__name__)
 
 
 @strawberry.input
-@dataclass
 class PipelineRunInput:
     """Input type for running a dynamic pipeline."""
 
@@ -80,23 +85,6 @@ class ArtifactEntry:
 #     steps: List[StepStatusPayload] = field(default_factory=list)
 
 
-@strawberry.scalar(
-    description="JSON-like value that can be string, number, boolean, list, or object"
-)
-class JSONScalar:
-    """Represents any JSON-serializable value."""
-
-    @staticmethod
-    def serialize(value: Any) -> Any:
-        """Convert the value to a JSON-serializable format."""
-        return value
-
-    @staticmethod
-    def parse_value(value: Any) -> Any:
-        """Parse the value from JSON."""
-        return value
-
-
 @strawberry.type
 @dataclass
 class StepProgressPayload:
@@ -116,10 +104,10 @@ class StepProgressPayload:
 class PipelineResultPayload:
     """Response type for pipeline results query."""
 
+    status: str
     task_id: str = strawberry.field(name="taskId")
     pipeline_id: str = strawberry.field(name="pipelineId")
-    artifacts: List[ArtifactEntry]
-    status: str
+    artifacts: List[ArtifactEntry] = field(default_factory=list)
     steps: List[StepProgressPayload] = strawberry.field(
         name="steps", default_factory=list
     )
@@ -141,7 +129,7 @@ class DeletePipelineTaskResponse:
 class Mutation:
     @strawberry.mutation
     async def pipeline_run(
-        self, input: PipelineRunInput, info: Info
+        self, input: PipelineRunInput, info: "Info"
     ) -> PipelineRunPayload:
         """Run a pipeline with the specified configuration.
 
@@ -196,7 +184,7 @@ class Mutation:
 
     @strawberry.mutation
     async def delete_pipeline_task(
-        self, task_id: str, info: Info
+        self, task_id: str, info: "Info"
     ) -> DeletePipelineTaskResponse:
         """Delete a pipeline task and its associated artifacts.
 
@@ -248,7 +236,7 @@ class Mutation:
 
     @strawberry.mutation
     async def rerun_pipeline_step(
-        self, task_id: str, step_name: str, info: Info
+        self, task_id: str, step_name: str, info: "Info"
     ) -> "RerunStepResponse":
         """Rerun a specific step of a previously executed pipeline."""
         # Import resolver locally to avoid circular dependency issues if needed
@@ -258,7 +246,7 @@ class Mutation:
 
 
 async def _run_pipeline_in_background(
-    task_id: str, options: dict, container: DependencyContainer, info: Info
+    task_id: str, options: Dict[str, Any], container: DependencyContainer, info: "Info"
 ) -> None:
     """Execute pipeline in background.
 
@@ -274,14 +262,15 @@ async def _run_pipeline_in_background(
 
     try:
         # Get pipeline definition
-        pipeline = pipeline_registry.get(options["pipeline"])
+        pipeline_id = str(options["pipeline"])
+        pipeline = pipeline_registry.get(pipeline_id)
         if not pipeline:
             task_manager.set_task_error(task_id, "Pipeline not found")
             task_manager.update_task_status(task_id, "failed")
             return
 
         # Set up a progress callback to update step statuses
-        def progress_callback(_pipeline_id: str, progress: StepProgress) -> None:
+        def progress_callback(_pipeline_id: str, progress: "StepProgress") -> None:
             task_manager.update_step_progress(
                 task_id=task_id,
                 step_name=progress.step_name,
@@ -295,7 +284,7 @@ async def _run_pipeline_in_background(
         orchestrator.set_progress_callback(progress_callback)
 
         # Map parameters to pipeline-specific names
-        pipeline_params = {
+        pipeline_params: Dict[str, Any] = {
             "url": options["url"],
             "structured_overview": options["structured_overview"],
             "sections": options["sections"],
@@ -373,7 +362,7 @@ class PipelineYAML:
 @strawberry.type
 class Query:
     # @strawberry.field
-    # def pipeline_status(self, task_id: str, info: Info) -> PipelineStatusPayload:
+    # def pipeline_status(self, task_id: str, info: "Info") -> PipelineStatusPayload:
     #     """Get the status of a pipeline run.
 
     #     Args:
@@ -430,7 +419,7 @@ class Query:
 
     @strawberry.field
     def pipeline_status(
-        self, info: Info, task_id: Optional[str] = None
+        self, info: "Info", task_id: Optional[str] = None
     ) -> List[PipelineResultPayload]:
         """Get the results and artifacts from completed pipeline runs.
 
@@ -582,7 +571,7 @@ class Query:
         return results
 
     @strawberry.field
-    def pipelines(self, info: Info) -> List[PipelineDefinition]:
+    def pipelines(self, info: "Info") -> List[PipelineDefinition]:
         """Get all available pipeline definitions."""
         container = (
             info.context.container
@@ -621,7 +610,7 @@ class Query:
         ]
 
     @strawberry.field
-    def pipeline(self, info: Info, id: str) -> Optional[PipelineDefinition]:
+    def pipeline(self, info: "Info", id: str) -> Optional[PipelineDefinition]:
         """Get a specific pipeline definition."""
         container = (
             info.context.container
@@ -660,7 +649,7 @@ class Query:
         )
 
     @strawberry.field
-    def pipeline_yaml(self, info: Info, id: str) -> Optional[str]:
+    def pipeline_yaml(self, info: "Info", id: str) -> Optional[str]:
         container = (
             info.context.container
             if hasattr(info.context, "container")
@@ -672,7 +661,7 @@ class Query:
         return yaml.dump(pipeline.to_dict(), sort_keys=False)
 
     @strawberry.field
-    def pipelines_yaml(self, info: Info) -> List[PipelineYAML]:
+    def pipelines_yaml(self, info: "Info") -> List[PipelineYAML]:
         container = (
             info.context.container
             if hasattr(info.context, "container")
@@ -686,6 +675,7 @@ class Query:
 
 
 @strawberry.type
+@dataclass
 class RerunStepResponse:
     """Response for the rerunPipelineStep mutation."""
 

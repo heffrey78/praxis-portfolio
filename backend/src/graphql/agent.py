@@ -1,30 +1,39 @@
 """GraphQL types and resolvers for agent information."""
 
+from __future__ import annotations
+
 import logging
-from typing import List, Optional, cast
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, List, Optional, cast
 
 import strawberry
-from strawberry import Info
 
-from src.api.agent import AgentInfo, MCPServerConfig
+if TYPE_CHECKING:
+    from strawberry import Info
+
+from src.api.agent import AgentInfo, MCPServerConfig  # noqa: TC001
 from src.services.agent_info_service import AgentInfoService
+
+from .scalars import JSONScalar
 
 logger = logging.getLogger(__name__)
 
 
 # Convert our dataclasses to strawberry types
 @strawberry.type
+@dataclass
 class GQLMCPServerConfig:
     """Configuration for an MCP server."""
 
     name: str
     type: str
+    config: JSONScalar  # Use JSON scalar for Dict[str, Any]
     url: Optional[str] = None
     cache_tools_list: bool = False
-    config: strawberry.scalars.JSON  # Use JSON scalar for Dict[str, Any]
 
 
 @strawberry.type
+@dataclass
 class GQLAgentInfo:
     """Information about an agent configuration."""
 
@@ -32,19 +41,19 @@ class GQLAgentInfo:
     name: str
     description: str
     default_model: str
-    model_settings: strawberry.scalars.JSON  # Use JSON scalar for Dict[str, Any]
-    available_tools: List[str]
-    guardrails: List[str]
-    mcp_servers: List[str]
-    mcp_server_configs: List[GQLMCPServerConfig]
-    handoff_names: List[str]
+    model_settings: JSONScalar  # Use JSON scalar for Dict[str, Any]
+    available_tools: List[str] = field(default_factory=list)
+    guardrails: List[str] = field(default_factory=list)
+    mcp_servers: List[str] = field(default_factory=list)
+    mcp_server_configs: List[GQLMCPServerConfig] = field(default_factory=list)
+    handoff_names: List[str] = field(default_factory=list)
+    handoff_targets: List[GQLAgentInfo] = field(default_factory=list)
     supports_streaming: bool = True
     history_storage: str = "file"
     system_prompt: Optional[str] = None
     prompt_filename: Optional[str] = None
     is_entry_point: bool = False
     parent_configuration: Optional[str] = None
-    handoff_targets: List["GQLAgentInfo"] = strawberry.field(default_factory=list)
 
 
 def _convert_mcp_config_to_gql_type(mcp_config: MCPServerConfig) -> GQLMCPServerConfig:
@@ -54,7 +63,7 @@ def _convert_mcp_config_to_gql_type(mcp_config: MCPServerConfig) -> GQLMCPServer
         type=mcp_config.type,
         url=mcp_config.url,
         cache_tools_list=mcp_config.cache_tools_list,
-        config=cast(strawberry.scalars.JSON, mcp_config.config),
+        config=cast(JSONScalar, mcp_config.config),
     )
 
 
@@ -73,7 +82,7 @@ def _convert_to_gql_type(
             name=agent_info.name,
             description=agent_info.description,
             default_model=agent_info.default_model,
-            model_settings=cast(strawberry.scalars.JSON, agent_info.model_settings),
+            model_settings=cast(JSONScalar, agent_info.model_settings),
             available_tools=agent_info.available_tools,
             guardrails=agent_info.guardrails,
             mcp_servers=agent_info.mcp_servers,
@@ -104,7 +113,7 @@ def _convert_to_gql_type(
         name=agent_info.name,
         description=agent_info.description,
         default_model=agent_info.default_model,
-        model_settings=cast(strawberry.scalars.JSON, agent_info.model_settings),
+        model_settings=cast(JSONScalar, agent_info.model_settings),
         available_tools=agent_info.available_tools,
         guardrails=agent_info.guardrails,
         mcp_servers=agent_info.mcp_servers,
@@ -126,7 +135,7 @@ def _convert_to_gql_type(
 @strawberry.type
 class AgentQuery:
     @strawberry.field
-    async def agents(self, info: Info) -> List[GQLAgentInfo]:
+    async def agents(self, info: "Info") -> List[GQLAgentInfo]:
         """Get all available agents."""
         try:
             # Get the agent info service from the context
@@ -142,7 +151,7 @@ class AgentQuery:
             raise
 
     @strawberry.field
-    async def agent(self, info: Info, id: str) -> Optional[GQLAgentInfo]:
+    async def agent(self, info: "Info", id: str) -> Optional[GQLAgentInfo]:
         """Get a specific agent by ID."""
         try:
             # Get the agent info service from the context
@@ -159,7 +168,7 @@ class AgentQuery:
             raise
 
     @strawberry.field
-    async def entry_point_agents(self, info: Info) -> List[GQLAgentInfo]:
+    async def entry_point_agents(self, info: "Info") -> List[GQLAgentInfo]:
         """Get all agents that are entry points for their configurations."""
         try:
             # Get the agent info service from the context
@@ -176,7 +185,7 @@ class AgentQuery:
 
     @strawberry.field
     async def agents_by_configuration(
-        self, info: Info, configuration_name: str
+        self, info: "Info", configuration_name: str
     ) -> List[GQLAgentInfo]:
         """Get all agents belonging to a specific configuration."""
         try:
@@ -195,7 +204,7 @@ class AgentQuery:
             raise
 
     @strawberry.field
-    async def configuration_names(self, info: Info) -> List[str]:
+    async def configuration_names(self, info: "Info") -> List[str]:
         """Get all available configuration names."""
         try:
             # Get the agent info service from the context

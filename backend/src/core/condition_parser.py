@@ -33,7 +33,7 @@ class ConditionParser:
 
     ALLOWED_NAMES = {"True", "False", "None", "true", "false", "null"}
 
-    def __init__(self):
+    def __init__(self) -> None:
         self._cache: Dict[str, ast.Expression] = {}
 
     def parse_expression(self, expr: str) -> ast.Expression:

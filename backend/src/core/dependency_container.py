@@ -113,13 +113,21 @@ class DependencyContainer(ContainerBase):
                             )
 
                         try:
-                            diag_yaml_path = (
-                                "/tmp/url_processor_parsed_step0_config_ASYNC.json"
-                            )
-                            with Path(diag_yaml_path).open("w") as f_diag_yaml:
-                                json.dump(first_step_config_data, f_diag_yaml, indent=2)
+                            import tempfile
+
+                            # Use a secure temporary file rather than a predictable path
+                            with tempfile.NamedTemporaryFile(
+                                delete=False,
+                                mode="w",
+                                suffix=".json",
+                                prefix="url_processor_parsed_step0_config_ASYNC_",
+                            ) as tmp_file:
+                                json.dump(first_step_config_data, tmp_file, indent=2)
+                                diag_yaml_path = tmp_file.name
+
                             logger.debug(
-                                f"DIAGNOSTIC ASYNC (url_processor): Saved first step config to {diag_yaml_path}"
+                                "DIAGNOSTIC ASYNC (url_processor): Saved first step config to %s",
+                                diag_yaml_path,
                             )
                         except Exception as diag_yaml_e:
                             logger.debug(
@@ -227,14 +235,20 @@ class DependencyContainer(ContainerBase):
                         # Also dump this to a file for detailed inspection
                         try:
                             import json  # Ensure json is imported here if not globally
+                            import tempfile
 
-                            diag_yaml_path = (
-                                "/tmp/url_processor_parsed_step0_config.json"
-                            )
-                            with Path(diag_yaml_path).open("w") as f_diag_yaml:
-                                json.dump(first_step_config_data, f_diag_yaml, indent=2)
+                            with tempfile.NamedTemporaryFile(
+                                delete=False,
+                                mode="w",
+                                suffix=".json",
+                                prefix="url_processor_parsed_step0_config_",
+                            ) as tmp_file:
+                                json.dump(first_step_config_data, tmp_file, indent=2)
+                                diag_yaml_path = tmp_file.name
+
                             logger.debug(
-                                f"DIAGNOSTIC (url_processor): Saved first step config to {diag_yaml_path}"
+                                "DIAGNOSTIC (url_processor): Saved first step config to %s",
+                                diag_yaml_path,
                             )
                         except Exception as diag_yaml_e:
                             logger.debug(
@@ -300,13 +314,20 @@ class DependencyContainer(ContainerBase):
                     f"DIAGNOSTIC (_parse_step_configs for 'extract_urls_from_text'): Config obtained by step.get('config', {{}}): {parsed_config_for_step}"
                 )
                 try:
-                    diag_path = (
-                        "/tmp/parse_step_configs_extract_urls_from_text_config.json"
-                    )
-                    with Path(diag_path).open("w") as f_diag_psc:
-                        json.dump(parsed_config_for_step, f_diag_psc, indent=2)
+                    import tempfile
+
+                    with tempfile.NamedTemporaryFile(
+                        delete=False,
+                        mode="w",
+                        suffix=".json",
+                        prefix="parse_step_configs_extract_urls_",
+                    ) as tmp_file:
+                        json.dump(parsed_config_for_step, tmp_file, indent=2)
+                        diag_path = tmp_file.name
+
                     logger.debug(
-                        f"DIAGNOSTIC (_parse_step_configs for 'extract_urls_from_text'): Saved config to {diag_path}"
+                        "DIAGNOSTIC (_parse_step_configs for 'extract_urls_from_text'): Saved config to %s",
+                        diag_path,
                     )
                 except Exception as e_diag_psc:
                     logger.debug(

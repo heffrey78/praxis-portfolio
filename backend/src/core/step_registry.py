@@ -132,12 +132,20 @@ class StepRegistry:
                 f"DIAGNOSTIC (StepRegistry.get_plugin for '{name}'): Received config: {config}"
             )
             try:
-                with Path(
-                    "/tmp/step_registry_data_extractor_received_config.json"
-                ).open("w") as f_diag_sr:
-                    json.dump(config, f_diag_sr, indent=2)  # Log the config it received
+                import tempfile
+
+                with tempfile.NamedTemporaryFile(
+                    delete=False,
+                    mode="w",
+                    suffix=".json",
+                    prefix="step_registry_data_extractor_received_config_",
+                ) as tmp_file:
+                    json.dump(config, tmp_file, indent=2)  # Log the config it received
+                    diag_path_rcvd = tmp_file.name
                 logger.debug(
-                    f"DIAGNOSTIC (StepRegistry.get_plugin for '{name}'): Saved received config to /tmp/step_registry_data_extractor_received_config.json"
+                    "DIAGNOSTIC (StepRegistry.get_plugin for '%s'): Saved received config to %s",
+                    name,
+                    diag_path_rcvd,
                 )
             except Exception as e_diag_sr:
                 logger.debug(
@@ -172,13 +180,21 @@ class StepRegistry:
 
                 # Logging the config that will actually be passed, whether original or copy
                 try:
-                    diag_sr_pass_path = (
-                        "/tmp/step_registry_data_extractor_ACTUALLY_passed_config.json"
-                    )
-                    with Path(diag_sr_pass_path).open("w") as f_diag_sr_pass:
-                        json.dump(config_to_pass, f_diag_sr_pass, indent=2)
+                    import tempfile
+
+                    with tempfile.NamedTemporaryFile(
+                        delete=False,
+                        mode="w",
+                        suffix=".json",
+                        prefix="step_registry_data_extractor_config_provided_",
+                    ) as tmp_file:
+                        json.dump(config_to_pass, tmp_file, indent=2)
+                        diag_sr_prov_path = tmp_file.name
+
                     logger.debug(
-                        f"DIAGNOSTIC (StepRegistry.get_plugin for '{name}'): Saved config_to_pass to {diag_sr_pass_path}"
+                        "DIAGNOSTIC (StepRegistry.get_plugin for '%s'): Saved config_to_pass to %s",
+                        name,
+                        diag_sr_prov_path,
                     )
                 except Exception as e_diag_sr_pass:
                     logger.debug(

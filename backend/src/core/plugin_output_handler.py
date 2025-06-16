@@ -3,7 +3,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from src.core.connections import EnhancedContext
+from src.core.context import PipelineContext
 from src.core.pipeline_definition import StepConfig
 from src.plugins.plugin_base import PluginBase
 
@@ -20,7 +20,7 @@ class PluginOutputHandler:
         raw_plugin_output: Any,
         plugin_instance: PluginBase,
         step: StepConfig,  # Renamed from step_config for consistency with DAGExecutor
-        context: EnhancedContext,
+        context: PipelineContext,  # Changed from EnhancedContext to base PipelineContext
     ) -> None:  # Returns None as it modifies context directly
         """
         Processes the raw output from a plugin and merges it into the context.
@@ -56,13 +56,15 @@ class PluginOutputHandler:
             logger.info(f"Merging output from step '{step.name}' into context.")
             # Store the complete output under the step name
             context.update({step.name: output_for_context})
-            
+
             # Also store individual output fields for connections to work
             if isinstance(output_for_context, dict):
                 for field_name, field_value in output_for_context.items():
                     context.update({field_name: field_value})
-                    logger.debug(f"Stored output field '{field_name}' from step '{step.name}' in context")
-            
+                    logger.debug(
+                        f"Stored output field '{field_name}' from step '{step.name}' in context"
+                    )
+
             logger.debug(
                 f"Output of step {step.name} ({type(output_for_context)}) merged into context. Keys: {list(context.get_data().keys()) if hasattr(context, 'get_data') else 'N/A'}"
             )

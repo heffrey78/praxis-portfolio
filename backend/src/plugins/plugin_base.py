@@ -2,7 +2,6 @@ import asyncio
 import json
 import logging
 from abc import ABC, abstractmethod
-from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, Dict, List, Optional, Set, Type, Union
 
 from src.core.artifact_manager import ArtifactManager
@@ -187,18 +186,26 @@ class PluginBase(ABC):
             ):  # Only for the problematic plugin
                 # json is already imported at the top
 
-                diag_raw_path = f"/tmp/{self.__class__.__name__}_INIT_RAW_config.json"
-                with Path(diag_raw_path).open("w") as f_diag_raw:
-                    # Handle if raw_config_at_init_entry is None before dumping, ensure fallback is an empty dict for json.dump
+                import tempfile
+
+                with tempfile.NamedTemporaryFile(
+                    delete=False,
+                    mode="w",
+                    suffix=".json",
+                    prefix=f"{self.__class__.__name__}_INIT_RAW_config_",
+                ) as tmp_file:
                     json.dump(
                         raw_config_at_init_entry
                         if raw_config_at_init_entry is not None
                         else {},
-                        f_diag_raw,
+                        tmp_file,
                         indent=2,
                     )
+                    diag_raw_path = tmp_file.name
                 init_entry_logger.debug(
-                    f"DIAGNOSTIC (PluginBase.__init__ ENTRY for {self.__class__.__name__}): Saved RAW config to {diag_raw_path}"
+                    "DIAGNOSTIC (PluginBase.__init__ ENTRY for %s): Saved RAW config to %s",
+                    self.__class__.__name__,
+                    diag_raw_path,
                 )
         except Exception as e_diag_raw:
             init_entry_logger.debug(
@@ -209,7 +216,9 @@ class PluginBase(ABC):
         self.artifact_manager: Optional[ArtifactManager] = artifact_manager
         self._config: Dict[str, Any] = config or {}
         self.provider_manager: Optional[Any] = provider_manager
-        self.cfg: Union[Any, Dict[str, Any]]  # Will be assigned later (BaseModel or dict)
+        self.cfg: Union[
+            Any, Dict[str, Any]
+        ]  # Will be assigned later (BaseModel or dict)
         self.logger: logging.Logger = logging.getLogger(
             f"praxis.plugins.{self.__class__.__name__}"
         )
@@ -236,13 +245,23 @@ class PluginBase(ABC):
                     # Ensure the /tmp directory exists or use a known writable path
                     # For simplicity, assuming /tmp is writable.
                     # Consider making the path more robust if /tmp isn't guaranteed.
-                    diag_file_path = (
-                        f"/tmp/{self.__class__.__name__}_received_config.json"
-                    )
-                    with Path(diag_file_path).open("w") as f_diag:
-                        json.dump(self._config, f_diag)
+                    import tempfile
+
+                    with tempfile.NamedTemporaryFile(
+                        delete=False,
+                        mode="w",
+                        suffix=".json",
+                        prefix=f"{self.__class__.__name__}_received_config_",
+                    ) as tmp_file:
+                        json.dump(self._config, tmp_file)
+                        diag_file_path = tmp_file.name
+
                     self.logger.debug(
-                        f"DIAGNOSTIC: Saved received self._config to {diag_file_path}. Keys: {list(self._config.keys()) if isinstance(self._config, dict) else 'Not a dict'}"
+                        "DIAGNOSTIC: Saved received self._config to %s. Keys: %s",
+                        diag_file_path,
+                        list(self._config.keys())
+                        if isinstance(self._config, dict)
+                        else "Not a dict",
                     )  # Safely get keys
                 except Exception as diag_e:
                     self.logger.debug(
@@ -468,11 +487,14 @@ class PluginBase(ABC):
         return self._config.get(key, default)
 
     @abstractmethod
-    async def run(self, context: PipelineContext) -> None:
+    async def run(self, context: PipelineContext) -> Any:
         """Execute the plugin's main functionality.
 
         Args:
             context: The shared context object containing input/output data
+
+        Returns:
+            Optional output from the plugin (can be None, a BaseModel, or any other type)
         """
 
     def validate_requirements(self, context: PipelineContext) -> None:

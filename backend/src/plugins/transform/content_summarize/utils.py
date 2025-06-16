@@ -3,7 +3,7 @@ import contextlib
 import json
 import logging
 import time
-from typing import Any, Coroutine, Dict, List, Optional, TypeVar
+from typing import Any, Coroutine, Dict, List, Optional, TypeVar, cast
 
 from src.core.context import PipelineContext
 from src.plugins.transform.content_summarize.models import Theme as ThemeModel
@@ -286,11 +286,11 @@ async def _process_single_content(
         try:
             result = await task_coro
             if name == "summary":
-                summary = result
+                summary = cast(str, result)
             elif name == "key_points":
-                key_points = result
+                key_points = cast(List[str], result)
             elif name == "themes":
-                themes = result
+                themes = cast(List[ThemeModel], result)
             completion_status[name] = "completed"
         except asyncio.TimeoutError:
             logger.warning(f"{name} generation timed out")

@@ -4,8 +4,16 @@ import logging
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from agents import Agent, ModelSettings
-from agents.extensions.handoff_prompt import RECOMMENDED_PROMPT_PREFIX
+try:
+    from openai_agents import Agent, ModelSettings
+    from openai_agents.extensions.handoff_prompt import RECOMMENDED_PROMPT_PREFIX
+except ImportError:
+    # Fallback for test environments
+    from typing import Any
+
+    Agent = Any
+    ModelSettings = Any
+    RECOMMENDED_PROMPT_PREFIX = ""
 
 from .config.agent_config_loader import AgentConfigLoader
 from .mcp.mcp_server_manager import MCPServerManager
@@ -99,7 +107,7 @@ class AgentFactory:
                 instructions = f"No prompt specified for {name}"
 
             # Resolve tools
-            resolved_tools = []
+            resolved_tools: List[Any] = []
             tool_names = agent_config.get("tools", [])
             for tool_name in tool_names:
                 if isinstance(tool_name, str):

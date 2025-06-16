@@ -233,7 +233,7 @@ async def reconstruct_context(
                     available_formats = list(
                         {a.get("type", "unknown") for a in candidate_artifacts}
                     )
-                    error = RerunArtifactFormatMismatchError(
+                    error: RerunError = RerunArtifactFormatMismatchError(
                         step_name, field_name, str(rerun_format_hint), available_formats
                     )
                     return None, None, None, str(error)
@@ -469,6 +469,8 @@ async def execute_step_rerun(
                 f"Rerun: Plugin {plugin_name} detected as modern. Instantiating input model."
             )
             InputModelToUse = input_model_attr
+            if InputModelToUse is None:
+                raise ValueError(f"Plugin {plugin_name} has None InputModel")
             try:
                 input_model_fields = getattr(
                     InputModelToUse,

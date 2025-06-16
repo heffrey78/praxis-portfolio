@@ -39,8 +39,10 @@ class BaseTestPlugin(PluginBase):
     ):
         super().__init__(artifact_manager, config, provider_manager)
 
-    async def run(self, inputs: Optional[BaseModel], context) -> Optional[BaseModel]:
-        """Modern run method signature - not called in these tests."""
+    async def run(self, context: Any) -> Any:
+        """Test run method - not called in these tests."""
+        # This is a test plugin that doesn't actually run
+        raise NotImplementedError("Test plugin run method should not be called")
 
 
 class PluginBasic(BaseTestPlugin):

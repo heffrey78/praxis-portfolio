@@ -4,8 +4,19 @@ from typing import Optional
 import typer
 from rich.console import Console
 
+# Local subcommands that don't require heavy optional dependencies
 from src.cli import agent, pipeline, plugin, task_history
-from src.cli.chat import interactive_chat, one_shot_chat
+
+# Chat module pulls in *agno* and the full OpenAI SDK.  Import it lazily so that
+# the CLI can still be used for pipeline and plugin management when those
+# packages are not available (as is the case in the CI test environment).
+
+try:
+    from src.cli.chat import interactive_chat, one_shot_chat  # noqa: WPS433
+
+except Exception:  # noqa: BLE001 – broad but contained  # pragma: no cover
+    interactive_chat = None  # type: ignore[assignment]
+    one_shot_chat = None  # type: ignore[assignment]
 from src.core.logging import setup_logging
 
 app = typer.Typer(
@@ -87,13 +98,17 @@ def main(
         # Ensure mcp_url has a value (it should always have due to default)
         actual_mcp_url = mcp_url or "http://127.0.0.1:8081/mcp"
 
+        if interactive_chat is None or one_shot_chat is None:
+            console.print(
+                "[yellow]Chat functionality is not available in this environment.[/yellow]"
+            )
+            raise typer.Exit(1)
+
         if prompt:
-            # One-shot mode
             asyncio.run(
                 one_shot_chat(prompt, provider, model, actual_mcp_url, mcp_transport)
             )
         else:
-            # Interactive mode
             asyncio.run(
                 interactive_chat(provider, model, actual_mcp_url, mcp_transport)
             )

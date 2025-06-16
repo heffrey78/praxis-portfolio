@@ -2,7 +2,7 @@ import asyncio
 import inspect  # For inspecting plugin run signatures
 import json  # For saving outputs
 import logging
-from typing import TYPE_CHECKING, Any, Dict, Optional, Type
+from typing import TYPE_CHECKING, Any, Dict, Optional, Type, Union
 from unittest.mock import AsyncMock, MagicMock
 
 from pydantic import BaseModel
@@ -84,7 +84,9 @@ class PluginExecutionService:
 
             # --- Parameter Processing & Input Model Validation (adapted from PluginExecutor) ---
             original_inputs_dict = inputs  # Keep a reference
-            processed_inputs_payload = original_inputs_dict  # Default to original dict
+            processed_inputs_payload: Union[Dict[str, Any], BaseModel] = (
+                original_inputs_dict  # Default to original dict
+            )
             input_model_instantiated_successfully = False
 
             # --- BEGIN MODIFIED INPUT MODEL DISCOVERY ---
@@ -92,24 +94,26 @@ class PluginExecutionService:
             # Ensure BaseModel is defined, typically from pydantic import BaseModel
             # For safety, check if PydanticBaseModel is available if not directly using BaseModel
             try:
-                from pydantic import BaseModel as PydanticModelForCheck
+                import pydantic  # noqa: F401
+
+                _pydantic_check_available = True
             except ImportError:
-                PydanticModelForCheck = None  # type: ignore
+                _pydantic_check_available = False
 
             input_model_on_class = getattr(plugin_instance, "InputModel", None)
             input_attr_on_class = getattr(plugin_instance, "input", None)
 
-            if PydanticModelForCheck:
+            if _pydantic_check_available:
                 if (
                     input_model_on_class
                     and isinstance(input_model_on_class, type)
-                    and issubclass(input_model_on_class, PydanticModelForCheck)
+                    and issubclass(input_model_on_class, BaseModel)
                 ):
                     actual_input_model_class = input_model_on_class
                 elif (
                     input_attr_on_class
                     and isinstance(input_attr_on_class, type)
-                    and issubclass(input_attr_on_class, PydanticModelForCheck)
+                    and issubclass(input_attr_on_class, BaseModel)
                 ):
                     actual_input_model_class = input_attr_on_class
 
@@ -186,7 +190,7 @@ class PluginExecutionService:
 
             plugin_output_model: Optional[BaseModel] = None
 
-            call_args = {}
+            call_args: Dict[str, Any] = {}
             if has_context_param:
                 call_args["context"] = context
 

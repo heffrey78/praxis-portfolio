@@ -5,12 +5,12 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
 from fastapi import Request  # Removed APIRouter, Form, BackgroundTasks
+
 from slack_sdk.errors import SlackApiError
 
 # Import new adapter
 # Import slack_sdk components
 from slack_sdk.web.async_client import AsyncWebClient  # Use async client
-
 from src.config import settings  # Use global settings object for SLACK_BOT_TOKEN
 from src.core.dependency_container import (
     DependencyContainer,
@@ -328,14 +328,14 @@ class SlackAdapter(WebhookAdapter):
                 )
 
                 task_details = None
-                status_after_fetch = "not_fetched_yet"
+                status_after_fetch: str = "not_fetched_yet"
                 try:
                     logger.debug(
                         f"SlackAdapter.respond: Task {task_id}, Attempt {attempt + 1}: About to call task_manager.get_task_details."
                     )
                     task_details = task_manager.get_task_details(task_id)
                     status_after_fetch = (
-                        task_details.get("status")
+                        str(task_details.get("status", "unknown"))
                         if task_details
                         else "unknown_after_fetch"
                     )

@@ -96,7 +96,7 @@ def with_retries(
                     # Calculate delay with jitter
                     delay = min(
                         base_delay * (2**attempt)
-                        + random.uniform(0, jitter * base_delay),
+                        + random.uniform(0, jitter * base_delay),  # nosec B311
                         max_delay,
                     )
 

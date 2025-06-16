@@ -1,16 +1,53 @@
 """Plugin to Tool Adapter for OpenAI Agents Framework."""
 
+import sys
 from pathlib import Path
-from typing import Any, Dict, Optional, Type
+from typing import TYPE_CHECKING, Any, Dict, Optional, Type
 
-from agents.run_context import RunContextWrapper
-from agents.tool import FunctionTool, function_tool
 from src.core.artifact_manager import ArtifactManager
 from src.core.context import PipelineContext
 from src.core.plugin_discovery import PluginDiscovery
 
 # Import BaseModel from plugin_base to avoid type conflicts
-from src.plugins.plugin_base import PluginBase
+from src.plugins.plugin_base import PluginBase, get_model_fields
+
+# Handle agents imports similar to conversation_runner.py
+original_path = sys.path[:]
+current_dir = str(Path(__file__).parent.parent.parent)
+if current_dir in sys.path:
+    sys.path.remove(current_dir)
+
+if TYPE_CHECKING:
+    from typing_extensions import Protocol
+
+    class RunContextWrapper(Protocol):
+        pass
+
+    class FunctionTool(Protocol):
+        pass
+
+    def function_tool(*args: Any, **kwargs: Any) -> Any: ...
+else:
+    try:
+        import agents as _agents_module  # type: ignore
+
+        RunContextWrapper = _agents_module.run_context.RunContextWrapper  # type: ignore
+        FunctionTool = _agents_module.tool.FunctionTool  # type: ignore
+        function_tool = _agents_module.tool.function_tool  # type: ignore
+    except (ImportError, AttributeError):
+        # Create stubs if not available
+        class RunContextWrapper:  # type: ignore[no-redef]
+            pass
+
+        class FunctionTool:  # type: ignore[no-redef]
+            pass
+
+        def function_tool(*_args: Any, **_kwargs: Any) -> Any:  # type: ignore[no-redef]
+            raise RuntimeError("Agents module not available")
+
+
+# Restore original path
+sys.path[:] = original_path
 
 
 class PluginToolAdapter:
@@ -91,7 +128,7 @@ class PluginToolAdapter:
 
         if input_model:
             # Get field information from the Pydantic model
-            fields = input_model.__fields__
+            fields = get_model_fields(input_model)
 
             # Build parameter list for the function signature
             params = ["ctx: RunContextWrapper[Any]"]
@@ -196,15 +233,22 @@ async def {plugin_name}_wrapper({param_str}) -> Dict[str, Any]:
                 "Optional": Optional,
             }
 
-            # Execute the function definition
-            exec(func_code, namespace)
+            # Execute the function definition in a dedicated namespace.
+            # NOTE: This use of ``exec`` is intentional and limited to
+            # constructing a dynamic wrapper whose signature matches the
+            # pydantic input model. The executed code is built from validated
+            # model field names (not user-supplied input) and therefore does
+            # not pose a code-injection risk. We mark it as ``# nosec`` so
+            # that Bandit does not report B102 for this safe, controlled
+            # usage.
+            exec(func_code, namespace)  # nosec B102
 
             # Return the created function
             return namespace[f"{plugin_name}_wrapper"]
 
         # Fallback for plugins without input models
         async def generic_wrapper(
-            _ctx: RunContextWrapper[Any],
+            _ctx: RunContextWrapper,
             **kwargs,  # noqa: ARG001
         ) -> Dict[str, Any]:
             """Generic wrapper for plugin execution."""
@@ -266,25 +310,22 @@ async def {plugin_name}_wrapper({param_str}) -> Dict[str, Any]:
 
         # Add input/output information
         if hasattr(plugin_class, "InputModel") and plugin_class.InputModel:
-            description_parts.append(
-                f"Inputs: {', '.join(plugin_class.InputModel.__fields__.keys())}"
-            )
+            model_fields = get_model_fields(plugin_class.InputModel)
+            description_parts.append(f"Inputs: {', '.join(model_fields.keys())}")
         elif hasattr(plugin_class, "input"):
             input_model = getattr(plugin_class, "input", None)
             if input_model:
-                description_parts.append(
-                    f"Inputs: {', '.join(input_model.__fields__.keys())}"
-                )
+                model_fields = get_model_fields(input_model)
+                description_parts.append(f"Inputs: {', '.join(model_fields.keys())}")
 
         if hasattr(plugin_class, "OutputModel") and plugin_class.OutputModel:
-            description_parts.append(
-                f"Outputs: {', '.join(plugin_class.OutputModel.__fields__.keys())}"
-            )
+            model_fields = get_model_fields(plugin_class.OutputModel)
+            description_parts.append(f"Outputs: {', '.join(model_fields.keys())}")
         elif hasattr(plugin_class, "output"):
             output_model = getattr(plugin_class, "output", None)
-            description_parts.append(
-                f"Outputs: {', '.join(output_model.__fields__.keys())}"
-            )
+            if output_model and hasattr(output_model, "__fields__"):
+                model_fields = get_model_fields(output_model)
+                description_parts.append(f"Outputs: {', '.join(model_fields.keys())}")
 
         return (
             " | ".join(description_parts)

@@ -7,7 +7,7 @@ from typing import Callable, Dict, List, Optional
 class BaseRegistry(ABC):
     """Abstract base class for registries."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self._registry: Dict[str, Callable] = {}
 
     @abstractmethod

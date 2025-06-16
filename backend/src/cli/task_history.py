@@ -3,7 +3,7 @@
 import json
 import os
 from pathlib import Path
-from typing import Optional
+from typing import Any, List, Optional
 
 import typer
 from rich.console import Console
@@ -233,7 +233,7 @@ def show_task(task_id: str):
             console.print("\n[bold]Step Progress & Artifacts:[/bold]")
             for step in steps:
                 # Create a panel for each step
-                step_content = []
+                step_content: List[Any] = []
 
                 # Add status and duration
                 status_color = _get_status_color(step.get("status", "unknown"))

@@ -7,8 +7,8 @@ from typing import Any, Dict, Optional, Tuple
 
 import httpx  # Added for direct responses
 from fastapi import Request
-from slack_sdk.web.async_client import AsyncWebClient  # For file uploads
 
+from slack_sdk.web.async_client import AsyncWebClient  # For file uploads
 from src.config import settings
 from src.core.context import PipelineContext
 from src.core.dependency_container import DependencyContainer
@@ -149,8 +149,6 @@ class PraxisCommandAdapter(WebhookAdapter):
                                 f"Invalid parameter format for pipeline: '{param_str}'. Expected key=value."
                             )
                             return params_for_core, meta
-                        key: str
-                        value: str
                         key, value = param_str.split("=", 1)
                         execution_params[key.strip()] = value.strip()
                     meta["execution_params"] = execution_params
@@ -164,8 +162,6 @@ class PraxisCommandAdapter(WebhookAdapter):
                             )
                             return params_for_core, meta
 
-                        key: str
-                        value: str
                         key, value = param_str.split("=", 1)
                         key = key.strip()
                         value = value.strip()
@@ -226,7 +222,7 @@ class PraxisCommandAdapter(WebhookAdapter):
                     )
                     return params_for_core, meta
                 help_type: str = parts[0].lower()
-                target_id: str = parts[1]
+                target_id = parts[1]
                 meta["target_id"] = target_id
                 if help_type == "pipeline":
                     meta["action_type"] = "HELP_PIPELINE"
@@ -361,7 +357,7 @@ class PraxisCommandAdapter(WebhookAdapter):
             plugin_service = container.get_plugin_service()
             plugins_info: list[PluginInfo] = plugin_service.get_all_plugin_info()
             if plugins_info:
-                output: str = "*Available Plugins:*\\n"
+                output = "*Available Plugins:*\\n"
                 for pinfo in plugins_info:
                     output += f"  - `{pinfo.id}`: {pinfo.description}\\n"
                 direct_response_text = output
@@ -540,7 +536,7 @@ class PraxisCommandAdapter(WebhookAdapter):
 
                 # plugin_inputs is already typed as Dict[str, Any]
 
-                task_id_val: str = await plugin_executor_service.run_plugin_as_task(
+                task_id_val = await plugin_executor_service.run_plugin_as_task(
                     plugin_id=final_target_id,
                     inputs=plugin_inputs,
                     config=plugin_config,

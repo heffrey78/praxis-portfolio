@@ -37,7 +37,7 @@ class MockPluginBase(PluginBase):
         self._context_updates = context_updates or {}
         self._output_value = output_value
 
-    async def run(self, context: PipelineContext) -> Any:
+    async def run(self, context: PipelineContext):
         for key, value in self._context_updates.items():
             context[key] = value
         if self.OutputModel and self._output_value is not None:
@@ -68,7 +68,7 @@ class SimplePluginA(MockPluginBase):
     OutputModel = SimplePluginAOutput
     TYPE_DESCRIPTIONS = {"plugin_a_result": "Result from plugin A"}
 
-    async def run(self, context: PipelineContext) -> SimplePluginAOutput:
+    async def run(self, context: PipelineContext) -> Any:
         context["plugin_a_ran"] = True
         context["shared_data"] = "data_from_a"
         await context.save_artifact("a_output.txt", "content from A")
@@ -96,18 +96,21 @@ class SimplePluginB(MockPluginBase):
         "combined_data": "Combined data from processing",
     }
 
-    async def run(self, context: PipelineContext) -> SimplePluginBOutput:
+    async def run(self, context: PipelineContext) -> Any:
         # Extract inputs from context (should be set by PluginInputResolver)
         input_from_a = context.get("input_from_a", "")
         another_param = context.get("another_param", "default_b")
 
         context["plugin_b_ran"] = True
-        processed_data = f"{input_from_a} and {another_param} processed_by_b"
-        await context.save_artifact("b_output.txt", processed_data)
+        combined_data = f"{input_from_a} and {another_param} processed_by_b"
 
-        # Return the output model instead of putting data in context
+        # Save artifact
+        await context.save_artifact("b_output.txt", combined_data)
+
+        # Return the output model
         return SimplePluginBOutput(
-            plugin_b_result="PluginB Succeeded", combined_data=processed_data
+            plugin_b_result="PluginB Succeeded",
+            combined_data=combined_data,
         )
 
 

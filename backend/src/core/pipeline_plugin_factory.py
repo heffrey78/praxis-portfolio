@@ -42,10 +42,10 @@ class PipelinePluginFactory:
         class_name = f"Pipeline_{pipeline_definition.id.replace('-', '_').replace('.', '_')}_Plugin"
 
         # Create dynamic InputModel based on pipeline params
-        input_fields = {}
+        input_fields: Dict[str, Any] = {}
         for param in pipeline_definition.params:
             # Map param types to Python types
-            python_type = str  # default
+            python_type: type[Any] = str  # default
             if param.type == "string":
                 python_type = str
             elif param.type == "int" or param.type == "integer":

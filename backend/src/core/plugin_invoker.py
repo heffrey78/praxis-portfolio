@@ -26,13 +26,14 @@ class PluginInvoker:
             context: The pipeline context for the plugin.
             inputs: The prepared inputs for the plugin (a Pydantic model).
                     Can be None if the plugin has no InputModel.
-            step_name: The name of the step, for logging purposes.
+            step_name: The name of the step being executed.
 
         Returns:
-            The output from the plugin's run method.
+            The output from the plugin's run method (can be None, a BaseModel, or any other type).
 
         Raises:
-            TypeError: If inputs are provided but are not a BaseModel.
+            PluginInputError: If required inputs are missing or invalid.
+            PluginError: If the plugin execution fails.
         """
         plugin_run_method = plugin.run
         logger.debug(
@@ -52,6 +53,7 @@ class PluginInvoker:
 
         # All plugins follow the standard signature: run(self, context)
         # Inputs are made available in the context by the PluginInputResolver
+        output: Any
         if inspect.iscoroutinefunction(plugin_run_method):
             logger.debug(
                 f"Step {step_name}: Async call: {plugin.__class__.__name__}.run(context)"

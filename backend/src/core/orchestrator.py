@@ -1,6 +1,6 @@
 import logging
 from pathlib import Path
-from typing import TYPE_CHECKING, Callable, Optional, Set
+from typing import TYPE_CHECKING, Any, Callable, Dict, Optional, Set
 
 import yaml
 
@@ -29,7 +29,7 @@ class PipelineOrchestrator:
         self._dag_executor = DAGExecutor(container, max_workers)
         self._progress_callback: Optional[Callable[[str, StepProgress], None]] = None
         self._current_pipeline_id: Optional[str] = None
-        self.pipeline_definitions = {}
+        self.pipeline_definitions: Dict[str, Any] = {}
         self._step_registry = container.get_step_registry()
         self._load_pipeline_definitions()
         self.logger = logging.getLogger(__name__)

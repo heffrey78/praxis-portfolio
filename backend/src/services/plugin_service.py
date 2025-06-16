@@ -317,7 +317,8 @@ class PluginService:
                     field_types = input_model.__annotations__
                 elif hasattr(input_model, "model_fields"):
                     # Pydantic v2
-                    for field_name, field in input_model.model_fields.items():
+                    model_fields = get_model_fields(input_model)
+                    for field_name, field in model_fields.items():
                         field_types[field_name] = field.annotation
 
                 if hasattr(input_model, "Config"):
@@ -367,7 +368,8 @@ class PluginService:
                     field_types = output_model.__annotations__
                 elif hasattr(output_model, "model_fields"):
                     # Pydantic v2
-                    for field_name, field in output_model.model_fields.items():
+                    model_fields = get_model_fields(output_model)
+                    for field_name, field in model_fields.items():
                         field_types[field_name] = field.annotation
 
                 if hasattr(output_model, "Config"):
@@ -457,7 +459,7 @@ class PluginService:
                     for (
                         field_name,
                         field_info_object,
-                    ) in config_model_cls.__fields__.items():
+                    ) in config_model_cls.model_fields.items():
                         raw_annotation = getattr(field_info_object, "annotation", Any)
                         field_type_str = self._get_type_str(raw_annotation)
 
@@ -507,7 +509,8 @@ class PluginService:
                     logger.debug(
                         f"Plugin {plugin_id}: Introspecting config model {config_model_cls.__name__} using model_fields (Pydantic v2 style)."
                     )
-                    for field_name, field in config_model_cls.model_fields.items():
+                    model_fields = get_model_fields(config_model_cls)
+                    for field_name, field in model_fields.items():
                         field_type_str = self._get_type_str(field.annotation)
                         description_str = getattr(field, "description", None)
                         if description_str is None:

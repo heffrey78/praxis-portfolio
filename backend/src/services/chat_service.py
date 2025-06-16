@@ -22,7 +22,6 @@ from src.models.chat import (
 )
 from src.services.agent_service import AgentService
 from src.services.assistant_service import AssistantService
-from src.services.vector_store_manager import VectorStoreManager
 from src.utils.input_validation import validate_input
 
 logger = get_logger()
@@ -37,7 +36,6 @@ logger.info(f"Using artifacts directory: {ARTIFACTS_DIR}")
 # Use singleton instances to maintain state across requests
 assistant_service = AssistantService()
 artifact_manager = ArtifactManager(base_dir=ARTIFACTS_DIR)
-vector_store_manager = VectorStoreManager(artifact_manager)
 
 # Cache for agent service instances (by agent_id)
 _agent_services: dict[str, AgentService] = {}
@@ -354,7 +352,7 @@ async def generate_chat_completion(
 
     # Continue with original logic for non-agent requests
     # Try to extract a session ID from the messages
-    session_id = extract_session_id(messages)
+    _ = extract_session_id(messages)  # Session ID extraction for future use
 
     # Get the task_id from the request
     task_id = request.task_id
@@ -476,18 +474,6 @@ async def generate_chat_completion(
     if session_id:
         logger.debug(f"Using session ID: {session_id}")
 
-    # Load vector store if task_id is provided
-    vector_store = None
-    if task_id:
-        try:
-            vector_store = await vector_store_manager.get_vector_store(task_id)
-            if vector_store:
-                logger.info(f"Successfully loaded vector store for task {task_id}")
-            else:
-                logger.warning(f"No vector store found for task {task_id}")
-        except Exception as e:
-            logger.error(f"Error loading vector store for task {task_id}: {e}")
-
     # Apply input guardrails
     is_valid, reason = validate_input(messages[-1].content)
     logger.info(f"Input validation: {is_valid}, reason: {reason}")
@@ -510,7 +496,6 @@ async def generate_chat_completion(
                     messages,
                     stream=True,
                     session_id=session_id,
-                    vector_store=vector_store,
                 )
                 if isinstance(response, Iterator):
                     for chunk in response:
@@ -532,7 +517,7 @@ async def generate_chat_completion(
     else:
         # Get non-streaming response from assistant with vector store if available
         response = assistant_service.run_conversation(
-            messages, stream=False, session_id=session_id, vector_store=vector_store
+            messages, stream=False, session_id=session_id
         )
         content = ""
         if isinstance(response, RunResponse):

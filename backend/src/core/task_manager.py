@@ -449,10 +449,10 @@ class TaskManager:
                         f"Skipping task {task_id} in get_task_history sort preparation due to missing created_at field."
                     )
 
-            # Sort by the datetime object 
+            # Sort by the datetime object
             def sort_key(x: Dict[str, Any]) -> Any:
                 return x["sortable_datetime"]  # datetime objects are sortable
-            
+
             sorted_task_info = sorted(
                 parsed_tasks_for_sorting,
                 key=sort_key,
@@ -473,7 +473,7 @@ class TaskManager:
                     # This shouldn't happen, but handle gracefully
                     formatted_record = {
                         "task_id": original_task_id,
-                        "error": "Unable to format record - invalid task data type"
+                        "error": "Unable to format record - invalid task data type",
                     }
                 final_task_list.append(formatted_record)
 

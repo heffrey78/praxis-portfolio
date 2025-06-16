@@ -4,8 +4,8 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 import httpx
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response, status
-from slack_sdk.web.async_client import AsyncWebClient
 
+from slack_sdk.web.async_client import AsyncWebClient
 from src.cli.chat import run_agnostic_agent_for_slack
 from src.config import settings
 from src.core.dependency_container import DependencyContainer
@@ -538,18 +538,18 @@ async def handle_slack_interactivity(
                 return None
 
             logger.info(f"Plugin selected: {selected_plugin_id}, view_id: {view_id}")
-            plugin_service: PluginService = container.get_plugin_service()
-            plugin_info: Optional[PluginInfo] = plugin_service.get_plugin_info_by_id(
-                selected_plugin_id
+            plugin_service_block: PluginService = container.get_plugin_service()
+            plugin_info_block: Optional[PluginInfo] = (
+                plugin_service_block.get_plugin_info_by_id(selected_plugin_id)
             )
 
-            if not plugin_info:
+            if not plugin_info_block:
                 logger.error(f"Could not find plugin info for ID: {selected_plugin_id}")
                 return None
 
-            parameter_blocks = []
-            if not plugin_info.input_types:
-                parameter_blocks.append(
+            plugin_param_blocks: List[Dict[str, Any]] = []
+            if not plugin_info_block.input_types:
+                plugin_param_blocks.append(
                     {
                         "type": "section",
                         "text": {
@@ -559,26 +559,26 @@ async def handle_slack_interactivity(
                     }
                 )
             else:
-                parameter_blocks.append(
+                plugin_param_blocks.append(
                     {
                         "type": "header",
                         "text": {"type": "plain_text", "text": "Plugin Inputs"},
                     }
                 )
-                for i_type in plugin_info.input_types:
+                for i_type in plugin_info_block.input_types:
                     block_id = f"plugin_input_{i_type.name}"
                     label = f"{i_type.name} (`{i_type.type}`)"
                     hint = i_type.description or f"Enter a {i_type.type} value."
 
-                    input_element: Dict[str, Any] = {
+                    input_element_block: Dict[str, Any] = {
                         "type": "plain_text_input",
                         "action_id": block_id,
                         "placeholder": {"type": "plain_text", "text": hint[:150]},
                     }
                     if i_type.type == "string" and len(hint) > 50:
-                        input_element["multiline"] = True
+                        input_element_block["multiline"] = True
                     elif i_type.type == "boolean":
-                        input_element = {
+                        input_element_block = {
                             "type": "static_select",
                             "action_id": block_id,
                             "placeholder": {
@@ -597,26 +597,26 @@ async def handle_slack_interactivity(
                             ],
                         }
 
-                    parameter_blocks.append(
+                    plugin_param_blocks.append(
                         {
                             "type": "input",
                             "block_id": block_id,
                             "label": {"type": "plain_text", "text": label[:45]},
-                            "element": input_element,
+                            "element": input_element_block,
                             "optional": False,
                             "hint": {"type": "plain_text", "text": hint[:2000]},
                         }
                     )
 
-            parameter_blocks.append({"type": "divider"})
-            parameter_blocks.append(
+            plugin_param_blocks.append({"type": "divider"})
+            plugin_param_blocks.append(
                 {
                     "type": "header",
                     "text": {"type": "plain_text", "text": "Plugin Configuration"},
                 }
             )
-            if not plugin_info.config_fields:
-                parameter_blocks.append(
+            if not plugin_info_block.config_fields:
+                plugin_param_blocks.append(
                     {
                         "type": "section",
                         "text": {
@@ -627,7 +627,7 @@ async def handle_slack_interactivity(
                 )
             else:
                 config_desc_text = "This plugin has the following configuration fields (provide as JSON below):\n"
-                for cfg_field in plugin_info.config_fields:
+                for cfg_field in plugin_info_block.config_fields:
                     default_info = (
                         f", Default: `{cfg_field.default_value}`"
                         if cfg_field.default_value
@@ -635,14 +635,14 @@ async def handle_slack_interactivity(
                     )
                     req_info = " (required)" if cfg_field.required else ""
                     config_desc_text += f"- `{cfg_field.name}` (`{cfg_field.type}`){req_info}{default_info}: {cfg_field.description}\n"
-                parameter_blocks.append(
+                plugin_param_blocks.append(
                     {
                         "type": "section",
                         "text": {"type": "mrkdwn", "text": config_desc_text[:2900]},
                     }
                 )
 
-            parameter_blocks.append(
+            plugin_param_blocks.append(
                 {
                     "type": "input",
                     "block_id": "plugin_config_json_block",
@@ -672,9 +672,9 @@ async def handle_slack_interactivity(
                 "callback_id": "praxis_plugin_params_modal",
                 "title": {
                     "type": "plain_text",
-                    "text": f"Configure: {plugin_info.name}"[:24],
+                    "text": f"Configure: {plugin_info_block.name}"[:24],
                 },
-                "blocks": parameter_blocks,
+                "blocks": plugin_param_blocks,
                 "submit": {"type": "plain_text", "text": "Run Plugin"},
                 "private_metadata": json.dumps(updated_private_metadata),
             }
@@ -764,11 +764,11 @@ async def handle_slack_interactivity(
             )
 
             pipeline_registry = container.get_pipeline_registry()
-            pipeline_def: Optional[PipelineDefinition] = pipeline_registry.get(
-                selected_pipeline_id
+            pipeline_def_submission: Optional[PipelineDefinition] = (
+                pipeline_registry.get(selected_pipeline_id)
             )
 
-            if not pipeline_def:
+            if not pipeline_def_submission:
                 logger.error(
                     f"Could not find pipeline definition for ID: {selected_pipeline_id} from initial modal."
                 )
@@ -777,9 +777,9 @@ async def handle_slack_interactivity(
                     "response_action": "clear"
                 }  # Or update with an error message if possible
 
-            parameter_blocks = []
-            if not pipeline_def.params:
-                parameter_blocks.append(
+            pipeline_param_blocks: List[Dict[str, Any]] = []
+            if not pipeline_def_submission.params:
+                pipeline_param_blocks.append(
                     {
                         "type": "section",
                         "text": {
@@ -789,7 +789,7 @@ async def handle_slack_interactivity(
                     }
                 )
             else:
-                for param_def in pipeline_def.params:
+                for param_def in pipeline_def_submission.params:
                     block_id = f"param_input_{param_def.name}"  # This will be the key in state.values
                     # action_id within the element should also be unique or match block_id for inputs
                     element_action_id = f"param_action_{param_def.name}"
@@ -800,15 +800,15 @@ async def handle_slack_interactivity(
                     if param_def.default is not None:
                         hint_text += f" Default: `{param_def.default}`"
 
-                    input_element: Dict[str, Any] = {
+                    input_element_pipeline: Dict[str, Any] = {
                         "type": "plain_text_input",
                         "action_id": element_action_id,  # ensure action_id is present for state submission
                         "placeholder": {"type": "plain_text", "text": hint_text[:150]},
                     }
                     if param_def.type == "string" and len(hint_text) > 50:
-                        input_element["multiline"] = True
+                        input_element_pipeline["multiline"] = True
                     elif param_def.type == "boolean":
-                        input_element = {
+                        input_element_pipeline = {
                             "type": "static_select",
                             "action_id": element_action_id,
                             "placeholder": {
@@ -830,7 +830,7 @@ async def handle_slack_interactivity(
                             initial_bool_value = (
                                 "true" if param_def.default else "false"
                             )
-                            input_element["initial_option"] = {
+                            input_element_pipeline["initial_option"] = {
                                 "text": {
                                     "type": "plain_text",
                                     "text": initial_bool_value.capitalize(),
@@ -840,17 +840,17 @@ async def handle_slack_interactivity(
                     elif param_def.default is not None and isinstance(
                         param_def.default, (str, int, float)
                     ):
-                        input_element["initial_value"] = str(param_def.default)
+                        input_element_pipeline["initial_value"] = str(param_def.default)
 
                     if param_def.type in ["list", "dict"]:
-                        input_element["multiline"] = True
+                        input_element_pipeline["multiline"] = True
 
-                    parameter_blocks.append(
+                    pipeline_param_blocks.append(
                         {
                             "type": "input",
                             "block_id": block_id,  # This block_id is the key for state values
                             "label": {"type": "plain_text", "text": label[:45]},
-                            "element": input_element,
+                            "element": input_element_pipeline,
                             "optional": not param_def.required,
                             "hint": {"type": "plain_text", "text": hint_text[:2000]}
                             if hint_text
@@ -881,9 +881,9 @@ async def handle_slack_interactivity(
                 "callback_id": "praxis_pipeline_params_modal",  # New callback_id for the parameter modal
                 "title": {
                     "type": "plain_text",
-                    "text": f"Configure: {pipeline_def.name}"[:24],
+                    "text": f"Configure: {pipeline_def_submission.name}"[:24],
                 },
-                "blocks": parameter_blocks,
+                "blocks": pipeline_param_blocks,
                 "submit": {"type": "plain_text", "text": "Run Pipeline"},
                 "private_metadata": json.dumps(updated_private_metadata),
             }
@@ -926,20 +926,20 @@ async def handle_slack_interactivity(
                 f"Plugin selected via initial modal submission: {selected_plugin_id}. View ID: {view_data.get('id')}"
             )
 
-            plugin_service: PluginService = container.get_plugin_service()
-            plugin_info: Optional[PluginInfo] = plugin_service.get_plugin_info_by_id(
-                selected_plugin_id
+            plugin_service_submission: PluginService = container.get_plugin_service()
+            plugin_info_submission: Optional[PluginInfo] = (
+                plugin_service_submission.get_plugin_info_by_id(selected_plugin_id)
             )
 
-            if not plugin_info:
+            if not plugin_info_submission:
                 logger.error(
                     f"Could not find plugin info for ID: {selected_plugin_id} from initial modal."
                 )
                 return {"response_action": "clear"}
 
-            parameter_blocks = []
-            if not plugin_info.input_types:
-                parameter_blocks.append(
+            plugin_param_blocks_submission: List[Dict[str, Any]] = []
+            if not plugin_info_submission.input_types:
+                plugin_param_blocks.append(
                     {
                         "type": "section",
                         "text": {
@@ -949,27 +949,27 @@ async def handle_slack_interactivity(
                     }
                 )
             else:
-                parameter_blocks.append(
+                plugin_param_blocks.append(
                     {
                         "type": "header",
                         "text": {"type": "plain_text", "text": "Plugin Inputs"},
                     }
                 )
-                for i_type in plugin_info.input_types:
+                for i_type in plugin_info_submission.input_types:
                     block_id = f"plugin_input_{i_type.name}"
                     element_action_id = f"plugin_action_{i_type.name}"
                     label = f"{i_type.name} (`{i_type.type}`)"
                     hint = i_type.description or f"Enter a {i_type.type} value."
 
-                    input_element: Dict[str, Any] = {
+                    input_element_plugin: Dict[str, Any] = {
                         "type": "plain_text_input",
                         "action_id": element_action_id,
                         "placeholder": {"type": "plain_text", "text": hint[:150]},
                     }
                     if i_type.type == "string" and len(hint) > 50:
-                        input_element["multiline"] = True
+                        input_element_plugin["multiline"] = True
                     elif i_type.type == "boolean":
-                        input_element = {
+                        input_element_plugin = {
                             "type": "static_select",
                             "action_id": element_action_id,
                             "placeholder": {
@@ -988,26 +988,26 @@ async def handle_slack_interactivity(
                             ],
                         }
 
-                    parameter_blocks.append(
+                    plugin_param_blocks.append(
                         {
                             "type": "input",
                             "block_id": block_id,
                             "label": {"type": "plain_text", "text": label[:45]},
-                            "element": input_element,
+                            "element": input_element_plugin,
                             "optional": False,  # Assuming all plugin inputs are required for now for simplicity
                             "hint": {"type": "plain_text", "text": hint[:2000]},
                         }
                     )
 
-            parameter_blocks.append({"type": "divider"})
-            parameter_blocks.append(
+            plugin_param_blocks.append({"type": "divider"})
+            plugin_param_blocks.append(
                 {
                     "type": "header",
                     "text": {"type": "plain_text", "text": "Plugin Configuration"},
                 }
             )
-            if not plugin_info.config_fields:
-                parameter_blocks.append(
+            if not plugin_info_submission.config_fields:
+                plugin_param_blocks.append(
                     {
                         "type": "section",
                         "text": {
@@ -1018,7 +1018,7 @@ async def handle_slack_interactivity(
                 )
             else:
                 config_desc_text = "This plugin has the following configuration fields (provide as JSON below):\n"
-                for cfg_field in plugin_info.config_fields:
+                for cfg_field in plugin_info_submission.config_fields:
                     default_info = (
                         f", Default: `{cfg_field.default_value}`"
                         if cfg_field.default_value is not None
@@ -1026,14 +1026,14 @@ async def handle_slack_interactivity(
                     )  # Check for None explicitly
                     req_info = " (required)" if cfg_field.required else ""
                     config_desc_text += f"- `{cfg_field.name}` (`{cfg_field.type}`){req_info}{default_info}: {cfg_field.description}\n"
-                parameter_blocks.append(
+                plugin_param_blocks.append(
                     {
                         "type": "section",
                         "text": {"type": "mrkdwn", "text": config_desc_text[:2900]},
                     }
                 )
 
-            parameter_blocks.append(
+            plugin_param_blocks.append(
                 {
                     "type": "input",
                     "block_id": "plugin_config_json_block",  # Key for state.values
@@ -1063,9 +1063,9 @@ async def handle_slack_interactivity(
                 "callback_id": "praxis_plugin_params_modal",  # New callback_id for this modal
                 "title": {
                     "type": "plain_text",
-                    "text": f"Configure: {plugin_info.name}"[:24],
+                    "text": f"Configure: {plugin_info_submission.name}"[:24],
                 },
-                "blocks": parameter_blocks,
+                "blocks": plugin_param_blocks_submission,
                 "submit": {"type": "plain_text", "text": "Run Plugin"},
                 "private_metadata": json.dumps(updated_private_metadata),
             }
@@ -1093,11 +1093,11 @@ async def handle_slack_interactivity(
                 }
 
             pipeline_registry = container.get_pipeline_registry()
-            pipeline_def: Optional[PipelineDefinition] = pipeline_registry.get(
+            pipeline_def_final: Optional[PipelineDefinition] = pipeline_registry.get(
                 pipeline_id
             )
 
-            if not pipeline_def:
+            if not pipeline_def_final:
                 logger.error(
                     f"Could not find pipeline definition for ID: {pipeline_id} during submission"
                 )
@@ -1110,60 +1110,64 @@ async def handle_slack_interactivity(
 
             submitted_values = view_data.get("state", {}).get("values", {})
             parsed_params: Dict[str, Any] = {}
-            errors: Dict[str, str] = {}
+            param_errors: Dict[str, str] = {}
             logger.debug(
                 f"Parsing pipeline_parameter_submission for pipeline {pipeline_id}. Submitted values: {json.dumps(submitted_values)}"
             )
 
-            for param_def in pipeline_def.params:
+            for param_def in pipeline_def_final.params:
                 block_id = f"param_input_{param_def.name}"  # Key for the input block in state.values
                 element_action_id = f"param_action_{param_def.name}"  # Key for the interactive element within that block's state
 
                 value_entry_for_block = submitted_values.get(
                     block_id, {}
                 )  # This is the dict for the specific input block
-                raw_value: Optional[str] = None
+                param_raw_value: Optional[str] = None
 
                 if param_def.type == "boolean":
                     # Value is at state.values[block_id][element_action_id].selected_option.value
-                    raw_value = (
+                    param_raw_value = (
                         value_entry_for_block.get(element_action_id, {})
                         .get("selected_option", {})
                         .get("value")
                     )
                 else:
                     # Value is at state.values[block_id][element_action_id].value
-                    raw_value = value_entry_for_block.get(element_action_id, {}).get(
-                        "value"
-                    )
+                    param_raw_value = value_entry_for_block.get(
+                        element_action_id, {}
+                    ).get("value")
 
                 logger.debug(
-                    f"For param '{param_def.name}' (block_id: {block_id}, el_action_id: {element_action_id}): raw_value = '{raw_value}'"
+                    f"For param '{param_def.name}' (block_id: {block_id}, el_action_id: {element_action_id}): raw_value = '{param_raw_value}'"
                 )
 
-                if raw_value is None or raw_value == "":
+                if param_raw_value is None or param_raw_value == "":
                     if param_def.required:
-                        errors[block_id] = f"Parameter '{param_def.name}' is required."
+                        param_errors[block_id] = (
+                            f"Parameter '{param_def.name}' is required."
+                        )
                         continue
                     parsed_params[param_def.name] = (
-                        param_def.default if raw_value is None else None
+                        param_def.default if param_raw_value is None else None
                     )
                     continue
 
                 try:
                     if param_def.type == "string":
-                        parsed_params[param_def.name] = str(raw_value)
+                        parsed_params[param_def.name] = str(param_raw_value)
                     elif param_def.type == "integer":
-                        parsed_params[param_def.name] = int(raw_value)
+                        parsed_params[param_def.name] = int(param_raw_value)
                     elif param_def.type == "float":
-                        parsed_params[param_def.name] = float(raw_value)
+                        parsed_params[param_def.name] = float(param_raw_value)
                     elif param_def.type == "boolean":
-                        parsed_params[param_def.name] = raw_value.lower() == "true"
+                        parsed_params[param_def.name] = (
+                            param_raw_value.lower() == "true"
+                        )
                     elif param_def.type == "list" or param_def.type == "dict":
                         try:
-                            parsed_params[param_def.name] = json.loads(raw_value)
+                            parsed_params[param_def.name] = json.loads(param_raw_value)
                         except json.JSONDecodeError:
-                            errors[block_id] = (
+                            param_errors[block_id] = (
                                 f"Invalid JSON format for '{param_def.name}'."
                             )
                             continue
@@ -1171,17 +1175,17 @@ async def handle_slack_interactivity(
                         logger.warning(
                             f"Unknown parameter type '{param_def.type}' for '{param_def.name}'. Treating as string."
                         )
-                        parsed_params[param_def.name] = str(raw_value)
+                        parsed_params[param_def.name] = str(param_raw_value)
                 except ValueError:
-                    errors[block_id] = (
+                    param_errors[block_id] = (
                         f"Invalid value for '{param_def.name}'. Expected {param_def.type}."
                     )
 
-            if errors:
+            if param_errors:
                 logger.warning(
-                    f"Validation errors for pipeline {pipeline_id} submission: {errors}"
+                    f"Validation errors for pipeline {pipeline_id} submission: {param_errors}"
                 )
-                return {"response_action": "errors", "errors": errors}
+                return {"response_action": "errors", "errors": param_errors}
 
             logger.info(
                 f"Parameters validated successfully for pipeline {pipeline_id}: {parsed_params}"
@@ -1207,7 +1211,7 @@ async def handle_slack_interactivity(
                         await http_client.post(
                             response_url,
                             json={
-                                "text": f"✅ Pipeline '{pipeline_def.name}' accepted. Processing started...",
+                                "text": f"✅ Pipeline '{pipeline_def_final.name}' accepted. Processing started...",
                                 "response_type": "ephemeral",
                             },
                         )
@@ -1255,12 +1259,12 @@ async def handle_slack_interactivity(
                     "errors": {"_all": "Internal error: Plugin ID missing."},
                 }
 
-            plugin_service: PluginService = container.get_plugin_service()
-            plugin_info: Optional[PluginInfo] = plugin_service.get_plugin_info_by_id(
-                plugin_id
+            plugin_service_params: PluginService = container.get_plugin_service()
+            plugin_info_params: Optional[PluginInfo] = (
+                plugin_service_params.get_plugin_info_by_id(plugin_id)
             )
 
-            if not plugin_info:
+            if not plugin_info_params:
                 logger.error(
                     f"Could not find plugin info for ID: {plugin_id} during submission"
                 )
@@ -1274,51 +1278,57 @@ async def handle_slack_interactivity(
             submitted_values = view_data.get("state", {}).get("values", {})
             parsed_inputs: Dict[str, Any] = {}
             parsed_config: Optional[Dict[str, Any]] = None
-            errors: Dict[str, str] = {}
+            plugin_errors: Dict[str, str] = {}
 
             # Parse plugin inputs
-            for i_type in plugin_info.input_types:
+            for i_type in plugin_info_params.input_types:
                 block_id = f"plugin_input_{i_type.name}"
                 element_action_id = f"plugin_action_{i_type.name}"
                 value_entry = submitted_values.get(block_id, {})
-                raw_value: Optional[str] = None
+                plugin_raw_value: Optional[str] = None
 
                 if i_type.type == "boolean":
-                    raw_value = (
+                    plugin_raw_value = (
                         value_entry.get(element_action_id, {})
                         .get("selected_option", {})
                         .get("value")
                     )
                 else:
-                    raw_value = value_entry.get(element_action_id, {}).get("value")
+                    plugin_raw_value = value_entry.get(element_action_id, {}).get(
+                        "value"
+                    )
 
                 # For plugins, let's assume all defined inputs are required unless plugin logic handles optionality
-                if raw_value is None or raw_value == "":
-                    errors[block_id] = f"Input '{i_type.name}' is required."
+                if plugin_raw_value is None or plugin_raw_value == "":
+                    plugin_errors[block_id] = f"Input '{i_type.name}' is required."
                     continue
 
                 try:
                     if i_type.type == "string":
-                        parsed_inputs[i_type.name] = str(raw_value)
+                        parsed_inputs[i_type.name] = str(plugin_raw_value)
                     elif i_type.type == "integer":
-                        parsed_inputs[i_type.name] = int(raw_value)
+                        parsed_inputs[i_type.name] = int(plugin_raw_value)
                     elif i_type.type == "number":
                         parsed_inputs[i_type.name] = float(
-                            raw_value
+                            plugin_raw_value
                         )  # Assuming 'number' from TypeInfo maps to float
                     elif i_type.type == "boolean":
-                        parsed_inputs[i_type.name] = raw_value.lower() == "true"
+                        parsed_inputs[i_type.name] = plugin_raw_value.lower() == "true"
                     elif (
                         i_type.type == "array" or i_type.type == "object"
                     ):  # JSON string expected
                         try:
-                            parsed_inputs[i_type.name] = json.loads(raw_value)
+                            parsed_inputs[i_type.name] = json.loads(plugin_raw_value)
                         except json.JSONDecodeError:
-                            errors[block_id] = f"Invalid JSON for '{i_type.name}'."
+                            plugin_errors[block_id] = (
+                                f"Invalid JSON for '{i_type.name}'."
+                            )
                     else:
-                        parsed_inputs[i_type.name] = str(raw_value)  # Default to string
+                        parsed_inputs[i_type.name] = str(
+                            plugin_raw_value
+                        )  # Default to string
                 except ValueError:
-                    errors[block_id] = (
+                    plugin_errors[block_id] = (
                         f"Invalid value for '{i_type.name}'. Expected {i_type.type}."
                     )
 
@@ -1335,18 +1345,20 @@ async def handle_slack_interactivity(
                 try:
                     parsed_config = json.loads(config_json_str)
                     if not isinstance(parsed_config, dict):
-                        errors[config_block_id] = (
+                        plugin_errors[config_block_id] = (
                             'Plugin config must be a valid JSON object (e.g., {"key": "value"}).'
                         )
                         parsed_config = None  # Ensure it's None if not a dict
                 except json.JSONDecodeError:
-                    errors[config_block_id] = "Invalid JSON format for Plugin Config."
+                    plugin_errors[config_block_id] = (
+                        "Invalid JSON format for Plugin Config."
+                    )
 
-            if errors:
+            if plugin_errors:
                 logger.warning(
-                    f"Validation errors for plugin {plugin_id} submission: {errors}"
+                    f"Validation errors for plugin {plugin_id} submission: {plugin_errors}"
                 )
-                return {"response_action": "errors", "errors": errors}
+                return {"response_action": "errors", "errors": plugin_errors}
 
             logger.info(
                 f"Inputs/Config validated for plugin {plugin_id}. Inputs: {parsed_inputs}, Config: {parsed_config}"
@@ -1373,7 +1385,7 @@ async def handle_slack_interactivity(
                         await http_client.post(
                             response_url,
                             json={
-                                "text": f"✅ Plugin '{plugin_info.name}' accepted. Processing started...",
+                                "text": f"✅ Plugin '{plugin_info_params.name}' accepted. Processing started...",
                                 "response_type": "ephemeral",
                             },
                         )

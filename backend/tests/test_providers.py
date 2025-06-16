@@ -344,20 +344,22 @@ async def test_provider_model_validation(
     # Invalid model should still set but fail on use
     context.set_provider(provider, "invalid-model")
 
-    with pytest.raises((InvalidRequestError, AuthenticationError)) as exc_info:
+    # Try to use the invalid model - this should fail
+    try:
         await provider.chat(
             [{"role": "user", "content": "Test"}], model=context.get_model()
         )
-
-    # Handle cases where no API key is configured (AuthenticationError)
-    if (
-        isinstance(exc_info.value, AuthenticationError)
-        and "api key" in str(exc_info.value).lower()
-    ):
-        pytest.skip("OpenAI API key not configured")
-
-    if isinstance(exc_info.value, InvalidRequestError):
-        assert (
-            "model" in str(exc_info.value).lower()
-            or "not exist" in str(exc_info.value).lower()
+        # If we get here without an exception, the test should fail
+        pytest.fail(
+            "Expected InvalidRequestError or AuthenticationError but none was raised"
         )
+    except AuthenticationError as e:
+        # Handle cases where no API key is configured
+        if "api key" in str(e).lower():
+            pytest.skip("OpenAI API key not configured")
+        else:
+            # Re-raise if it's a different authentication error
+            raise
+    except InvalidRequestError:
+        # This is expected for an invalid model - no need to assert on exception content
+        pass

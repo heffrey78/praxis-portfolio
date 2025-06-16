@@ -4,7 +4,17 @@ import os
 import time
 from dataclasses import dataclass
 from enum import Enum
-from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Tuple, Union
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    Callable,
+    Dict,
+    List,
+    Optional,
+    Protocol,
+    Tuple,
+    Union,
+)
 
 from src.core.connections import ConnectionResolver, EnhancedContext
 from src.core.context import PipelineContext
@@ -29,7 +39,6 @@ from src.core.plugin_output_handler import PluginOutputHandler
 from src.core.step_config import StepConfig
 from src.core.step_registry import StepRegistry
 from src.plugins.plugin_base import PluginBase
-from src.core.artifact_manager import ArtifactManager
 
 
 # Define error classes locally since imports are causing issues
@@ -53,11 +62,19 @@ class RetryablePluginError(PluginError):
         self.is_retryable = True
 
 
+# Define container protocol for type safety
+class ContainerLike(Protocol):
+    """Protocol for container-like objects that can be used with DAGExecutor."""
+
+    def get_step_registry(self) -> StepRegistry: ...
+    def get_artifact_manager(self) -> Any: ...
+    def get_task_manager(self) -> Any: ...
+
+
 if TYPE_CHECKING:
     from src.core.dag_validator import (
         ParsedDependency,
     )
-    from src.core.dependency_container import DependencyContainer
 
 logger = logging.getLogger(__name__)
 
@@ -119,7 +136,7 @@ class DAGExecutor:
 
     def __init__(
         self,
-        container: Union["DependencyContainer", StepRegistry],
+        container: Union[ContainerLike, StepRegistry],
         max_workers: Optional[int] = None,
         use_connections: bool = True,
     ) -> None:
@@ -130,7 +147,7 @@ class DAGExecutor:
 
         if isinstance(container, StepRegistry):
             self._step_registry = container
-            self._container = None
+            self._container: Optional[ContainerLike] = None
             logger.info(
                 "DAGExecutor.__init__: Initialized with StepRegistry. self._container is None."
             )
@@ -418,8 +435,28 @@ class DAGExecutor:
             if hasattr(context_for_plugin_run_final, "clear_saved_artifacts"):
                 context_for_plugin_run_final.clear_saved_artifacts()
 
-            # Ensure context is EnhancedContext for plugin input resolver
-            if not isinstance(context_for_plugin_run_final, EnhancedContext):
+            # If using EnhancedContext with connections, prepare the plugin context with resolved inputs
+            if isinstance(self._current_context, EnhancedContext):
+                # Use prepare_context_for_plugin which resolves connections
+                prepared_context = self._current_context.prepare_context_for_plugin(
+                    step.name
+                )
+                # The prepared context is a regular PipelineContext, but we need EnhancedContext for resolver
+                # Create a minimal EnhancedContext from the prepared context
+                context_for_plugin_run_final = EnhancedContext(
+                    task_id=prepared_context.task_id,
+                    connection_map={},  # Empty since connections are already resolved
+                    artifact_manager=prepared_context.artifact_manager,
+                    step_registry=self._step_registry,
+                )
+                # Copy the data from prepared context which has resolved connections
+                context_for_plugin_run_final._data = prepared_context._data.copy()
+                logger.debug(
+                    f"Step {step.name}: Using prepared context with resolved connections"
+                )
+
+            # Ensure context is EnhancedContext for plugin input resolver (legacy path)
+            elif not isinstance(context_for_plugin_run_final, EnhancedContext):
                 # If connections are not used, create a minimal EnhancedContext
                 context_for_plugin_run_final = EnhancedContext(
                     task_id=context_for_plugin_run_final.task_id,
@@ -488,19 +525,23 @@ class DAGExecutor:
                 raw_plugin_output=plugin_output,
                 plugin_instance=plugin_instance,
                 step=step,
-                context=context_for_plugin_run_final,  # type: ignore
+                context=context_for_plugin_run_final,
             )
-            
+
             # Propagate outputs from plugin context back to main context
-            if isinstance(self._current_context, EnhancedContext) and hasattr(context_for_plugin_run_final, "get_data"):
+            if isinstance(self._current_context, EnhancedContext) and hasattr(
+                context_for_plugin_run_final, "get_data"
+            ):
                 # Get the step output data from the plugin context
                 plugin_context_data = context_for_plugin_run_final.get_data()
-                
+
                 # Update the main context with any new data from the plugin context
                 for key, value in plugin_context_data.items():
                     self._current_context[key] = value
-                    logger.debug(f"Propagated '{key}' from plugin context to main context for step {step.name}")
-            
+                    logger.debug(
+                        f"Propagated '{key}' from plugin context to main context for step {step.name}"
+                    )
+
             # Also update saved artifacts if needed
             if hasattr(context_for_plugin_run_final, "get_saved_artifacts"):
                 saved_artifacts.extend(

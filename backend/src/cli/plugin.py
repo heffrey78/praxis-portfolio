@@ -3,7 +3,7 @@
 import asyncio
 import json
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Union
 
 import questionary
 import typer
@@ -79,6 +79,7 @@ def plugin_default_command_callback(
 
             # Use Confirm for boolean types if specified in schema
             param_type = field_info.get("type")
+            value: Union[bool, str]
             if param_type == "boolean":
                 bool_default = (
                     default_value_from_schema
@@ -226,7 +227,11 @@ def _categorize_plugins(
     plugins: Dict[str, Dict[str, Any]],
 ) -> Dict[str, Dict[str, Dict[str, Any]]]:
     """Categorize plugins based on their location in the plugins directory."""
-    categories = {"Source": {}, "Transform": {}, "Other": {}}
+    categories: Dict[str, Dict[str, Dict[str, Any]]] = {
+        "Source": {},
+        "Transform": {},
+        "Other": {},
+    }
 
     for name, info in plugins.items():
         if name.startswith(("pdf_", "web_")):

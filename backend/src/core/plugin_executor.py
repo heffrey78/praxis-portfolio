@@ -84,11 +84,12 @@ class PluginExecutor:
         )
 
         if input_model_to_inspect:
-            requirements.extend(input_model_to_inspect.model_fields.keys())
+            input_fields = get_model_fields(input_model_to_inspect)
+            requirements.extend(input_fields.keys())
             for (
                 field_name,
                 field_info_obj,
-            ) in input_model_to_inspect.model_fields.items():
+            ) in input_fields.items():
                 field_details: Dict[str, Any] = {
                     "type": str(field_info_obj.annotation),
                     "description": field_info_obj.description or "",
@@ -103,10 +104,11 @@ class PluginExecutor:
                 input_schema_properties[field_name] = field_details
 
         if config_model_to_inspect:
+            config_fields = get_model_fields(config_model_to_inspect)
             for (
                 field_name,
                 field_info_obj,
-            ) in config_model_to_inspect.model_fields.items():
+            ) in config_fields.items():
                 field_details = {
                     "type": str(field_info_obj.annotation),
                     "description": field_info_obj.description or "",
@@ -206,15 +208,14 @@ class PluginExecutor:
         if input_model_type and hasattr(
             input_model_type, "model_fields"
         ):  # Pydantic v2
-            all_input_fields = set(input_model_type.model_fields.keys())
-            required_params = {
-                k for k, v in input_model_type.model_fields.items() if v.is_required()
-            }
+            model_fields = get_model_fields(input_model_type)
+            all_input_fields = set(model_fields.keys())
+            required_params = {k for k, v in model_fields.items() if v.is_required()}
         elif input_model_type and hasattr(
-            input_model_type, "__fields__"
+            input_model_type, "model_fields"
         ):  # Pydantic v1
-            all_input_fields = set(input_model_type.__fields__.keys())
-            required_params = {k for k, v in input_model_type.__fields__.items()}
+            all_input_fields = set(input_model_type.model_fields.keys())
+            required_params = {k for k, v in input_model_type.model_fields.items()}
         else:
             # No input model found - plugin must have Pydantic models
             raise ValueError(
@@ -404,6 +405,8 @@ class PluginExecutor:
                     f"Plugin {plugin_name} detected as modern with input model and matching signature."
                 )
                 InputModel = input_model_attr
+                if InputModel is None:
+                    raise ValueError(f"Plugin {plugin_name} has None InputModel")
                 try:
                     input_model_fields = get_model_fields(InputModel)
                     relevant_params_for_model = {
