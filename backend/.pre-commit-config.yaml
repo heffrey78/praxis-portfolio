@@ -94,3 +94,16 @@ repos:
         language: pygrep
         types: [python]
         files: ^src/
+
+# ---------------------------------------------------------------------------
+# Pyright (same engine Pylance uses) – align CI linting with VS Code warnings
+# ---------------------------------------------------------------------------
+
+  - repo: https://github.com/fsouza/mirrors-pyright
+    rev: v1.1.402
+    hooks:
+      - id: pyright
+        name: Pyright Type Checker
+        args: ["--project", "backend/pyrightconfig.json"]
+        additional_dependencies: []
+        # Let pyright analyze the full codebase; same excludes are in pyrightconfig.json

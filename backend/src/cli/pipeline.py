@@ -30,6 +30,7 @@ from src.plugins.plugin_base import PluginBase
 
 if TYPE_CHECKING:
     from src.core.pipeline_definition import StepConfig
+    from src.core.task_manager import TaskManager
 
 app = typer.Typer(help="Pipeline management commands")
 console = Console()
@@ -106,7 +107,7 @@ class PipelineExecutor:
         self.container = container
         self._executor = ThreadPoolExecutor(max_workers=1)
         self.service_registry = container.get_service_registry()
-        self._tasks: Set[asyncio.Task] = set()
+        self._tasks: Set[asyncio.Task[None]] = set()
         self._loop = None
 
         # Register this instance
@@ -154,8 +155,8 @@ class PipelineExecutor:
         """Perform only synchronous cleanup tasks suitable for atexit."""
         logger.debug("PipelineExecutor._synchronous_cleanup_on_exit() called")
         # --- Cancel Pending Pipeline Tasks (Synchronous part) ---
-        cancelled_tasks = []
-        if hasattr(self, "_tasks") and self._tasks is not None:
+        cancelled_tasks: List[asyncio.Task[None]] = []
+        if hasattr(self, "_tasks") and self._tasks:
             for task in self._tasks:
                 if task and not task.done():
                     # Cannot await task.cancel() here, just mark for cancellation
@@ -217,7 +218,7 @@ class PipelineExecutor:
             try:
                 if loop_to_use:
                     logger.debug(
-                        f"Calling run_until_complete for PluginBase.cleanup_all_providers() on loop {id(loop_to_use)}"
+                        f"Calling run_until_complete for provider cleanup on loop {id(loop_to_use)}"
                     )
                     loop_to_use.run_until_complete(PluginBase.cleanup_all_providers())
                     logger.debug("Finished async provider cleanup call.")
@@ -226,10 +227,13 @@ class PipelineExecutor:
                         "Logic error: loop_to_use was not set for provider cleanup."
                     )  # Should not happen
             except Exception as e:
-                logger.error(
-                    f"Error during async provider cleanup execution: TYPE={type(e).__name__}, MSG={str(e)}",
-                    exc_info=True,
-                )
+                # Format error message to avoid RuntimeWarning about unawaited coroutine
+                error_msg = str(e)
+                if "coroutine" in error_msg and "was never awaited" not in error_msg:
+                    error_msg = f"Error during async provider cleanup execution: {type(e).__name__}"
+                else:
+                    error_msg = f"Error during async provider cleanup execution: TYPE={type(e).__name__}, MSG={error_msg}"
+                logger.error(error_msg, exc_info=True)
             finally:
                 if we_created_loop and loop_to_use:
                     logger.debug(
@@ -247,9 +251,9 @@ class PipelineExecutor:
             )
 
         # --- Cancel Pending Pipeline Tasks ---
-        cancelled_tasks = []
+        cancelled_tasks: List[asyncio.Task[None]] = []
         # Ensure self._tasks exists and is iterable
-        if hasattr(self, "_tasks") and self._tasks is not None:
+        if hasattr(self, "_tasks") and self._tasks:
             for task in self._tasks:
                 if task and not task.done():  # Check if task is not None
                     task.cancel()
@@ -659,7 +663,7 @@ def parse_parameters(params: List[str]) -> Tuple[Dict[str, str], str]:
     if not params:
         return {}, ""
 
-    result = {}
+    result: Dict[str, str] = {}
     for p in params:
         try:
             key, value = p.split("=", 1)
@@ -675,7 +679,7 @@ def parse_parameters(params: List[str]) -> Tuple[Dict[str, str], str]:
 
 def validate_parameters(pipeline: PipelineDefinition, params: Dict[str, str]) -> str:
     """Validate parameters against pipeline definition."""
-    missing = []
+    missing: List[str] = []
     for p in pipeline.params:
         if p.required and p.name not in params:
             missing.append(f"{p.name}: {p.description}")
@@ -691,7 +695,7 @@ def validate_parameters(pipeline: PipelineDefinition, params: Dict[str, str]) ->
 
 def collect_interactive_params(pipeline: PipelineDefinition) -> Dict[str, str]:
     """Collect parameters interactively."""
-    params = {}
+    params: Dict[str, str] = {}
     for p in pipeline.params:
         default = getattr(p, "default", None)
         prompt = f"{p.name}"
@@ -744,7 +748,7 @@ def show_execution_plan(pipeline: PipelineDefinition, params: Dict[str, str]) ->
 def get_available_pipelines() -> List[Tuple[str, str]]:
     """Get list of available pipelines with their descriptions."""
     pipelines_dir = Path(__file__).parent.parent / "pipelines"
-    pipelines = []
+    pipelines: List[Tuple[str, str]] = []
 
     for file in pipelines_dir.glob("*.yaml"):
         try:
@@ -789,7 +793,9 @@ def select_pipeline(container: Optional[DependencyContainer] = None) -> Optional
         console.print("[red]No pipelines found[/red]")
         raise typer.Exit(1) from None
 
-    choices = [{"name": f"{name} - {desc}", "value": name} for name, desc in pipelines]
+    choices: List[Dict[str, str]] = [
+        {"name": f"{name} - {desc}", "value": name} for name, desc in pipelines
+    ]
 
     result = questionary.select(
         "Select a pipeline to run:",
@@ -1028,14 +1034,14 @@ def list_task_history():
         raise typer.Exit(1) from None
 
 
-def select_task(task_manager) -> Optional[str]:
+def select_task(task_manager: "TaskManager") -> Optional[str]:
     """Interactive task selection using questionary."""
     tasks = task_manager.get_task_history()
     if not tasks:
         console.print("[yellow]No tasks found in history[/yellow]")
         return None
 
-    choices = []
+    choices: List[Dict[str, str]] = []
     for task in tasks:
         # Format parameters for display
         params = task["params"]
@@ -1141,17 +1147,18 @@ def export_task(
             destination = Path(destination_str)
 
         # If compression not specified, prompt for it
-        if compress is None:
-            compress = questionary.select(
+        if compress is False:  # Default value from the Option definition
+            compress_response = questionary.select(
                 "Create zip archive?",
                 choices=[
                     {"name": "Yes - Create a zip archive", "value": True},
                     {"name": "No - Copy directory as is", "value": False},
                 ],
             ).ask()
-            if compress is None:  # User cancelled
+            if compress_response is None:  # User cancelled
                 console.print("\n[yellow]Export cancelled[/yellow]")
                 return  # Exit with success for user cancellation
+            compress = compress_response
 
         # Show export plan
         console.print("\n[bold]Export Plan:[/bold]")
