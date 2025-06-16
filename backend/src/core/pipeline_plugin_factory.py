@@ -3,6 +3,8 @@
 import logging
 from typing import Any, Dict, List, Optional, Type
 
+from typing_extensions import override
+
 from src.core.pipeline_definition import PipelineDefinition
 from src.core.pipeline_plugin import PipelinePlugin
 from src.plugins.plugin_base import PluginBase
@@ -99,8 +101,8 @@ class PipelinePluginFactory:
             """Dynamically created pipeline plugin class."""
 
             # Set the dynamic models as class attributes
-            InputModel: ClassVar[Optional[Type[BaseModel]]] = DynamicInputModel  # type: ignore[misc]
-            OutputModel: ClassVar[Optional[Type[BaseModel]]] = DynamicOutputModel  # type: ignore[misc]
+            InputModel: ClassVar[Optional[Type[BaseModel]]] = DynamicInputModel
+            OutputModel: ClassVar[Optional[Type[BaseModel]]] = DynamicOutputModel
 
             def __init__(
                 self,
@@ -222,6 +224,7 @@ class AgentPlugin(PluginBase):
         super().__init__(artifact_manager, config, provider_manager)
         self.logger = logging.getLogger("praxis.agent_plugin")
 
+    @override
     async def run(self, context: Any) -> None:
         """Stub implementation for agent execution."""
         self.logger.warning("Agent plugin execution not yet implemented")

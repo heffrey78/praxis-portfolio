@@ -420,7 +420,7 @@ class ConnectionResolver:
         Returns:
             List of tuples (step_name, field_name) for compatible outputs
         """
-        compatible_outputs = []
+        compatible_outputs: List[Tuple[str, str]] = []
 
         # Get field metadata for compatibility check
         self._get_field_type(field_def)
@@ -581,7 +581,7 @@ class ConnectionResolver:
             # Look for compatible_with in schema extra
             if schema_extra and isinstance(schema_extra, dict):
                 if "compatible_with" in schema_extra:
-                    compat_value = schema_extra["compatible_with"]
+                    compat_value: Any = schema_extra["compatible_with"]
                     if isinstance(compat_value, list):
                         # Ensure all items are strings
                         str_values = [str(v) for v in compat_value if v is not None]
@@ -740,10 +740,10 @@ class EnhancedContext(PipelineContext):
         # Look for pipeline plugin characteristic patterns:
         # 1. Has a key ending with "_result"
         # 2. The result contains multiple sub-fields that are typical pipeline outputs
-        result_keys = [k for k in step_output if k.endswith("_result")]
+        result_keys: List[str] = [k for k in step_output if k.endswith("_result")]
         if result_keys:
             # Check if this looks like a pipeline plugin by examining the result structure
-            result_data = step_output[result_keys[0]]
+            result_data: Any = step_output[result_keys[0]]
             if isinstance(result_data, dict):
                 # Check for common pipeline output fields
                 common_pipeline_fields = {
@@ -777,6 +777,7 @@ class EnhancedContext(PipelineContext):
         # DIAGNOSTIC LOGGING END
 
         base_data = self.get(step_name)
+        step_input: Dict[str, Any]
         if isinstance(base_data, dict):
             step_input = base_data.copy()
         else:
@@ -876,7 +877,7 @@ class EnhancedContext(PipelineContext):
         logger.debug(
             f"DIAGNOSTIC (EnhancedContext.get_step_input for {step_name}): final step_input content = {step_input}"
         )
-        final_val_to_return = (
+        final_val_to_return: Dict[str, Any] = (
             step_input.copy()
         )  # Explicitly copy before logging and returning
         logger.debug(
@@ -924,7 +925,7 @@ class EnhancedContext(PipelineContext):
         Returns:
             List of warnings about unused connections
         """
-        warnings = []
+        warnings: List[str] = []
 
         # Check each step's outputs that were referenced in connections
         for step_name, field_set in self.accessed_outputs.items():

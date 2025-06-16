@@ -132,7 +132,7 @@ class ServiceRegistry:
 
         return re.sub(r"\${([^}]+)}", replace_env_var, value)
 
-    def _process_config(self, config: Dict):
+    def _process_config(self, config: Dict[str, Any]):
         """Process and validate provider configurations.
 
         Args:
@@ -164,7 +164,7 @@ class ServiceRegistry:
             if embed_id in self._embedding_services:
                 self._default_embedding = self._embedding_services[embed_id]
 
-    def register_chat_provider(self, provider_id: str, config: Dict):
+    def register_chat_provider(self, provider_id: str, config: Dict[str, Any]):
         """Register a chat completion provider.
 
         Args:
@@ -175,7 +175,7 @@ class ServiceRegistry:
         self._chat_providers[provider_id] = provider_class(config)
         self._configs[provider_id] = config
 
-    def register_embedding(self, provider_id: str, config: Dict):
+    def register_embedding(self, provider_id: str, config: Dict[str, Any]):
         """Register an embedding service.
 
         Args:

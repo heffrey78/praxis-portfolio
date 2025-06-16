@@ -1,6 +1,7 @@
 from contextlib import asynccontextmanager
+from typing import Any, AsyncGenerator, Awaitable, Callable, Dict
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.httpsredirect import HTTPSRedirectMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
@@ -32,7 +33,7 @@ logger = get_logger()
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):  # noqa: ARG001
+async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:  # noqa: ARG001
     # Startup
     await init_db()
     logger.info("Application startup")
@@ -95,7 +96,9 @@ async def root(request: Request):  # noqa: ARG001
 
 # Add security headers
 @app.middleware("http")
-async def add_security_headers(request: Request, call_next):
+async def add_security_headers(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
     response = await call_next(request)
     response.headers["X-XSS-Protection"] = "1; mode=block"
     response.headers["X-Frame-Options"] = "DENY"
@@ -159,7 +162,7 @@ app.openapi = custom_openapi  # type: ignore[method-assign]
 
 
 @app.get("/health")
-async def health_check():
+async def health_check() -> Dict[str, Any]:
     return {
         "status": "healthy",
         "version": settings.VERSION,
@@ -168,7 +171,9 @@ async def health_check():
 
 
 @app.middleware("http")
-async def log_requests(request: Request, call_next):
+async def log_requests(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
     # logger.debug(f"Received request: {request.method} {request.url}")
     response = await call_next(request)
     # logger.debug(f"Returning response: {response.status_code}")

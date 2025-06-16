@@ -1,4 +1,5 @@
 import os
+from typing import List
 
 from dotenv import load_dotenv
 
@@ -16,10 +17,10 @@ class Settings:
         else os.getenv("LOG_LEVEL", "INFO")
     )
     API_KEY: str = os.getenv("API_KEY", "your-secret-api-key")
-    ALLOWED_ORIGINS: list = os.getenv("ALLOWED_ORIGINS", "http://localhost:3000").split(
-        ","
-    )
-    ALLOWED_HOSTS: list = os.getenv(
+    ALLOWED_ORIGINS: List[str] = os.getenv(
+        "ALLOWED_ORIGINS", "http://localhost:3000"
+    ).split(",")
+    ALLOWED_HOSTS: List[str] = os.getenv(
         "ALLOWED_HOSTS", "localhost,127.0.0.1,host.docker.internal"
     ).split(",")
     ENVIRONMENT: str = os.getenv("ENVIRONMENT", "development")

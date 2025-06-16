@@ -2,7 +2,7 @@ import inspect
 import json
 import logging
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set, Type, cast
+from typing import Any, Dict, List, Optional, Set, Type
 
 from pydantic import BaseModel
 from pydantic_core import PydanticUndefined
@@ -47,20 +47,24 @@ class PluginExecutor:
         self, plugin_class: Type[PluginBase], preferred_name: str, fallback_name: str
     ) -> Optional[Type[BaseModel]]:
         """Helper to get a Pydantic model attribute, checking preferred then fallback name."""
+        # Check preferred name first
         model_attr_val = getattr(plugin_class, preferred_name, None)
-        if not (
-            model_attr_val
-            and isinstance(model_attr_val, type)
-            and issubclass(model_attr_val, BaseModel)
-        ):
-            model_attr_val = getattr(plugin_class, fallback_name, None)
-
         if (
             model_attr_val
             and isinstance(model_attr_val, type)
             and issubclass(model_attr_val, BaseModel)
         ):
-            return cast(Type[BaseModel], model_attr_val)
+            return model_attr_val
+
+        # Check fallback name
+        model_attr_val = getattr(plugin_class, fallback_name, None)
+        if (
+            model_attr_val
+            and isinstance(model_attr_val, type)
+            and issubclass(model_attr_val, BaseModel)
+        ):
+            return model_attr_val
+
         return None
 
     def _extract_plugin_info(
@@ -128,12 +132,14 @@ class PluginExecutor:
         if not isinstance(plugin_outputs_attr, list):
             plugin_outputs_attr = []
 
+        outputs_list: List[str] = plugin_outputs_attr
+
         return {
             "name": plugin_name,
             "requirements": final_requirements,
-            "outputs": sorted(set(plugin_outputs_attr)),
+            "outputs": sorted(set(outputs_list)),
             "input_types": final_requirements,
-            "output_types": sorted(set(plugin_outputs_attr)),
+            "output_types": sorted(set(outputs_list)),
             "type_descriptions": type_descriptions,
             "input_schema": {
                 "type": "object",
@@ -197,14 +203,14 @@ class PluginExecutor:
 
         Checks Pydantic input model for required fields instead of only plugin_class.requirements.
         """
-        processed = {}
+        processed: Dict[str, Any] = {}
         input_model_type = self._get_pydantic_model_attr(
             plugin_class, "InputModel", "input"
         )
 
         # Use Pydantic model fields for requirement checking if available
-        required_params = set()
-        all_input_fields = set()
+        required_params: Set[str] = set()
+        all_input_fields: Set[str] = set()
         if input_model_type and hasattr(
             input_model_type, "model_fields"
         ):  # Pydantic v2
@@ -215,7 +221,7 @@ class PluginExecutor:
             input_model_type, "model_fields"
         ):  # Pydantic v1
             all_input_fields = set(input_model_type.model_fields.keys())
-            required_params = {k for k, v in input_model_type.model_fields.items()}
+            required_params = set(input_model_type.model_fields)
         else:
             # No input model found - plugin must have Pydantic models
             raise ValueError(
@@ -334,25 +340,9 @@ class PluginExecutor:
             # Determine if the plugin is modern and if its signature matches the modern pattern
 
             # Check for InputModel or input attribute that is a Pydantic BaseModel
-            input_model_attr = None
-
-            # Check for InputModel class variable
-            input_model = getattr(plugin_class, "InputModel", None)
-            if (
-                input_model is not None
-                and isinstance(input_model, type)
-                and issubclass(input_model, BaseModel)
-            ):
-                input_model_attr = input_model
-            else:
-                # Check for 'input' class variable (alternative naming)
-                input_attr = getattr(plugin_class, "input", None)
-                if (
-                    input_attr is not None
-                    and isinstance(input_attr, type)
-                    and issubclass(input_attr, BaseModel)
-                ):
-                    input_model_attr = input_attr
+            input_model_attr = self._get_pydantic_model_attr(
+                plugin_class, "InputModel", "input"
+            )
 
             is_modern_by_input_attr = input_model_attr is not None
 
@@ -404,9 +394,9 @@ class PluginExecutor:
                 logger.debug(
                     f"Plugin {plugin_name} detected as modern with input model and matching signature."
                 )
+                # is_modern_by_input_attr guarantees input_model_attr is not None
+                assert input_model_attr is not None
                 InputModel = input_model_attr
-                if InputModel is None:
-                    raise ValueError(f"Plugin {plugin_name} has None InputModel")
                 try:
                     input_model_fields = get_model_fields(InputModel)
                     relevant_params_for_model = {

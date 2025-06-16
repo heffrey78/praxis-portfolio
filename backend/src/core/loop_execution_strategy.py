@@ -92,14 +92,6 @@ class LoopExecutionStrategy:
         items = []
         if loop_config.collection:
             collection_name = loop_config.collection
-            # Ensure collection_name is a string and not potentially a complex object
-            if not isinstance(collection_name, str):
-                logger.error(
-                    f"Loop {step.name}: collection name must be a string, got {type(collection_name)}: {collection_name}"
-                )
-                raise ValueError(
-                    f"Loop {step.name}: collection name in loop_config must be a string."
-                )
             items = parent_context.get(
                 collection_name, []
             )  # Use parent_context to get initial collection
@@ -129,10 +121,9 @@ class LoopExecutionStrategy:
                 iteration_context[loop_config.item_name] = item_data
             if loop_config.index_name:
                 iteration_context[loop_config.index_name] = i
-            if hasattr(iteration_context, "set_loop_iteration_index"):
-                iteration_context.set_loop_iteration_index(i)
-            else:
-                iteration_context._loop_iteration_index = i
+
+            # Record iteration index via public API
+            iteration_context.set_loop_iteration_index(i)
 
             try:
                 await self._run_loop_body(iteration_context, loop_config.body)
@@ -205,10 +196,13 @@ class LoopExecutionStrategy:
             iteration_context = (
                 loop_context.copy()
             )  # Fresh context copy for this iteration's execution
-            if hasattr(iteration_context, "set_loop_iteration_index"):
-                iteration_context.set_loop_iteration_index(loop_counter)
-            else:
-                iteration_context._loop_iteration_index = loop_counter
+            if loop_config.item_name:
+                iteration_context[loop_config.item_name] = loop_counter
+            if loop_config.index_name:
+                iteration_context[loop_config.index_name] = loop_counter
+
+            # Record iteration index via public API
+            iteration_context.set_loop_iteration_index(loop_counter)
 
             try:
                 await self._run_loop_body(iteration_context, loop_config.body)

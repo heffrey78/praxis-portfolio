@@ -694,7 +694,11 @@ async def rerun_pipeline_step_resolver(
 ) -> RerunStepResponse:
     """Resolver for the rerunPipelineStep mutation."""
     context: GraphQLContext = info.context
-    container: DependencyContainer = context.container
+    container: DependencyContainer = (
+        context.container
+        if hasattr(context, "container") and context.container is not None
+        else DependencyContainer()
+    )
 
     logger.info(
         f"[GraphQL] Received rerun request for task {task_id}, step {step_name}"

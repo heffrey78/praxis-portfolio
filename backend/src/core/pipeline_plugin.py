@@ -1,9 +1,12 @@
 """Pipeline as Plugin implementation for the Praxis system."""
 
 import logging
-from typing import Any, ClassVar, Dict, Optional
+from typing import Any, Callable, ClassVar, Dict, Optional
+
+from typing_extensions import override
 
 from src.core.context import PipelineContext
+from src.core.dag_executor import StepProgress
 from src.core.pipeline_definition import PipelineDefinition
 from src.core.plugin_types import PluginType
 from src.plugins.plugin_base import PluginBase
@@ -52,6 +55,7 @@ class PipelinePlugin(PluginBase):
         """
         self._dependency_container = container
 
+    @override
     async def run(self, context: PipelineContext) -> None:
         """Execute the pipeline as a plugin step.
 
@@ -81,13 +85,13 @@ class PipelinePlugin(PluginBase):
             if parent_dag_executor and hasattr(
                 parent_dag_executor, "_progress_callback"
             ):
-                parent_callback = parent_dag_executor._progress_callback
+                parent_callback: Optional[Callable[[StepProgress], None]] = getattr(parent_dag_executor, "_progress_callback", None)
                 if parent_callback:
                     # Get the current step name from the parent context
                     parent_step_name = getattr(context, "_current_step", "unknown")
 
                     # Create a wrapper callback that prefixes sub-pipeline steps
-                    def nested_progress_callback(_pipeline_id: str, progress):
+                    def nested_progress_callback(pipeline_id: str, progress: StepProgress) -> None:
                         # Create a modified progress object with prefixed step name
                         from src.core.dag_executor import StepProgress
 
@@ -107,7 +111,8 @@ class PipelinePlugin(PluginBase):
                         parent_callback(nested_progress)
 
                     # Set the nested callback on the sub-orchestrator
-                    sub_orchestrator.set_progress_callback(nested_progress_callback)
+                    nested_callback: Callable[[str, StepProgress], None] = nested_progress_callback
+                    sub_orchestrator.set_progress_callback(nested_callback)
                     self.logger.debug(
                         f"Set nested progress callback for sub-pipeline '{self.pipeline_definition.id}'"
                     )
@@ -168,13 +173,13 @@ class PipelinePlugin(PluginBase):
             sub_context: The sub-pipeline context containing results
         """
         # Extract all outputs from the sub-pipeline
-        pipeline_result = {}
+        pipeline_result: Dict[str, Any] = {}
 
         # Get all keys that were added by the sub-pipeline
-        sub_context_data = (
+        sub_context_data: Dict[str, Any] = (
             sub_context.get_data()
             if hasattr(sub_context, "get_data")
-            else sub_context._data
+            else getattr(sub_context, "_data", {})
         )
         for key, value in sub_context_data.items():
             # Skip task_id and other internal keys
@@ -213,10 +218,10 @@ class PipelinePlugin(PluginBase):
         self._apply_field_mappings(parent_context, pipeline_result)
 
         # Debug logging to see final parent context keys
-        parent_data = (
+        parent_data: Dict[str, Any] = (
             parent_context.get_data()
             if hasattr(parent_context, "get_data")
-            else parent_context._data
+            else getattr(parent_context, "_data", {})
         )
         parent_keys = [
             k for k in parent_data if not k.startswith("_") and k != "task_id"

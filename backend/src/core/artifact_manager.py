@@ -71,9 +71,9 @@ class ArtifactManager:
         self,
         task_id: str,
         filename: str,
-        content: Union[str, bytes, dict, list],
+        content: Union[str, bytes, Dict[str, Any], List[Any]],
         subdir: Optional[str] = None,
-        metadata: Optional[Dict] = None,
+        metadata: Optional[Dict[str, Any]] = None,
     ) -> ArtifactCommand:
         """Save an artifact using the command pattern.
 
@@ -191,7 +191,7 @@ class ArtifactManager:
         if not task_dir.exists():
             return []
 
-        artifacts = []
+        artifacts: List[ArtifactCommand] = []
         for file_path in task_dir.glob("*"):
             if file_path.is_file():
                 with file_path.open("rb") as f:

@@ -2,7 +2,10 @@ import importlib
 import logging
 import pkgutil
 from pathlib import Path
-from typing import Any, Dict, List, Tuple, Type
+from types import ModuleType
+from typing import Dict, List, Optional, Set, Tuple, Type
+
+from pydantic import BaseModel
 
 from src.plugins.plugin_base import PluginBase, get_field_description, get_model_fields
 
@@ -14,7 +17,9 @@ class PluginDiscovery:
         self.plugin_root = plugin_root
         logger.debug(f"Plugin root directory: {self.plugin_root}")
 
-    def _extract_pydantic_fields(self, model_class) -> List[str]:
+    def _extract_pydantic_fields(
+        self, model_class: Optional[Type[BaseModel]]
+    ) -> List[str]:
         """Extract field names from a Pydantic model class."""
         if not model_class:
             return []
@@ -26,14 +31,17 @@ class PluginDiscovery:
                 return list(fields.keys())
             if hasattr(model_class, "__annotations__"):
                 # Fallback to annotations
-                return list(model_class.__annotations__.keys())
+                annotations = getattr(model_class, "__annotations__", {})
+                return list(annotations.keys())
 
         except Exception as e:
             logger.debug(f"Error extracting fields from model: {e}")
 
         return []
 
-    def _extract_pydantic_descriptions(self, model_class) -> Dict[str, str]:
+    def _extract_pydantic_descriptions(
+        self, model_class: Optional[Type[BaseModel]]
+    ) -> Dict[str, str]:
         """Extract field descriptions from a Pydantic model."""
         descriptions: Dict[str, str] = {}
         if not model_class:
@@ -137,7 +145,7 @@ class PluginDiscovery:
             plugin_class.TYPE_DESCRIPTIONS = {}
 
     def _find_plugins_in_module(
-        self, module, modname: str
+        self, module: ModuleType, modname: str
     ) -> List[Tuple[str, Type[PluginBase]]]:
         """
         Find all plugin classes in a module and return them with generated plugin names.
@@ -149,7 +157,7 @@ class PluginDiscovery:
         Returns:
             List of (plugin_name, plugin_class) tuples
         """
-        plugins: List[Tuple[str, Any]] = []
+        plugins: List[Tuple[str, Type[PluginBase]]] = []
 
         parts = modname.split(".")
         if len(parts) < 4:  # src.plugins.[source/transform].name
@@ -195,8 +203,8 @@ class PluginDiscovery:
         Combines traditional attribute-based discovery with
         metadata extraction from Pydantic models if available.
         """
-        plugins = {}
-        visited_packages = set()
+        plugins: Dict[str, Type[PluginBase]] = {}
+        visited_packages: Set[str] = set()
 
         # Phase 1: Discover standalone plugin files (.py) and plugin packages
         for _finder, modname, ispkg in pkgutil.walk_packages(

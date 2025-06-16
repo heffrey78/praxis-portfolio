@@ -4,7 +4,7 @@ import inspect
 import logging
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, cast
 
 import pytz
 from pydantic import BaseModel
@@ -189,15 +189,16 @@ async def reconstruct_context(
                 artifact_names_to_try.append("transcript")
 
             # Get the rerun format hint from the field's metadata
-            rerun_format_hint = (
-                field_info.json_schema_extra.get("rerun_artifact_format")
-                if hasattr(field_info, "json_schema_extra")
-                and isinstance(field_info.json_schema_extra, dict)
-                else None
-            )
+            rerun_format_hint: Optional[str] = None
+            if hasattr(field_info, "json_schema_extra") and isinstance(field_info.json_schema_extra, dict):
+                # Cast to Dict[str, Any] since we've confirmed it's a dict
+                schema_extra = cast(Dict[str, Any], field_info.json_schema_extra)
+                hint_value = schema_extra.get("rerun_artifact_format")
+                if isinstance(hint_value, str):
+                    rerun_format_hint = hint_value
 
-            found_artifact_info = None
-            candidate_artifacts = []
+            found_artifact_info: Optional[Dict[str, Any]] = None
+            candidate_artifacts: List[Dict[str, Any]] = []
 
             # Search across all dependency steps for matching artifacts
             for dep_name in prerequisite_artifacts_by_step:
@@ -221,7 +222,7 @@ async def reconstruct_context(
             # --- Apply Hint and Resolve Ambiguity ---
             if rerun_format_hint:
                 # Filter candidates by the format hint
-                matching_artifacts = [
+                matching_artifacts: List[Dict[str, Any]] = [
                     a for a in candidate_artifacts if a.get("type") == rerun_format_hint
                 ]
                 if len(matching_artifacts) == 1:
@@ -230,7 +231,7 @@ async def reconstruct_context(
                         f"Found unique artifact for '{field_name}' matching hint '{rerun_format_hint}': {found_artifact_info}"
                     )
                 elif len(matching_artifacts) == 0:
-                    available_formats = list(
+                    available_formats: List[str] = list(
                         {a.get("type", "unknown") for a in candidate_artifacts}
                     )
                     error: RerunError = RerunArtifactFormatMismatchError(
@@ -255,7 +256,7 @@ async def reconstruct_context(
                     )
                 else:
                     # Ambiguous without hint
-                    available_formats = list(
+                    available_formats: List[str] = list(
                         {a.get("type", "unknown") for a in candidate_artifacts}
                     )
                     error = RerunAmbiguityError(
@@ -266,7 +267,7 @@ async def reconstruct_context(
 
             # Load the selected artifact's data
             if found_artifact_info:
-                artifact_path_str = found_artifact_info.get("path")
+                artifact_path_str: Optional[str] = found_artifact_info.get("path")
                 if artifact_path_str:
                     try:
                         # Attempt 1: Read using the path from history
@@ -279,7 +280,7 @@ async def reconstruct_context(
                                 f"Artifact not found at path from history: {artifact_path_str}. Trying default subdirs."
                             )
                             # Attempt 2: Try default subdirectories based on type
-                            assumed_subdir = found_artifact_info.get(
+                            assumed_subdir: Optional[str] = found_artifact_info.get(
                                 "type"
                             )  # Use stored type
                             if assumed_subdir and assumed_subdir != "unknown":
@@ -469,8 +470,6 @@ async def execute_step_rerun(
                 f"Rerun: Plugin {plugin_name} detected as modern. Instantiating input model."
             )
             InputModelToUse = input_model_attr
-            if InputModelToUse is None:
-                raise ValueError(f"Plugin {plugin_name} has None InputModel")
             try:
                 input_model_fields = getattr(
                     InputModelToUse,
@@ -478,11 +477,7 @@ async def execute_step_rerun(
                     getattr(InputModelToUse, "__fields__", {}),
                 )
                 # Params for the input model should come from the reconstructed context's data
-                context_data = (
-                    context.get_data()
-                    if hasattr(context, "get_data")
-                    else context._data
-                )
+                context_data = context.get_data()
                 relevant_params_for_model = {
                     k: v for k, v in context_data.items() if k in input_model_fields
                 }

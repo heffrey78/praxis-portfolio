@@ -4,7 +4,7 @@ import shutil
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, cast
 
 from filelock import FileLock
 
@@ -329,11 +329,7 @@ class TaskManager:
                 # Self-healing: If actual_tasks itself contains a "tasks" key (which is a dict)
                 # and other task_ids at the same level, merge them.
                 # This handles the {"tasks": {"tasks": {...}, "id1": {...}, "id2": {...}}} structure.
-                if (
-                    isinstance(actual_tasks, dict)
-                    and "tasks" in actual_tasks
-                    and isinstance(actual_tasks["tasks"], dict)
-                ):
+                if "tasks" in actual_tasks and isinstance(actual_tasks["tasks"], dict):
                     # Check if there are other keys at the same level as the inner "tasks" key
                     # These other keys are task_ids that are siblings to the problematic nested "tasks" map.
                     has_sibling_task_ids: bool = any(
@@ -367,17 +363,13 @@ class TaskManager:
                     logger.warning(
                         "Task_history.json has nested 'tasks' key, using inner map."
                     )
-                    return actual_tasks["tasks"]
+                    # Cast the inner tasks to the proper type
+                    inner_tasks: Dict[str, Dict[str, Any]] = cast(
+                        Dict[str, Dict[str, Any]], actual_tasks["tasks"]
+                    )
+                    return inner_tasks
 
-                if isinstance(
-                    actual_tasks, dict
-                ):  # Normal case: {"tasks": {"id1": ..., "id2": ...}}
-                    return actual_tasks
-                # "tasks" key exists but is not a dict, corrupted
-                logger.error(
-                    f"Task history file {self.history_file} has 'tasks' key but it's not a dictionary."
-                )
-                return {}
+                return actual_tasks
 
             except json.JSONDecodeError:
                 logger.error(
@@ -397,7 +389,8 @@ class TaskManager:
         """Parse an ISO format date string to datetime."""
         # Python's fromisoformat handles 'Z' correctly from 3.11 onwards.
         # For <3.11, .replace('Z', '+00:00') is common.
-        if isinstance(date_str, str) and date_str.endswith("Z"):
+        # date_str is already typed as str, no need for isinstance check
+        if date_str.endswith("Z"):
             return datetime.fromisoformat(date_str[:-1] + "+00:00")
         return datetime.fromisoformat(date_str)
 
@@ -423,7 +416,7 @@ class TaskManager:
             # Create a list of (datetime_obj, formatted_record) an associatable structure
             # To ensure we sort on the actual datetime objects before formatting for display.
 
-            parsed_tasks_for_sorting = []
+            parsed_tasks_for_sorting: List[Dict[str, Any]] = []
             for task_id, task_data in tasks.items():
                 raw_created_at_str = task_data.get("created_at")
                 if raw_created_at_str:
@@ -453,28 +446,22 @@ class TaskManager:
             def sort_key(x: Dict[str, Any]) -> Any:
                 return x["sortable_datetime"]  # datetime objects are sortable
 
-            sorted_task_info = sorted(
+            sorted_task_info: List[Dict[str, Any]] = sorted(
                 parsed_tasks_for_sorting,
                 key=sort_key,
                 reverse=True,
             )
 
             # Now, format the sorted tasks for display
-            final_task_list = []
+            final_task_list: List[Dict[str, Any]] = []
             for item_info in sorted_task_info:
                 # Use the original task_id and task_data to format the record
-                original_task_id = str(item_info["original_task_id"])
-                original_task_data = item_info["original_task_data"]
-                if isinstance(original_task_data, dict):
-                    formatted_record = self._format_task_record(
-                        original_task_id, original_task_data
-                    )
-                else:
-                    # This shouldn't happen, but handle gracefully
-                    formatted_record = {
-                        "task_id": original_task_id,
-                        "error": "Unable to format record - invalid task data type",
-                    }
+                original_task_id: str = str(item_info["original_task_id"])
+                original_task_data: Dict[str, Any] = item_info["original_task_data"]
+                # original_task_data is already typed as Dict[str, Any]
+                formatted_record = self._format_task_record(
+                    original_task_id, original_task_data
+                )
                 final_task_list.append(formatted_record)
 
             return final_task_list
@@ -609,11 +596,7 @@ class TaskManager:
     def update_task_status(self, task_id: str, status: str) -> None:
         """Update the status of a task, under lock."""
         with self._file_access_lock:
-            tasks = self._read_task_history()  # This is now a dict or None
-            if (
-                tasks is None
-            ):  # Should ideally be an empty dict from _read_task_history on issues
-                tasks = {}
+            tasks = self._read_task_history()  # This always returns a dict, never None
 
             if task_id not in tasks:
                 # Attempt to match short ID if full ID not found
@@ -655,9 +638,7 @@ class TaskManager:
     def set_task_error(self, task_id: str, error: str) -> None:
         """Set an error message for a task, under lock."""
         with self._file_access_lock:
-            tasks = self._read_task_history()
-            if tasks is None:
-                tasks = {}
+            tasks = self._read_task_history()  # Always returns a dict, never None
 
             task_to_update_id = task_id
             if task_id not in tasks:  # Check for short ID
@@ -726,9 +707,7 @@ class TaskManager:
         )
 
         with self._file_access_lock:
-            tasks = self._read_task_history()
-            if tasks is None:
-                tasks = {}
+            tasks = self._read_task_history()  # Always returns a dict, never None
 
             task_to_update_id = task_id
             if task_id not in tasks:  # Check for short ID
@@ -811,14 +790,14 @@ class TaskManager:
                 }
 
                 # Get all step statuses
-                step_statuses = []
-                critical_failures = []
-                non_critical_failures = []
-                running_steps = []
-                completed_steps = []
+                step_statuses: List[str] = []
+                critical_failures: List[str] = []
+                non_critical_failures: List[str] = []
+                running_steps: List[str] = []
+                completed_steps: List[str] = []
 
                 # Also collect all artifacts across steps
-                all_artifacts = {}
+                all_artifacts: Dict[str, Any] = {}
 
                 for step_name, step_data in tasks[task_to_update_id][
                     "step_progress"

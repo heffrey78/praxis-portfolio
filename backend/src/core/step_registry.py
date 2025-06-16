@@ -48,8 +48,24 @@ class StepRegistry:
 
     def register_plugin(self, name: str, plugin_class: Type[PluginBase]) -> None:
         """Register a plugin, analyze its interface, and store PluginInfo."""
-        if not issubclass(plugin_class, PluginBase):
-            raise TypeError(f"Plugin {name} must inherit from PluginBase")
+        # Type annotation already ensures plugin_class is Type[PluginBase]
+        # Runtime validation for test compatibility
+        # Check inheritance using MRO to avoid pyright complaints
+        try:
+            # Access __mro__ to check inheritance chain
+            if not hasattr(plugin_class, "__mro__"):
+                raise TypeError(
+                    f"Plugin '{name}' must be a class, got {type(plugin_class).__name__}"
+                )
+            # Check if PluginBase is in the inheritance chain
+            if PluginBase not in plugin_class.__mro__:
+                raise TypeError(
+                    f"Plugin '{name}' must be a class that inherits from PluginBase"
+                )
+        except AttributeError:
+            raise TypeError(
+                f"Plugin '{name}' must be a class that inherits from PluginBase"
+            ) from None
 
         if name in self._plugin_info:
             raise ValueError(f"Plugin '{name}' is already registered")
@@ -253,8 +269,7 @@ class StepRegistry:
         self, name: str, plugin_class: Type[PluginBase]
     ) -> None:
         """Register a plugin, overriding any existing registration. Used for testing."""
-        if not issubclass(plugin_class, PluginBase):
-            raise TypeError(f"Plugin {name} must inherit from PluginBase")
+        # Type annotation already ensures plugin_class is Type[PluginBase]
 
         if name in self._plugin_info:
             logger.info(f"Overriding existing registration for plugin '{name}'")

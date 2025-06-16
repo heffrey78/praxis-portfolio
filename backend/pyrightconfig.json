@@ -12,7 +12,7 @@
   "defineConstant": {
     "DEBUG": true
   },
-  "typeCheckingMode": "standard",
+  "typeCheckingMode": "strict",
   "pythonVersion": "3.11",
   "pythonPlatform": "Linux",
   "reportMissingImports": "warning",
@@ -42,9 +42,11 @@
   "reportMissingReturnType": "warning",
   "reportUnknownArgumentType": "warning",
   "reportPrivateUsage": "warning",
-  "reportUnnecessaryIsInstance": "warning",
-  "reportUnnecessaryCast": "warning",
-  "reportUnnecessaryComparison": "warning",
+  "reportUnnecessaryIsInstance": "error",
+  "reportUnnecessaryCast": "error",
+  "reportUnnecessaryComparison": "error",
+  "reportUnnecessaryTypeIgnoreComment": "error",
+  "reportImplicitOverride": "error",
   "executionEnvironments": [
     {
       "root": ".",

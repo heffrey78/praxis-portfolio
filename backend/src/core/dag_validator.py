@@ -1,6 +1,6 @@
 import logging
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Union
+from typing import Dict, List, Optional, Set, Union
 
 from src.core.step_config import ConditionalDependency, StepConfig
 from src.core.step_registry import StepRegistry
@@ -111,10 +111,8 @@ class DAGValidator:
                 is_conditional=bool(dep.when),
                 condition_expr=dep.when,
             )
-        if isinstance(dep, str):
-            # Simple string dependencies
-            return ParsedDependency(step_name=dep)
-        raise ValueError(f"Invalid dependency type: {type(dep)}")
+
+        return ParsedDependency(step_name=dep)
 
     def _has_cycle(self, graph: Dict[str, List[str]]) -> bool:
         """
@@ -126,8 +124,8 @@ class DAGValidator:
         Returns:
             True if a cycle is detected, False otherwise
         """
-        visited = set()
-        rec_stack = set()
+        visited: Set[str] = set()
+        rec_stack: Set[str] = set()
 
         def dfs(node: str) -> bool:
             if node in rec_stack:

@@ -9,7 +9,7 @@ execution of arbitrary code.
 import ast
 import logging
 import operator
-from typing import Any, Callable, Dict
+from typing import Any, Callable, Dict, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -117,27 +117,29 @@ class ConditionParser:
                 return not self._eval_node(node.operand, context)
             return None
         if isinstance(node, ast.Attribute):
-            obj = self._eval_node(node.value, context)
+            obj: Any = self._eval_node(node.value, context)
             if isinstance(obj, dict):
-                return obj.get(node.attr)
-            return getattr(obj, node.attr, None)
+                attr_value: Any = obj.get(node.attr)
+                return attr_value
+            return getattr(obj, node.attr, None) if obj is not None else None
         if isinstance(node, ast.Name):
             if node.id in self.ALLOWED_NAMES:
-                return {
+                name_map: Dict[str, Optional[bool]] = {
                     "True": True,
                     "true": True,
                     "False": False,
                     "false": False,
                     "None": None,
                     "null": None,
-                }[node.id]
+                }
+                return name_map[node.id]
             return self._get_context_value(context, node.id)
         if isinstance(node, ast.Constant):
             return node.value
         if isinstance(node, ast.List):
             return [self._eval_node(elt, context) for elt in node.elts]
         if isinstance(node, ast.Dict):
-            result = {}
+            result: Dict[Any, Any] = {}
             for key, value in zip(node.keys, node.values, strict=False):
                 if key:
                     k = self._eval_node(key, context)
@@ -153,8 +155,10 @@ class ConditionParser:
         for part in parts:
             if isinstance(value, dict):
                 value = value.get(part)
-            else:
+            elif value is not None:
                 value = getattr(value, part, None)
+            else:
+                value = None
             if value is None:
                 break
         return value

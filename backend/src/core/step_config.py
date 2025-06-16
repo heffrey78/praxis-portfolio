@@ -1,5 +1,6 @@
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Optional, Union, cast
+from typing_extensions import override
 
 
 @dataclass
@@ -9,6 +10,7 @@ class ConditionalDependency:
     step: str
     when: Optional[str] = None  # Condition expression
 
+    @override
     def __str__(self) -> str:
         if self.when:
             return f"{self.step} (when: {self.when})"
@@ -61,7 +63,7 @@ class ConnectionInput:
 class StepConnections:
     """Configuration for step connections."""
 
-    inputs: Dict[str, Union[str, ConnectionInput]] = field(default_factory=dict)
+    inputs: Dict[str, Union[str, ConnectionInput, Dict[str, Any]]] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         # Convert string connections to ConnectionInput objects
@@ -85,44 +87,44 @@ class StepConnections:
                         source_step="__CONTEXT_KEY__",  # Special marker for context lookup
                         source_field=source,
                     )
-            elif isinstance(
-                source, ConnectionInput
-            ):  # Ensure ConnectionInput objects are passed through
+            elif isinstance(source, ConnectionInput):
+                # ConnectionInput objects are passed through directly
                 processed_inputs[target_field] = source
-            elif isinstance(
-                source, dict
-            ):  # Handle cases where ConnectionInput might be provided as a dict
+            else:
+                # Must be a dict at this point based on the type annotation
+                # Handle cases where ConnectionInput might be provided as a dict
                 try:
-                    processed_inputs[target_field] = ConnectionInput(**source)
+                    # Extract and validate the required fields
+                    source_step = source.get('source_step', '')
+                    source_field = source.get('source_field', '')
+                    if not isinstance(source_step, str) or not isinstance(source_field, str):
+                        raise ValueError(f"source_step and source_field must be strings")
+                    processed_inputs[target_field] = ConnectionInput(
+                        source_step=source_step,
+                        source_field=source_field
+                    )
                 except TypeError as e:
                     raise ValueError(
                         f"Invalid dictionary for ConnectionInput for target_field '{target_field}': {source}. Error: {e}"
                     ) from e
-            else:
-                # If it's not a string, not a ConnectionInput, and not a dict, it's an invalid type.
-                raise ValueError(
-                    f"Invalid source type for connection '{target_field}': {type(source)}. Expected str, ConnectionInput, or dict."
-                )
 
         # Replace the inputs with processed ones
-        self.inputs.clear()
-        self.inputs.update(processed_inputs)  # type: ignore[arg-type]
+        self.inputs = cast(Dict[str, Union[str, ConnectionInput, Dict[str, Any]]], processed_inputs)
 
 
 @dataclass
 class StepConfig:
     name: str
     plugin: str
-    depends_on: List[Union[str, ConditionalDependency]] = field(default_factory=list)
+    depends_on: List[Union[str, ConditionalDependency, Dict[str, Any]]] = field(default_factory=list)
     critical: bool = True
     fail_on_error: Optional[bool] = None
-    loop_config: Optional[LoopConfig] = None
+    loop_config: Optional[Union[LoopConfig, Dict[str, Any]]] = None
     config: Dict[str, Any] = field(default_factory=dict)
-    connections: Optional[StepConnections] = None
+    connections: Optional[Union[StepConnections, Dict[str, Any]]] = None
 
     def __post_init__(self) -> None:
-        if self.depends_on is None:
-            self.depends_on = []
+        # Process dependencies - no need to check for None with field(default_factory=list)
 
         # Process dependencies to handle ConditionalDependency
         processed_deps: List[Union[str, ConditionalDependency]] = []
@@ -131,33 +133,49 @@ class StepConfig:
                 # Keep string dependencies as-is for backward compatibility
                 processed_deps.append(dep)
             elif isinstance(dep, ConditionalDependency):
+                # ConditionalDependency objects are passed through directly
                 processed_deps.append(dep)
-            elif isinstance(dep, dict):
-                # Convert dict to ConditionalDependency
-                processed_deps.append(ConditionalDependency(**dep))
             else:
-                raise ValueError(
-                    f"Invalid dependency type: {type(dep)}. Expected str, ConditionalDependency, or dict."
-                )
-        self.depends_on = processed_deps
+                # Must be a dict at this point based on the type annotation
+                # Convert dict to ConditionalDependency
+                # Extract and validate the required fields
+                step = dep.get('step', '')
+                when = dep.get('when')
+                if not isinstance(step, str):
+                    raise ValueError(f"step must be a string, got {type(step)}")
+                if when is not None and not isinstance(when, str):
+                    raise ValueError(f"when must be a string or None, got {type(when)}")
+                processed_deps.append(ConditionalDependency(step=step, when=when))
+        self.depends_on = cast(List[Union[str, ConditionalDependency, Dict[str, Any]]], processed_deps)
 
         if self.fail_on_error is None:
             self.fail_on_error = self.critical
-        if self.loop_config is not None and not isinstance(
-            self.loop_config, LoopConfig
-        ):
-            # Convert dict to LoopConfig if needed
-            if isinstance(self.loop_config, dict):
-                self.loop_config = LoopConfig(**self.loop_config)
+        if self.loop_config is not None:
+            if isinstance(self.loop_config, LoopConfig):
+                # Already a LoopConfig, nothing to do
+                pass
             else:
-                raise TypeError("loop_config must be a LoopConfig instance or dict")
-        if self.connections is not None and not isinstance(
-            self.connections, StepConnections
-        ):
-            # Convert dict to StepConnections if needed
-            if isinstance(self.connections, dict):
-                self.connections = StepConnections(**self.connections)
-            else:
-                raise TypeError(
-                    "connections must be a StepConnections instance or dict"
+                # Must be a dict at this point
+                # Convert dict to LoopConfig with proper type handling
+                loop_dict = self.loop_config
+                self.loop_config = LoopConfig(
+                    body=loop_dict.get('body', []),
+                    collection=loop_dict.get('collection'),
+                    item_name=loop_dict.get('item_name'),
+                    index_name=loop_dict.get('index_name'),
+                    result_name=loop_dict.get('result_name'),
+                    count=loop_dict.get('count'),
+                    delay=loop_dict.get('delay'),
+                    fail_fast=loop_dict.get('fail_fast', False),
+                    max_iterations=loop_dict.get('max_iterations', 100),
+                    condition=loop_dict.get('condition')
                 )
+        if self.connections is not None:
+            if isinstance(self.connections, StepConnections):
+                # Already a StepConnections, nothing to do
+                pass
+            else:
+                # Must be a dict at this point
+                # Convert dict to StepConnections with proper type handling
+                conn_dict = self.connections
+                self.connections = StepConnections(inputs=conn_dict.get('inputs', {}))

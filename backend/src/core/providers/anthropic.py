@@ -13,6 +13,7 @@ from anthropic import (
 from anthropic import (
     RateLimitError as AnthropicRateLimitError,
 )
+from typing_extensions import override
 
 from .base import ChatProvider
 from .errors import (
@@ -79,6 +80,7 @@ class AnthropicChatProvider(ChatProvider):
         """
         return self.client is not None
 
+    @override
     async def get_available_models(self) -> List[str]:
         """Get available Claude models.
 
@@ -91,6 +93,7 @@ class AnthropicChatProvider(ChatProvider):
         # Anthropic doesn't have a models endpoint, so we return the known models
         return self.CLAUDE_MODELS.copy()
 
+    @override
     async def chat(
         self, messages: List[Dict[str, Any]], **params: Any
     ) -> Dict[str, Any]:
@@ -207,6 +210,7 @@ class AnthropicChatProvider(ChatProvider):
                 f"Unexpected error: {str(e)}", provider="anthropic"
             ) from e
 
+    @override
     async def stream_chat(
         self, messages: List[Dict[str, Any]], **params: Any
     ) -> AsyncGenerator[str, None]:
@@ -284,6 +288,7 @@ class AnthropicChatProvider(ChatProvider):
             ) from e
 
     @property
+    @override
     def supported_models(self) -> List[str]:
         """List of supported model identifiers."""
         if self._models:

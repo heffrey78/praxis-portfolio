@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import asyncio
 import logging
 import os
@@ -13,14 +15,11 @@ from typing import (
     Optional,
     Protocol,
     Tuple,
+    TypeAlias,
     Union,
 )
 
 from src.core.connections import ConnectionResolver, EnhancedContext
-from src.core.context import PipelineContext
-
-# Import errors that exist
-# Import new DAG components
 from src.core.dag_state import DAGState  # Import new DAGState
 from src.core.dag_validator import (
     DAGValidator,
@@ -38,43 +37,13 @@ from src.core.plugin_invoker import PluginInvoker  # New import
 from src.core.plugin_output_handler import PluginOutputHandler
 from src.core.step_config import StepConfig
 from src.core.step_registry import StepRegistry
-from src.plugins.plugin_base import PluginBase
-
-
-# Define error classes locally since imports are causing issues
-class PluginError(Exception):
-    """Base class for all plugin errors."""
-
-    def __init__(self, message: str):
-        self.is_retryable = False  # Default is not retryable
-        super().__init__(message)
-
-
-class PluginInputError(PluginError):
-    """Error raised when plugin input validation fails."""
-
-
-class RetryablePluginError(PluginError):
-    """Error raised by plugins that can be retried."""
-
-    def __init__(self, message: str):
-        super().__init__(message)
-        self.is_retryable = True
-
-
-# Define container protocol for type safety
-class ContainerLike(Protocol):
-    """Protocol for container-like objects that can be used with DAGExecutor."""
-
-    def get_step_registry(self) -> StepRegistry: ...
-    def get_artifact_manager(self) -> Any: ...
-    def get_task_manager(self) -> Any: ...
-
 
 if TYPE_CHECKING:
+    from src.core.context import PipelineContext  # noqa: F401 (typing-only)
     from src.core.dag_validator import (
         ParsedDependency,
     )
+    from src.plugins.plugin_base import PluginBase  # noqa: F401 (typing-only)
 
 logger = logging.getLogger(__name__)
 
@@ -129,6 +98,13 @@ class DAGExecutionError(Exception):
 
 # Define constants for retry logic
 RETRY_DELAY = 1.0  # Default retry delay in seconds
+
+# ---------------------------------------------------------------------------
+# Type aliases
+# ---------------------------------------------------------------------------
+
+# Tuple returned by plugin execution helpers: (plugin_output, saved_artifacts)
+PluginRunResult: TypeAlias = Tuple[Optional[Any], List[Any]]
 
 
 class DAGExecutor:
@@ -188,8 +164,14 @@ class DAGExecutor:
         self._step_results: Dict[str, StepExecutionResult] = {}
         self._parallel_groups: Dict[str, str] = {}
         self._step_timings: Dict[str, Dict[str, float]] = {}
-        # Use the ParsedDependency from dag_validator
-        self._parsed_dependencies: Dict[str, List[ParsedDependency]] = {}
+        # Parsed dependencies are only available *after* validate_steps is called.
+        # Use forward reference for ParsedDependency to avoid runtime import costs
+        self._parsed_dependencies: Dict[str, List["ParsedDependency"]] = {}
+
+        # Initialize with an empty DAGState so the attribute is always non-optional
+        # for static analysis.  This placeholder is replaced with the real state in
+        # executeDAG.
+        self._state: DAGState = DAGState([])
 
     @property
     def max_concurrent_steps(self) -> int:
@@ -210,7 +192,7 @@ class DAGExecutor:
         # Group steps by their dependencies
         for step in steps:
             # Convert dependencies to strings for grouping
-            dep_strs = []
+            dep_strs: List[str] = []
             for dep in step.depends_on:
                 if isinstance(dep, str):
                     dep_strs.append(dep)
@@ -239,7 +221,7 @@ class DAGExecutor:
 
     async def _execute_loop(
         self, context: PipelineContext, step: StepConfig
-    ) -> Tuple[Optional[Any], List[Any]]:
+    ) -> PluginRunResult:
         """Delegates loop execution to LoopExecutionStrategy."""
         logger.info(
             f"DAGExecutor: Delegating loop execution for step '{step.name}' to LoopExecutionStrategy."
@@ -265,7 +247,7 @@ class DAGExecutor:
     def _report_progress(
         self,
         step_name: str,
-        status: str,
+        status: Union[StepStatus, str],
         error: Optional[Exception] = None,
         artifacts: Optional[List[Any]] = None,
     ) -> None:
@@ -315,8 +297,8 @@ class DAGExecutor:
                 else "UNKNOWN_TASK_ID_GenericCallback"
             )
 
-            # Convert string status to StepStatus enum
-            step_status = StepStatus(status) if isinstance(status, str) else status
+            # Normalize to StepStatus enum (enum subclass of str, so direct cast is safe)
+            step_status: StepStatus = StepStatus(status)
 
             progress_for_generic_callback = StepProgress(
                 step_name=step_name,
@@ -418,7 +400,7 @@ class DAGExecutor:
         step: StepConfig,
         attempt: int = 0,
         max_retries: int = 3,
-    ) -> Any:
+    ) -> PluginRunResult:
         """Run a plugin with retries. Output processing is delegated to PluginOutputHandler."""
         saved_artifacts: List[Any] = []
         assert (
@@ -449,8 +431,8 @@ class DAGExecutor:
                     artifact_manager=prepared_context.artifact_manager,
                     step_registry=self._step_registry,
                 )
-                # Copy the data from prepared context which has resolved connections
-                context_for_plugin_run_final._data = prepared_context._data.copy()
+                # Use public APIs to copy prepared context data without touching protected members
+                context_for_plugin_run_final.update(prepared_context.get_data())
                 logger.debug(
                     f"Step {step.name}: Using prepared context with resolved connections"
                 )
@@ -724,12 +706,12 @@ class DAGExecutor:
         self._identify_parallel_groups(step_configs)
         self._step_timings.clear()
 
-        tasks: Dict[str, asyncio.Task] = {}
+        tasks: Dict[str, asyncio.Task[PluginRunResult]] = {}
 
         try:
             while True:
                 # Get ready steps from the DAGState
-                ready_steps = []
+                ready_steps: List[StepConfig] = []
                 for step in step_configs:
                     if self._state.is_step_ready(
                         step.name,
@@ -747,7 +729,7 @@ class DAGExecutor:
                         logger.info("Pipeline execution complete.")
                         break  # Finished
                     # Check for steps waiting on unmet conditional branches
-                    waiting_on_condition = []
+                    waiting_on_condition: List[str] = []
                     for r_step_name in remaining:
                         for dep in self._parsed_dependencies.get(r_step_name, []):
                             if (
@@ -827,7 +809,7 @@ class DAGExecutor:
                     continue
 
                 # Wait for any task to complete
-                done, pending = await asyncio.wait(
+                done, _ = await asyncio.wait(
                     tasks.values(), return_when=asyncio.FIRST_COMPLETED
                 )
 
@@ -836,7 +818,7 @@ class DAGExecutor:
                     step_name = task.get_name()
                     try:
                         # Unpack result and artifacts
-                        task_result, saved_artifacts = await task
+                        _, saved_artifacts = await task
 
                         # No need to check for condition_if plugin outcomes anymore
 
@@ -1013,3 +995,39 @@ class DAGExecutor:
 
     # The rest of the file (loop execution methods, etc.) stays the same
     # I'm showing only the changed methods above
+
+
+# ---------------------------------------------------------------------------
+# Local helper protocols / error types
+# ---------------------------------------------------------------------------
+
+
+class PluginError(Exception):
+    """Base class for all plugin errors."""
+
+    def __init__(self, message: str):
+        self.is_retryable = False  # Default is not retryable
+        super().__init__(message)
+
+
+class PluginInputError(PluginError):
+    """Error raised when plugin input validation fails."""
+
+
+class RetryablePluginError(PluginError):
+    """Error raised by plugins that can be retried."""
+
+    def __init__(self, message: str):
+        super().__init__(message)
+        self.is_retryable = True
+
+
+# Define container protocol for type safety
+class ContainerLike(Protocol):
+    """Protocol for dependency containers used with DAGExecutor."""
+
+    def get_step_registry(self) -> StepRegistry: ...
+
+    def get_artifact_manager(self) -> Any: ...
+
+    def get_task_manager(self) -> Any: ...

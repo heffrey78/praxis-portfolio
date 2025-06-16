@@ -103,7 +103,14 @@ class PluginQuery:
             A list of plugin information objects.
         """
         context = info.context
-        container = context.container
+        container = (
+            context.container
+            if hasattr(context, "container") and context.container is not None
+            else None
+        )
+        if container is None:
+            from src.core.dependency_container import DependencyContainer
+            container = DependencyContainer()
 
         # Get the plugin service from the container
         plugin_service = container.get_plugin_service()
@@ -124,7 +131,14 @@ class PluginQuery:
             Detailed plugin information or None if plugin not found
         """
         context = info.context
-        container = context.container
+        container = (
+            context.container
+            if hasattr(context, "container") and context.container is not None
+            else None
+        )
+        if container is None:
+            from src.core.dependency_container import DependencyContainer
+            container = DependencyContainer()
 
         # Get the plugin service from the container
         plugin_service = container.get_plugin_service()

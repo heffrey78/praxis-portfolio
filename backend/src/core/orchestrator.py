@@ -121,8 +121,8 @@ class PipelineOrchestrator:
         self, context: PipelineContext, definition: PipelineDefinition
     ) -> None:
         """Validate that all required parameters are present in the context."""
-        missing_params = []
-        invalid_types = []
+        missing_params: list[str] = []
+        invalid_types: list[str] = []
 
         for param in definition.params:
             # --- Check missing required FIRST (and treat None as missing) ---

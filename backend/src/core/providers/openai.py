@@ -3,17 +3,20 @@
 import asyncio
 import logging
 import os
-from typing import Any, AsyncGenerator, Dict, List, Optional, Set, cast
+from typing import Any, AsyncGenerator, Coroutine, Dict, List, Optional, Set, Union, cast
+from typing_extensions import override
 
 from openai import (
     APIError,
     AsyncOpenAI,
+    AsyncStream,
     OpenAIError,
 )
 from openai import (
     RateLimitError as OpenAIRateLimitError,
 )
-from openai.types.chat import ChatCompletionMessageParam
+from openai.types import CreateEmbeddingResponse
+from openai.types.chat import ChatCompletion, ChatCompletionChunk, ChatCompletionMessageParam
 
 from .base import ChatProvider, EmbeddingService
 from .errors import (
@@ -53,8 +56,9 @@ class OpenAIChatProvider(ChatProvider):
 
         # Create event for shutdown coordination
         self._shutdown: asyncio.Event = asyncio.Event()
-        self._tasks: Set[asyncio.Task[Any]] = set()
+        self._tasks: Set[asyncio.Task[Union[ChatCompletion, AsyncStream[ChatCompletionChunk]]]] = set()
 
+    @override
     async def get_available_models(self) -> List[str]:
         """Dynamically query available models from OpenAI API.
 
@@ -147,6 +151,7 @@ class OpenAIChatProvider(ChatProvider):
             except Exception as e:
                 logger.error(f"Error during cleanup: {str(e)}")
 
+    @override
     async def chat(
         self, messages: List[Dict[str, Any]], **params: Any
     ) -> Dict[str, Any]:
@@ -176,28 +181,35 @@ class OpenAIChatProvider(ChatProvider):
             # Create and track the API call task
             # Cast messages to the expected type
             typed_messages = cast(List[ChatCompletionMessageParam], messages)
-            task: asyncio.Task[Any] = asyncio.create_task(
+            # Cast the coroutine to the expected type due to OpenAI SDK typing limitations
+            coro = cast(
+                Coroutine[Any, Any, ChatCompletion],
                 self.client.chat.completions.create(
                     model=model, messages=typed_messages, **params
                 )
             )
+            task: asyncio.Task[ChatCompletion] = asyncio.create_task(coro)
             self._tasks.add(task)
 
             try:
-                response: Any = await task
+                response: ChatCompletion = await task
             finally:
                 self._tasks.remove(task)
 
-            return {
+            result: Dict[str, Any] = {
                 "content": response.choices[0].message.content,
                 "role": response.choices[0].message.role,
                 "model": response.model,
-                "usage": {
+            }
+            
+            if response.usage:
+                result["usage"] = {
                     "prompt_tokens": response.usage.prompt_tokens,
                     "completion_tokens": response.usage.completion_tokens,
                     "total_tokens": response.usage.total_tokens,
-                },
-            }
+                }
+            
+            return result
 
         except asyncio.CancelledError:
             logger.warning("OpenAI chat request cancelled")
@@ -240,6 +252,7 @@ class OpenAIChatProvider(ChatProvider):
                 f"Unexpected error: {str(e)}", provider="openai"
             ) from e
 
+    @override
     async def stream_chat(
         self, messages: List[Dict[str, Any]], **params: Any
     ) -> AsyncGenerator[str, None]:
@@ -280,15 +293,18 @@ class OpenAIChatProvider(ChatProvider):
 
             # Cast messages to the expected type
             typed_messages = cast(List[ChatCompletionMessageParam], messages)
-            task = asyncio.create_task(
+            # Cast the coroutine to the expected type due to OpenAI SDK typing limitations
+            coro = cast(
+                Coroutine[Any, Any, AsyncStream[ChatCompletionChunk]],
                 self.client.chat.completions.create(
                     model=model, messages=typed_messages, **params
                 )
             )
+            task: asyncio.Task[AsyncStream[ChatCompletionChunk]] = asyncio.create_task(coro)
             self._tasks.add(task)
 
             try:
-                stream = await task
+                stream: AsyncStream[ChatCompletionChunk] = await task
                 async for chunk in stream:
                     content = chunk.choices[0].delta.content
                     if content:
@@ -334,6 +350,7 @@ class OpenAIChatProvider(ChatProvider):
             ) from e
 
     @property
+    @override
     def supported_models(self) -> List[str]:
         """List of supported model identifiers."""
         if self._models:
@@ -346,25 +363,25 @@ class OpenAIChatProvider(ChatProvider):
 class OpenAIEmbeddingService(EmbeddingService):
     """OpenAI's text embedding service."""
 
-    def __init__(self, config: Optional[Dict] = None):
+    def __init__(self, config: Optional[Dict[str, Any]] = None):
         super().__init__(config)
-        config = config or {}
-        self.client = AsyncOpenAI(
-            api_key=config.get("api_key") or os.getenv("OPENAI_API_KEY"),
-            base_url=config.get("base_url"),
+        effective_config: Dict[str, Any] = config or {}
+        self.client: AsyncOpenAI = AsyncOpenAI(
+            api_key=effective_config.get("api_key") or os.getenv("OPENAI_API_KEY"),
+            base_url=effective_config.get("base_url"),
         )
-        self._model = config.get("embedding_model", "text-embedding-3-small")
+        self._model: str = effective_config.get("embedding_model", "text-embedding-3-small")
 
         # Initialize rate limiter - default to 200 RPM for embeddings
-        rpm = config.get("rate_limit_rpm", 200)
-        self.rate_limiter = RateLimiter(
+        rpm: int = effective_config.get("rate_limit_rpm", 200)
+        self.rate_limiter: RateLimiter = RateLimiter(
             rate=rpm / 60,  # Convert RPM to RPS
             capacity=rpm,  # Burst capacity = 1 minute worth
         )
 
         # Create event for shutdown coordination
         self._shutdown: asyncio.Event = asyncio.Event()
-        self._tasks: Set[asyncio.Task[Any]] = set()
+        self._tasks: Set[asyncio.Task[CreateEmbeddingResponse]] = set()
 
     def _get_loop(self) -> asyncio.AbstractEventLoop:
         """Get the current event loop or create a new one."""
@@ -415,6 +432,7 @@ class OpenAIEmbeddingService(EmbeddingService):
             except Exception as e:
                 logger.error(f"Error during cleanup: {str(e)}")
 
+    @override
     async def embed(self, text: str, **params: Any) -> List[float]:
         """Generate embeddings using OpenAI's API.
 
@@ -438,13 +456,16 @@ class OpenAIEmbeddingService(EmbeddingService):
                 await asyncio.sleep(wait_time)
 
             # Create and track the API call task
-            task = asyncio.create_task(
+            # Cast the coroutine to the expected type due to OpenAI SDK typing limitations
+            coro = cast(
+                Coroutine[Any, Any, CreateEmbeddingResponse],
                 self.client.embeddings.create(model=self._model, input=text, **params)
             )
+            task: asyncio.Task[CreateEmbeddingResponse] = asyncio.create_task(coro)
             self._tasks.add(task)
 
             try:
-                response = await task
+                response: CreateEmbeddingResponse = await task
             finally:
                 self._tasks.remove(task)
 
@@ -488,6 +509,7 @@ class OpenAIEmbeddingService(EmbeddingService):
             ) from e
 
     @property
+    @override
     def dimensions(self) -> int:
         """Dimensionality of the embeddings."""
         # Map of model to dimensions

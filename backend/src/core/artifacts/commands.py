@@ -1,7 +1,7 @@
 """Command structures for artifact operations."""
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Dict, Optional
 from uuid import UUID, uuid4
@@ -50,7 +50,7 @@ class ArtifactCommand:
     id: UUID = field(default_factory=uuid4)
     subdir: Optional[str] = None
     metadata: Dict[str, Any] = field(default_factory=dict)
-    timestamp: datetime = field(default_factory=datetime.utcnow)
+    timestamp: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
     status: CommandStatus = field(default=CommandStatus.PENDING)
     error: Optional[str] = None
 
