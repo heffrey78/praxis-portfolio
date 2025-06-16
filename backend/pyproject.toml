@@ -80,12 +80,16 @@ dev = [
     "isort>=5.13.2,<6.0.0",
     "flake8>=6.0.0,<7.0.0",
     "mypy>=1.0.0,<2.0.0",
-    "pre-commit>=3.0.0,<4.0.0",
+    "pre-commit==3.8.0",
     "ipython>=8.22.2,<9.0.0",
     "pytest-mock>=3.14.0,<4.0.0",
     "pyright>=1.1.385,<2.0.0",
     "ipykernel>=6.29.5,<7.0.0",
-    "types-requests>=2.32.0.20241016,<3.0.0.0"
+    "types-requests>=2.32.4.20250611",
+    "ruff==0.8.3",
+    "types-PyYAML>=6.0.12.20250516",
+    "types-pytz>=2025.2.0.20250516",
+    "pandas-stubs>=2.2.3.250527",
 ]
 
 [project.scripts]
@@ -155,3 +159,86 @@ exclude_lines = [
     "pass",
     "except ImportError:",
 ]
+
+# === LINTING CONFIGURATION ===
+
+[tool.ruff]
+target-version = "py311"
+line-length = 88
+cache-dir = ".ruff_cache"
+
+# Phase 1, 2 & 4 rules
+[tool.ruff.lint]
+extend-select = [
+    "F",     # Pyflakes (basic errors)
+    "E4",    # Import errors
+    "E7",    # Statement errors
+    "E9",    # Runtime errors
+    # === PHASE 2 ADDITIONS ===
+    "I",     # isort (import sorting)
+    "F401",  # Unused imports
+    "TCH",   # Type checking imports
+    # === PHASE 4 ADDITIONS ===
+    "B",     # flake8-bugbear (bug detection)
+    "C4",    # flake8-comprehensions
+    "DTZ",   # flake8-datetimez (timezone awareness)
+    "ISC",   # flake8-implicit-str-concat
+    "PIE",   # flake8-pie (misc lints)
+    "PT",    # flake8-pytest-style
+    "RET",   # flake8-return
+    "SIM",   # flake8-simplify
+    "TID",   # flake8-tidy-imports
+    "ARG",   # flake8-unused-arguments
+    "PTH",   # flake8-use-pathlib
+]
+
+# Phase 4 specific ignores
+extend-ignore = [
+    "RET504",  # Unnecessary variable assignment before return
+    "SIM108",  # Use ternary operator (sometimes less readable)
+    "ARG002",  # Unused method argument (common in overrides)
+]
+
+# Exclude directories
+exclude = [
+    ".git",
+    ".ruff_cache",
+    ".venv",
+    "__pycache__",
+    "*.egg-info",
+    ".pytest_cache",
+    ".mypy_cache",
+    "build",
+    "dist",
+    "migrations",
+    "venv",
+]
+
+# Format settings
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+skip-magic-trailing-comma = false
+
+# Import sorting (isort compatibility)
+[tool.ruff.lint.isort]
+known-first-party = ["src"]
+section-order = ["future", "standard-library", "third-party", "first-party", "local-folder"]
+
+# Per-file overrides
+[tool.ruff.lint.per-file-ignores]
+"__init__.py" = ["F401", "F403"]  # Allow unused and star imports
+"tests/*" = ["F841", "ARG001", "PT004", "PT005", "ARG005"]  # Allow unused variables and fixture issues in tests
+"src/api/*" = ["B008", "ARG001"]  # Allow FastAPI Depends in defaults and unused function arguments (common with dependencies)
+"src/plugins/*/plugin.py" = ["B027"]  # Allow empty methods in plugin base classes
+"src/cli/*" = ["PTH109", "PTH100", "PTH120", "PTH118", "B008"]  # Allow os.path usage in CLI for compatibility and Typer Options in defaults
+
+[tool.ruff.lint.flake8-type-checking]
+strict = true  # Move type-only imports to TYPE_CHECKING
+
+[tool.ruff.lint.flake8-pytest-style]
+fixture-parentheses = true
+mark-parentheses = true
+
+[tool.ruff.lint.flake8-tidy-imports]
+ban-relative-imports = "parents"  # Ban relative imports from parent modules

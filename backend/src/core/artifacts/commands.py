@@ -6,23 +6,28 @@ from enum import Enum
 from typing import Any, Dict, Optional
 from uuid import UUID, uuid4
 
+
 class CommandStatus(Enum):
     """Status of an artifact command."""
+
     PENDING = "pending"
     IN_PROGRESS = "in_progress"
     COMPLETED = "completed"
     FAILED = "failed"
 
+
 class ArtifactOperation(Enum):
     """Type of artifact operation."""
+
     SAVE = "save"
     DELETE = "delete"
     UPDATE = "update"
 
+
 @dataclass(frozen=True)
 class ArtifactCommand:
     """Command for artifact operations.
-    
+
     Attributes:
         id: Unique identifier for the command
         operation: Type of operation to perform
@@ -36,6 +41,7 @@ class ArtifactCommand:
         status: Current status of the command
         error: Error message if command failed
     """
+
     operation: ArtifactOperation
     task_id: str
     filename: str
@@ -48,13 +54,15 @@ class ArtifactCommand:
     status: CommandStatus = field(default=CommandStatus.PENDING)
     error: Optional[str] = None
 
-    def with_status(self, status: CommandStatus, error: Optional[str] = None) -> 'ArtifactCommand':
+    def with_status(
+        self, status: CommandStatus, error: Optional[str] = None
+    ) -> "ArtifactCommand":
         """Create a new command with updated status.
-        
+
         Args:
             status: New status for the command
             error: Optional error message
-            
+
         Returns:
             New command instance with updated status
         """
@@ -69,5 +77,5 @@ class ArtifactCommand:
             metadata=self.metadata,
             timestamp=self.timestamp,
             status=status,
-            error=error
-        ) 
+            error=error,
+        )

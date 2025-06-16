@@ -1,11 +1,13 @@
 from dataclasses import dataclass
-from typing import List, Dict, Any, Optional
-from src.core.step_config import StepConfig, ConnectionInput
+from typing import Any, Dict, List, Optional
+
+from src.core.step_config import ConnectionInput, StepConfig
+
 
 @dataclass
 class ParamDefinition:
     """Definition of a pipeline parameter.
-    
+
     Attributes:
         name: Name of the parameter
         required: Whether the parameter is required
@@ -13,6 +15,7 @@ class ParamDefinition:
         type: Type of the parameter (e.g., "string", "integer", "boolean")
         default: Default value for the parameter
     """
+
     name: str
     required: bool
     description: str
@@ -26,39 +29,43 @@ class ParamDefinition:
             "required": self.required,
             "description": self.description,
             "type": self.type,
-            "default": self.default
+            "default": self.default,
         }
+
 
 # Add to_dict method for StepConfig
 def step_config_to_dict(step: StepConfig) -> Dict[str, Any]:
     """Convert StepConfig to dictionary for JSON serialization."""
-    result = {
+    result: Dict[str, Any] = {
         "name": step.name,
         "plugin": step.plugin,
         "depends_on": step.depends_on,
-        "fail_on_error": step.fail_on_error
+        "fail_on_error": step.fail_on_error,
     }
-    
+
     # Add connections if present
     if step.connections:
-        connections_dict = {"inputs": {}}
+        connections_dict: Dict[str, Dict[str, str]] = {"inputs": {}}
         for target_field, connection in step.connections.inputs.items():
             if isinstance(connection, ConnectionInput):
-                connections_dict["inputs"][target_field] = f"${{{connection.source_step}.{connection.source_field}}}"
+                connections_dict["inputs"][target_field] = (
+                    f"${{{connection.source_step}.{connection.source_field}}}"
+                )
             else:
                 connections_dict["inputs"][target_field] = connection
         result["connections"] = connections_dict
-    
+
     # Add other fields if present
     if step.config:
         result["config"] = step.config
-    
+
     return result
+
 
 @dataclass
 class PipelineDefinition:
     """Definition of a pipeline.
-    
+
     Attributes:
         id: Unique identifier for the pipeline
         name: Human-readable name of the pipeline
@@ -66,6 +73,7 @@ class PipelineDefinition:
         params: List of parameter definitions
         steps: List of step configurations
     """
+
     id: str
     name: str
     description: str
@@ -79,5 +87,5 @@ class PipelineDefinition:
             "name": self.name,
             "description": self.description,
             "params": [p.to_dict() for p in self.params],
-            "steps": [step_config_to_dict(s) for s in self.steps]
+            "steps": [step_config_to_dict(s) for s in self.steps],
         }

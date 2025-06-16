@@ -3,7 +3,7 @@ title: Praxis Architecture
 ---
 classDiagram
     direction TB
-    
+
     %% CLI Components
     class CLI {
         +main()
@@ -39,7 +39,7 @@ classDiagram
         -_execute_async(pipeline: PipelineDefinition, params: Dict) : None
         +close() : None
     }
-    
+
     %% Core Orchestrator & Execution
     class PipelineOrchestrator {
         +run_pipeline(pipeline_id: str, context: PipelineContext) : void
@@ -297,9 +297,8 @@ classDiagram
     ServiceRegistry --> ChatProvider : "provides"
     ChatProvider <|-- OpenAIProvider : "implements"
     ChatProvider <|-- AzureOpenAIProvider : "implements"
-    
+
     %% LLM Integration
     AudioTranscribePlugin --> ChatProvider : "uses for transcription"
     ContentSummarizePlugin --> ChatProvider : "uses for summarizing"
     ContentQAPlugin --> ChatProvider : "uses for Q&A via context.get_provider()"
-

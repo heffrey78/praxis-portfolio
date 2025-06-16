@@ -1,30 +1,35 @@
 """Pipeline management commands."""
-from typing import Optional, Dict, Any, List, Set, Tuple
-import typer
-from pathlib import Path
-from rich.console import Console
-from rich.table import Table
-import yaml
-import json
-from dataclasses import dataclass
+
+# NOTE: Order matters for imports used below
 import asyncio
+import atexit
+import contextlib
+import json
+import signal
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Set, Tuple
+
 import questionary
-import signal
-import atexit
+import typer
+import yaml
 from pydantic import BaseModel
+from rich.console import Console
+from rich.table import Table
 
-
-from src.core.dependency_container import DependencyContainer
-from src.core.context import PipelineContext
-from src.core.pipeline_definition import PipelineDefinition
-from src.core.pipeline_definition import StepConfig
-from src.core.dag_executor import StepProgress, StepStatus
-from src.core.logging import setup_logging
 from src.cli.utils import add_debug_option, logger
-from src.plugins.plugin_base import PluginBase
+from src.core.context import PipelineContext
+from src.core.dag_executor import StepProgress, StepStatus
+from src.core.dependency_container import DependencyContainer
+from src.core.logging import setup_logging
+from src.core.pipeline_definition import PipelineDefinition
 from src.core.pipeline_operations import execute_step_rerun
+from src.plugins.plugin_base import PluginBase
+
+if TYPE_CHECKING:
+    from src.core.pipeline_definition import StepConfig
 
 app = typer.Typer(help="Pipeline management commands")
 console = Console()
@@ -32,46 +37,51 @@ console = Console()
 # Add debug option to app
 add_debug_option(app)
 
+
 @app.callback(invoke_without_command=True)
 def pipeline_callback(ctx: typer.Context):
     """Show interactive selection menu when no command is provided."""
     if ctx.invoked_subcommand is None:
         # Run the pipeline command with no arguments to trigger interactive mode
-        try:            
+        try:
             container = DependencyContainer()
             pipeline_name = select_pipeline(container)
             if not pipeline_name:
                 console.print("[red]No pipeline selected[/red]")
-                raise typer.Exit(1)
-            
+                raise typer.Exit(1) from None
+
             # Get pipeline definition
             pipeline, error = get_pipeline(container, pipeline_name)
-            if error:
-                console.print(f"[red]Error:[/red] {error}")
-                raise typer.Exit(1)
-            
+            if error or pipeline is None:
+                console.print(f"[red]Error:[/red] {error or 'Pipeline not found'}")
+                raise typer.Exit(1) from None
+
             # Always collect parameters interactively when no command is provided
             params = collect_interactive_params(pipeline)
-            
+
             # Create executor and run pipeline
             executor = PipelineExecutor(container)
             try:
-                success, error = executor.execute(pipeline, params, quiet=False, verbose=False)
+                success, error = executor.execute(
+                    pipeline, params, quiet=False, verbose=False
+                )
                 if not success:
                     console.print(f"[red]Error:[/red] {error}")
-                    raise typer.Exit(1)
+                    raise typer.Exit(1) from None
                 console.print("\n[green]Pipeline completed successfully![/green]")
             except Exception as e:
                 console.print(f"[red]Error:[/red] {str(e)}")
-                raise typer.Exit(1)
+                raise typer.Exit(1) from None
             finally:
                 executor.close()
         except Exception as e:
             console.print(f"[red]Error:[/red] {str(e)}")
-            raise typer.Exit(1)
+            raise typer.Exit(1) from None
+
 
 # Thread-local storage for event loops
 _thread_local = threading.local()
+
 
 def get_event_loop() -> asyncio.AbstractEventLoop:
     """Get or create an event loop for the current thread."""
@@ -83,13 +93,14 @@ def get_event_loop() -> asyncio.AbstractEventLoop:
         _thread_local.loop = loop
     return loop
 
+
 class PipelineExecutor:
     """Synchronous wrapper for pipeline execution."""
 
     _instances = set()  # Track all instances for cleanup
     _cleanup_lock = threading.Lock()
     _is_shutting_down = False
-    
+
     def __init__(self, container: DependencyContainer):
         self.container = container
         self._executor = ThreadPoolExecutor(max_workers=1)
@@ -100,13 +111,16 @@ class PipelineExecutor:
         # Register this instance
         with PipelineExecutor._cleanup_lock:
             PipelineExecutor._instances.add(self)
-            if not hasattr(PipelineExecutor, '_cleanup_registered'):
+            if not hasattr(PipelineExecutor, "_cleanup_registered"):
                 self._register_cleanup_handlers()
                 PipelineExecutor._cleanup_registered = True
-    
+
     def _register_cleanup_handlers(self):
         """Register cleanup handlers for graceful shutdown."""
-        def cleanup_handler(signum=None, frame=None):
+
+        def cleanup_handler(
+            signum: Optional[int] = None, frame: Optional[Any] = None
+        ) -> None:
             """Handle cleanup on signals."""
             if PipelineExecutor._is_shutting_down:
                 return
@@ -138,95 +152,123 @@ class PipelineExecutor:
     def _synchronous_cleanup_on_exit(self):
         """Perform only synchronous cleanup tasks suitable for atexit."""
         logger.debug("PipelineExecutor._synchronous_cleanup_on_exit() called")
-        # --- Cancel Pending Pipeline Tasks (Synchronous part) --- 
+        # --- Cancel Pending Pipeline Tasks (Synchronous part) ---
         cancelled_tasks = []
-        if hasattr(self, '_tasks') and self._tasks is not None:
+        if hasattr(self, "_tasks") and self._tasks is not None:
             for task in self._tasks:
                 if task and not task.done():
                     # Cannot await task.cancel() here, just mark for cancellation
                     # The loop running these tasks should handle actual cancellation
-                    task.cancel() # This is a synchronous call to request cancellation
+                    task.cancel()  # This is a synchronous call to request cancellation
                     cancelled_tasks.append(task)
             if cancelled_tasks:
-                logger.debug(f"Requested cancellation for {len(cancelled_tasks)} pending pipeline tasks during exit.")
+                logger.debug(
+                    f"Requested cancellation for {len(cancelled_tasks)} pending pipeline tasks during exit."
+                )
             # Do not clear self._tasks here as other parts of close() might need it if called separately.
 
-        # --- Shutdown Thread Pool Executor (Synchronous) --- 
-        if hasattr(self, '_executor'):
+        # --- Shutdown Thread Pool Executor (Synchronous) ---
+        if hasattr(self, "_executor"):
             logger.debug("Shutting down ThreadPoolExecutor during exit.")
             try:
-                self._executor.shutdown(wait=True) 
+                self._executor.shutdown(wait=True)
                 logger.debug("ThreadPoolExecutor shut down during exit.")
             except Exception as e:
-                 logger.error(f"Error shutting down ThreadPoolExecutor during exit: {e}")
-        
+                logger.error(f"Error shutting down ThreadPoolExecutor during exit: {e}")
+
         logger.debug("PipelineExecutor._synchronous_cleanup_on_exit() finished.")
 
     def close(self):
         """Close the executor and clean up resources, including provider cleanup."""
-        if PluginBase._is_shutting_down:
-            logger.debug("PluginBase is already shutting down, skipping provider cleanup in Executor.close.")
+        if PluginBase.is_shutting_down():
+            logger.debug(
+                "PluginBase is already shutting down, skipping provider cleanup in Executor.close."
+            )
         elif not PipelineExecutor._is_shutting_down:
-            logger.debug("PipelineExecutor.close() called, attempting async provider cleanup.")
-            
+            logger.debug(
+                "PipelineExecutor.close() called, attempting async provider cleanup."
+            )
+
             original_event_loop_policy_loop = None
-            try:
-                original_event_loop_policy_loop = asyncio.get_event_loop_policy().get_event_loop()
-            except RuntimeError:
-                pass # It's okay if no loop is set on the policy initially
+            # It's okay if no loop is set on the policy initially – suppress the
+            # RuntimeError that is raised in that case instead of using an
+            # explicit try/except/pass construct.
+            with contextlib.suppress(RuntimeError):
+                original_event_loop_policy_loop = (
+                    asyncio.get_event_loop_policy().get_event_loop()
+                )
 
             loop_to_use = None
             we_created_loop = False
             try:
                 loop_to_use = asyncio.get_running_loop()
                 logger.debug("Using existing running loop for provider cleanup.")
-            except RuntimeError: # No running loop
-                logger.debug("No running loop; creating new temporary loop for provider cleanup.")
+            except RuntimeError:  # No running loop
+                logger.debug(
+                    "No running loop; creating new temporary loop for provider cleanup."
+                )
                 loop_to_use = asyncio.new_event_loop()
-                asyncio.set_event_loop(loop_to_use) # Set as current loop for this thread
+                asyncio.set_event_loop(
+                    loop_to_use
+                )  # Set as current loop for this thread
                 we_created_loop = True
-            
+
             try:
                 if loop_to_use:
-                    logger.debug(f"Calling run_until_complete for PluginBase.cleanup_all_providers() on loop {id(loop_to_use)}")
+                    logger.debug(
+                        f"Calling run_until_complete for PluginBase.cleanup_all_providers() on loop {id(loop_to_use)}"
+                    )
                     loop_to_use.run_until_complete(PluginBase.cleanup_all_providers())
                     logger.debug("Finished async provider cleanup call.")
                 else:
-                    logger.error("Logic error: loop_to_use was not set for provider cleanup.") # Should not happen
+                    logger.error(
+                        "Logic error: loop_to_use was not set for provider cleanup."
+                    )  # Should not happen
             except Exception as e:
-                logger.error(f"Error during async provider cleanup execution: TYPE={type(e).__name__}, MSG={str(e)}", exc_info=True)
+                logger.error(
+                    f"Error during async provider cleanup execution: TYPE={type(e).__name__}, MSG={str(e)}",
+                    exc_info=True,
+                )
             finally:
                 if we_created_loop and loop_to_use:
-                    logger.debug(f"Closing temporary loop {id(loop_to_use)} and restoring original event loop policy.")
-                    asyncio.set_event_loop(original_event_loop_policy_loop) # Restore old policy's loop (or None)
+                    logger.debug(
+                        f"Closing temporary loop {id(loop_to_use)} and restoring original event loop policy."
+                    )
+                    asyncio.set_event_loop(
+                        original_event_loop_policy_loop
+                    )  # Restore old policy's loop (or None)
                     if not loop_to_use.is_closed():
                         loop_to_use.close()
                         logger.debug(f"Temporary loop {id(loop_to_use)} closed.")
         else:
-            logger.debug("Executor close called during its own shutdown, or PluginBase already shut down, skipping provider cleanup.")
+            logger.debug(
+                "Executor close called during its own shutdown, or PluginBase already shut down, skipping provider cleanup."
+            )
 
-        # --- Cancel Pending Pipeline Tasks --- 
+        # --- Cancel Pending Pipeline Tasks ---
         cancelled_tasks = []
         # Ensure self._tasks exists and is iterable
-        if hasattr(self, '_tasks') and self._tasks is not None:
+        if hasattr(self, "_tasks") and self._tasks is not None:
             for task in self._tasks:
-                if task and not task.done(): # Check if task is not None
+                if task and not task.done():  # Check if task is not None
                     task.cancel()
                     cancelled_tasks.append(task)
             if cancelled_tasks:
-                logger.debug(f"Cancelled {len(cancelled_tasks)} pending pipeline tasks.")
+                logger.debug(
+                    f"Cancelled {len(cancelled_tasks)} pending pipeline tasks."
+                )
             self._tasks.clear()
         else:
             logger.debug("No pending pipeline tasks found or _tasks attribute missing.")
 
-        # --- Shutdown Thread Pool Executor --- 
-        if hasattr(self, '_executor'):
+        # --- Shutdown Thread Pool Executor ---
+        if hasattr(self, "_executor"):
             logger.debug("Shutting down ThreadPoolExecutor.")
             try:
-                self._executor.shutdown(wait=True) 
+                self._executor.shutdown(wait=True)
                 logger.debug("ThreadPoolExecutor shut down.")
             except Exception as e:
-                 logger.error(f"Error shutting down ThreadPoolExecutor: {e}")
+                logger.error(f"Error shutting down ThreadPoolExecutor: {e}")
         else:
             logger.debug("ThreadPoolExecutor not found or already shut down.")
 
@@ -235,82 +277,107 @@ class PipelineExecutor:
         # Remove this instance from tracking
         with PipelineExecutor._cleanup_lock:
             PipelineExecutor._instances.discard(self)
-    
-    def execute(self, pipeline: PipelineDefinition, params: Dict[str, str], quiet: bool = False, verbose: bool = False) -> Tuple[bool, str]:
+
+    def execute(
+        self,
+        pipeline: PipelineDefinition,
+        params: Dict[str, str],
+        quiet: bool = False,
+        verbose: bool = False,
+    ) -> Tuple[bool, str]:
         """Execute a pipeline synchronously."""
+
         def run_async():
             self._loop = get_event_loop()
             try:
                 logger.debug("Starting pipeline execution in run_async")
-                self._loop.run_until_complete(self._execute_async(pipeline, params, quiet, verbose))
+                self._loop.run_until_complete(
+                    self._execute_async(pipeline, params, quiet, verbose)
+                )
                 logger.debug("Pipeline execution completed successfully")
                 return True, ""
             except Exception as e:
-                logger.debug(f"Pipeline execution failed in run_async: {type(e).__name__}: {str(e)}")
+                logger.debug(
+                    f"Pipeline execution failed in run_async: {type(e).__name__}: {str(e)}"
+                )
                 return False, f"{type(e).__name__}: {str(e)}"
             finally:
                 pass
-        
+
         try:
             logger.debug("Starting pipeline execution in execute")
             if PipelineExecutor._is_shutting_down:
                 return False, "Pipeline executor is shutting down"
 
-            success, error = self._executor.submit(run_async).result(timeout=None)  # No timeout
+            success, error = self._executor.submit(run_async).result(
+                timeout=None
+            )  # No timeout
             if not success:
                 logger.debug(f"Pipeline execution failed in execute: {error}")
                 return False, error
             return True, ""
         except Exception as e:
-            logger.debug(f"Pipeline execution failed in execute: {type(e).__name__}: {str(e)}")
+            logger.debug(
+                f"Pipeline execution failed in execute: {type(e).__name__}: {str(e)}"
+            )
             return False, f"{type(e).__name__}: {str(e)}"
         finally:
             # Don't close the loop here, let cleanup handle it
             pass
-    
-    async def _execute_async(self, pipeline: PipelineDefinition, params: Dict[str, str], quiet: bool, verbose: bool) -> None:
+
+    async def _execute_async(
+        self,
+        pipeline: PipelineDefinition,
+        params: Dict[str, str],
+        quiet: bool,
+        verbose: bool,
+    ) -> None:
         """Async implementation of pipeline execution."""
         logger.debug("Getting services from container")
         if PipelineExecutor._is_shutting_down:
             raise RuntimeError("Pipeline executor is shutting down")
-        
+
         orchestrator = self.container.get_orchestrator()
         task_manager = self.container.get_task_manager()
         artifact_manager = self.container.get_artifact_manager()
-        
+
         # Configure AI provider
         provider_id = params.pop("provider", None)
         model = params.pop("model", None)
-        
+
         try:
             provider = self.service_registry.get_chat_provider(provider_id)
             if model and model not in provider.supported_models:
-                raise ValueError(f"Model '{model}' not supported by provider '{provider_id}'")
+                raise ValueError(
+                    f"Model '{model}' not supported by provider '{provider_id}'"
+                )
         except Exception as e:
             logger.warning(f"Error configuring provider: {e}. Using defaults.")
             provider = None
-        
+
         logger.debug("Creating task")
         task_id = task_manager.create_task(pipeline.id, params)
         logger.debug(f"Created task with ID: {task_id}")
-        
+
         # Create context with task ID, artifact manager, and provider
         logger.debug("Creating context")
         context = PipelineContext(task_id=task_id, artifact_manager=artifact_manager)
         context.update(params)
-        
+
         # Add provider to context if available
         if provider:
             context.set_provider(provider, model)
-        
+
         if verbose:
             console.print(f"\nTask ID: {task_id}")
-            console.print(f"Artifacts directory: {artifact_manager.get_task_dir(task_id)}")
-        
+            console.print(
+                f"Artifacts directory: {artifact_manager.get_task_dir(task_id)}"
+            )
+
         if not quiet:
             console.print("\n[bold]Running Pipeline:[/bold]")
             orchestrator.set_progress_callback(print_step_progress)
-        
+
         # Let exceptions propagate up
         logger.debug("Running pipeline")
         try:
@@ -329,18 +396,25 @@ class PipelineExecutor:
         except Exception:
             raise
 
-def print_step_progress(pipeline_id: str, progress: StepProgress) -> None:
+
+def print_step_progress(_pipeline_id: str, progress: StepProgress) -> None:
     """Print step progress in a user-friendly format."""
-    
+
     # Handle final pipeline summary event
     if progress.step_name == "pipeline_summary":
         if progress.status == StepStatus.COMPLETED:
             # Print artifact details if available
             if progress.artifact_dir_path:
-                console.print(f"\n[bold blue]Artifact directory:[/bold blue] {progress.artifact_dir_path}")
-            if progress.artifact_list is not None: # Check for None to distinguish from empty list
+                console.print(
+                    f"\n[bold blue]Artifact directory:[/bold blue] {progress.artifact_dir_path}"
+                )
+            if (
+                progress.artifact_list is not None
+            ):  # Check for None to distinguish from empty list
                 if progress.artifact_list:
-                    console.print(f"[bold blue]Generated artifacts ({len(progress.artifact_list)}):[/bold blue]")
+                    console.print(
+                        f"[bold blue]Generated artifacts ({len(progress.artifact_list)}):[/bold blue]"
+                    )
                     for filename in progress.artifact_list:
                         console.print(f"  - {filename}")
                 else:
@@ -356,79 +430,87 @@ def print_step_progress(pipeline_id: str, progress: StepProgress) -> None:
         "failed": "red",
         "summary": "blue",
     }
-    
+
     # Check if this is a nested step (contains →)
     is_nested = " → " in progress.step_name
     indent = "  " if is_nested else ""
-    
+
     # Show step count and status (only for non-nested steps)
-    if not is_nested and progress.step_number is not None and progress.total_steps is not None:
+    if (
+        not is_nested
+        and progress.step_number is not None
+        and progress.total_steps is not None
+    ):
         console.print(f"[{progress.step_number}/{progress.total_steps}] ", end="")
     elif is_nested:
         console.print(indent, end="")
-    
+
     # Show spinner/status icon
-    icon = {
-        "running": "⚡",
-        "completed": "✓",
-        "failed": "✗",
-        "pending": "•"
-    }.get(progress.status, "•")
-    
+    icon = {"running": "⚡", "completed": "✓", "failed": "✗", "pending": "•"}.get(
+        progress.status, "•"
+    )
+
     # For nested steps, use a smaller icon
     if is_nested:
-        icon = {
-            "running": "→",
-            "completed": "✓",
-            "failed": "✗",
-            "pending": "•"
-        }.get(progress.status, "•")
-    
+        icon = {"running": "→", "completed": "✓", "failed": "✗", "pending": "•"}.get(
+            progress.status, "•"
+        )
+
     # Print step name and status
     console.print(f"{icon} {progress.step_name}: ", end="")
-    console.print(f"[{status_colors.get(progress.status, 'white')}]{progress.status.upper()}[/]", end="")
-    
+    console.print(
+        f"[{status_colors.get(progress.status, 'white')}]{progress.status.upper()}[/]",
+        end="",
+    )
+
     # Show duration for completed/failed steps
-    if progress.status in ["completed", "failed"] and progress.start_time and progress.end_time:
+    if (
+        progress.status in ["completed", "failed"]
+        and progress.start_time
+        and progress.end_time
+    ):
         duration = progress.end_time - progress.start_time
         console.print(f" ({duration:.2f}s)")
     else:
         console.print()
-    
+
     if progress.error:
         console.print(f"{indent}  [red]Error:[/red] {progress.error}")
         if progress.status != "failed":
-            console.print(f"{indent}  This error is non-critical, continuing with pipeline...")
+            console.print(
+                f"{indent}  This error is non-critical, continuing with pipeline..."
+            )
+
 
 @app.command(name="list")
 def list_pipelines(
     format: str = typer.Option(
         "text",
-        "--format", "-f",
-        help="Output format: 'text' for human-readable table, 'json' for machine-readable output"
-    )
+        "--format",
+        "-f",
+        help="Output format: 'text' for human-readable table, 'json' for machine-readable output",
+    ),
 ):
     """List all available pipelines with their descriptions and parameters.
 
-Examples:
+    Examples:
 
-Show table format:
-    $ praxis pipeline list
+    Show table format:
+        $ praxis pipeline list
 
-Get JSON format:
-    $ praxis pipeline list --format json"""
+    Get JSON format:
+        $ praxis pipeline list --format json"""
     if format not in ["text", "json"]:
         console.print("[red]Error: Format must be either 'text' or 'json'[/red]")
-        raise typer.Exit(1)
-    
+        raise typer.Exit(1) from None
+
     container = DependencyContainer()
     registry = container.get_pipeline_registry()
     pipelines = registry.get_all()
-    
+
     if format == "json":
         output = {
-            name: pipeline.to_dict()
-            for name, pipeline in sorted(pipelines.items())
+            name: pipeline.to_dict() for name, pipeline in sorted(pipelines.items())
         }
         console.print(json.dumps(output, indent=2))
     else:
@@ -436,61 +518,64 @@ Get JSON format:
         table.add_column("Name", style="green", no_wrap=True)
         table.add_column("Description", style="blue")
         table.add_column("Required Parameters", style="yellow")
-        
+
         # Sort pipelines by name
         # Sort pipelines by name
-        for name, pipeline in sorted(sorted(pipelines.items())):
+        for name, pipeline in sorted(pipelines.items()):
             required_params = [p.name for p in pipeline.params if p.required]
             param_list = ", ".join(required_params) if required_params else "None"
             table.add_row(name, pipeline.description or "No description", param_list)
-        
+
         console.print(table)
-        console.print("\nTip: Use 'praxis pipeline show <name>' for detailed information about a specific pipeline")
+        console.print(
+            "\nTip: Use 'praxis pipeline show <name>' for detailed information about a specific pipeline"
+        )
+
 
 @app.command(name="show")
 def show_pipeline(
     pipeline_name: str = typer.Argument(
-        ...,
-        help="Name of the pipeline to show details for"
+        ..., help="Name of the pipeline to show details for"
     ),
     format: str = typer.Option(
         "text",
-        "--format", "-f",
-        help="Output format: 'text' for human-readable output, 'json' for machine-readable output"
-    )
+        "--format",
+        "-f",
+        help="Output format: 'text' for human-readable output, 'json' for machine-readable output",
+    ),
 ):
     """Show detailed information about a pipeline, including all parameters and execution steps.
 
-Examples:
+    Examples:
 
-Show pipeline details:
-    $ praxis pipeline show youtube_analysis
+    Show pipeline details:
+        $ praxis pipeline show youtube_analysis
 
-Get JSON format:
-    $ praxis pipeline show web_scrape --format json"""
+    Get JSON format:
+        $ praxis pipeline show web_scrape --format json"""
     if format not in ["text", "json"]:
         console.print("[red]Error: Format must be either 'text' or 'json'[/red]")
-        raise typer.Exit(1)
-    
+        raise typer.Exit(1) from None
+
     container = DependencyContainer()
     registry = container.get_pipeline_registry()
     pipelines = registry.get_all()
-    
+
     if pipeline_name not in pipelines:
         console.print(f"[red]Error: Pipeline '{pipeline_name}' not found[/red]")
         available = "\n  - " + "\n  - ".join(pipelines.keys())
         console.print(f"\nAvailable pipelines:{available}")
-        raise typer.Exit(1)
-    
+        raise typer.Exit(1) from None
+
     pipeline = pipelines[pipeline_name]
-    
+
     if format == "json":
         console.print(json.dumps(pipeline.to_dict(), indent=2))
     else:
         console.print(f"\n[bold]{pipeline.name}[/bold]")
         if pipeline.description:
             console.print(f"\n{pipeline.description}")
-        
+
         if pipeline.params:
             console.print("\n[bold]Parameters:[/bold]")
             param_table = Table(show_header=True)
@@ -499,52 +584,67 @@ Get JSON format:
             param_table.add_column("Required", style="yellow", no_wrap=True)
             param_table.add_column("Description")
             param_table.add_column("Default", style="dim")
-            
+
             for param in pipeline.params:
                 param_table.add_row(
                     param.name,
                     param.type,
                     "Yes" if param.required else "No",
                     param.description or "",
-                    str(param.default) if hasattr(param, 'default') and param.default is not None else ""
+                    str(param.default)
+                    if hasattr(param, "default") and param.default is not None
+                    else "",
                 )
             console.print(param_table)
-        
+
         console.print("\n[bold]Execution Steps:[/bold]")
         step_table = Table(show_header=True)
         step_table.add_column("#", style="dim")
         step_table.add_column("Name", style="green")
         step_table.add_column("Plugin", style="blue")
         step_table.add_column("Dependencies", style="yellow")
-        
+
         for i, step in enumerate(pipeline.steps, 1):
-            deps = ", ".join(step.depends_on) if step.depends_on else "None"
+            deps = (
+                ", ".join(str(dep) for dep in step.depends_on)
+                if step.depends_on
+                else "None"
+            )
             step_table.add_row(str(i), step.name, step.plugin, deps)
         console.print(step_table)
-        
-        console.print("\nTip: Run this pipeline with 'praxis pipeline run " + pipeline_name + "'")
 
-def get_pipeline(container: DependencyContainer, pipeline_name: str) -> Tuple[Optional[PipelineDefinition], Optional[str]]:
+        console.print(
+            "\nTip: Run this pipeline with 'praxis pipeline run " + pipeline_name + "'"
+        )
+
+
+def get_pipeline(
+    container: DependencyContainer, pipeline_name: str
+) -> Tuple[Optional[PipelineDefinition], Optional[str]]:
     """Get pipeline definition by name."""
     try:
         logger.debug(f"Getting pipeline registry for pipeline: {pipeline_name}")
         registry = container.get_pipeline_registry()
-        logger.debug(f"Registry contains {len(registry.get_all())} pipelines: {list(registry.get_all().keys())}")
-        
+        logger.debug(
+            f"Registry contains {len(registry.get_all())} pipelines: {list(registry.get_all().keys())}"
+        )
+
         pipeline = registry.get(pipeline_name)
         if not pipeline:
             logger.debug(f"Pipeline '{pipeline_name}' not found in registry")
             return None, f"Pipeline '{pipeline_name}' not found"
-        
+
         logger.debug(f"Successfully retrieved pipeline: {pipeline_name}")
         return pipeline, None
     except Exception as e:
         logger.exception(f"Error getting pipeline: {e}")
         return None, str(e)
 
+
 @dataclass(frozen=True)
 class RunConfig:
     """Configuration for pipeline execution."""
+
     pipeline_name: str
     parameters: Dict[str, str]
     interactive: bool
@@ -552,20 +652,25 @@ class RunConfig:
     quiet: bool
     verbose: bool
 
+
 def parse_parameters(params: List[str]) -> Tuple[Dict[str, str], str]:
     """Parse parameter strings into dictionary."""
     if not params:
         return {}, ""
-        
+
     result = {}
     for p in params:
         try:
             key, value = p.split("=", 1)
-            result[key] = value.strip('"\'')
+            result[key] = value.strip("\"'")
         except ValueError:
-            return {}, f"Invalid parameter format: {p}\nParameters must be in format: name=value"
-    
+            return (
+                {},
+                f"Invalid parameter format: {p}\nParameters must be in format: name=value",
+            )
+
     return result, ""
+
 
 def validate_parameters(pipeline: PipelineDefinition, params: Dict[str, str]) -> str:
     """Validate parameters against pipeline definition."""
@@ -573,16 +678,21 @@ def validate_parameters(pipeline: PipelineDefinition, params: Dict[str, str]) ->
     for p in pipeline.params:
         if p.required and p.name not in params:
             missing.append(f"{p.name}: {p.description}")
-    
+
     if missing:
-        return "Missing required parameters:\n  - " + "\n  - ".join(missing) + "\n\nUse --interactive for guided input"
+        return (
+            "Missing required parameters:\n  - "
+            + "\n  - ".join(missing)
+            + "\n\nUse --interactive for guided input"
+        )
     return ""
+
 
 def collect_interactive_params(pipeline: PipelineDefinition) -> Dict[str, str]:
     """Collect parameters interactively."""
     params = {}
     for p in pipeline.params:
-        default = getattr(p, 'default', None)
+        default = getattr(p, "default", None)
         prompt = f"{p.name}"
         if p.description:
             prompt += f" ({p.description})"
@@ -591,7 +701,7 @@ def collect_interactive_params(pipeline: PipelineDefinition) -> Dict[str, str]:
         if not p.required:
             prompt += " (optional)"
         prompt += ": "
-        
+
         # Use path completion only for transcript_path
         if p.name == "file_path":
             value = questionary.path(
@@ -603,194 +713,205 @@ def collect_interactive_params(pipeline: PipelineDefinition) -> Dict[str, str]:
                 prompt,
                 default=default or "",
             ).ask()
-            
+
         if value:
             params[p.name] = value
-    
+
     return params
+
 
 def show_execution_plan(pipeline: PipelineDefinition, params: Dict[str, str]) -> None:
     """Display execution plan for dry run."""
     console.print("\n[bold]Execution Plan:[/bold]")
     console.print(f"Pipeline: {pipeline.name}")
     console.print(f"Description: {pipeline.description}")
-    
+
     console.print("\n[bold]Parameters:[/bold]")
     for name, value in params.items():
         console.print(f"  {name} = {value}")
-    
+
     console.print("\n[bold]Steps:[/bold]")
     for i, step in enumerate(pipeline.steps, 1):
-        deps = f" (depends on: {', '.join(step.depends_on)})" if step.depends_on else ""
+        deps = (
+            f" (depends on: {', '.join(str(dep) for dep in step.depends_on)})"
+            if step.depends_on
+            else ""
+        )
         console.print(f"  {i}. {step.name}: {step.plugin}{deps}")
+
 
 def get_available_pipelines() -> List[Tuple[str, str]]:
     """Get list of available pipelines with their descriptions."""
     pipelines_dir = Path(__file__).parent.parent / "pipelines"
     pipelines = []
-    
+
     for file in pipelines_dir.glob("*.yaml"):
         try:
-            with open(file) as f:
+            with file.open() as f:
                 pipeline_def = yaml.safe_load(f)
-                description = pipeline_def.get("description", "No description available")
+                description = pipeline_def.get(
+                    "description", "No description available"
+                )
                 pipelines.append((file.stem, description))
         except Exception as e:
             logger.warning(f"Failed to load pipeline {file}: {e}")
-    
+
     return sorted(pipelines)
+
 
 def select_pipeline(container: Optional[DependencyContainer] = None) -> Optional[str]:
     """Interactive pipeline selection using questionary."""
     # Use either the provided container or create a new one
     if container is None:
         container = DependencyContainer()
-        
+
     logger.debug("Getting pipelines from registry for selection")
     registry = container.get_pipeline_registry()
     pipeline_dict = registry.get_all()
-    
+
     if not pipeline_dict:
         # Fall back to reading from files if registry is empty
-        logger.debug("Registry is empty, falling back to reading pipeline files directly")
+        logger.debug(
+            "Registry is empty, falling back to reading pipeline files directly"
+        )
         pipelines = get_available_pipelines()
     else:
         # Convert from registry dict to list of tuples (name, description)
         logger.debug(f"Using {len(pipeline_dict)} pipelines from registry")
-        pipelines = [(p.id, p.description or "No description") for p in pipeline_dict.values()]
+        pipelines = [
+            (p.id, p.description or "No description") for p in pipeline_dict.values()
+        ]
         pipelines.sort()  # Sort by ID
-    
+
     if not pipelines:
         logger.error("No pipelines found in registry or files")
         console.print("[red]No pipelines found[/red]")
-        raise typer.Exit(1)
-    
-    choices = [
-        {
-            "name": f"{name} - {desc}",
-            "value": name
-        }
-        for name, desc in pipelines
-    ]
-    
+        raise typer.Exit(1) from None
+
+    choices = [{"name": f"{name} - {desc}", "value": name} for name, desc in pipelines]
+
     result = questionary.select(
         "Select a pipeline to run:",
         choices=choices,
     ).ask()
-    
+
     return result
 
-def _collect_missing_params(pipeline: PipelineDefinition, provided_params: Dict[str, str]) -> Dict[str, str]:
+
+def _collect_missing_params(
+    pipeline: PipelineDefinition, provided_params: Dict[str, str]
+) -> Dict[str, str]:
     """Collect missing parameters interactively while preserving existing ones."""
     params = provided_params.copy()
 
     for param in pipeline.params:
         if param.name not in params:
             # Only prompt for required params or if user wants to provide optional ones
-            default = getattr(param, 'default', None)
+            default = getattr(param, "default", None)
             prompt = f"{param.name}"
             if param.description:
                 prompt += f" ({param.description})"
             if default:
                 prompt += f" [default: {default}]"
             prompt += ": "
-            
+
             if param.required:
                 # For required parameters, prompt directly
-                if param.type == 'boolean':
-                    value = questionary.confirm(prompt, default=default if default is not None else False).ask()
+                if param.type == "boolean":
+                    value = questionary.confirm(
+                        prompt, default=default if default is not None else False
+                    ).ask()
                 elif param.name == "file_path":
                     value = questionary.path(prompt, default=default or "").ask()
                 else:
                     value = questionary.text(prompt, default=default or "").ask()
-                    
-                if value or value is False:  # Allow False for boolean values
-                    params[param.name] = value
+
+                if value is not None:  # Allow False for boolean values
+                    params[param.name] = (
+                        str(value) if isinstance(value, bool) else value
+                    )
             else:
                 # For optional parameters, ask if they want to provide it first
-                provide_param = questionary.confirm(f"Would you like to provide optional parameter '{param.name}'?").ask()
+                provide_param = questionary.confirm(
+                    f"Would you like to provide optional parameter '{param.name}'?"
+                ).ask()
                 if provide_param:
-                    if param.type == 'boolean':
-                        value = questionary.confirm(prompt, default=default if default is not None else False).ask()
+                    if param.type == "boolean":
+                        value = questionary.confirm(
+                            prompt, default=default if default is not None else False
+                        ).ask()
                     elif param.name == "file_path":
                         value = questionary.path(prompt, default=default or "").ask()
                     else:
                         value = questionary.text(prompt, default=default or "").ask()
-                        
-                    if value or value is False:  # Allow False for boolean values
-                        params[param.name] = value
+
+                    if value is not None:  # Allow False for boolean values
+                        params[param.name] = (
+                            str(value) if isinstance(value, bool) else value
+                        )
 
     return params
+
 
 @app.command(name="run")
 def run_pipeline(
     pipeline_name: Optional[str] = typer.Argument(
         None,
-        help="Name of the pipeline to run. If not provided, shows an interactive selection menu."
+        help="Name of the pipeline to run. If not provided, shows an interactive selection menu.",
     ),
     param: Optional[List[str]] = typer.Option(
         None,
-        "--param", "-p",
-        help="Set a parameter value (format: name=value). Example: --param url=https://example.com"
+        "--param",
+        "-p",
+        help="Set a parameter value (format: name=value). Example: --param url=https://example.com",
     ),
     interactive: bool = typer.Option(
         True,
-        "--interactive/--no-interactive", "-i",
-        help="Enter parameters interactively, even when pipeline name is provided"
+        "--interactive/--no-interactive",
+        "-i",
+        help="Enter parameters interactively, even when pipeline name is provided",
     ),
     dry_run: bool = typer.Option(
-        False,
-        "--dry-run",
-        help="Show execution plan without running the pipeline"
+        False, "--dry-run", help="Show execution plan without running the pipeline"
     ),
-    quiet: bool = typer.Option(
-        False,
-        "--quiet", "-q",
-        help="Suppress progress output"
-    ),
+    quiet: bool = typer.Option(False, "--quiet", "-q", help="Suppress progress output"),
     verbose: bool = typer.Option(
-        False,
-        "--verbose", "-v",
-        help="Show detailed execution information"
+        False, "--verbose", "-v", help="Show detailed execution information"
     ),
-    debug: bool = typer.Option(
-        False,
-        "--debug",
-        help="Enable debug logging"
-    )
+    debug: bool = typer.Option(False, "--debug", help="Enable debug logging"),
 ):
     """Run a pipeline with the specified parameters."""
     # Configure logging based on debug flag
     setup_logging(debug)
-    
+
     try:
         container = DependencyContainer()
     except Exception as e:
         console.print(f"[red]Error:[/red] {str(e)}")
-        raise typer.Exit(1)
-    
+        raise typer.Exit(1) from None
+
     # If no pipeline name, use selection menu and force interactive mode
     if not pipeline_name:
         pipeline_name = select_pipeline(container)
         if not pipeline_name:
             console.print("[red]Error: No pipeline selected[/red]")
-            raise typer.Exit(1)
+            raise typer.Exit(1) from None
         interactive = True
-    
+
     # Get pipeline definition
     pipeline, error = get_pipeline(container, pipeline_name)
-    if error:
-        console.print(f"[red]Error:[/red] {error}")
-        raise typer.Exit(1)
-    
+    if error or pipeline is None:
+        console.print(f"[red]Error:[/red] {error or 'Pipeline not found'}")
+        raise typer.Exit(1) from None
+
     # Parse parameters if provided via command line
     params: Dict[str, str] = {}
     if param:
         params, error = parse_parameters(param)
         if error:
             console.print(f"[red]Error:[/red] {error}")
-            raise typer.Exit(1)
-    
+            raise typer.Exit(1) from None
+
     # Validate parameters
     error = validate_parameters(pipeline, params)
     if error:
@@ -804,32 +925,35 @@ def run_pipeline(
                 params = _collect_missing_params(pipeline, params)
             else:
                 console.print("[red]Error:[/red] Pipeline object is None")
-                raise typer.Exit(1)
+                raise typer.Exit(1) from None
         else:
             console.print(f"[red]Error:[/red] {error}")
-            raise typer.Exit(1)
-    
+            raise typer.Exit(1) from None
+
     # Show execution plan for dry runs
     if dry_run:
         show_execution_plan(pipeline, params)
         return
-    
+
     # Create executor and run pipeline
     executor = PipelineExecutor(container)
     try:
         success, error = executor.execute(pipeline, params, quiet, verbose)
         if not success:
             console.print(f"[red]Error:[/red] {error}")
-            raise typer.Exit(1)
-        if not quiet: 
+            raise typer.Exit(1) from None
+        if not quiet:
             console.print("\n[green]Pipeline completed successfully![/green]")
     except Exception as e:
         console.print(f"[red]Error:[/red] {str(e)}")
-        raise typer.Exit(1)
+        raise typer.Exit(1) from None
     finally:
         executor.close()
 
-async def execute_pipeline(pipeline_id: str, params: Dict[str, Any], quiet: bool = False) -> int:
+
+async def execute_pipeline(
+    pipeline_id: str, params: Dict[str, Any], quiet: bool = False
+) -> int:
     """Execute a pipeline with the given parameters."""
     try:
         container = DependencyContainer()
@@ -852,14 +976,15 @@ async def execute_pipeline(pipeline_id: str, params: Dict[str, Any], quiet: bool
 
         # Run pipeline
         await orchestrator.run_pipeline(pipeline.id, context)
-        
+
         if not quiet:
             print("\nPipeline completed successfully!")
-        
+
         return 0
     except Exception as e:
         print(f"Error: {type(e).__name__}: {str(e)}")
         return 1
+
 
 @app.command(name="history")
 def list_task_history():
@@ -867,17 +992,17 @@ def list_task_history():
     try:
         container = DependencyContainer()
         task_manager = container.get_task_manager()
-        
+
         tasks = task_manager.get_task_history()
         if not tasks:
             console.print("[yellow]No tasks found in history[/yellow]")
             return
-        
+
         # Print header
         console.print(f"\nTasks ({len(tasks)} total)")
         console.print("=" * 14)
         console.print()
-        
+
         # Print each task
         for task in tasks:
             # Format parameters
@@ -887,19 +1012,20 @@ def list_task_history():
                 param_display = ", ".join(param_strs)
             else:
                 param_display = "none"
-            
+
             # Print task info
             console.print(f"● Task {task['id']} ({task['pipeline_id']})")
             console.print(f"  └─ Created: {task['created_at']}")
             console.print(f"  └─ Params: {param_display}")
             console.print()
-            
+
     except ValueError as e:
         console.print(f"[red]Error: {str(e)}[/red]")
-        raise typer.Exit(1)
+        raise typer.Exit(1) from None
     except Exception as e:
         console.print(f"[red]Error: {str(e)}[/red]")
-        raise typer.Exit(1)
+        raise typer.Exit(1) from None
+
 
 def select_task(task_manager) -> Optional[str]:
     """Interactive task selection using questionary."""
@@ -907,7 +1033,7 @@ def select_task(task_manager) -> Optional[str]:
     if not tasks:
         console.print("[yellow]No tasks found in history[/yellow]")
         return None
-    
+
     choices = []
     for task in tasks:
         # Format parameters for display
@@ -917,7 +1043,7 @@ def select_task(task_manager) -> Optional[str]:
             param_display = ", ".join(param_strs)
         else:
             param_display = "none"
-            
+
         # Create choice display string
         display = (
             f"Task {task['id']} ({task['pipeline_id']}) - "
@@ -925,72 +1051,83 @@ def select_task(task_manager) -> Optional[str]:
         )
         if param_display != "none":
             display += f" - Params: {param_display}"
-            
-        choices.append({
-            "name": display,
-            "value": task["task_id"]  # Store full task ID as value
-        })
-    
+
+        choices.append(
+            {
+                "name": display,
+                "value": task["task_id"],  # Store full task ID as value
+            }
+        )
+
     result = questionary.select(
         "Select a task to export:",
         choices=choices,
     ).ask()
-    
+
     return result
+
 
 @app.command(name="export")
 def export_task(
     task_id: Optional[str] = typer.Argument(
         None,
-        help="ID of the task to export. If not provided, shows an interactive selection menu."
+        help="ID of the task to export. If not provided, shows an interactive selection menu.",
     ),
     destination: Optional[Path] = typer.Option(
         None,
-        "--dest", "-d",
-        help="Destination path for export. If not provided, will prompt for input."
+        "--dest",
+        "-d",
+        help="Destination path for export. If not provided, will prompt for input.",
     ),
     compress: bool = typer.Option(
-        False,
-        "--zip", "-z",
-        help="Create a zip archive instead of copying directory."
-    )
+        False, "--zip", "-z", help="Create a zip archive instead of copying directory."
+    ),
 ):
     """Export a task's artifact directory to a destination.
-    
+
     If no task ID is provided, shows an interactive selection menu.
     If no destination is provided, prompts for path input.
     If compression is not specified, prompts for choice.
-    
+
     Examples:
         Interactive mode:
             $ praxis pipeline export
-            
+
         Export with task ID:
             $ praxis pipeline export abc123 --dest ./exports
-            
+
         Export with compression:
             $ praxis pipeline export --zip
     """
     try:
         container = DependencyContainer()
         task_manager = container.get_task_manager()
-        
+
         # If no task ID provided, use interactive selection
         if not task_id:
             task_id = select_task(task_manager)
             if not task_id:
                 console.print("[yellow]No task selected[/yellow]")
                 return  # Exit with success for user cancellation
-        
+
+        # At this point, task_id is guaranteed to be non-None
+        assert task_id is not None
+
         # Get task details for confirmation
         task = task_manager.get_task_details(task_id)
         if not task:
             console.print(f"[red]Error: Task not found: {task_id}[/red]")
-            raise typer.Exit(1)
-            
+            raise typer.Exit(1) from None
+
         # Use the full task ID for export
-        task_id = task["task_id"]
-        
+        full_task_id = task.get("task_id")
+        if not full_task_id:
+            console.print("[red]Error: Task has no ID in details[/red]")
+            raise typer.Exit(1) from None
+        task_id = full_task_id
+        # Type assertion for type checker
+        assert task_id is not None
+
         # If no destination provided, prompt for it
         if not destination:
             destination_str = questionary.path(
@@ -1001,54 +1138,49 @@ def export_task(
                 console.print("\n[yellow]Export cancelled[/yellow]")
                 return  # Exit with success for user cancellation
             destination = Path(destination_str)
-        
+
         # If compression not specified, prompt for it
         if compress is None:
             compress = questionary.select(
                 "Create zip archive?",
                 choices=[
-                    {
-                        "name": "Yes - Create a zip archive",
-                        "value": True
-                    },
-                    {
-                        "name": "No - Copy directory as is",
-                        "value": False
-                    }
-                ]
+                    {"name": "Yes - Create a zip archive", "value": True},
+                    {"name": "No - Copy directory as is", "value": False},
+                ],
             ).ask()
             if compress is None:  # User cancelled
                 console.print("\n[yellow]Export cancelled[/yellow]")
                 return  # Exit with success for user cancellation
-        
+
         # Show export plan
         console.print("\n[bold]Export Plan:[/bold]")
         console.print(f"Task: {task['id']} ({task['pipeline_id']})")
         console.print(f"Created: {task['created_at']}")
-        if task['params']:
-            param_strs = [f'{k}="{v}"' for k, v in task['params'].items()]
+        if task["params"]:
+            param_strs = [f'{k}="{v}"' for k, v in task["params"].items()]
             console.print(f"Params: {', '.join(param_strs)}")
         console.print(f"Destination: {destination}")
         console.print(f"Format: {'ZIP archive' if compress else 'Directory copy'}")
-        
+
         # Perform export
         console.print("\nExporting task artifacts...")
         result_path = task_manager.export_task(task_id, destination, compress)
-        
+
         console.print(f"\n[green]Successfully exported to: {result_path}[/green]")
-        
+
     except ValueError as e:
         console.print(f"[red]Error: {str(e)}[/red]")
-        raise typer.Exit(1)
+        raise typer.Exit(1) from None
     except Exception as e:
         console.print(f"[red]Error: {str(e)}[/red]")
-        raise typer.Exit(1)
+        raise typer.Exit(1) from None
+
 
 async def reconstruct_context(
-    task_id: str,
-    step_name: str,
-    container: DependencyContainer
-) -> Tuple[Optional[PipelineContext], Optional[PluginBase], Optional["StepConfig"], str]:
+    task_id: str, step_name: str, container: DependencyContainer
+) -> Tuple[
+    Optional[PipelineContext], Optional[PluginBase], Optional["StepConfig"], str
+]:
     """
     Reconstruct the PipelineContext required to run a specific step from a past task.
 
@@ -1084,47 +1216,81 @@ async def reconstruct_context(
     # 3. Find the target step config
     target_step_config = next((s for s in pipeline.steps if s.name == step_name), None)
     if not target_step_config:
-        return None, None, None, f"Step '{step_name}' not found in pipeline '{pipeline_id}'."
+        return (
+            None,
+            None,
+            None,
+            f"Step '{step_name}' not found in pipeline '{pipeline_id}'.",
+        )
 
     # 4. Get the plugin class
     plugin_name = target_step_config.plugin
     plugin_class = step_registry.get_plugin_class(plugin_name)
     if not plugin_class:
-        return None, None, None, f"Plugin '{plugin_name}' for step '{step_name}' not found."
+        return (
+            None,
+            None,
+            None,
+            f"Plugin '{plugin_name}' for step '{step_name}' not found.",
+        )
 
     # Check if it's a modern plugin with an input model
-    if not hasattr(plugin_class, 'input') or not issubclass(getattr(plugin_class, 'input', None), BaseModel):
-        return None, None, None, f"Plugin '{plugin_name}' does not use the modern declarative input model required for rerun."
+    input_model = getattr(plugin_class, "input", None)
+    if (
+        not input_model
+        or not isinstance(input_model, type)
+        or not issubclass(input_model, BaseModel)
+    ):
+        return (
+            None,
+            None,
+            None,
+            f"Plugin '{plugin_name}' does not use the modern declarative input model required for rerun.",
+        )
 
     # 5. Determine prerequisite artifacts
     prerequisite_artifacts: Dict[str, Dict[str, Any]] = {}
     if target_step_config.depends_on:
         if "step_progress" not in task_details:
-            return None, None, None, f"Task '{task_id}' has no step progress history, cannot determine prerequisite state."
+            return (
+                None,
+                None,
+                None,
+                f"Task '{task_id}' has no step progress history, cannot determine prerequisite state.",
+            )
 
         for dep_name in target_step_config.depends_on:
             dep_progress = task_details["step_progress"].get(dep_name)
             if not dep_progress or dep_progress.get("status") != "completed":
-                return None, None, None, f"Dependency step '{dep_name}' did not complete successfully in the original run."
+                return (
+                    None,
+                    None,
+                    None,
+                    f"Dependency step '{dep_name}' did not complete successfully in the original run.",
+                )
             # Merge artifacts from this dependency
             # The 'artifacts' dict in step_progress maps artifact *names* to ArtifactInfo
             prerequisite_artifacts.update(dep_progress.get("artifacts", {}))
 
     # 6. Reconstruct Context
-    context = PipelineContext(task_id=task_details["task_id"], artifact_manager=artifact_manager)
+    context = PipelineContext(
+        task_id=task_details["task_id"], artifact_manager=artifact_manager
+    )
 
     # Add original parameters
     original_params = task_details.get("params", {})
     context.update(original_params)
 
     # Configure AI Provider
-    provider_id = original_params.get("provider") # Check if provider was specified
-    language_model = original_params.get("language_model") # Check specific model
+    provider_id = original_params.get("provider")  # Check if provider was specified
+    language_model = original_params.get("language_model")  # Check specific model
     try:
         provider = service_registry.get_chat_provider(provider_id)
         context.set_provider(provider, language_model)
     except Exception as e:
-        logger.warning(f"Could not set original provider '{provider_id}' for rerun: {e}. Using default.")
+        logger.warning(
+            f"Could not set original provider '{provider_id}' for rerun: {e}. Using default."
+        )
         # Attempt to set default provider
         try:
             default_provider = service_registry.get_chat_provider(None)
@@ -1135,7 +1301,7 @@ async def reconstruct_context(
             return None, None, None, f"Failed to configure AI provider: {e_default}"
 
     # Load required inputs from artifacts
-    input_model = getattr(plugin_class, 'input')
+    # input_model is already defined above from getattr(plugin_class, "input", None)
     for field_name, field_info in input_model.model_fields.items():
         # Heuristic mapping: field_name -> artifact name
         # Add specific check for text/transcript common mismatch
@@ -1154,12 +1320,19 @@ async def reconstruct_context(
                 try:
                     # Attempt 1: Read using the path from history
                     try:
-                        loaded_data = artifact_manager.read_artifact(task_details["task_id"], artifact_path_str)
+                        loaded_data = artifact_manager.read_artifact(
+                            task_details["task_id"], artifact_path_str
+                        )
                     except FileNotFoundError:
-                        logger.warning(f"Artifact not found at path from history: {artifact_path_str}. Trying default subdirs.")
+                        logger.warning(
+                            f"Artifact not found at path from history: {artifact_path_str}. Trying default subdirs."
+                        )
                         # Attempt 2: Try default subdirectories based on type
                         assumed_subdir = None
-                        if artifact_path_str.endswith(".txt") or artifact_path_str.endswith(".md"):
+                        filename_only = Path(
+                            artifact_path_str
+                        ).name  # Define before try block
+                        if artifact_path_str.endswith((".txt", ".md")):
                             assumed_subdir = "text"
                         elif artifact_path_str.endswith(".json"):
                             assumed_subdir = "json"
@@ -1167,43 +1340,64 @@ async def reconstruct_context(
                         if assumed_subdir:
                             try:
                                 # Pass filename only, let read_artifact use subdir
-                                filename_only = Path(artifact_path_str).name
-                                loaded_data = artifact_manager.read_artifact(task_details["task_id"], filename_only, subdir=assumed_subdir)
+                                loaded_data = artifact_manager.read_artifact(
+                                    task_details["task_id"],
+                                    filename_only,
+                                    subdir=assumed_subdir,
+                                )
                             except FileNotFoundError:
-                                logger.error(f"Artifact also not found in assumed subdir: {assumed_subdir}/{filename_only}")
+                                logger.error(
+                                    f"Artifact also not found in assumed subdir: {assumed_subdir}/{filename_only}"
+                                )
                                 # If both attempts fail, re-raise the initial FileNotFoundError
-                                raise FileNotFoundError(f"Artifact file '{artifact_path_str}' (or equivalent in subdir) for input '{field_name}' not found.") from None
+                                raise FileNotFoundError(
+                                    f"Artifact file '{artifact_path_str}' (or equivalent in subdir) for input '{field_name}' not found."
+                                ) from None
                             except Exception as e_subdir:
-                                raise RuntimeError(f"Error loading artifact '{filename_only}' from subdir '{assumed_subdir}': {e_subdir}") from e_subdir
+                                raise RuntimeError(
+                                    f"Error loading artifact '{filename_only}' from subdir '{assumed_subdir}': {e_subdir}"
+                                ) from e_subdir
                         else:
-                             # If no assumed subdir, re-raise the original FileNotFoundError
-                             raise FileNotFoundError(f"Artifact file '{artifact_path_str}' for input '{field_name}' not found and no default subdir applicable.") from None
+                            # If no assumed subdir, re-raise the original FileNotFoundError
+                            raise FileNotFoundError(
+                                f"Artifact file '{artifact_path_str}' for input '{field_name}' not found and no default subdir applicable."
+                            ) from None
 
                     # Basic type check/coercion (can be expanded)
                     # Pydantic handles coercion later, but good to check basic types
-                    expected_type = field_info.annotation
                     # Simple check for now, Pydantic will do heavy lifting
                     # Add more complex checks if needed (e.g., List[Dict])
 
                     # Store the loaded data under the key the plugin *expects*
                     context[field_name] = loaded_data
                     found_artifact = True
-                    logger.debug(f"Loaded artifact '{artifact_path_str}' for context key '{field_name}'")
-                    break # Found artifact for this field, move to next field
+                    logger.debug(
+                        f"Loaded artifact '{artifact_path_str}' for context key '{field_name}'"
+                    )
+                    break  # Found artifact for this field, move to next field
                 except FileNotFoundError as e:
                     # Error already logged, propagate specific message
                     return None, None, None, str(e)
                 except Exception as e:
-                    return None, None, None, f"Error loading artifact '{artifact_path_str}' for input '{field_name}': {e}"
+                    return (
+                        None,
+                        None,
+                        None,
+                        f"Error loading artifact '{artifact_path_str}' for input '{field_name}': {e}",
+                    )
 
         if not found_artifact and field_info.is_required():
             # Check if the required field might be in the original params instead of artifacts
             if field_name in original_params:
                 logger.debug(f"Using original parameter '{field_name}' for context.")
                 # Context already updated with original params
-                pass
             else:
-                 return None, None, None, f"Required input '{field_name}' for step '{step_name}' could not be found in prerequisite artifacts or original parameters."
+                return (
+                    None,
+                    None,
+                    None,
+                    f"Required input '{field_name}' for step '{step_name}' could not be found in prerequisite artifacts or original parameters.",
+                )
 
     # 7. Instantiate the plugin with its config from the step
     # The StepConfig dataclass doesn't have 'config'. We should fetch this from original params if needed,
@@ -1217,18 +1411,23 @@ async def reconstruct_context(
         plugin_instance = plugin_class(
             artifact_manager=artifact_manager,
             config=plugin_config,
-            provider_manager=service_registry # Pass service registry if needed by constructor
+            provider_manager=service_registry,  # Pass service registry if needed by constructor
         )
     except Exception as e:
         return None, None, None, f"Failed to instantiate plugin '{plugin_name}': {e}"
 
     return context, plugin_instance, target_step_config, ""
 
+
 @app.command(name="rerun")
 def rerun_pipeline_step(
-    task_id: str = typer.Option(..., "--task-id", "-t", help="Full Task ID of the pipeline run to modify."),
-    step_name: str = typer.Option(..., "--step", "-s", help="Name of the step to rerun."),
-    debug: bool = typer.Option(False, "--debug", help="Enable debug logging.")
+    task_id: str = typer.Option(
+        ..., "--task-id", "-t", help="Full Task ID of the pipeline run to modify."
+    ),
+    step_name: str = typer.Option(
+        ..., "--step", "-s", help="Name of the step to rerun."
+    ),
+    debug: bool = typer.Option(False, "--debug", help="Enable debug logging."),
 ):
     """Rerun a specific step of a previously executed pipeline."""
     setup_logging(debug)
@@ -1236,18 +1435,20 @@ def rerun_pipeline_step(
 
     try:
         container = DependencyContainer()
-        task_manager = container.get_task_manager()
+        container.get_task_manager()
 
         # Use the refactored core logic function
         success, error = asyncio.run(execute_step_rerun(task_id, step_name, container))
 
         if error:
             console.print(f"[red]Error preparing rerun:[/red] {error}")
-            raise typer.Exit(1)
+            raise typer.Exit(1) from None
 
         if not success:
-            console.print("[red]Internal error: Failed to get necessary components for rerun.[/red]")
-            raise typer.Exit(1)
+            console.print(
+                "[red]Internal error: Failed to get necessary components for rerun.[/red]"
+            )
+            raise typer.Exit(1) from None
 
         # Report result
         console.print(f"[green]Step '{step_name}' completed successfully.[/green]")
@@ -1255,39 +1456,39 @@ def rerun_pipeline_step(
     except Exception as e:
         console.print(f"[red]An unexpected error occurred:[/red] {str(e)}")
         logger.exception("Unexpected error during pipeline step rerun.")
-        raise typer.Exit(1)
+        raise typer.Exit(1) from None
+
 
 @app.command(name="migrate-connections")
 def migrate_connections(
     pipeline_name: Optional[str] = typer.Argument(
         None,
-        help="Name of the pipeline to migrate. If not provided, shows an interactive selection menu."
+        help="Name of the pipeline to migrate. If not provided, shows an interactive selection menu.",
     ),
     output: Optional[Path] = typer.Option(
         None,
-        "--output", "-o",
-        help="Output file path. If not provided, will create a file next to the original with a suffix."
+        "--output",
+        "-o",
+        help="Output file path. If not provided, will create a file next to the original with a suffix.",
     ),
     force: bool = typer.Option(
-        False,
-        "--force", "-f",
-        help="Overwrite existing output file"
-    )
+        False, "--force", "-f", help="Overwrite existing output file"
+    ),
 ):
     """Migrate a pipeline to use explicit connections.
-    
+
     This command analyzes a pipeline and adds explicit connections between steps
     based on automatic compatibility detection. The modified pipeline definition
     is saved to a new file, preserving the original.
-    
+
     Examples:
-    
+
     Migrate a pipeline with interactive selection:
         $ praxis pipeline migrate-connections
-        
+
     Migrate a specific pipeline:
         $ praxis pipeline migrate-connections youtube_analysis
-        
+
     Specify output file:
         $ praxis pipeline migrate-connections web_scrape --output web_scrape_with_connections.yaml
     """
@@ -1295,31 +1496,31 @@ def migrate_connections(
     container = DependencyContainer()
     registry = container.get_pipeline_registry()
     step_registry = container.get_step_registry()
-    
+
     # If no pipeline name provided, show interactive selection
     if not pipeline_name:
         pipeline_name = select_pipeline(container)
         if not pipeline_name:
             console.print("[red]No pipeline selected[/red]")
-            raise typer.Exit(1)
-    
+            raise typer.Exit(1) from None
+
     # Get pipeline definition
     pipelines = registry.get_all()
     if pipeline_name not in pipelines:
         console.print(f"[red]Error: Pipeline '{pipeline_name}' not found[/red]")
         available = "\n  - " + "\n  - ".join(pipelines.keys())
         console.print(f"\nAvailable pipelines:{available}")
-        raise typer.Exit(1)
-    
+        raise typer.Exit(1) from None
+
     pipeline = pipelines[pipeline_name]
-    
+
     # Import connection resolver
     from src.core.connections import suggest_connections
-    
+
     # Analyze and suggest connections
     console.print(f"\n[bold]Analyzing pipeline '{pipeline_name}'...[/bold]")
     updated_pipeline = suggest_connections(step_registry, pipeline)
-    
+
     # Define output file path
     if not output:
         # Get pipeline registry path
@@ -1328,38 +1529,47 @@ def migrate_connections(
             # This approach depends on how the registry loads files, adapt as needed
             registry_paths = getattr(registry, "_pipeline_files", {})
             original_path = registry_paths.get(pipeline_name)
-            
+
             if not original_path:
                 # Fallback: create a file in the default pipeline directory
                 pipeline_dir = Path("pipelines")
                 if not pipeline_dir.exists():
                     pipeline_dir.mkdir(parents=True, exist_ok=True)
                 original_path = pipeline_dir / f"{pipeline_name}.yaml"
-                console.print(f"[yellow]Warning: Could not determine original file path, using: {original_path}[/yellow]")
-            
+                console.print(
+                    f"[yellow]Warning: Could not determine original file path, using: {original_path}[/yellow]"
+                )
+
             # Create output path with suffix
             output = Path(f"{original_path}.connections.yaml")
         except Exception:
             # Fallback path if we can't access registry internals
             output = Path(f"pipelines/{pipeline_name}.connections.yaml")
-            console.print(f"[yellow]Warning: Using default output path: {output}[/yellow]")
-    
+            console.print(
+                f"[yellow]Warning: Using default output path: {output}[/yellow]"
+            )
+
     # Check if output file exists
     if output.exists() and not force:
-        console.print(f"[red]Error: Output file '{output}' already exists. Use --force to overwrite.[/red]")
-        raise typer.Exit(1)
-    
+        console.print(
+            f"[red]Error: Output file '{output}' already exists. Use --force to overwrite.[/red]"
+        )
+        raise typer.Exit(1) from None
+
     # Save updated pipeline to output file
     try:
         # Convert to dict and save as YAML
-        with open(output, "w") as f:
+        with output.open("w") as f:
             yaml.dump(updated_pipeline.to_dict(), f, default_flow_style=False)
-        
+
         console.print(f"[green]Successfully migrated pipeline to: {output}[/green]")
-        console.print("\nReview the file and use it to replace your original pipeline definition if desired.")
+        console.print(
+            "\nReview the file and use it to replace your original pipeline definition if desired."
+        )
     except Exception as e:
         console.print(f"[red]Error saving file: {str(e)}[/red]")
-        raise typer.Exit(1)
+        raise typer.Exit(1) from None
+
 
 if __name__ == "__main__":
     app()

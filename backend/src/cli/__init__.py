@@ -1,3 +1,3 @@
 """CLI package for src."""
 
-from .main import app 
+from .main import app

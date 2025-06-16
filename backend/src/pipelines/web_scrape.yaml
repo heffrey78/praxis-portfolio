@@ -17,7 +17,7 @@ steps:
   - name: summarize
     plugin: content_summarize
     depends_on: [scrape]
-    fail_on_error: false  
+    fail_on_error: false
     connections:
       inputs:
         text: "${scrape.text}"

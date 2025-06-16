@@ -1,11 +1,12 @@
 import tempfile
 import uuid
-import pytest
 from pathlib import Path
 from typing import Generator
 
+import pytest
 
-@pytest.fixture(scope="function")
+
+@pytest.fixture()
 def temp_dir() -> Generator[Path, None, None]:
     """Create a temporary directory for testing."""
     with tempfile.TemporaryDirectory() as temp_path:
@@ -13,20 +14,20 @@ def temp_dir() -> Generator[Path, None, None]:
         yield temp_dir
 
 
-@pytest.fixture(scope="function")
-def artifacts_dir(temp_dir: Path) -> Generator[Path, None, None]:
+@pytest.fixture()
+def artifacts_dir(temp_dir: Path) -> Path:
     """Create a temporary artifacts directory."""
     artifacts_dir = temp_dir / "artifacts"
     artifacts_dir.mkdir(exist_ok=True)
-    
+
     # Create a task_history.json file
-    with open(artifacts_dir / "task_history.json", "w") as f:
+    with (artifacts_dir / "task_history.json").open("w") as f:
         f.write('{"tasks": {}}')
-    
-    yield artifacts_dir
+
+    return artifacts_dir
 
 
-@pytest.fixture(scope="function")
+@pytest.fixture()
 def task_id() -> str:
     """Generate a unique task ID for testing."""
     return str(uuid.uuid4())
@@ -46,4 +47,4 @@ def sample_text() -> str:
         "Machine learning models can analyze data and make predictions. "
         "Natural language processing allows computers to understand human language. "
         "Computer vision enables machines to interpret and process visual information."
-    ) 
+    )

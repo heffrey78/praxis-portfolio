@@ -1,4 +1,5 @@
 import os
+
 from dotenv import load_dotenv
 
 # Load environment variables from .env file
@@ -26,7 +27,7 @@ class Settings:
     # Evaluation settings
     EVALUATION_MODEL_ID: str = os.getenv("EVALUATION_MODEL_ID", "gpt-4o-mini")
     EVALUATION_TEMPERATURE: float = float(os.getenv("EVALUATION_TEMPERATURE", 0.3))
-    
+
     # OpenAI API configuration
     OPENAI_API_KEY: str = os.getenv("OPENAI_API_KEY", "")
 

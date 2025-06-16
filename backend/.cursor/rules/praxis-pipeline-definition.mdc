@@ -1,6 +1,6 @@
 ---
 description: When to Use: Activate this rule when you are creating or editing YAML files within the src/pipelines/ directory. Task Relevance: Use this rule for tasks related to defining the structure and flow of pipelines: Adding or modifying pipeline params. Defining steps, including their plugin, depends_on, and config. Setting up fail_on_error policies for steps. Configuring explicit data flow using the connections syntax. Implementing iterative processing using loop_config (collection, count, or condition-based loops). Troubleshooting pipeline execution order or parameter issues based on the YAML definition.
-globs: 
+globs:
 alwaysApply: false
 ---
 # Pipeline Definition Guide
@@ -27,7 +27,7 @@ params:                          # Required and optional parameters
     type: string                 # string, integer, boolean
     required: true
     description: "Parameter description"
-  
+
   - name: optional_param
     type: integer
     required: false
@@ -42,7 +42,7 @@ steps:                           # Processing steps
     config:                      # Plugin-specific configuration
       option1: value1
       option2: value2
-  
+
   - name: second_step
     plugin: another_plugin
     depends_on: [first_step]     # This step runs after first_step
@@ -60,7 +60,7 @@ params:
     type: string                  # Parameter type
     required: true                # Whether it's required
     description: "YouTube video URL to process"
-    
+
   - name: provider                # Optional parameter with default
     type: string
     required: false
@@ -82,19 +82,19 @@ steps:
   - name: download
     plugin: video_download
     depends_on: []               # No dependencies, runs first
-  
+
   - name: extract_audio
     plugin: audio_extract
     depends_on: [download]       # Runs after download completes
-  
+
   - name: transcribe
     plugin: audio_transcribe
     depends_on: [extract_audio]  # Runs after extract_audio
-    
+
   - name: summarize
     plugin: content_summarize
     depends_on: [transcribe]     # Runs after transcribe
-    
+
   - name: qa
     plugin: content_qa
     depends_on: [transcribe]     # Also runs after transcribe
@@ -111,7 +111,7 @@ steps:
   - name: transcribe
     plugin: audio_transcribe
     depends_on: [extract_audio]
-    
+
   - name: summarize
     plugin: content_summarize
     depends_on: [transcribe]
@@ -188,7 +188,7 @@ steps:
     plugin: must_succeed_plugin
     depends_on: []
     fail_on_error: true             # Pipeline fails if this step fails
-    
+
   - name: optional_step
     plugin: non_critical_plugin
     depends_on: []
@@ -207,7 +207,7 @@ params:
     type: string
     required: true
     description: "YouTube video URL to analyze"
-  
+
   - name: language
     type: string
     required: false
@@ -221,12 +221,12 @@ steps:
     fail_on_error: true
     config:
       resolution: "highest"
-  
+
   - name: extract_audio
     plugin: audio_extract
     depends_on: [download]
     fail_on_error: true
-    
+
   - name: transcribe
     plugin: audio_transcribe
     depends_on: [extract_audio]
@@ -234,7 +234,7 @@ steps:
     config:
       model: "whisper-1"
       language: ${params.language}
-  
+
   - name: analyze_segments
     plugin: dummy_plugin
     depends_on: [transcribe]
@@ -248,7 +248,7 @@ steps:
           depends_on: []
           config:
             max_tokens: 1000
-  
+
   - name: summarize
     plugin: content_summarize
     depends_on: [transcribe]
@@ -257,7 +257,7 @@ steps:
         text: ${transcribe.transcript}
     config:
       max_length: 250
-      
+
   - name: generate_chapters
     plugin: content_chapters
     depends_on: [transcribe]

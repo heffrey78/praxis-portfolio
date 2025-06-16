@@ -1,78 +1,93 @@
-from typing import Dict, Type, Any, Optional, Protocol
-from pathlib import Path
-from dataclasses import dataclass
-from src.plugins.plugin_base import PluginBase
-from src.core.plugin_discovery import PluginDiscovery
-from pydantic import BaseModel
-import logging
-import json
 import copy
+import json
+import logging
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Dict, Optional, Protocol, Type
+
+from pydantic import BaseModel
+
+from src.core.plugin_discovery import PluginDiscovery
+from src.plugins.plugin_base import PluginBase
 
 logger = logging.getLogger(__name__)
 
+
 class ContainerProtocol(Protocol):
     """Protocol defining the required methods for a container."""
+
     def get_artifact_manager(self) -> Any: ...
     def get_service_registry(self) -> Any: ...
+
 
 @dataclass
 class PluginInfo:
     """Stores information about a registered plugin."""
+
     plugin_class: Type[PluginBase]
     input_model: Optional[Type[BaseModel]] = None
     output_model: Optional[Type[BaseModel]] = None
 
+
 class StepRegistry:
     """Registry for plugin classes and their resolved interfaces."""
-    
+
     def __init__(self, container: ContainerProtocol) -> None:
         self._container = container
         self._plugin_info: Dict[str, PluginInfo] = {}
         self.discover_and_register()
-        
+
     def discover_and_register(self) -> None:
         """Discover and register all available plugins."""
         plugin_root = Path(__file__).parent.parent / "plugins"
         discovery = PluginDiscovery(plugin_root)
         plugins = discovery.discover_plugins()
-        
+
         for name, plugin_class in plugins.items():
             self.register_plugin(name, plugin_class)
-        
+
     def register_plugin(self, name: str, plugin_class: Type[PluginBase]) -> None:
         """Register a plugin, analyze its interface, and store PluginInfo."""
         if not issubclass(plugin_class, PluginBase):
             raise TypeError(f"Plugin {name} must inherit from PluginBase")
-            
+
         if name in self._plugin_info:
             raise ValueError(f"Plugin '{name}' is already registered")
-        
+
         input_model: Optional[Type[BaseModel]] = None
         output_model: Optional[Type[BaseModel]] = None
-        
+
         # Check for PascalCase attributes FIRST
-        input_attr = getattr(plugin_class, 'InputModel', None)
-        output_attr = getattr(plugin_class, 'OutputModel', None)
+        input_attr = getattr(plugin_class, "InputModel", None)
+        output_attr = getattr(plugin_class, "OutputModel", None)
 
         is_modern_input_pascal = False
         if input_attr is not None:
-            is_modern_input_pascal = isinstance(input_attr, type) and issubclass(input_attr, BaseModel)
+            is_modern_input_pascal = isinstance(input_attr, type) and issubclass(
+                input_attr, BaseModel
+            )
 
         is_modern_output_pascal = False
         if output_attr is not None:
-            is_modern_output_pascal = isinstance(output_attr, type) and issubclass(output_attr, BaseModel)
+            is_modern_output_pascal = isinstance(output_attr, type) and issubclass(
+                output_attr, BaseModel
+            )
 
         # Fallback check for lowercase 'input'/'output' attributes
-        input_attr_lower = getattr(plugin_class, 'input', None)
-        output_attr_lower = getattr(plugin_class, 'output', None)
+        input_attr_lower = getattr(plugin_class, "input", None)
+        output_attr_lower = getattr(plugin_class, "output", None)
 
         is_modern_input_lower = False
         if input_attr_lower is not None:
-            is_modern_input_lower = isinstance(input_attr_lower, type) and issubclass(input_attr_lower, BaseModel)
-            
+            is_modern_input_lower = isinstance(input_attr_lower, type) and issubclass(
+                input_attr_lower, BaseModel
+            )
+
         is_modern_output_lower = False
         if output_attr_lower is not None:
-            is_modern_output_lower = isinstance(output_attr_lower, type) and issubclass(output_attr_lower, BaseModel)
+            is_modern_output_lower = isinstance(output_attr_lower, type) and issubclass(
+                output_attr_lower, BaseModel
+            )
 
         # Determine final input_model and output_model
         if is_modern_input_pascal:
@@ -86,14 +101,14 @@ class StepRegistry:
         elif is_modern_output_lower:
             output_model = output_attr_lower
         # else: output_model remains None
-        
+
         # Check if plugin has input/output models
         if not input_model and not output_model:
             raise ValueError(
                 f"Plugin '{name}' must define either InputModel or OutputModel attribute. "
                 f"Legacy plugins without Pydantic models are no longer supported."
             )
-            
+
         if input_model and output_model:
             logger.debug(f"Plugin '{name}' has both input and output models")
         elif input_model:
@@ -104,71 +119,99 @@ class StepRegistry:
         self._plugin_info[name] = PluginInfo(
             plugin_class=plugin_class,
             input_model=input_model,
-            output_model=output_model
+            output_model=output_model,
         )
-        
-    def get_plugin(self, name: str, config: Optional[Dict[str, Any]] = None) -> PluginBase:
+
+    def get_plugin(
+        self, name: str, config: Optional[Dict[str, Any]] = None
+    ) -> PluginBase:
         """Get an instantiated plugin by name."""
         # DIAGNOSTIC: Log received config in StepRegistry.get_plugin
         if name == "data_extractor":
-            logger.debug(f"DIAGNOSTIC (StepRegistry.get_plugin for '{name}'): Received config: {config}")
+            logger.debug(
+                f"DIAGNOSTIC (StepRegistry.get_plugin for '{name}'): Received config: {config}"
+            )
             try:
-                with open("/tmp/step_registry_data_extractor_received_config.json", "w") as f_diag_sr:
-                    json.dump(config, f_diag_sr, indent=2) # Log the config it received
-                logger.debug(f"DIAGNOSTIC (StepRegistry.get_plugin for '{name}'): Saved received config to /tmp/step_registry_data_extractor_received_config.json")
+                with Path(
+                    "/tmp/step_registry_data_extractor_received_config.json"
+                ).open("w") as f_diag_sr:
+                    json.dump(config, f_diag_sr, indent=2)  # Log the config it received
+                logger.debug(
+                    f"DIAGNOSTIC (StepRegistry.get_plugin for '{name}'): Saved received config to /tmp/step_registry_data_extractor_received_config.json"
+                )
             except Exception as e_diag_sr:
-                logger.debug(f"DIAGNOSTIC (StepRegistry.get_plugin for '{name}'): Error saving received config: {e_diag_sr}")
+                logger.debug(
+                    f"DIAGNOSTIC (StepRegistry.get_plugin for '{name}'): Error saving received config: {e_diag_sr}"
+                )
         # END DIAGNOSTIC
 
         plugin_info = self._plugin_info.get(name)
         if not plugin_info:
             raise ValueError(f"Plugin '{name}' not found")
-        
+
         artifact_manager = self._container.get_artifact_manager()
         service_registry = self._container.get_service_registry()
-        
+
         try:
             # DIAGNOSTIC: Log config being passed to plugin constructor
-            config_to_pass = config # Default to original
+            config_to_pass = config  # Default to original
             if name == "data_extractor":
-                logger.debug(f"DIAGNOSTIC (StepRegistry.get_plugin for '{name}'): Original config BEFORE potential copy: {config}")
+                logger.debug(
+                    f"DIAGNOSTIC (StepRegistry.get_plugin for '{name}'): Original config BEFORE potential copy: {config}"
+                )
                 try:
-                    config_to_pass = copy.deepcopy(config) # Force a deep copy
-                    logger.debug(f"DIAGNOSTIC (StepRegistry.get_plugin for '{name}'): DEEPCOPIED config BEING PASSED to {plugin_info.plugin_class.__name__}.__init__: {config_to_pass}")
+                    config_to_pass = copy.deepcopy(config)  # Force a deep copy
+                    logger.debug(
+                        f"DIAGNOSTIC (StepRegistry.get_plugin for '{name}'): DEEPCOPIED config BEING PASSED to {plugin_info.plugin_class.__name__}.__init__: {config_to_pass}"
+                    )
                 except Exception as e_copy:
-                    logger.error(f"DIAGNOSTIC (StepRegistry.get_plugin for '{name}'): Error deepcopying config, passing original: {e_copy}")
-                    config_to_pass = config # Fallback to original if copy fails
-                
+                    logger.error(
+                        f"DIAGNOSTIC (StepRegistry.get_plugin for '{name}'): Error deepcopying config, passing original: {e_copy}"
+                    )
+                    config_to_pass = config  # Fallback to original if copy fails
+
                 # Logging the config that will actually be passed, whether original or copy
                 try:
-                    diag_sr_pass_path = "/tmp/step_registry_data_extractor_ACTUALLY_passed_config.json"
-                    with open(diag_sr_pass_path, "w") as f_diag_sr_pass:
+                    diag_sr_pass_path = (
+                        "/tmp/step_registry_data_extractor_ACTUALLY_passed_config.json"
+                    )
+                    with Path(diag_sr_pass_path).open("w") as f_diag_sr_pass:
                         json.dump(config_to_pass, f_diag_sr_pass, indent=2)
-                    logger.debug(f"DIAGNOSTIC (StepRegistry.get_plugin for '{name}'): Saved config_to_pass to {diag_sr_pass_path}")
+                    logger.debug(
+                        f"DIAGNOSTIC (StepRegistry.get_plugin for '{name}'): Saved config_to_pass to {diag_sr_pass_path}"
+                    )
                 except Exception as e_diag_sr_pass:
-                    logger.debug(f"DIAGNOSTIC (StepRegistry.get_plugin for '{name}'): Error saving config_to_pass: {e_diag_sr_pass}")
+                    logger.debug(
+                        f"DIAGNOSTIC (StepRegistry.get_plugin for '{name}'): Error saving config_to_pass: {e_diag_sr_pass}"
+                    )
             # END DIAGNOSTIC FOR DATA_EXTRACTOR
 
             plugin_instance = plugin_info.plugin_class(
                 artifact_manager=artifact_manager,
-                config=config_to_pass, # Pass the (potentially copied) config
-                provider_manager=service_registry
+                config=config_to_pass,  # Pass the (potentially copied) config
+                provider_manager=service_registry,
             )
         except Exception as e:
-             logger.error(f"Failed to instantiate plugin class '{name}': {e}", exc_info=True)
-             raise ValueError(f"Failed to instantiate plugin class '{name}': {e}") from e
-        
+            logger.error(
+                f"Failed to instantiate plugin class '{name}': {e}", exc_info=True
+            )
+            raise ValueError(f"Failed to instantiate plugin class '{name}': {e}") from e
+
         return plugin_instance
-        
-    def create_plugin_instance(self, name: str, config: Optional[Dict[str, Any]] = None) -> PluginBase:
+
+    def create_plugin_instance(
+        self, name: str, config: Optional[Dict[str, Any]] = None
+    ) -> PluginBase:
         """Create an instance of a plugin with the given configuration."""
         config = config or {}
         return self.get_plugin(name, config)
-        
-    def getPlugin(self, name: str, config: Optional[Dict[str, Any]] = None) -> PluginBase:
+
+    def getPlugin(
+        self, name: str, config: Optional[Dict[str, Any]] = None
+    ) -> PluginBase:
         """Backward compatibility method for get_plugin."""
         return self.get_plugin(name, config)
-        
+
     def hasPlugin(self, name: str) -> bool:
         """Check if a plugin exists."""
         return name in self._plugin_info
@@ -179,41 +222,47 @@ class StepRegistry:
         if not plugin_info:
             raise ValueError(f"Plugin class '{name}' not found")
         return plugin_info.plugin_class
-        
+
     def get_input_model(self, name: str) -> Optional[Type[BaseModel]]:
         """Get the resolved input model (Pydantic) for a plugin."""
         plugin_info = self._plugin_info.get(name)
         return plugin_info.input_model if plugin_info else None
-        
+
     def get_output_model(self, name: str) -> Optional[Type[BaseModel]]:
         """Get the resolved output model (Pydantic) for a plugin."""
         plugin_info = self._plugin_info.get(name)
         return plugin_info.output_model if plugin_info else None
 
-    def register_or_override_plugin(self, name: str, plugin_class: Type[PluginBase]) -> None:
+    def register_or_override_plugin(
+        self, name: str, plugin_class: Type[PluginBase]
+    ) -> None:
         """Register a plugin, overriding any existing registration. Used for testing."""
         if not issubclass(plugin_class, PluginBase):
             raise TypeError(f"Plugin {name} must inherit from PluginBase")
 
         if name in self._plugin_info:
-             logger.info(f"Overriding existing registration for plugin '{name}'")
+            logger.info(f"Overriding existing registration for plugin '{name}'")
         else:
-             logger.info(f"Registering new plugin '{name}' via override method.")
+            logger.info(f"Registering new plugin '{name}' via override method.")
 
         input_model: Optional[Type[BaseModel]] = None
         output_model: Optional[Type[BaseModel]] = None
-        
-        input_attr = getattr(plugin_class, 'InputModel', None)
-        output_attr = getattr(plugin_class, 'OutputModel', None)
 
-        is_modern_input = isinstance(input_attr, type) and issubclass(input_attr, BaseModel)
-        is_modern_output = isinstance(output_attr, type) and issubclass(output_attr, BaseModel)
+        input_attr = getattr(plugin_class, "InputModel", None)
+        output_attr = getattr(plugin_class, "OutputModel", None)
+
+        is_modern_input = isinstance(input_attr, type) and issubclass(
+            input_attr, BaseModel
+        )
+        is_modern_output = isinstance(output_attr, type) and issubclass(
+            output_attr, BaseModel
+        )
 
         if is_modern_input:
             input_model = input_attr
         if is_modern_output:
             output_model = output_attr
-            
+
         if not input_model and not output_model:
             raise ValueError(
                 f"Plugin '{name}' must define either InputModel or OutputModel attribute. "
@@ -222,5 +271,5 @@ class StepRegistry:
         self._plugin_info[name] = PluginInfo(
             plugin_class=plugin_class,
             input_model=input_model,
-            output_model=output_model
+            output_model=output_model,
         )

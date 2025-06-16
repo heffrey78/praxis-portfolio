@@ -1,1 +1,1 @@
-"""Tests for the MCP server implementation.""" 
+"""Tests for the MCP server implementation."""

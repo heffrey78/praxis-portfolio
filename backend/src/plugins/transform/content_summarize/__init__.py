@@ -2,4 +2,4 @@
 
 from src.plugins.transform.content_summarize.plugin import ContentSummarizePlugin
 
-__all__ = ["ContentSummarizePlugin"] 
+__all__ = ["ContentSummarizePlugin"]

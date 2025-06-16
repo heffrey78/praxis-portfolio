@@ -1,0 +1,37 @@
+# Linting caches
+.ruff_cache/
+.mypy_cache/
+.pyright_cache/
+*.pyc
+__pycache__/
+
+# Generated files and code dumps
+*.txt
+!requirements.txt
+!missing-stubs.txt
+
+# Environment and build files
+.env
+.venv/
+.pdm-build/
+pdm.lock
+node_modules/
+
+# IDE and editor files
+.vscode/
+.cursor/
+.claude/
+.DS_Store
+
+# Logs and artifacts
+logs/
+artifacts/
+mlruns/
+
+# Test and coverage files
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Service account keys (sensitive)
+service-account-key.json

@@ -1,1 +1,1 @@
-"""Registry modules for tools and guardrails.""" 
+"""Registry modules for tools and guardrails."""

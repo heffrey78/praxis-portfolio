@@ -1,9 +1,9 @@
 from strawberry.fastapi import BaseContext
+
 from src.core.dependency_container import DependencyContainer
 
 
 class GraphQLContext(BaseContext):
-
     def __init__(self):
         super().__init__()
         self.container = DependencyContainer()

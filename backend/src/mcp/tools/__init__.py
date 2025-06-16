@@ -1,1 +1,1 @@
-"""MCP tool handlers for Praxis.""" 
+"""MCP tool handlers for Praxis."""

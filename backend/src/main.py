@@ -1,29 +1,28 @@
-from fastapi import FastAPI, Request
-from strawberry.fastapi import GraphQLRouter
-from src.graphql.schema import schema
-from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.httpsredirect import HTTPSRedirectMiddleware
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
+from fastapi.openapi.utils import get_openapi
+from strawberry.fastapi import GraphQLRouter
 
 # from fastapi.middleware.gzip import GZipMiddleware
 # from slowapi import Limiter, _rate_limit_exceeded_handler
 # from slowapi.util import get_remote_address
 # from slowapi.errors import RateLimitExceeded
 # from slowapi.middleware import SlowAPIMiddleware
-from src.api import chat, models, pipeline, evaluation, chat_models
-from src.api import agent
-from src.api import plugin
+from src.api import agent, chat, chat_models, evaluation, models, pipeline, plugin
 from src.api.webhooks.router import router as webhook_router
 from src.api.webhooks.router import v1_router as slack_v1_router
 from src.config import settings
-from src.logger import get_logger
-from fastapi.middleware.trustedhost import TrustedHostMiddleware
-from fastapi.middleware.httpsredirect import HTTPSRedirectMiddleware
-from fastapi.openapi.utils import get_openapi
-from src.utils.helpers import get_current_timestamp
 from src.graphql.context import get_context
-
+from src.graphql.schema import schema
+from src.logger import get_logger
+from src.utils.helpers import get_current_timestamp
 
 # limiter = Limiter(key_func=get_remote_address, default_limits=["100/minute"])
+
 
 async def init_db():
     pass
@@ -33,7 +32,7 @@ logger = get_logger()
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):
+async def lifespan(app: FastAPI):  # noqa: ARG001
     # Startup
     await init_db()
     logger.info("Application startup")
@@ -89,7 +88,7 @@ app.include_router(slack_v1_router)
 
 
 @app.get("/")
-async def root(request: Request):
+async def root(request: Request):  # noqa: ARG001
     logger.info("Root endpoint accessed")
     return {"message": "Welcome to the API"}
 

@@ -3,4 +3,4 @@ dist
 coverage
 .vscode
 public
-*.html 
+*.html

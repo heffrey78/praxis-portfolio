@@ -2,4 +2,4 @@
 
 from .plugin import WebScrapePlugin
 
-__all__ = ["WebScrapePlugin"] 
+__all__ = ["WebScrapePlugin"]

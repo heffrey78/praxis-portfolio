@@ -1,180 +1,220 @@
-from typing import Dict, Any, Optional, Type, Set, List, cast
-import logging
-import json
-from pathlib import Path
-from pydantic import BaseModel
 import inspect
+import json
+import logging
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Set, Type, cast
+
+from pydantic import BaseModel
 from pydantic_core import PydanticUndefined
 
-from .context import PipelineContext
+from src.plugins.plugin_base import PluginBase, get_model_fields
+
 from .artifact_manager import ArtifactManager
+from .context import PipelineContext
 from .plugin_discovery import PluginDiscovery
 from .providers.base import ServiceRegistry
-from ..plugins.plugin_base import PluginBase, get_model_fields
 
 logger = logging.getLogger(__name__)
 
+
 class PluginExecutor:
     """Executes individual plugins with CLI parameters.
-    
+
     This class leverages existing components:
     - PluginDiscovery for plugin management
     - PipelineContext for data and artifact handling
     - ArtifactManager for artifact storage
     - ServiceRegistry for AI providers
-    
+
     It provides a simplified interface for running individual plugins
     from the CLI, handling parameter validation, file loading, and
     artifact management.
     """
-    
+
     def __init__(self):
         """Initialize the executor with plugin discovery."""
         plugins_dir = Path(__file__).parent.parent / "plugins"
         self.discovery = PluginDiscovery(plugins_dir)
         self.plugins = self.discovery.discover_plugins()
-        
+
         # Initialize service registry
         self.service_registry = ServiceRegistry()
         config_path = Path(__file__).parent.parent / "config" / "providers.yaml"
         if config_path.exists():
-            self.service_registry.load_config(str(config_path))
-    
-    def _get_pydantic_model_attr(self, plugin_class: Type[PluginBase], preferred_name: str, fallback_name: str) -> Optional[Type[BaseModel]]:
+            self.service_registry.load_config(config_path)
+
+    def _get_pydantic_model_attr(
+        self, plugin_class: Type[PluginBase], preferred_name: str, fallback_name: str
+    ) -> Optional[Type[BaseModel]]:
         """Helper to get a Pydantic model attribute, checking preferred then fallback name."""
         model_attr_val = getattr(plugin_class, preferred_name, None)
-        if not (model_attr_val and isinstance(model_attr_val, type) and issubclass(model_attr_val, BaseModel)):
+        if not (
+            model_attr_val
+            and isinstance(model_attr_val, type)
+            and issubclass(model_attr_val, BaseModel)
+        ):
             model_attr_val = getattr(plugin_class, fallback_name, None)
-        
-        if model_attr_val and isinstance(model_attr_val, type) and issubclass(model_attr_val, BaseModel):
+
+        if (
+            model_attr_val
+            and isinstance(model_attr_val, type)
+            and issubclass(model_attr_val, BaseModel)
+        ):
             return cast(Type[BaseModel], model_attr_val)
         return None
 
-    def _extract_plugin_info(self, plugin_name: str, plugin_class: Type[PluginBase]) -> Dict[str, Any]:
+    def _extract_plugin_info(
+        self, plugin_name: str, plugin_class: Type[PluginBase]
+    ) -> Dict[str, Any]:
         """Extracts detailed information from a plugin class."""
         requirements: List[str] = []
         input_schema_properties: Dict[str, Any] = {}
         input_schema_required: List[str] = []
         config_schema_properties: Dict[str, Any] = {}
         config_schema_required: List[str] = []
-        type_descriptions: Dict[str, str] = getattr(plugin_class, 'TYPE_DESCRIPTIONS', {})
+        type_descriptions: Dict[str, str] = getattr(
+            plugin_class, "TYPE_DESCRIPTIONS", {}
+        )
 
-        input_model_to_inspect = self._get_pydantic_model_attr(plugin_class, 'InputModel', 'input')
-        config_model_to_inspect = self._get_pydantic_model_attr(plugin_class, 'ConfigModel', 'config')
+        input_model_to_inspect = self._get_pydantic_model_attr(
+            plugin_class, "InputModel", "input"
+        )
+        config_model_to_inspect = self._get_pydantic_model_attr(
+            plugin_class, "ConfigModel", "config"
+        )
 
         if input_model_to_inspect:
             requirements.extend(input_model_to_inspect.model_fields.keys())
-            for field_name, field_info_obj in input_model_to_inspect.model_fields.items():
+            for (
+                field_name,
+                field_info_obj,
+            ) in input_model_to_inspect.model_fields.items():
                 field_details: Dict[str, Any] = {
-                    'type': str(field_info_obj.annotation),
-                    'description': field_info_obj.description or ''
+                    "type": str(field_info_obj.annotation),
+                    "description": field_info_obj.description or "",
                 }
-                if field_info_obj.default is not PydanticUndefined and field_info_obj.default is not Ellipsis:
-                    field_details['default'] = field_info_obj.default
+                if (
+                    field_info_obj.default is not PydanticUndefined
+                    and field_info_obj.default is not Ellipsis
+                ):
+                    field_details["default"] = field_info_obj.default
                 if field_info_obj.is_required():
                     input_schema_required.append(field_name)
                 input_schema_properties[field_name] = field_details
 
         if config_model_to_inspect:
-            for field_name, field_info_obj in config_model_to_inspect.model_fields.items():
+            for (
+                field_name,
+                field_info_obj,
+            ) in config_model_to_inspect.model_fields.items():
                 field_details = {
-                    'type': str(field_info_obj.annotation),
-                    'description': field_info_obj.description or ''
+                    "type": str(field_info_obj.annotation),
+                    "description": field_info_obj.description or "",
                 }
-                if field_info_obj.default is not PydanticUndefined and field_info_obj.default is not Ellipsis:
-                    field_details['default'] = field_info_obj.default
+                if (
+                    field_info_obj.default is not PydanticUndefined
+                    and field_info_obj.default is not Ellipsis
+                ):
+                    field_details["default"] = field_info_obj.default
                 if field_info_obj.is_required():
                     config_schema_required.append(field_name)
                 config_schema_properties[field_name] = field_details
-        
-        final_requirements = sorted(list(set(requirements)))
+
+        final_requirements = sorted(set(requirements))
         # Ensure 'outputs' is also a list, even if getattr returns None or something else
-        plugin_outputs_attr = getattr(plugin_class, 'outputs', [])
+        plugin_outputs_attr = getattr(plugin_class, "outputs", [])
         if not isinstance(plugin_outputs_attr, list):
-            plugin_outputs_attr = [] 
+            plugin_outputs_attr = []
 
         return {
             "name": plugin_name,
             "requirements": final_requirements,
-            "outputs": sorted(list(set(plugin_outputs_attr))),
+            "outputs": sorted(set(plugin_outputs_attr)),
             "input_types": final_requirements,
-            "output_types": sorted(list(set(plugin_outputs_attr))),
+            "output_types": sorted(set(plugin_outputs_attr)),
             "type_descriptions": type_descriptions,
             "input_schema": {
                 "type": "object",
                 "properties": input_schema_properties,
-                "required": sorted(list(set(input_schema_required)))
+                "required": sorted(set(input_schema_required)),
             },
             "config_schema": {
                 "type": "object",
                 "properties": config_schema_properties,
-                "required": sorted(list(set(config_schema_required)))
-            }
+                "required": sorted(set(config_schema_required)),
+            },
         }
-    
+
     def get_plugin_info(self, plugin_name: str) -> Dict[str, Any]:
         """Get information about a plugin's requirements and outputs."""
         if plugin_name not in self.plugins:
             raise ValueError(f"Plugin '{plugin_name}' not found")
-            
+
         plugin_class = self.plugins[plugin_name]
         return self._extract_plugin_info(plugin_name, plugin_class)
-    
-    def _create_context(self, params: Dict[str, Any], artifacts_dir: str) -> PipelineContext:
+
+    def _create_context(
+        self, params: Dict[str, Any], artifacts_dir: str
+    ) -> PipelineContext:
         """Create a PipelineContext with the provided parameters."""
         # Create artifacts directory and convert to Path
         artifacts_dir_path = Path(artifacts_dir)
         artifacts_dir_path.mkdir(parents=True, exist_ok=True)
-        
+
         # Initialize context with artifact manager
-        artifact_manager = ArtifactManager(artifacts_dir_path)
+        artifact_manager = ArtifactManager(str(artifacts_dir_path))
         context = PipelineContext(
             task_id="plugin_run",  # Use a fixed task_id for plugin runs
-            artifact_manager=artifact_manager
+            artifact_manager=artifact_manager,
         )
-        
+
         # Update context with parameters
         context.update(params)
-        
+
         # Configure AI provider if available
         try:
             provider = self.service_registry.get_chat_provider()
             context.set_provider(provider)
         except Exception as e:
             logger.warning(f"Failed to configure AI provider: {e}")
-        
+
         return context
-    
+
     def _load_file_content(self, file_path: str) -> str:
         """Load content from a file path."""
         try:
-            with open(file_path, 'r', encoding='utf-8') as f:
+            with Path(file_path).open("r", encoding="utf-8") as f:
                 return f.read()
         except Exception as e:
-            raise ValueError(f"Failed to read file {file_path}: {e}")
-    
-    def _process_parameters(self, plugin_class: Type[PluginBase], params: Dict[str, Any]) -> Dict[str, Any]:
+            raise ValueError(f"Failed to read file {file_path}: {e}") from e
+
+    def _process_parameters(
+        self, plugin_class: Type[PluginBase], params: Dict[str, Any]
+    ) -> Dict[str, Any]:
         """Process and validate input parameters for the plugin.
 
         Checks Pydantic input model for required fields instead of only plugin_class.requirements.
         """
         processed = {}
-        input_model_type = self._get_pydantic_model_attr(plugin_class, 'InputModel', 'input')
+        input_model_type = self._get_pydantic_model_attr(
+            plugin_class, "InputModel", "input"
+        )
 
         # Use Pydantic model fields for requirement checking if available
         required_params = set()
         all_input_fields = set()
-        if input_model_type and hasattr(input_model_type, 'model_fields'): # Pydantic v2
+        if input_model_type and hasattr(
+            input_model_type, "model_fields"
+        ):  # Pydantic v2
             all_input_fields = set(input_model_type.model_fields.keys())
-            required_params = { 
-                k for k, v in input_model_type.model_fields.items() 
-                if v.is_required()
+            required_params = {
+                k for k, v in input_model_type.model_fields.items() if v.is_required()
             }
-        elif input_model_type and hasattr(input_model_type, '__fields__'): # Pydantic v1
+        elif input_model_type and hasattr(
+            input_model_type, "__fields__"
+        ):  # Pydantic v1
             all_input_fields = set(input_model_type.__fields__.keys())
-            required_params = { 
-                k for k, v in input_model_type.__fields__.items() 
-            }
+            required_params = {k for k, v in input_model_type.__fields__.items()}
         else:
             # No input model found - plugin must have Pydantic models
             raise ValueError(
@@ -188,53 +228,59 @@ class PluginExecutor:
         # Check all *truly required* parameters are present in the input params
         for req in required_params:
             if req not in params:
-                raise ValueError(f"Missing required parameter defined in input model: {req}")
+                raise ValueError(
+                    f"Missing required parameter defined in input model: {req}"
+                )
 
         # Process all parameters provided, whether required or optional
         for param_name, value in params.items():
             if param_name not in all_input_fields:
-                logger.warning(f"Parameter '{param_name}' provided but not defined in plugin input model/requirements. Skipping.")
+                logger.warning(
+                    f"Parameter '{param_name}' provided but not defined in plugin input model/requirements. Skipping."
+                )
                 continue
 
-            processed_value = value # Start with original value
+            processed_value = value  # Start with original value
 
             # Handle file loading or JSON parsing
             if isinstance(value, str):
-                if value.startswith('@'):
+                if value.startswith("@"):
                     file_path = value[1:]
-                    if param_name in ('text', 'transcript', 'content', 'file_content'): 
+                    if param_name in ("text", "transcript", "content", "file_content"):
                         processed_value = self._load_file_content(file_path)
                     else:
                         processed_value = Path(file_path)
-                elif param_name.endswith('_path') or param_name.endswith('_dir'):
+                elif param_name.endswith(("_path", "_dir")):
                     processed_value = Path(value)
                 # Attempt to parse as JSON if it looks like an object or array
-                elif value.strip().startswith(('{', '[')):
-                     try:
-                         maybe_json = json.loads(value)
-                         # If parsing succeeds, use the parsed object/list
-                         processed_value = maybe_json
-                         logger.debug(f"Parsed parameter '{param_name}' as JSON.")
-                     except json.JSONDecodeError:
-                         # Not valid JSON, treat as a regular string
-                         logger.debug(f"Parameter '{param_name}' looked like JSON but failed to parse. Treating as string.")
-                         processed_value = value 
+                elif value.strip().startswith(("{", "[")):
+                    try:
+                        maybe_json = json.loads(value)
+                        # If parsing succeeds, use the parsed object/list
+                        processed_value = maybe_json
+                        logger.debug(f"Parsed parameter '{param_name}' as JSON.")
+                    except json.JSONDecodeError:
+                        # Not valid JSON, treat as a regular string
+                        logger.debug(
+                            f"Parameter '{param_name}' looked like JSON but failed to parse. Treating as string."
+                        )
+                        processed_value = value
                 else:
-                     # Regular string value
-                     processed_value = value 
+                    # Regular string value
+                    processed_value = value
             else:
-                 # Non-string value (e.g., already parsed by Typer/CLI framework)
-                 processed_value = value 
+                # Non-string value (e.g., already parsed by Typer/CLI framework)
+                processed_value = value
 
             processed[param_name] = processed_value
 
         return processed
-    
+
     def _handle_alternative_requirements(
-        self, 
-        plugin_class: Type[PluginBase], 
+        self,
+        plugin_class: Type[PluginBase],
         params: Dict[str, Any],
-        all_input_fields: Set[str]
+        all_input_fields: Set[str],
     ) -> None:
         """(Simplified) Handle plugins that accept alternative input parameter names.
 
@@ -243,58 +289,72 @@ class PluginExecutor:
         """
         # logger.debug("Skipping alternative requirement handling (methods not defined on PluginBase).")
         # Existing logic removed as it relied on non-existent attributes/methods
-        pass # Does nothing for now
-    
+        # Does nothing for now
+
     async def execute_plugin(
         self,
         plugin_name: str,
         params: Dict[str, Any],
         artifacts_dir: str,
-        config: Optional[Dict[str, Any]] = None
+        config: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """Execute a single plugin with the provided parameters.
-        
+
         Args:
             plugin_name: Name of the plugin to execute
             params: Dictionary of input parameters
             artifacts_dir: Directory for plugin artifacts
             config: Optional plugin configuration
-            
+
         Returns:
             Dictionary containing plugin outputs
         """
         if plugin_name not in self.plugins:
             raise ValueError(f"Plugin '{plugin_name}' not found")
-        
+
         plugin_class = self.plugins[plugin_name]
-        
+
         try:
             # Process and validate parameters based on plugin_class.input model if available
             processed_params = self._process_parameters(plugin_class, params)
-            
+
             # Create context
             context = self._create_context(processed_params, artifacts_dir)
-            
+
             # Initialize plugin instance
             plugin = plugin_class(
                 artifact_manager=context.artifact_manager,
                 config=config,
                 # provider_manager=self.service_registry # Pass service_registry if plugin expects it
             )
-            
+
             logger.info(f"Executing plugin {plugin_name}")
 
             # Determine if the plugin is modern and if its signature matches the modern pattern
-            
+
             # Check for InputModel or input attribute that is a Pydantic BaseModel
             input_model_attr = None
-            if hasattr(plugin_class, 'InputModel') and isinstance(getattr(plugin_class, 'InputModel', None), type) and issubclass(getattr(plugin_class, 'InputModel'), BaseModel):
-                input_model_attr = getattr(plugin_class, 'InputModel')
-            elif hasattr(plugin_class, 'input') and isinstance(getattr(plugin_class, 'input', None), type) and issubclass(getattr(plugin_class, 'input'), BaseModel):
-                input_model_attr = getattr(plugin_class, 'input')
-            
+
+            # Check for InputModel class variable
+            input_model = getattr(plugin_class, "InputModel", None)
+            if (
+                input_model is not None
+                and isinstance(input_model, type)
+                and issubclass(input_model, BaseModel)
+            ):
+                input_model_attr = input_model
+            else:
+                # Check for 'input' class variable (alternative naming)
+                input_attr = getattr(plugin_class, "input", None)
+                if (
+                    input_attr is not None
+                    and isinstance(input_attr, type)
+                    and issubclass(input_attr, BaseModel)
+                ):
+                    input_model_attr = input_attr
+
             is_modern_by_input_attr = input_model_attr is not None
-            
+
             expects_modern_signature = False
             run_signature_details = "unknown"
             try:
@@ -308,21 +368,27 @@ class PluginExecutor:
                     context_param = run_params[2]
 
                     inputs_annotated_correctly = False
-                    if inputs_param.annotation != inspect.Parameter.empty and \
-                       isinstance(inputs_param.annotation, type) and \
-                       issubclass(inputs_param.annotation, BaseModel):
+                    if (
+                        inputs_param.annotation != inspect.Parameter.empty
+                        and isinstance(inputs_param.annotation, type)
+                        and issubclass(inputs_param.annotation, BaseModel)
+                    ):
                         inputs_annotated_correctly = True
-                    
+
                     context_annotated_correctly = False
-                    if context_param.annotation != inspect.Parameter.empty and \
-                       isinstance(context_param.annotation, type) and \
-                       issubclass(context_param.annotation, PipelineContext):
+                    if (
+                        context_param.annotation != inspect.Parameter.empty
+                        and isinstance(context_param.annotation, type)
+                        and issubclass(context_param.annotation, PipelineContext)
+                    ):
                         context_annotated_correctly = True
-                    
+
                     if inputs_annotated_correctly and context_annotated_correctly:
                         expects_modern_signature = True
             except Exception as e_inspect:
-                logger.debug(f"Could not robustly determine run signature for {plugin_name}: {e_inspect}")
+                logger.debug(
+                    f"Could not robustly determine run signature for {plugin_name}: {e_inspect}"
+                )
                 run_signature_details = f"Error inspecting: {e_inspect}"
 
             # Log the decision factors
@@ -334,18 +400,28 @@ class PluginExecutor:
             )
 
             if is_modern_by_input_attr and expects_modern_signature:
-                logger.debug(f"Plugin {plugin_name} detected as modern with input model and matching signature.")
+                logger.debug(
+                    f"Plugin {plugin_name} detected as modern with input model and matching signature."
+                )
                 InputModel = input_model_attr
                 try:
                     input_model_fields = get_model_fields(InputModel)
-                    relevant_params_for_model = { 
-                        k: v for k, v in processed_params.items() if k in input_model_fields
+                    relevant_params_for_model = {
+                        k: v
+                        for k, v in processed_params.items()
+                        if k in input_model_fields
                     }
-                    input_model_instance = InputModel(**relevant_params_for_model)
+                    # Validate inputs by creating model instance (validation happens in constructor)
+                    InputModel(**relevant_params_for_model)
                     logger.debug(f"Calling {plugin_name}.run(inputs, context)")
-                    plugin_output_model = await plugin.run(inputs=input_model_instance, context=context)
+                    # Modern plugins expect validated inputs to be in the context
+                    # The plugin's run method will extract from context based on InputModel fields
+                    plugin_output_model = await plugin.run(context)
                 except Exception as e:
-                    logger.error(f"Error preparing inputs or calling modern plugin {plugin_name}: {e}", exc_info=True)
+                    logger.error(
+                        f"Error preparing inputs or calling modern plugin {plugin_name}: {e}",
+                        exc_info=True,
+                    )
                     raise
             else:
                 # Plugin must have an InputModel or signature that expects inputs
@@ -353,24 +429,27 @@ class PluginExecutor:
                     f"Plugin {plugin_name} does not have a valid InputModel or does not expect inputs parameter. "
                     f"Legacy plugins without Pydantic models are no longer supported."
                 )
-            
+
             final_outputs = {}
             if isinstance(plugin_output_model, BaseModel):
-                logger.debug(f"Plugin {plugin_name} returned a Pydantic model. Using model_dump(mode='json').")
-                final_outputs = plugin_output_model.model_dump(mode='json')
+                logger.debug(
+                    f"Plugin {plugin_name} returned a Pydantic model. Using model_dump(mode='json')."
+                )
+                final_outputs = plugin_output_model.model_dump(mode="json")
             else:
-                logger.debug(f"Plugin {plugin_name} did not return a Pydantic model. Output will be empty.")
+                logger.debug(
+                    f"Plugin {plugin_name} did not return a Pydantic model. Output will be empty."
+                )
                 final_outputs = {}
 
             # Save outputs summary
             await context.save_artifact(
-                "outputs.json",
-                json.dumps(final_outputs, indent=2)
+                "outputs.json", json.dumps(final_outputs, indent=2)
             )
-            
+
             return final_outputs
-            
+
         except Exception as e:
             # Add exc_info=True to log the full traceback
             logger.error(f"Failed to execute plugin {plugin_name}: {e}", exc_info=True)
-            raise 
+            raise

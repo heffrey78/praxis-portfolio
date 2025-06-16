@@ -1,1 +1,1 @@
-"""MCP resource handlers for Praxis.""" 
+"""MCP resource handlers for Praxis."""

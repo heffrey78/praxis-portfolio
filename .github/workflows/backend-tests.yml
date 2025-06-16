@@ -19,22 +19,22 @@ jobs:
 
     steps:
     - uses: actions/checkout@v4
-    
+
     - name: Set up Python
       uses: actions/setup-python@v4
       with:
         python-version: '3.12'
-        
+
     - name: Install PDM
       uses: pdm-project/setup-pdm@v4
       with:
         python-version: '3.11'
-        
+
     - name: Install dependencies
       run: |
         pdm install
-        
+
     - name: Run tests
       env:
         OPENAI_API_KEY: test_key
-      run: pdm run pytest tests/ -v -m "not integration" 
+      run: pdm run pytest tests/ -v -m "not integration"

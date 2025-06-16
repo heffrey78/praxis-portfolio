@@ -3,10 +3,12 @@ import logging
 from typing import Any, Optional
 
 from pydantic import BaseModel
-from src.plugins.plugin_base import PluginBase
+
 from src.core.context import PipelineContext
+from src.plugins.plugin_base import PluginBase
 
 logger = logging.getLogger(__name__)
+
 
 class PluginInvoker:
     async def invoke(
@@ -14,7 +16,7 @@ class PluginInvoker:
         plugin: PluginBase,
         context: PipelineContext,
         inputs: Optional[BaseModel],
-        step_name: str
+        step_name: str,
     ) -> Any:
         """
         Invokes the plugin's run method using the prepared inputs and context.
@@ -33,30 +35,32 @@ class PluginInvoker:
             TypeError: If inputs are provided but are not a BaseModel.
         """
         plugin_run_method = plugin.run
-        logger.debug(f"PluginInvoker for step '{step_name}', plugin {plugin.__class__.__name__}, inputs type: {type(inputs)}")
+        logger.debug(
+            f"PluginInvoker for step '{step_name}', plugin {plugin.__class__.__name__}, inputs type: {type(inputs)}"
+        )
 
         # Set the current step in the context
-        if hasattr(context, 'set_current_step'):
+        if hasattr(context, "set_current_step"):
             context.set_current_step(step_name)
             logger.debug(f"Set current step in context to: {step_name}")
 
         # Validate inputs if provided
         if inputs is not None and not isinstance(inputs, BaseModel):
-            raise TypeError(f"PluginInvoker: Expected BaseModel or None, got {type(inputs)} for step '{step_name}'")
+            raise TypeError(
+                f"PluginInvoker: Expected BaseModel or None, got {type(inputs)} for step '{step_name}'"
+            )
 
+        # All plugins follow the standard signature: run(self, context)
+        # Inputs are made available in the context by the PluginInputResolver
         if inspect.iscoroutinefunction(plugin_run_method):
-            if inputs is not None:
-                logger.debug(f"Step {step_name}: Async call with inputs: {plugin.__class__.__name__}.run(inputs, context)")
-                output = await plugin_run_method(inputs=inputs, context=context)
-            else:
-                logger.debug(f"Step {step_name}: Async call without inputs: {plugin.__class__.__name__}.run(context)")
-                output = await plugin_run_method(context=context)
-        else: # Synchronous plugin
-            if inputs is not None:
-                logger.debug(f"Step {step_name}: Sync call with inputs: {plugin.__class__.__name__}.run(inputs, context)")
-                output = plugin_run_method(inputs=inputs, context=context)
-            else:
-                logger.debug(f"Step {step_name}: Sync call without inputs: {plugin.__class__.__name__}.run(context)")
-                output = plugin_run_method(context=context)
-        
-        return output 
+            logger.debug(
+                f"Step {step_name}: Async call: {plugin.__class__.__name__}.run(context)"
+            )
+            output = await plugin_run_method(context)
+        else:  # Synchronous plugin
+            logger.debug(
+                f"Step {step_name}: Sync call: {plugin.__class__.__name__}.run(context)"
+            )
+            output = plugin_run_method(context)
+
+        return output

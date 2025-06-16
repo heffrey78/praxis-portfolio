@@ -97,6 +97,16 @@ CLI → PipelineExecutor → PipelineOrchestrator → DAGExecutor
 3. **Testing**: Write tests for all new functionality; test edge cases
 4. **Artifacts**: Pipeline outputs stored in `artifacts/<task_id>/`
 5. **Configuration**: YAML for pipeline definitions; Pydantic for validation
+6. **Type Annotations**: 
+   - ⚠️ **STRICTLY FORBIDDEN**: `# type: ignore` comments are NOT allowed
+   - This is a shortcut that undermines type safety
+   - Always fix the root cause: add proper type annotations, create type stubs, or refactor code
+   - If encountering external library issues, create protocol types or type stubs instead
+7. **Protected Members**:
+   - Avoid accessing protected members (prefixed with `_`) from outside their class
+   - Use public methods instead: `get_data()`, `set_provider()`, `get_saved_artifacts()`, etc.
+   - Only access protected members as a fallback for backwards compatibility
+   - When adding new functionality, always provide public interfaces
 
 ### Plugin Development
 

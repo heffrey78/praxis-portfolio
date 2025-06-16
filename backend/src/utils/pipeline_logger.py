@@ -1,10 +1,17 @@
-from src.logger import get_logger
 import json
-from typing import Dict, Any, Optional
+from typing import Any, Dict, Optional
+
+from src.logger import get_logger
 
 logger = get_logger()
 
-def log_pipeline_status(task_id: str, status: str, step: Optional[str] = None, details: Optional[Dict[str, Any]] = None):
+
+def log_pipeline_status(
+    task_id: str,
+    status: str,
+    step: Optional[str] = None,
+    details: Optional[Dict[str, Any]] = None,
+):
     """Log pipeline status changes with structured data"""
     log_data = {
         "task_id": task_id,
@@ -15,11 +22,8 @@ def log_pipeline_status(task_id: str, status: str, step: Optional[str] = None, d
         log_data.update(details)
     logger.info(f"[Pipeline Status] {json.dumps(log_data)}")
 
+
 def log_artifact_creation(task_id: str, artifact_path: str, size: int):
     """Log when artifacts are created"""
-    log_data = {
-        "task_id": task_id,
-        "artifact": artifact_path,
-        "size": size
-    }
-    logger.info(f"[Pipeline Artifact] {json.dumps(log_data)}") 
+    log_data = {"task_id": task_id, "artifact": artifact_path, "size": size}
+    logger.info(f"[Pipeline Artifact] {json.dumps(log_data)}")

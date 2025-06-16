@@ -1,5 +1,5 @@
 ---
-description: 
+description:
 globs: tests/*,tests
 alwaysApply: false
 ---
@@ -68,10 +68,10 @@ def test_artifact_manager_write_text(tmp_path):
     task_id = "test-task"
     filename = "test.txt"
     content = "Hello, world!"
-    
+
     # Act
     path = artifact_manager.write_text(task_id, filename, content)
-    
+
     # Assert
     assert path.exists()
     assert path.read_text() == content
@@ -95,10 +95,10 @@ async def test_content_summarize_plugin(artifact_manager, mock_provider):
         provider_manager=mock_provider
     )
     context = create_test_context({"transcript": "Test transcript content"})
-    
+
     # Act
     await plugin.run(context)
-    
+
     # Assert
     assert "summary" in context
     assert isinstance(context["summary"], str)
@@ -139,10 +139,10 @@ class MockProvider:
     """Mock implementation of a provider for testing."""
     async def chat(self, messages, model=None):
         return {"content": "Mock response"}
-    
+
     async def complete(self, prompt, model=None):
         return "Mock completion"
-    
+
     async def transcribe(self, audio_file):
         return {"text": "Mock transcript"}
 ```
@@ -166,14 +166,14 @@ def test_video_download(artifact_manager):
             "formats": [{"format_id": "best", "url": "http://example.com/video.mp4"}]
         }
         mock_yt_dlp.return_value = mock_instance
-        
+
         # Create the plugin
         plugin = VideoDownloadPlugin(artifact_manager=artifact_manager)
-        
+
         # Run the plugin
         context = create_test_context({"video_url": "https://youtube.com/watch?v=test"})
         await plugin.run(context)
-        
+
         # Verify the results
         assert "video_path" in context
         assert "video_metadata" in context
@@ -196,19 +196,19 @@ async def test_pipeline_execution(container):
             StepConfig(name="step2", plugin="mock_plugin2", depends_on=["step1"]),
         ]
     )
-    
+
     # Register mock plugins
     registry = container.get_step_registry()
     registry.register_plugin("mock_plugin1", MockPlugin1)
     registry.register_plugin("mock_plugin2", MockPlugin2)
-    
+
     # Create orchestrator and context
     orchestrator = container.get_orchestrator()
     context = PipelineContext("test-task", container.get_artifact_manager())
-    
+
     # Run pipeline
     await orchestrator.run_pipeline(context, pipeline_def)
-    
+
     # Verify results
     assert "step1_output" in context
     assert "step2_output" in context
@@ -226,7 +226,7 @@ from src.cli.main import app
 def test_pipeline_list_command():
     runner = CliRunner()
     result = runner.invoke(app, ["pipeline", "list"])
-    
+
     assert result.exit_code == 0
     assert "Available pipelines" in result.stdout
 ```
@@ -272,10 +272,10 @@ async def test_summarize_with_different_inputs(
         provider_manager=mock_provider,
         config={"max_length": expected_length}
     )
-    
+
     context = create_test_context({"transcript": input_text})
     await plugin.run(context)
-    
+
     assert "summary" in context
     assert len(context["summary"]) <= expected_length
 ```

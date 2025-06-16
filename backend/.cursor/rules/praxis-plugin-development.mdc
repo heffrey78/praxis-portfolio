@@ -1,6 +1,6 @@
 ---
 description: When to Use: Activate this rule when creating a new plugin or modifying an existing one, primarily within the src/plugins/ directory. Task Relevance: This is the go-to rule for plugin-specific tasks: Implementing the run method for a new plugin. Defining input, output, and configuration models using Pydantic (MyInputModel, MyOutputModel, MyConfigModel). Understanding how to access and update the PipelineContext within a plugin. Handling artifact saving (context.save_artifact). Applying functional programming principles (pure functions) within plugin logic. Ensuring proper error handling and logging within plugins. Writing unit or integration tests for a specific plugin.
-globs: 
+globs:
 alwaysApply: false
 ---
 # Plugin Development Guide
@@ -22,7 +22,7 @@ from src.core.context import PipelineContext
 
 class MyInputModel(BaseModel):
     content: str = Field(..., description="Content to process")
-    
+
     class Config:
         input_types = ["transcript", "article_text"]
         input_descriptions = {
@@ -33,7 +33,7 @@ class MyInputModel(BaseModel):
 class MyOutputModel(BaseModel):
     processed_content: str = Field(..., description="Processed content")
     metadata: Dict[str, Any] = Field(default_factory=dict)
-    
+
     class Config:
         output_types = ["summary"]
         output_descriptions = {
@@ -49,12 +49,12 @@ class MyPlugin(PluginBase):
     input = MyInputModel
     output = MyOutputModel
     config = MyConfigModel
-    
+
     # Metadata
     NAME = "my_plugin"
     VERSION = "0.1.0"
     DESCRIPTION = "Processes content in a specific way"
-    
+
     def __init__(
         self,
         artifact_manager=None,
@@ -62,41 +62,41 @@ class MyPlugin(PluginBase):
         provider_manager=None
     ):
         super().__init__(artifact_manager, config, provider_manager)
-    
+
     async def run(self, context: PipelineContext) -> MyOutputModel:
         # Validate inputs
         self.validate_requirements(context)
-        
+
         # Get content (checking for available inputs)
         content = None
         for input_type in self.input.Config.input_types:
             if input_type in context:
                 content = context[input_type]
                 break
-        
+
         if not content:
             raise ValueError("No valid content found in context")
-            
+
         # Process content
         result = await self._process_content(content)
-        
+
         # Create output model
         output = MyOutputModel(
             processed_content=result["content"],
             metadata=result["metadata"]
         )
-        
+
         # Update context
         context["summary"] = output.processed_content
-        
+
         # Save artifacts
         await context.save_artifact(
             "summary.txt",
             output.processed_content
         )
-        
+
         return output
-        
+
     async def _process_content(self, content: str) -> Dict[str, Any]:
         # Processing logic here
         # Use self.cfg to access config values
@@ -112,12 +112,12 @@ class MyPlugin(PluginBase):
        content: str
        max_length: int
        detailed: bool
-   
+
    @dataclass
    class ProcessResult:
        processed_content: str
        metadata: Dict[str, Any]
-   
+
    def process_content(config: ProcessConfig) -> ProcessResult:
        """Pure function with core logic, no side effects."""
        # Logic here
@@ -132,7 +132,7 @@ class MyPlugin(PluginBase):
            "summary": result.processed_content,
            "metadata": result.metadata
        }
-   
+
    # In plugin's run method:
    result = process_content(config)
    context.update(update_context(result))
@@ -147,23 +147,23 @@ class MyPlugin(PluginBase):
    import logging
    from dataclasses import dataclass
    from typing import Dict, Any
-   
+
    # Third-party imports
    import aiohttp
-   
+
    # Local imports
    from src.plugins.plugin_base import PluginBase
    from src.core.context import PipelineContext
-   
+
    # Internal types
    @dataclass(frozen=True)
    class Config:
        # ...
-   
+
    # Pure functions
    def process_data():
        # ...
-   
+
    # Plugin class
    class MyPlugin(PluginBase):
        # ...
@@ -190,7 +190,7 @@ class MyPlugin(PluginBase):
 3. **Logging**:
    ```python
    logger = logging.getLogger(__name__)
-   
+
    # In methods:
    logger.info(f"Processing content with length {len(content)}")
    logger.debug(f"Processing details: {details}")
@@ -211,7 +211,7 @@ steps:
   - name: transcribe
     plugin: audio_transcribe
     depends_on: [extract_audio]
-    
+
   - name: summarize
     plugin: content_summarize
     depends_on: [transcribe]
@@ -236,9 +236,9 @@ steps:
    async def test_plugin(artifact_manager):
        plugin = MyPlugin(artifact_manager, {"max_length": 50})
        context = create_test_context({"transcript": "sample text"})
-       
+
        await plugin.run(context)
-       
+
        assert "summary" in context
        assert context["summary"] == "expected summary"
    ```
@@ -256,7 +256,7 @@ class LegacyPlugin(PluginBase):
         "text": "Generic text content",
         "processed_text": "Processed text output"
     }
-    
+
     async def run(self, context: PipelineContext) -> None:
         # Implementation here
         pass

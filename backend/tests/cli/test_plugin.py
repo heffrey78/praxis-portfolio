@@ -1,13 +1,14 @@
+from unittest.mock import MagicMock
+
 import pytest
 from typer.testing import CliRunner
-from unittest.mock import MagicMock
 
 from src.cli.plugin import app
 
 runner = CliRunner()
 
 
-@pytest.fixture
+@pytest.fixture()
 def mock_executor(monkeypatch):
     executor = MagicMock()
     executor.plugins = {"mock_plugin": MagicMock()}
@@ -23,7 +24,7 @@ def mock_executor(monkeypatch):
 def test_run_plugin_interactive_select(mock_executor, monkeypatch):
     monkeypatch.setattr(
         "src.cli.plugin.questionary.select",
-        lambda *a, **k: MagicMock(ask=lambda: "mock_plugin"),
+        lambda *_args, **_kwargs: MagicMock(ask=lambda: "mock_plugin"),
     )
     result = runner.invoke(app, ["run"])
     assert result.exit_code == 0
@@ -34,7 +35,7 @@ def test_run_plugin_interactive_select(mock_executor, monkeypatch):
 def test_run_plugin_interactive_cancel(mock_executor, monkeypatch):
     monkeypatch.setattr(
         "src.cli.plugin.questionary.select",
-        lambda *a, **k: MagicMock(ask=lambda: None),
+        lambda *_args, **_kwargs: MagicMock(ask=lambda: None),
     )
     result = runner.invoke(app, ["run"])
     assert result.exit_code == 1
@@ -45,7 +46,9 @@ def test_run_plugin_interactive_cancel(mock_executor, monkeypatch):
 def test_run_plugin_with_argument(mock_executor, monkeypatch):
     monkeypatch.setattr(
         "src.cli.plugin.questionary.select",
-        lambda *a, **k: (_ for _ in ()).throw(RuntimeError("should not be called")),
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(
+            RuntimeError("should not be called")
+        ),
     )
     result = runner.invoke(app, ["run", "mock_plugin"])
     assert result.exit_code == 0

@@ -1,6 +1,6 @@
 ---
 description: Activate this rule (or ensure it's considered by the AI) when you are working on or modifying files within the src/core/ directory. Task Relevance: This rule is best for tasks involving the fundamental mechanics of the pipeline system: Modifying the DependencyContainer or how services are registered/retrieved. Changing the DAGExecutor's scheduling or execution logic. Altering the PipelineOrchestrator or how pipelines are initiated and validated. Working with the PipelineContext or how state is managed and passed between steps. Implementing changes to core managers like TaskManager or ArtifactManager. Understanding the flow of control from the executor down to plugin execution.
-globs: 
+globs:
 alwaysApply: false
 ---
 # Praxis Core Architecture
@@ -70,7 +70,7 @@ For detailed understanding of specific components:
    ```python
    # Correct
    artifact_manager = container.get_artifact_manager()
-   
+
    # Incorrect - direct instantiation
    artifact_manager = ArtifactManager("/path/to/artifacts")
    ```
@@ -79,7 +79,7 @@ For detailed understanding of specific components:
    ```python
    # Correct
    await context.save_artifact("output.json", json.dumps(result))
-   
+
    # Incorrect - direct file system access
    with open(f"/artifacts/{task_id}/output.json", "w") as f:
        json.dumps(result, f)
@@ -100,7 +100,7 @@ For detailed understanding of specific components:
    async def run(self, context):
        # Use await for async operations
        result = await self.provider.process(data)
-       
+
        # Save artifacts asynchronously
        await context.save_artifact("output.txt", result)
    ```
@@ -115,6 +115,6 @@ For detailed understanding of specific components:
 ## Critical Files
 
 - **Core Structure**: [src/core/dependency_container.py](mdc:src/core/dependency_container.py)
-- **DAG Execution**: [src/core/dag_executor.py](mdc:src/core/dag_executor.py) 
+- **DAG Execution**: [src/core/dag_executor.py](mdc:src/core/dag_executor.py)
 - **Context**: [src/core/context.py](mdc:src/core/context.py)
 - **Orchestration**: [src/core/orchestrator.py](mdc:src/core/orchestrator.py)

@@ -1,6 +1,6 @@
 ---
-description: 
-globs: 
+description:
+globs:
 alwaysApply: true
 ---
 # Praxis Architecture Overview
@@ -72,6 +72,6 @@ Reference: [hierarchical-breakdown.md](mdc:docs/hierarchical-breakdown.md) (Sect
 This hierarchical view should help anyone working with Praxis understand the system at the appropriate level of detail.
 
 
-At the end of any task, you MUST always update a task-progress.md file in the docs folder with a detailed breakdown of what was completed and what's next. 
+At the end of any task, you MUST always update a task-progress.md file in the docs folder with a detailed breakdown of what was completed and what's next.
 
 Then you MUST run ALL tests using PDM via: `pdm run pytest -v`
