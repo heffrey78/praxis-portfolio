@@ -2623,7 +2623,7 @@ Followed PEP8 standards:
 4. **`sys.path` Manipulation**
    * Same adapter temporarily mutates `sys.path` to avoid import collisions.  This is fragile and could break in parallel execution.
 5. **Stub Fallbacks for Optional Deps**
-   * New try/except import patterns for `openai_agents` across multiple services.  Improves test stability but diverges prod vs. test code paths.  Consider feature-flag approach instead.
+   * New try/except import patterns for `agents` across multiple services.  Improves test stability but diverges prod vs. test code paths.  Consider feature-flag approach instead.
 6. **Feature Removal**
    * `vector_store_manager.py` deleted; related code paths in `assistant_service` and `chat_service` removed.  No dangling references found, but knowledge-base functionality is now absent.
 7. **Pydantic Helpers**
@@ -2798,3 +2798,100 @@ Followed PEP8 standards:
 1. Update developer documentation with type annotation best practices
 2. Document the event loop handling strategy for tests
 3. Add guidelines for async/await usage in CLI commands
+
+## Fixed Pylance Import Issues for openai-agents Package (2025-01-17)
+
+### Problem
+- VS Code's Pylance was showing "Agent is unknown import symbol" errors
+- The openai-agents package was properly installed via PDM but not recognized by the IDE
+
+### Root Cause
+- Pylance/Pyright wasn't configured to look in the PDM virtual environment's site-packages
+- Type annotations in agent_factory.py were using generic type parameters that aren't exported by openai-agents
+
+### Solution Applied
+1. **Updated pyrightconfig.json**:
+   - Added `.venv/lib/python3.11/site-packages` to extraPaths
+   - Added venvPath and venv configuration
+   - Removed .venv from exclude list
+
+2. **Updated .vscode/settings.json**:
+   - Added python.analysis.extraPaths pointing to site-packages
+   - Added stubPath configuration
+   - Enabled autoSearchPaths and useLibraryCodeForTypes
+
+3. **Fixed imports in agent_factory.py**:
+   - Changed `from agents.model_settings import ModelSettings` to `from agents import ModelSettings`
+   - Removed generic type parameters from Agent, Handoff, and OutputGuardrail type annotations
+
+### What's Next
+- Restart VS Code to apply the configuration changes
+- The import errors should now be resolved
+- If issues persist, may need to:
+  - Reload the VS Code window (Cmd+R)
+  - Select the Python interpreter again (Cmd+Shift+P -> "Python: Select Interpreter")
+  - Clear Pylance cache
+
+## Fixed Additional Pylance Type Issues in agent_factory.py (2025-01-17)
+
+### Problem
+- Multiple Pylance warnings about unknown and partially unknown types
+- Type inference issues with configuration dictionaries from YAML files
+- Missing type annotations for loop variables and dict.get() calls
+
+### Solution Applied
+1. **Added Type Aliases**:
+   ```python
+   AgentConfig = Dict[str, Any]
+   AgentsConfig = List[AgentConfig]
+   ```
+
+2. **Fixed Unknown Types**:
+   - Used `cast()` for all `dict.get()` calls to provide explicit types
+   - Added type annotations for registry return values
+   - Properly typed tool_func and guardrail_func as `Optional[Callable[..., Any]]`
+
+3. **Improved Import Structure**:
+   - Used TYPE_CHECKING to avoid circular imports
+   - Moved Handoff and OutputGuardrail imports to TYPE_CHECKING block
+   - Used string literals for forward references in type hints
+
+### Results
+- All Pylance type errors resolved
+- Better type safety throughout the agent factory
+- All tests passing (6/6 agent info service tests)
+- Code is now fully type-checked by pyright
+
+## Recently Completed Tasks
+
+### Fixed Pylance Type Issues in agent_factory.py
+**Date**: December 2024
+**Status**: ✅ Complete
+
+Fixed all 7 Pylance type checking issues in `src/services/agent_factory.py`:
+
+1. **Fixed enumerate loop type annotations** (lines 94-97):
+   - Changed variable name from `i` to `idx` for clarity
+   - Added explicit type annotations: `idx: int` and `agent_config: AgentConfig`
+
+2. **Fixed instructions variable type** (line 105):
+   - Added explicit initialization with type: `instructions: str = ""`
+   - Ensures type checker knows it's always a string
+
+3. **Fixed tool_names iteration** (lines 128-130):
+   - After validation, explicitly cast to `List[Any]`
+   - Added type annotation for loop variable: `tool_name: Any`
+
+4. **Fixed tool_func type** (line 133):
+   - Added explicit type annotation: `tool_func: Optional[Callable[..., Any]]`
+
+5. **Fixed guardrail_func type** (line 215):
+   - Added explicit type annotation: `guardrail_func: Optional[Callable[..., Any]]`
+
+All changes maintain backward compatibility while improving type safety and making the code more explicit for static type checkers.
+
+## What's Next
+
+1. **Run all tests** to ensure no regressions from the type annotation changes
+2. **Consider improving registry base classes** to use more specific Callable types instead of `Callable[..., Any]`
+3. **Address the TODO** about converting callable guardrails to OutputGuardrail objects
