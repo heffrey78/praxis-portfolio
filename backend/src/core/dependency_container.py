@@ -1,8 +1,11 @@
 import os
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Type
+from typing import Any, Dict, List, Optional, Type, TypedDict, cast
 
 import yaml
+
+# For explicit override annotations and stricter typing in subclasses
+from typing_extensions import override
 
 from src.core.artifact_manager import ArtifactManager
 from src.core.container_base import ContainerBase
@@ -90,28 +93,29 @@ class DependencyContainer(ContainerBase):
                 with yaml_file.open("r") as f:
                     data = yaml.safe_load(f)
 
+                # Type narrow the YAML data
+                if not isinstance(data, dict):
+                    logger.error(f"Invalid pipeline file {yaml_file}: not a dictionary")
+                    continue
+
+                # Cast to our expected structure
+                typed_data = cast(DependencyContainer._RawPipelineData, data)
+
                 # DIAGNOSTIC START for url_processor (in async)
                 if "url_processor.yaml" in str(yaml_file):
                     logger.debug(
-                        f"DIAGNOSTIC ASYNC (url_processor): Raw data loaded from YAML: {data}"
+                        f"DIAGNOSTIC ASYNC (url_processor): Raw data loaded from YAML: {typed_data}"
                     )
-                    first_step_config_data = None
-                    if (
-                        isinstance(data, dict)
-                        and "steps" in data
-                        and isinstance(data["steps"], list)
-                        and len(data["steps"]) > 0
-                    ):
-                        if isinstance(data["steps"][0], dict):
-                            first_step_config_data = data["steps"][0].get("config")
-                            logger.debug(
-                                f"DIAGNOSTIC ASYNC (url_processor): Config for first step (extract_urls_from_text): {first_step_config_data}"
-                            )
-                        else:
-                            logger.debug(
-                                f"DIAGNOSTIC ASYNC (url_processor): First step data is not a dictionary: {data['steps'][0]}"
-                            )
-
+                    if typed_data.get("steps") and len(typed_data["steps"]) > 0:
+                        first_step_config_data: Optional[Dict[str, Any]] = typed_data[
+                            "steps"
+                        ][0].get("config")
+                    else:
+                        first_step_config_data = None
+                    logger.debug(
+                        f"DIAGNOSTIC ASYNC (url_processor): Config for first step (extract_urls_from_text): {first_step_config_data}"
+                    )
+                    if first_step_config_data:
                         try:
                             import tempfile
 
@@ -135,28 +139,20 @@ class DependencyContainer(ContainerBase):
                             )
                     else:
                         logger.debug(
-                            f"DIAGNOSTIC ASYNC (url_processor): 'steps' key not found or not as expected. Data type: {type(data)}, Keys: {list(data.keys()) if isinstance(data, dict) else 'N/A'}"
+                            f"DIAGNOSTIC ASYNC (url_processor): 'steps' key not found or not as expected. Data type: {type(typed_data)}, Keys: {list(typed_data.keys())}"
                         )
                 # DIAGNOSTIC END (in async)
 
                 # Load params if defined
-                params = [
-                    ParamDefinition(
-                        name=param["name"],
-                        required=param.get("required", True),
-                        description=param.get("description", ""),
-                        type=param.get("type", "string"),
-                    )
-                    for param in data.get("params", [])
-                ]
+                params = self._build_param_definitions(typed_data.get("params", []))
 
                 # Load steps with proper loop_config handling
-                steps = self._parse_step_configs(data["steps"])
+                steps = self._parse_step_configs(typed_data.get("steps", []))
 
                 pipeline = PipelineDefinition(
-                    id=data["id"],
-                    name=data.get("name", data["id"]),
-                    description=data.get("description", ""),
+                    id=typed_data["id"],
+                    name=typed_data.get("name", typed_data["id"]),
+                    description=typed_data.get("description", ""),
                     params=params,
                     steps=steps,
                 )
@@ -172,19 +168,16 @@ class DependencyContainer(ContainerBase):
         try:
             import asyncio
 
-            # If we're in an event loop, run the async version
-            if asyncio.get_event_loop().is_running():
-                # Use the sync version even inside an event loop to ensure loading completes
+            # Check if we're already in an event loop
+            try:
+                asyncio.get_running_loop()
+                # We're already in an event loop, use sync version
                 self._load_pipeline_definitions_sync()
-            else:
-                # Create a new event loop for this operation
-                loop = asyncio.new_event_loop()
-                try:
-                    loop.run_until_complete(self._load_pipeline_definitions_async())
-                finally:
-                    loop.close()
-        except (RuntimeError, ImportError):
-            # If asyncio is not available or no event loop, use sync loading
+            except RuntimeError:
+                # No running event loop, use sync version anyway to avoid issues
+                self._load_pipeline_definitions_sync()
+        except ImportError:
+            # If asyncio is not available, use sync loading
             self._load_pipeline_definitions_sync()
 
     def _load_pipeline_definitions_sync(self) -> None:
@@ -209,29 +202,29 @@ class DependencyContainer(ContainerBase):
                     # Use safe_load which is less prone to arbitrary code execution
                     data = yaml.safe_load(f)
 
+                # Type narrow the YAML data
+                if not isinstance(data, dict):
+                    logger.error(f"Invalid pipeline file {yaml_file}: not a dictionary")
+                    continue
+
+                # Cast to our expected structure
+                typed_data = cast(DependencyContainer._RawPipelineData, data)
+
                 # DIAGNOSTIC START for url_processor
                 if "url_processor.yaml" in str(yaml_file):
                     logger.debug(
-                        f"DIAGNOSTIC (url_processor): Raw data loaded from YAML: {data}"
+                        f"DIAGNOSTIC (url_processor): Raw data loaded from YAML: {typed_data}"
                     )
-                    first_step_config_data = None
-                    if (
-                        isinstance(data, dict)
-                        and "steps" in data
-                        and isinstance(data["steps"], list)
-                        and len(data["steps"]) > 0
-                    ):
-                        # Ensure step is a dictionary before calling .get()
-                        if isinstance(data["steps"][0], dict):
-                            first_step_config_data = data["steps"][0].get("config")
-                            logger.debug(
-                                f"DIAGNOSTIC (url_processor): Config for first step (extract_urls_from_text): {first_step_config_data}"
-                            )
-                        else:
-                            logger.debug(
-                                f"DIAGNOSTIC (url_processor): First step data is not a dictionary: {data['steps'][0]}"
-                            )
-
+                    if typed_data.get("steps") and len(typed_data["steps"]) > 0:
+                        first_step_config_data: Optional[Dict[str, Any]] = typed_data[
+                            "steps"
+                        ][0].get("config")
+                    else:
+                        first_step_config_data = None
+                    logger.debug(
+                        f"DIAGNOSTIC (url_processor): Config for first step (extract_urls_from_text): {first_step_config_data}"
+                    )
+                    if first_step_config_data:
                         # Also dump this to a file for detailed inspection
                         try:
                             import json  # Ensure json is imported here if not globally
@@ -256,28 +249,20 @@ class DependencyContainer(ContainerBase):
                             )
                     else:
                         logger.debug(
-                            f"DIAGNOSTIC (url_processor): 'steps' key not found or not as expected in parsed data. Data type: {type(data)}, Keys: {list(data.keys()) if isinstance(data, dict) else 'N/A'}"
+                            f"DIAGNOSTIC (url_processor): 'steps' key not found or not as expected in parsed data. Data type: {type(typed_data)}, Keys: {list(typed_data.keys())}"
                         )
                 # DIAGNOSTIC END
 
                 # Load params if defined
-                params = [
-                    ParamDefinition(
-                        name=param["name"],
-                        required=param.get("required", True),
-                        description=param.get("description", ""),
-                        type=param.get("type", "string"),
-                    )
-                    for param in data.get("params", [])
-                ]
+                params = self._build_param_definitions(typed_data.get("params", []))
 
                 # Load steps with proper loop_config handling
-                steps = self._parse_step_configs(data["steps"])
+                steps = self._parse_step_configs(typed_data.get("steps", []))
 
                 pipeline = PipelineDefinition(
-                    id=data["id"],
-                    name=data.get("name", data["id"]),
-                    description=data.get("description", ""),
+                    id=typed_data["id"],
+                    name=typed_data.get("name", typed_data["id"]),
+                    description=typed_data.get("description", ""),
                     params=params,
                     steps=steps,
                 )
@@ -288,11 +273,13 @@ class DependencyContainer(ContainerBase):
                 # Log but don't crash on pipeline loading errors
                 logger.error(f"Error loading pipeline from {yaml_file}: {e}")
 
-    def _parse_step_configs(self, step_data: List[Dict[str, Any]]) -> List[StepConfig]:
+    def _parse_step_configs(
+        self, step_data: List["DependencyContainer._RawStepConfigFull"]
+    ) -> List[StepConfig]:
         """Parse step configurations from YAML data, handling loop_config recursively.
 
         Args:
-            step_data: List of step configuration dictionaries from YAML
+            step_data: List of typed step configuration dictionaries from YAML
 
         Returns:
             List of StepConfig objects with properly parsed loop_config
@@ -301,12 +288,12 @@ class DependencyContainer(ContainerBase):
         import logging  # Ensure logging is imported for this method scope
 
         logger = logging.getLogger(__name__)  # Use the same logger pattern
-        steps = []
+        steps: List[StepConfig] = []
 
         for _step_index, step in enumerate(step_data):
             # DIAGNOSTIC for specific step config within _parse_step_configs
             if step.get("name") == "extract_urls_from_text":
-                parsed_config_for_step = step.get("config", {})
+                parsed_config_for_step: Dict[str, Any] = step.get("config", {})
                 logger.debug(
                     f"DIAGNOSTIC (_parse_step_configs for 'extract_urls_from_text'): Step data: {step}"
                 )
@@ -336,12 +323,11 @@ class DependencyContainer(ContainerBase):
 
             # Parse loop_config if present
             loop_config = None
-            if "loop_config" in step:
-                loop_data = step["loop_config"]
-
+            loop_data = step.get("loop_config")
+            if loop_data:
                 # Parse body steps recursively
                 body_steps = []
-                if "body" in loop_data:
+                if loop_data and "body" in loop_data:
                     body_steps = self._parse_step_configs(loop_data["body"])
 
                 # Create LoopConfig object
@@ -416,12 +402,19 @@ class DependencyContainer(ContainerBase):
         """Get the agents directory path."""
         return Path.cwd() / "agents"
 
-    def register_instance(self, cls: Type, instance: Any) -> None:
-        """Register a custom instance for a type."""
+    @override
+    def register_instance(self, cls: Type[Any], instance: Any) -> None:
+        """Register a custom instance for a type.
+
+        The `Type[Any]` annotation satisfies Pyright's requirement for a
+        concrete type argument while preserving the generic nature of this
+        helper.
+        """
         self._instances[cls] = instance
 
-    def get_instance(self, cls: Type) -> Any:
-        """Get a registered instance for a type."""
+    @override
+    def get_instance(self, cls: Type[Any]) -> Optional[Any]:
+        """Get a registered instance for a type, if any."""
         return self._instances.get(cls)
 
     def _load_provider_config(self) -> None:
@@ -472,3 +465,64 @@ class DependencyContainer(ContainerBase):
         except Exception as e:
             logger.error(f"Failed to register pipelines as plugins: {e}")
             # Don't raise here to avoid breaking container initialization
+
+    @staticmethod
+    def _build_param_definitions(
+        params_list: List["DependencyContainer._RawParamDefinition"],
+    ) -> List[ParamDefinition]:
+        """Build param definitions from raw YAML data."""
+        return [
+            ParamDefinition(
+                name=param["name"],
+                required=param.get("required", True),
+                description=param.get("description", ""),
+                type=param.get("type", "string"),
+            )
+            for param in params_list
+        ]
+
+    # ---------------------------------------------------------------------------
+    # TypedDict classes for YAML structure parsing
+    # ---------------------------------------------------------------------------
+
+    class _RawParamDefinitionRequired(TypedDict):
+        name: str
+
+    class _RawParamDefinition(_RawParamDefinitionRequired, total=False):
+        required: bool
+        description: str
+        type: str
+
+    class _RawLoopConfig(TypedDict, total=False):
+        body: List["DependencyContainer._RawStepConfigFull"]
+        collection: str
+        item_name: str
+        index_name: str
+        result_name: str
+        count: int
+        delay: int
+        fail_fast: bool
+        max_iterations: int
+        condition: str
+
+    # Split required and optional fields for step configs
+    class _RawStepConfigRequired(TypedDict):
+        name: str
+        plugin: str
+
+    class _RawStepConfigFull(_RawStepConfigRequired, total=False):
+        depends_on: List[Any]
+        fail_on_error: bool
+        loop_config: "DependencyContainer._RawLoopConfig"
+        config: Dict[str, Any]
+        connections: Any
+
+    # Split required and optional fields for _RawPipelineData
+    class _RawPipelineDataRequired(TypedDict):
+        id: str
+        steps: List["DependencyContainer._RawStepConfigFull"]
+
+    class _RawPipelineData(_RawPipelineDataRequired, total=False):
+        name: str
+        description: str
+        params: List["DependencyContainer._RawParamDefinition"]
