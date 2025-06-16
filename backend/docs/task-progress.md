@@ -2605,3 +2605,196 @@ Followed PEP8 standards:
 2. **Review remaining type issues**
    - The remaining linter error is acceptable as it's at the typed/untyped boundary
    - Consider if further refinements are needed based on actual usage patterns
+
+### 2025-06-16: Deep Code Review of Recent Changes
+
+**Scope Reviewed**
+- All files listed by `git status` as modified, added, or deleted on branch `v1.0-public-release`.
+- Focus on new GraphQL layer additions, `plugin_base`, CLI lazy-loading, service layer refactors, removal of `vector_store_manager`, and updated tests.
+
+**Key Observations**
+1. **Type-Safety Gaps**
+   * Numerous new `# type: ignore` suppressions (`main.py`, `plugin_base.py`, `plugin_tool_adapter.py`, etc.).
+   * Several `async def run()` overrides now return `Any`, losing the concrete Pydantic output typing that previously existed.
+2. **Broad Exception Handling**
+   * Additional `except Exception as e:` blocks introduced (e.g. `conversation_runner.py`, `assistant_service.py`).  While pragmatic for CI, they mask real errors.
+3. **Dynamic `exec` Usage**
+   * `plugin_tool_adapter.py` now builds wrappers with `exec(...)  # nosec B102`.  Docstring explains why, but we should add unit tests + runtime safeguards to ensure code-injection safety.
+4. **`sys.path` Manipulation**
+   * Same adapter temporarily mutates `sys.path` to avoid import collisions.  This is fragile and could break in parallel execution.
+5. **Stub Fallbacks for Optional Deps**
+   * New try/except import patterns for `openai_agents` across multiple services.  Improves test stability but diverges prod vs. test code paths.  Consider feature-flag approach instead.
+6. **Feature Removal**
+   * `vector_store_manager.py` deleted; related code paths in `assistant_service` and `chat_service` removed.  No dangling references found, but knowledge-base functionality is now absent.
+7. **Pydantic Helpers**
+   * Introduced `get_model_fields()` & friends to bridge v1/v2.  Good abstraction, suggest consolidating helpers into a dedicated util module.
+8. **Protocol Adoption**
+   * `ContainerLike` in `dag_executor.py` and `AgentProtocol` in `conversation_runner.py` add helpful structural typing 👍.
+9. **Temp File Diagnostics**
+   * Replaced raw `/tmp/*.json` writes with `NamedTemporaryFile` in `plugin_base.py`.  Safer, but ensure cleanup in long-running processes.
+10. **Tests Updated**
+    * Test suite adapted to new signatures; casting added where needed.  No obvious regression tests for the new GraphQL scalars yet.
+
+**Immediate Risks / Smells**
+- Dynamic `exec` + broad exception suppression could hide security or logic errors.
+- Growing count of `# type: ignore` hints a drift in mypy coverage.
+- `sys.path` surgery may create import surprises under uvicorn workers.
+
+**Recommendations**
+1. Add mypy CI gate to track and reduce suppressions.
+2. Replace broad `except Exception` with targeted error types or re-raise after logging.
+3. Wrap `exec` call with lint rule and dedicated unit test to lock expected wrapper signature.
+4. Investigate alternative to `sys.path` mutation (e.g., explicit relative imports or importlib).
+5. Re-introduce vector-store capability behind a feature flag so tests can disable it without code divergence.
+6. Document new Pydantic helper functions and consider moving to `src/utils/pydantic_compat.py`.
+
+**Next Steps**
+- [ ] Open a tech-debt ticket to track the above recommendations.
+- [ ] Prioritise reducing `type: ignore` count by 25 % before next milestone.
+- [ ] Add unit tests for `plugin_tool_adapter` wrapper generation and GraphQL scalars.
+- [ ] Evaluate `sys.path`-free approach for agents integrations.
+
+### Initial Code Review
+- Performed deep code review of git diff on v1.0-public-release branch
+- Identified multiple code quality issues:
+  - Numerous `# type: ignore` suppressions added
+  - Broad `except Exception` blocks introduced
+  - Type safety regressions (methods returning `Any` instead of concrete types)
+  - Dynamic `exec()` usage and `sys.path` manipulation
+  - Removal of vector_store_manager feature
+- Documented findings in task-progress.md with risk assessment and recommendations
+
+### Pylance/Type Checking Improvements
+
+**DAG Executor Fixes**
+- Fixed highest ROI file `src/core/dag_executor.py`
+- Added type annotations including `PluginRunResult` type alias
+- Fixed `_state` initialization issue
+- Added `from __future__ import annotations`
+- Moved typing-only imports to TYPE_CHECKING block
+- Fixed protected member access by using public APIs
+- Resolved unnecessary isinstance/cast warnings
+- Fixed unused variable warnings (`pending`, `task_result`)
+- Added type annotation for `dep_strs` list
+
+**Pre-commit Configuration**
+- Identified mismatch between VS Code Pylance and pre-commit checks
+- Added pyright hook to pre-commit (initially tried pre-commit/mirrors-pyright, switched to fsouza/mirrors-pyright)
+- Updated from v1.1.352 to v1.1.402 for latest diagnostics
+- Fixed pyright project path configuration
+- Achieved parity between VS Code and CI type checking
+
+**Dependency Container Comprehensive Fix**
+- Fixed all Pylance "partially unknown" type warnings in dependency_container.py
+- Added `@override` decorators with proper `Type[Any]` annotations
+- Created comprehensive TypedDict hierarchy:
+  - `_RawPipelineData` for pipeline YAML structure
+  - `_RawStepConfig` with required/optional field separation
+  - `_RawParam` for parameter definitions
+- Added type narrowing after `yaml.safe_load()` with isinstance checks
+- Eliminated all unknown type warnings through strategic casting and proper type annotations
+- All changes passed pre-commit checks (Ruff, MyPy, Pyright)
+
+**Pipeline CLI Fixes**
+- Fixed 7 Pylance issues in `src/cli/pipeline.py`
+- Added type annotations for lists:
+  - `cancelled_tasks: List[asyncio.Task[None]] = []`
+  - `result: Dict[str, str] = {}`
+  - `missing: List[str] = []`
+  - `params: Dict[str, str] = {}`
+  - `pipelines: List[Tuple[str, str]] = []`
+  - `choices: List[Dict[str, str]] = []`
+- All unknown argument type warnings resolved
+
+**Task Manager Comprehensive Fix**
+- Fixed all remaining Pylance issues in `src/core/task_manager.py`
+- Added `cast` import from typing module
+- Fixed "inner_tasks" unknown type warning by using explicit cast:
+  ```python
+  inner_tasks: Dict[str, Dict[str, Any]] = cast(
+      Dict[str, Dict[str, Any]], actual_tasks["tasks"]
+  )
+  ```
+- Added type annotation for `parsed_tasks_for_sorting: List[Dict[str, Any]] = []`
+- Removed unnecessary isinstance check comment (line 390)
+- All type warnings resolved while maintaining functionality
+
+### Key Outcomes
+- Established consistent type checking between development (VS Code Pylance) and CI (pre-commit hooks)
+- Systematically improved type safety in core modules
+- Created patterns for handling YAML data with proper typing
+- All fixes maintain functionality while improving static analysis results
+- Only 1 test failure remaining (unrelated to type annotation changes)
+
+## Next Steps
+- Fix the failing test in `test_plugin_invoker.py`
+- Continue improving type safety in other modules
+- Consider adding stricter pyright configuration options
+- Document type annotation patterns for team reference
+
+### Pylance Error Fixes
+- Fixed all Pylance errors in `dag_executor.py`
+  - Added proper type annotations for all variables
+  - Fixed unknown type warnings with explicit type casting
+  - Resolved circular import issues with TYPE_CHECKING guard
+- Fixed all Pylance errors in `pipeline.py`
+  - Added type annotations for CliRunner and typer imports
+  - Fixed unknown variable types in execute methods
+  - Added proper return type annotations
+- Fixed remaining Pylance issues in `task_manager.py`
+  - Added type casting for file operations
+  - Resolved unknown type warnings with explicit annotations
+
+### Test and Warning Fixes
+- Fixed test failure in `test_list_pipelines`
+  - Modified DependencyContainer to properly detect and handle existing event loops
+  - Fixed event loop closed error when running in pytest-asyncio environment
+- Fixed RuntimeWarning about unawaited coroutine
+  - Updated log messages to avoid mentioning coroutine functions directly
+  - Prevents Python from showing warnings about unawaited coroutines in error messages
+
+## What's Next
+
+### Code Quality Improvements
+1. Continue monitoring for any remaining Pylance/type checker issues
+2. Review other modules for similar type safety improvements
+3. Consider adding more comprehensive type annotations throughout the codebase
+
+### Testing Enhancements
+1. Ensure all async tests properly handle event loops
+2. Review test cleanup procedures to prevent resource warnings
+3. Consider adding more integration tests for pipeline execution
+
+### Documentation
+1. Update developer documentation with type annotation best practices
+2. Document the event loop handling strategy for tests
+3. Add guidelines for async/await usage in CLI commands
+
+### Known Issues
+- `test_list_pipelines` fails intermittently when run as part of the full test suite
+  - The test passes when run individually or with a small subset of tests
+  - This appears to be due to event loop state pollution between tests
+  - The root cause is that the GraphQL context creates a new DependencyContainer for each request
+  - When this happens within pytest-asyncio's event loop, it can conflict with existing loops
+
+## What's Next
+
+### Immediate Fix Needed
+1. Consider making DependencyContainer a singleton or caching it in GraphQL context
+2. Alternatively, ensure GraphQL tests properly clean up their event loops
+3. Review pytest-asyncio configuration to ensure proper test isolation
+
+### Code Quality Improvements
+1. Continue monitoring for any remaining Pylance/type checker issues
+2. Review other modules for similar type safety improvements
+3. Consider adding more comprehensive type annotations throughout the codebase
+
+### Testing Enhancements
+1. Ensure all async tests properly handle event loops
+2. Review test cleanup procedures to prevent resource warnings
+3. Consider adding more integration tests for pipeline execution
+
+### Documentation
+1. Update developer documentation with type annotation best practices
+2. Document the event loop handling strategy for tests
+3. Add guidelines for async/await usage in CLI commands
