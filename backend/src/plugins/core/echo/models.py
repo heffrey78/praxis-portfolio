@@ -2,7 +2,7 @@
 
 from typing import Any, Dict, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class EchoInput(BaseModel):
@@ -12,9 +12,14 @@ class EchoInput(BaseModel):
     """
 
     # We don't require any specific inputs - the plugin works with config only
-    class Config:
-        input_types = ["*"]  # Accept any input type
-        input_descriptions = {"*": "Echo plugin accepts any input type for testing"}
+    model_config = ConfigDict(
+        json_schema_extra={
+            "input_types": ["*"],  # Accept any input type
+            "input_descriptions": {
+                "*": "Echo plugin accepts any input type for testing"
+            },
+        }
+    )
 
 
 class EchoConfig(BaseModel):
@@ -61,12 +66,15 @@ class EchoOutput(BaseModel):
     message: str = Field("Echo completed", description="Status message")
 
     # Output all common types to allow easy connection to other plugins
-    class Config:
-        output_types = ["echoed_value", "text", "data", "result", "output"]
-        output_descriptions = {
-            "echoed_value": "The echoed value",
-            "text": "Text representation of the echoed value",
-            "data": "The echoed data",
-            "result": "The echo result",
-            "output": "Generic output",
+    model_config = ConfigDict(
+        json_schema_extra={
+            "output_types": ["echoed_value", "text", "data", "result", "output"],
+            "output_descriptions": {
+                "echoed_value": "The echoed value",
+                "text": "Text representation of the echoed value",
+                "data": "The echoed data",
+                "result": "The echo result",
+                "output": "Generic output",
+            },
         }
+    )

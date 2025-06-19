@@ -2,7 +2,7 @@
 
 from typing import Any, Dict, List, Literal, Optional
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class InlineConfig(BaseModel):
@@ -34,14 +34,15 @@ class InlineConfig(BaseModel):
             raise ValueError("Script is required when mode is 'script'")
         return self
 
-    class Config:
-        json_schema_extra = {
+    model_config = ConfigDict(
+        json_schema_extra={
             "example": {
                 "mode": "expression",
                 "expression": "sum(values) / len(values) if values else 0",
                 "timeout": 5.0,
             }
         }
+    )
 
 
 class InlineInput(BaseModel):
