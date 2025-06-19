@@ -220,8 +220,15 @@ class PipelineExecutor:
                     logger.debug(
                         f"Calling run_until_complete for provider cleanup on loop {id(loop_to_use)}"
                     )
-                    loop_to_use.run_until_complete(PluginBase.cleanup_all_providers())
-                    logger.debug("Finished async provider cleanup call.")
+                    # Create the coroutine first to ensure proper cleanup if exception occurs
+                    cleanup_coro = PluginBase.cleanup_all_providers()
+                    try:
+                        loop_to_use.run_until_complete(cleanup_coro)
+                        logger.debug("Finished async provider cleanup call.")
+                    except Exception:
+                        # If run_until_complete fails, we need to close the coroutine
+                        cleanup_coro.close()
+                        raise
                 else:
                     logger.error(
                         "Logic error: loop_to_use was not set for provider cleanup."
