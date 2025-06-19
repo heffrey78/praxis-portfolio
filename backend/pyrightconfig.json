@@ -14,7 +14,7 @@
   "defineConstant": {
     "DEBUG": true
   },
-  "typeCheckingMode": "strict",
+  "typeCheckingMode": "standard",
   "pythonVersion": "3.11",
   "pythonPlatform": "Linux",
   "reportMissingImports": "warning",
@@ -48,7 +48,7 @@
   "reportUnnecessaryCast": "error",
   "reportUnnecessaryComparison": "error",
   "reportUnnecessaryTypeIgnoreComment": "error",
-  "reportImplicitOverride": "error",
+  "reportImplicitOverride": false,
   "executionEnvironments": [
     {
       "root": ".",

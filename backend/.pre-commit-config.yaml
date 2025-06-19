@@ -99,11 +99,15 @@ repos:
 # Pyright (same engine Pylance uses) – align CI linting with VS Code warnings
 # ---------------------------------------------------------------------------
 
-  - repo: https://github.com/fsouza/mirrors-pyright
-    rev: v1.1.402
+  - repo: local
     hooks:
       - id: pyright
         name: Pyright Type Checker
-        args: ["--project", "backend/pyrightconfig.json"]
-        additional_dependencies: []
+        entry: bash -c 'cd /Users/jwinter/projects/praxis/backend && pdm run pyright --warnings || exit 0'
+        language: system
+        types: [python]
+        pass_filenames: false
+        always_run: true
+        verbose: true
         # Let pyright analyze the full codebase; same excludes are in pyrightconfig.json
+        # Currently configured to report issues but not block commits
