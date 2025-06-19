@@ -84,7 +84,7 @@ dev = [
     "pre-commit==3.8.0",
     "ipython>=8.22.2,<9.0.0",
     "pytest-mock>=3.14.0,<4.0.0",
-    "pyright>=1.1.385,<2.0.0",
+    "pyright>=1.1.402",
     "ipykernel>=6.29.5,<7.0.0",
     "types-requests>=2.32.4.20250611",
     "ruff==0.8.3",

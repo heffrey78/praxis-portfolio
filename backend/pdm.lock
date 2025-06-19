@@ -5,7 +5,7 @@
 groups = ["default", "dev"]
 strategy = ["inherit_metadata"]
 lock_version = "4.5.0"
-content_hash = "sha256:f070773c1f21ee011f4fcade6df8d12f2c9d7a122c994e738100e33a91122f13"
+content_hash = "sha256:0f9ca36523912faa5fc2a30faade8b3e49bd2abd86e0b8fa1838000bdedb389d"
 
 [[metadata.targets]]
 requires_python = ">=3.11,<3.13"
@@ -4058,7 +4058,7 @@ files = [
 
 [[package]]
 name = "pyright"
-version = "1.1.400"
+version = "1.1.402"
 requires_python = ">=3.7"
 summary = "Command line wrapper for pyright"
 groups = ["dev"]
@@ -4067,8 +4067,8 @@ dependencies = [
     "typing-extensions>=4.1",
 ]
 files = [
-    {file = "pyright-1.1.400-py3-none-any.whl", hash = "sha256:c80d04f98b5a4358ad3a35e241dbf2a408eee33a40779df365644f8054d2517e"},
-    {file = "pyright-1.1.400.tar.gz", hash = "sha256:b8a3ba40481aa47ba08ffb3228e821d22f7d391f83609211335858bf05686bdb"},
+    {file = "pyright-1.1.402-py3-none-any.whl", hash = "sha256:2c721f11869baac1884e846232800fe021c33f1b4acb3929cff321f7ea4e2982"},
+    {file = "pyright-1.1.402.tar.gz", hash = "sha256:85a33c2d40cd4439c66aa946fd4ce71ab2f3f5b8c22ce36a623f59ac22937683"},
 ]
 
 [[package]]

@@ -7,7 +7,9 @@
     "venv",
     ".ruff_cache",
     ".mypy_cache",
-    "**/tests"
+    "**/tests",
+    "examples",
+    "agent_configs"
   ],
   "defineConstant": {
     "DEBUG": true
