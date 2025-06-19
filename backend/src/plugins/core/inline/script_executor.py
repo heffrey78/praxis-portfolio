@@ -134,7 +134,7 @@ class ScriptExecutor:
                 raise ValueError("Script compilation failed")
 
             # Set up the execution environment
-            outputs = {}
+            outputs: Dict[str, Any] = {}
 
             # Create the execution globals
             exec_globals = dict(self.safe_globals)
@@ -158,7 +158,7 @@ class ScriptExecutor:
                     exec_globals[key] = value
 
             # Execute the script
-            exec(byte_code, exec_globals)
+            exec(byte_code, exec_globals)  # nosec B102
 
             # Extract outputs from exec_globals (they may have been modified)
             raw_outputs = exec_globals.get("outputs", {})

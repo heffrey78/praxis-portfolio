@@ -207,9 +207,12 @@ class PipelineOrchestrator:
 
             step = next(s for s in definition.steps if s.name == step_name)
             for dep in step.depends_on:
-                # Handle both string and ConditionalDependency types
+                # Handle string, ConditionalDependency, and dict types
                 if isinstance(dep, str):
                     dfs(dep)
+                elif isinstance(dep, dict):
+                    # It's a dict-based ConditionalDependency
+                    dfs(dep.get("step", ""))
                 else:
                     # It's a ConditionalDependency object
                     dfs(dep.step)

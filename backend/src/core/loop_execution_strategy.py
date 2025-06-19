@@ -38,10 +38,16 @@ class LoopExecutionStrategy:
     def _create_synthetic_body(self, step: StepConfig) -> List[StepConfig]:
         """Create a synthetic loop body from the step's own configuration."""
         if step.plugin == "pipeline_loop" or (
-            step.loop_config and isinstance(step.loop_config, LoopConfig) and step.loop_config.body
+            step.loop_config
+            and isinstance(step.loop_config, LoopConfig)
+            and step.loop_config.body
         ):
             # Already has a body or is a pipeline_loop - no synthesis needed
-            return step.loop_config.body if isinstance(step.loop_config, LoopConfig) else []
+            return (
+                step.loop_config.body
+                if isinstance(step.loop_config, LoopConfig)
+                else []
+            )
 
         # Create a synthetic step that mirrors the parent step
         synthetic_step = StepConfig(
@@ -74,7 +80,7 @@ class LoopExecutionStrategy:
             # Handle dict-based loop configs by converting to LoopConfig
             if isinstance(loop_config, dict):
                 loop_config = LoopConfig(**loop_config)
-            
+
             if loop_config.condition:
                 any_iteration_failed = await self._execute_condition_based_loop(
                     parent_context, step, loop_context, loop_config

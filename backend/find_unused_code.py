@@ -135,10 +135,7 @@ def find_unused_code(directories: List[str]) -> None:
         print("Unused Functions:")
         for func in sorted(unused_functions):
             # Skip special methods and test-related functions
-            if not (
-                func.startswith(("_", "test_"))
-                or func in ["setup", "teardown"]
-            ):
+            if not (func.startswith(("_", "test_")) or func in ["setup", "teardown"]):
                 # Find which file defines this function
                 for filepath_str, defs in file_definitions.items():
                     if func in defs.get("functions", set()):

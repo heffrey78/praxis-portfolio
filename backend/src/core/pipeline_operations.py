@@ -132,6 +132,9 @@ async def reconstruct_context(
             # Handle both string and ConditionalDependency types
             if isinstance(dep, str):
                 dep_name = dep
+            elif isinstance(dep, dict):
+                # It's a dict-based ConditionalDependency
+                dep_name = dep.get("step", "")
             else:
                 # It's a ConditionalDependency object
                 dep_name = dep.step
@@ -258,11 +261,11 @@ async def reconstruct_context(
                     )
                 else:
                     # Ambiguous without hint
-                    available_formats: List[str] = list(
+                    available_formats_no_hint: List[str] = list(
                         {a.get("type", "unknown") for a in candidate_artifacts}
                     )
                     error = RerunAmbiguityError(
-                        step_name, field_name, available_formats
+                        step_name, field_name, available_formats_no_hint
                     )
                     return None, None, None, str(error)
             # --- End Hint Logic ---
@@ -467,7 +470,11 @@ async def execute_step_rerun(
                     f"Could not robustly determine run signature for {plugin_name} during rerun: {e_inspect}"
                 )
 
-        if is_modern_by_input_attr and expects_modern_signature:
+        if (
+            is_modern_by_input_attr
+            and expects_modern_signature
+            and input_model_attr is not None
+        ):
             logger.debug(
                 f"Rerun: Plugin {plugin_name} detected as modern. Instantiating input model."
             )

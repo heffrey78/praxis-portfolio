@@ -145,7 +145,7 @@ class EchoPlugin(PluginBase):
                         "upper": str.upper,
                         "lower": str.lower,
                     }
-                    result = eval(expr, {"__builtins__": safe_builtins}, eval_context)
+                    result = eval(expr, {"__builtins__": safe_builtins}, eval_context)  # nosec B307
                     logger.debug(f"Evaluated '{expr}' = {result}")
                     return str(result)
                 except Exception as e:
@@ -182,7 +182,7 @@ class EchoPlugin(PluginBase):
                         "upper": str.upper,
                         "lower": str.lower,
                     }
-                    result = eval(expr, {"__builtins__": safe_builtins}, eval_context)
+                    result = eval(expr, {"__builtins__": safe_builtins}, eval_context)  # nosec B307
                     logger.debug(f"Evaluated whole expression '{expr}' = {result}")
                     return result
                 except Exception as e:

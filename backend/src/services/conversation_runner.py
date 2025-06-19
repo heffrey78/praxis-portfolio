@@ -85,17 +85,11 @@ class _RunnerStub:
         return _MockResponse(agent)
 
 
-try:
-    # These don't exist in the stub, so define them
-    Runner = _RunnerStub
-    TResponseInputItem = Dict[str, Any]
-
-except ImportError:
-    # Fallback to complete stubs
-    Agent = _AgentStub
-    Runner = _RunnerStub
-    TResponseInputItem = Dict[str, Any]
-    _agents_available = False
+# Define our implementations
+Agent = _AgentStub
+Runner = _RunnerStub
+TResponseInputItem = Dict[str, Any]
+_agents_available = False
 
 
 class ConversationRunner:

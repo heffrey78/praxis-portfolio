@@ -1,6 +1,6 @@
 import logging
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Set, Union
+from typing import Any, Dict, List, Optional, Set, Union
 
 from src.core.step_config import ConditionalDependency, StepConfig
 from src.core.step_registry import StepRegistry
@@ -93,7 +93,7 @@ class DAGValidator:
         return parsed_dependencies
 
     def _parse_dependency(
-        self, dep: Union[str, ConditionalDependency]
+        self, dep: Union[str, ConditionalDependency, Dict[str, Any]]
     ) -> ParsedDependency:
         """
         Parse a dependency into a ParsedDependency object.
@@ -110,6 +110,13 @@ class DAGValidator:
                 step_name=dep.step,
                 is_conditional=bool(dep.when),
                 condition_expr=dep.when,
+            )
+        if isinstance(dep, dict):
+            # Handle dict-based conditional dependency
+            return ParsedDependency(
+                step_name=dep.get("step", ""),
+                is_conditional=bool(dep.get("when")),
+                condition_expr=dep.get("when"),
             )
 
         return ParsedDependency(step_name=dep)

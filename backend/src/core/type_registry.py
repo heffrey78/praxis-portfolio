@@ -117,7 +117,6 @@ class TypeRegistry:
             "compatible_with", []
         )
         for field_name, field_info in fields_dict.items():
-            field_schema_extra_dict: Optional[Dict[str, Any]] = None
             if hasattr(field_info, "json_schema_extra") and isinstance(
                 field_info.json_schema_extra, dict
             ):

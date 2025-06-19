@@ -75,7 +75,7 @@ class InlineUtils:
     @staticmethod
     def flatten_dict(d: Dict[str, Any], separator: str = ".") -> Dict[str, Any]:
         """Flatten nested dictionary."""
-        result = {}
+        result: Dict[str, Any] = {}
 
         def _flatten(obj: Any, parent_key: str = ""):
             if isinstance(obj, dict):
@@ -95,7 +95,7 @@ class InlineUtils:
     @staticmethod
     def unflatten_dict(d: Dict[str, Any], separator: str = ".") -> Dict[str, Any]:
         """Unflatten dictionary."""
-        result = {}
+        result: Dict[str, Any] = {}
 
         for key, value in d.items():
             parts = key.split(separator)
@@ -115,7 +115,7 @@ class InlineUtils:
         items: List[Dict[str, Any]], key: str
     ) -> Dict[str, List[Dict[str, Any]]]:
         """Group list of dicts by key."""
-        grouped = defaultdict(list)
+        grouped: defaultdict[Any, List[Dict[str, Any]]] = defaultdict(list)
         for item in items:
             grouped[item.get(key)].append(item)
         return dict(grouped)
@@ -155,7 +155,7 @@ class InlineUtils:
     @staticmethod
     def merge_dicts(*dicts: Dict[str, Any]) -> Dict[str, Any]:
         """Deep merge multiple dictionaries."""
-        result = {}
+        result: Dict[str, Any] = {}
 
         for d in dicts:
             for key, value in d.items():

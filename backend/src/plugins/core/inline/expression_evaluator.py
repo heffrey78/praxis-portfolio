@@ -243,7 +243,7 @@ class ExpressionEvaluator(ConditionParser):
         if isinstance(node, ast.Call):
             if isinstance(node.func, ast.Name):
                 func = self.SAFE_FUNCTIONS.get(node.func.id)
-                if func:
+                if func is not None and callable(func):
                     args = [self._eval_node(arg, context) for arg in node.args]
                     kwargs = {
                         kw.arg: self._eval_node(kw.value, context)

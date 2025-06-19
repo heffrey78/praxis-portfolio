@@ -36,7 +36,10 @@ def get_schema_extra(model_class: Type[BaseModel]) -> Dict[str, Any]:
     if hasattr(model_class, "model_config") and isinstance(
         model_class.model_config, dict
     ):
-        return model_class.model_config.get("json_schema_extra", {})
+        schema_extra = model_class.model_config.get("json_schema_extra", {})
+        if isinstance(schema_extra, dict):
+            return schema_extra
+        return {}
     return {}
 
 

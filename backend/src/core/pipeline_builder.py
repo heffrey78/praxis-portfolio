@@ -90,7 +90,9 @@ class PipelineBuilder:
         name: Optional[str] = None,
         config: Optional[Dict[str, Any]] = None,
         fail_on_error: bool = True,
-        depends_on: Optional[List[Union[str, ConditionalDependency]]] = None,
+        depends_on: Optional[
+            List[Union[str, ConditionalDependency, Dict[str, Any]]]
+        ] = None,
     ) -> "PipelineBuilder":
         """Add a step to the pipeline.
 
@@ -328,7 +330,9 @@ class PipelineBuilder:
         Returns:
             Self for method chaining
         """
-        base_dependencies = [self._current_step] if self._current_step else []
+        base_dependencies: List[Union[str, ConditionalDependency, Dict[str, Any]]] = (
+            [self._current_step] if self._current_step else []
+        )
         parallel_step_names: List[str] = []
 
         for step_builder in parallel_steps:
@@ -407,7 +411,7 @@ class PipelineBuilder:
 
             # Handle dependencies with enhanced control flow syntax
             if step.depends_on:
-                deps_list = []
+                deps_list: List[Union[str, Dict[str, str]]] = []
                 for dep in step.depends_on:
                     if isinstance(dep, ConditionalDependency):
                         if dep.when:
@@ -429,32 +433,37 @@ class PipelineBuilder:
                 loop_dict: Dict[str, Any] = {}
                 loop_config = step.loop_config
 
-                if loop_config.condition:
-                    loop_dict["condition"] = loop_config.condition
-                if loop_config.collection:
-                    loop_dict["collection"] = loop_config.collection
-                if loop_config.item_name and loop_config.item_name != "item":
-                    loop_dict["item_name"] = loop_config.item_name
-                if loop_config.index_name and loop_config.index_name != "index":
-                    loop_dict["index_name"] = loop_config.index_name
-                if loop_config.count is not None:
-                    loop_dict["count"] = loop_config.count
-                if loop_config.max_iterations != 100:
-                    loop_dict["max_iterations"] = loop_config.max_iterations
+                # Handle dict-based loop configs
+                if isinstance(loop_config, dict):
+                    loop_dict.update(loop_config)
+                else:
+                    # Handle LoopConfig object
+                    if loop_config.condition:
+                        loop_dict["condition"] = loop_config.condition
+                    if loop_config.collection:
+                        loop_dict["collection"] = loop_config.collection
+                    if loop_config.item_name and loop_config.item_name != "item":
+                        loop_dict["item_name"] = loop_config.item_name
+                    if loop_config.index_name and loop_config.index_name != "index":
+                        loop_dict["index_name"] = loop_config.index_name
+                    if loop_config.count is not None:
+                        loop_dict["count"] = loop_config.count
+                    if loop_config.max_iterations != 100:
+                        loop_dict["max_iterations"] = loop_config.max_iterations
 
-                # Convert body steps
-                if loop_config.body:
-                    loop_dict["body"] = []
-                    for body_step in loop_config.body:
-                        body_step_dict = {
-                            "name": body_step.name,
-                            "plugin": body_step.plugin,
-                        }
-                        if body_step.depends_on:
-                            body_step_dict["depends_on"] = body_step.depends_on
-                        if body_step.config:
-                            body_step_dict["config"] = body_step.config
-                        loop_dict["body"].append(body_step_dict)
+                    # Convert body steps
+                    if loop_config.body:
+                        loop_dict["body"] = []
+                        for body_step in loop_config.body:
+                            body_step_dict: Dict[str, Any] = {
+                                "name": body_step.name,
+                                "plugin": body_step.plugin,
+                            }
+                            if body_step.depends_on:
+                                body_step_dict["depends_on"] = body_step.depends_on
+                            if body_step.config:
+                                body_step_dict["config"] = body_step.config
+                            loop_dict["body"].append(body_step_dict)
 
                 step_dict["loop_config"] = loop_dict
 
@@ -468,11 +477,3 @@ class PipelineBuilder:
             output_path.write_text(yaml_content)
 
         return yaml_content
-
-    def _handle_pending_dependencies(self) -> List[Union[str, ConditionalDependency]]:
-        """Handle any pending dependencies from parallel or branch operations."""
-        if hasattr(self, "_pending_dependencies"):
-            deps = self._pending_dependencies
-            delattr(self, "_pending_dependencies")
-            return deps
-        return []
