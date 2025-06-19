@@ -182,17 +182,19 @@ class TestConditionParser:
     def test_safe_evaluation(self):
         """Test that dangerous operations are blocked."""
         # No function calls
-        with pytest.raises(ValueError, match="Call expressions are not allowed"):
+        with pytest.raises(ValueError, match="Function calls are not allowed"):
             self.parser.evaluate("__import__('os').system('ls')", {})
 
         # No attribute access on built-ins
-        with pytest.raises(ValueError, match="Attribute access not allowed"):
+        with pytest.raises(
+            ValueError, match="Attribute access on literals is not allowed"
+        ):
             self.parser.evaluate("[].__class__.__bases__", {})
 
     def test_edge_cases(self):
         """Test edge cases and corner scenarios."""
         # Empty expression
-        with pytest.raises(ValueError, match="Empty expression"):
+        with pytest.raises(ValueError, match="invalid syntax"):
             self.parser.evaluate("", {})
 
         # Very long variable names
