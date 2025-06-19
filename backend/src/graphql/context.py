@@ -1,6 +1,19 @@
-from typing import Optional
+# strawberry is optional in many test environments.
+try:
+    from strawberry.fastapi import BaseContext  # type: ignore
+except ModuleNotFoundError:  # pragma: no cover
 
-from strawberry.fastapi import BaseContext
+    class BaseContext:  # noqa: D401
+        """Fallback stub when *strawberry* dependency is absent."""
+
+        async def __aenter__(self):  # noqa: D401
+            return self
+
+        async def __aexit__(self, exc_type, exc_val, exc_tb):  # noqa: D401
+            return False
+
+
+from typing import Optional
 
 from src.core.dependency_container import DependencyContainer
 

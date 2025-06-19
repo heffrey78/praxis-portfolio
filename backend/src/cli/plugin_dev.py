@@ -167,7 +167,7 @@ class {class_name}Plugin(PluginBase):
     ConfigModel = {class_name}Config
 
     # Plugin metadata
-    plugin_type = PluginType.{plugin_type.upper()}
+    plugin_type = PluginType.DEFAULT  # All plugins use DEFAULT type
     NAME = "{plugin_name}"
     VERSION = "0.1.0"
     DESCRIPTION = "A {plugin_type} plugin that processes data"

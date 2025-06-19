@@ -96,8 +96,50 @@ class SandboxedPluginExecutor(PluginExecutor):
         Returns:
             List of capabilities
         """
-        # TODO: Load from plugin manifest when available
-        # For now, return empty list (no capabilities)
+        # Attempt to locate the plugin manifest on disk.  We assume the
+        # manifest file (``praxis_plugin.yaml``) lives in the same
+        # directory _or_ an ancestor directory of the plugin's module
+        # file.  This is compatible with the LocalFolderPluginLoader
+        # convention.
+
+        import inspect
+        from pathlib import Path
+
+        try:
+            # Determine the file system location of the plugin class.
+            plugin_file = Path(inspect.getfile(plugin_class)).resolve()
+
+            # Walk up the directory tree until we hit the repository
+            # root (or a safety depth limit) looking for the manifest
+            # file.
+            current_dir = plugin_file.parent
+            for _ in range(5):  # Depth-limit to avoid infinite loop.
+                manifest_path = current_dir / "praxis_plugin.yaml"
+                if manifest_path.exists():
+                    from src.core.plugin_manifest_parser import PluginManifestParser
+
+                    parser = PluginManifestParser()
+                    try:
+                        manifest = parser.parse_yaml(manifest_path)
+                        return manifest.capabilities
+                    except Exception as e:  # noqa: BLE001
+                        logger.warning(
+                            "Failed to parse manifest for %s at %s: %s",
+                            plugin_name,
+                            manifest_path,
+                            e,
+                        )
+                        break  # Stop walking upwards
+
+                # Move one directory up
+                if current_dir.parent == current_dir:
+                    break  # Reached filesystem root
+                current_dir = current_dir.parent
+
+        except Exception as err:  # noqa: BLE001
+            logger.debug("Capability extraction failed for %s: %s", plugin_name, err)
+
+        # Fallback – no declared capabilities.
         return []
 
     async def execute_plugin_sandboxed(

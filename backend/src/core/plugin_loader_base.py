@@ -239,9 +239,15 @@ class PluginLoader(ABC):
             if not self.security_context.is_capability_allowed(capability.name):
                 errors.append(f"Capability '{capability.name}' is not allowed")
 
-        # Check signature if required
+        # Signature validation
+        from src.core.manifest_utils import verify_manifest_signature
+
         if self.security_context.signature_required and not manifest.signature:
             errors.append("Plugin signature is required but not provided")
+
+        if manifest.signature:
+            if not verify_manifest_signature(manifest):
+                errors.append("Manifest signature verification failed")
 
         return errors
 
@@ -298,3 +304,14 @@ class PluginLoader(ABC):
             logger.info(f"Plugin audit: {log_entry}")
         else:
             logger.warning(f"Plugin audit (failure): {log_entry}")
+
+        # Emit OpenTelemetry span if instrumentation is available.
+        try:
+            from opentelemetry import trace  # type: ignore
+
+            tracer = trace.get_tracer(__name__)
+            with tracer.start_as_current_span("plugin.audit", attributes=log_entry):
+                pass
+        except Exception:  # noqa: BLE001
+            # OpenTelemetry not installed or misconfigured – ignore.
+            pass

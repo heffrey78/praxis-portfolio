@@ -186,16 +186,19 @@ class LocalFolderPluginLoader(PluginLoader):
             )
 
         except Exception as e:
-            logger.error(f"Failed to load plugin {plugin_name}: {e}")
+            import traceback
+
+            tb = traceback.format_exc()
+            logger.error(f"Failed to load plugin {plugin_name}: {e}\n{tb}")
             self._create_audit_log(
                 action="load_plugin",
                 plugin_name=plugin_name,
                 success=False,
-                details={"error": str(e)},
+                details={"error": str(e), "traceback": tb},
             )
 
             raise PluginLoadError(
-                f"Failed to load plugin '{plugin_name}'",
+                f"Failed to load plugin '{plugin_name}': {str(e)}",
                 plugin_name,
                 self.get_source_type(),
                 e,
@@ -373,8 +376,49 @@ class LocalFolderPluginLoader(PluginLoader):
         # Add plugin directory to sys.path temporarily
         old_path = sys.path.copy()
         try:
-            sys.path.insert(0, str(plugin_dir))
+            # Add plugin parent directory to handle imports
+            sys.path.insert(0, str(plugin_dir.parent))
+
+            # Create a proper package structure in sys.modules
+            # First, create the parent package
+            parent_package_name = "praxis_external_plugins"
+            if parent_package_name not in sys.modules:
+                parent_module = type(sys)("praxis_external_plugins")
+                parent_module.__path__ = [str(plugin_dir.parent)]
+                sys.modules[parent_package_name] = parent_module
+
+            # Then create the plugin package
+            plugin_package_name = (
+                f"{parent_package_name}.{plugin_name.replace('-', '_')}"
+            )
+            plugin_package = type(sys)(plugin_package_name)
+            plugin_package.__path__ = [str(plugin_dir)]
+            plugin_package.__file__ = str(plugin_dir / "__init__.py")
+            sys.modules[plugin_package_name] = plugin_package
+
+            # Now set up the actual module
+            full_module_name = f"{plugin_package_name}.plugin"
+            module.__name__ = full_module_name
+            module.__file__ = str(plugin_module_path)
+            module.__package__ = plugin_package_name
+
+            # Load __init__.py if it exists
+            init_path = plugin_dir / "__init__.py"
+            if init_path.exists():
+                init_spec = importlib.util.spec_from_file_location(
+                    plugin_package_name, init_path
+                )
+                if init_spec and init_spec.loader:
+                    init_module = importlib.util.module_from_spec(init_spec)
+                    sys.modules[plugin_package_name] = init_module
+                    init_spec.loader.exec_module(init_module)
+
+            # Now load the actual plugin module
+            sys.modules[full_module_name] = module
             spec.loader.exec_module(module)
+
+            # Update the module reference to use the full name
+            module = sys.modules[full_module_name]
         finally:
             sys.path = old_path
 
@@ -384,23 +428,34 @@ class LocalFolderPluginLoader(PluginLoader):
             class_name = entrypoint.class_name
             if hasattr(module, class_name):
                 candidate_class = getattr(module, class_name)
-                if isinstance(candidate_class, type) and issubclass(
-                    candidate_class, PluginBase
-                ):
-                    plugin_class = candidate_class
-                    break
+                if isinstance(candidate_class, type):
+                    # Check if it's a PluginBase subclass or has required attributes
+                    if issubclass(candidate_class, PluginBase) or (
+                        hasattr(candidate_class, "run")
+                        and hasattr(candidate_class, "NAME")
+                        and hasattr(candidate_class, "VERSION")
+                    ):
+                        plugin_class = candidate_class
+                        break
 
         if not plugin_class:
-            # Try to find any PluginBase subclass
+            # Try to find any suitable plugin class
             for attr_name in dir(module):
                 attr = getattr(module, attr_name)
-                if (
-                    isinstance(attr, type)
-                    and issubclass(attr, PluginBase)
-                    and attr is not PluginBase
-                ):
-                    plugin_class = attr
-                    break
+                if isinstance(attr, type):
+                    # Check PluginBase subclass
+                    if (
+                        issubclass(attr, PluginBase)
+                        and attr is not PluginBase
+                        or (
+                            hasattr(attr, "run")
+                            and hasattr(attr, "NAME")
+                            and hasattr(attr, "VERSION")
+                            and attr_name.endswith("Plugin")
+                        )
+                    ):
+                        plugin_class = attr
+                        break
 
         if not plugin_class:
             raise PluginLoadError(

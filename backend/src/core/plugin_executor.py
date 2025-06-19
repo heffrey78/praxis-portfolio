@@ -1,6 +1,8 @@
+import asyncio
 import inspect
 import json
 import logging
+import os
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Type
 
@@ -12,6 +14,9 @@ from src.plugins.plugin_base import PluginBase, get_model_fields
 from .artifact_manager import ArtifactManager
 from .context import PipelineContext
 from .plugin_discovery import PluginDiscovery
+from .plugin_loader_base import SecurityContext
+from .plugin_local_folder_loader import LocalFolderPluginLoader
+from .plugin_manager import PluginManager
 from .providers.base import ServiceRegistry
 
 logger = logging.getLogger(__name__)
@@ -21,7 +26,9 @@ class PluginExecutor:
     """Executes individual plugins with CLI parameters.
 
     This class leverages existing components:
-    - PluginDiscovery for plugin management
+    - PluginManager for unified plugin management
+    - PluginDiscovery for internal plugin management
+    - LocalFolderPluginLoader for external plugins
     - PipelineContext for data and artifact handling
     - ArtifactManager for artifact storage
     - ServiceRegistry for AI providers
@@ -31,17 +38,108 @@ class PluginExecutor:
     artifact management.
     """
 
-    def __init__(self):
-        """Initialize the executor with plugin discovery."""
-        plugins_dir = Path(__file__).parent.parent / "plugins"
-        self.discovery = PluginDiscovery(plugins_dir)
-        self.plugins = self.discovery.discover_plugins()
+    def __init__(self, use_plugin_manager: bool = True):
+        """Initialize the executor with plugin discovery.
+
+        Args:
+            use_plugin_manager: If True, use PluginManager for external plugin support
+        """
+        self.use_plugin_manager = use_plugin_manager
+
+        if use_plugin_manager:
+            # Initialize plugin manager for external plugin support
+            self.plugin_manager = PluginManager()
+            self._setup_plugin_loaders()
+
+            # Run async initialization synchronously
+            self._sync_initialize_plugin_manager()
+
+            # Get plugins from manager
+            self.plugins = self._get_plugins_from_manager()
+        else:
+            # Legacy: Use direct plugin discovery
+            plugins_dir = Path(__file__).parent.parent / "plugins"
+            self.discovery = PluginDiscovery(plugins_dir)
+            self.plugins = self.discovery.discover_plugins()
 
         # Initialize service registry
         self.service_registry = ServiceRegistry()
         config_path = Path(__file__).parent.parent / "config" / "providers.yaml"
         if config_path.exists():
             self.service_registry.load_config(config_path)
+
+    def _setup_plugin_loaders(self):
+        """Set up plugin loaders for the manager."""
+        # Add internal plugin discovery loader (wrapped)
+        from .plugin_internal_loader import InternalPluginLoader
+
+        plugins_dir = Path(__file__).parent.parent / "plugins"
+        internal_loader = InternalPluginLoader(plugins_dir)
+        self.plugin_manager.register_loader(internal_loader)
+
+        # Add external plugin loader if paths are configured
+        external_paths = self._get_external_plugin_paths()
+        for path in external_paths:
+            if path.exists():
+                loader = LocalFolderPluginLoader(
+                    root_path=path, security_context=SecurityContext()
+                )
+                self.plugin_manager.register_loader(loader)
+                logger.info(f"Registered external plugin path: {path}")
+
+    def _get_external_plugin_paths(self) -> List[Path]:
+        """Get configured external plugin paths."""
+        paths = []
+
+        # Check environment variable
+        env_paths = os.environ.get("PRAXIS_PLUGIN_PATHS", "")
+        if env_paths:
+            for path_str in env_paths.split(":"):
+                path = Path(path_str).expanduser().resolve()
+                if path.exists():
+                    paths.append(path)
+
+        # Check default user plugin directory
+        user_plugins = Path.home() / ".praxis" / "plugins"
+        if user_plugins.exists():
+            paths.append(user_plugins)
+
+        # Check project-local plugins
+        project_plugins = Path.cwd() / "praxis_plugins"
+        if project_plugins.exists():
+            paths.append(project_plugins)
+
+        return paths
+
+    def _sync_initialize_plugin_manager(self):
+        """Initialize plugin manager synchronously."""
+        try:
+            # Try to use existing event loop
+            loop = asyncio.get_event_loop()
+            if loop.is_running():
+                # Can't run sync in running loop, defer initialization
+                logger.warning(
+                    "Event loop already running, deferring plugin manager initialization"
+                )
+                return
+        except RuntimeError:
+            loop = None
+
+        # Create new event loop if needed
+        if not loop:
+            loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(loop)
+
+        try:
+            loop.run_until_complete(self.plugin_manager.initialize(lazy=False))
+        finally:
+            # Don't close the loop if we didn't create it
+            pass
+
+    def _get_plugins_from_manager(self) -> Dict[str, Type[PluginBase]]:
+        """Get plugin classes from the plugin manager."""
+        # get_all_plugins() already returns Dict[str, Type[PluginBase]]
+        return self.plugin_manager.get_all_plugins()
 
     def _get_pydantic_model_attr(
         self, plugin_class: Type[PluginBase], preferred_name: str, fallback_name: str

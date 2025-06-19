@@ -3,7 +3,33 @@ import sys
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-from pythonjsonlogger import jsonlogger
+# ``python-json-logger`` is optional for unit-test environments.
+# Fallback to the built-in formatter when the dependency is absent.
+try:
+    from pythonjsonlogger import jsonlogger  # type: ignore
+
+    class _JsonFormatterMixin(jsonlogger.JsonFormatter):  # type: ignore
+        pass
+
+except ModuleNotFoundError:  # pragma: no cover
+    import json
+
+    class _JsonFormatterMixin(logging.Formatter):  # type: ignore
+        def add_fields(self, log_record, record, message_dict):  # noqa: D401
+            log_record.update(message_dict)
+
+        def format(self, record):  # noqa: D401
+            log_record = {
+                "timestamp": self.formatTime(record, datefmt="%Y-%m-%dT%H:%M:%S"),
+                "level": record.levelname,
+                "name": record.name,
+                "message": record.getMessage(),
+            }
+            return json.dumps(log_record)
+
+
+# Re-export under the original name so downstream code works.
+jsonlogger = _JsonFormatterMixin  # type: ignore
 
 from src.config import settings
 
@@ -13,7 +39,17 @@ log_dir.mkdir(exist_ok=True)
 
 
 # Configure JSON formatter
-class CustomJsonFormatter(jsonlogger.JsonFormatter):
+# The *jsonlogger* symbol may refer to a module or a fallback class.
+# We detect which case and derive from the correct base class.
+
+_jsonformatter_base = (
+    getattr(jsonlogger, "JsonFormatter", jsonlogger)  # type: ignore[arg-type]
+    if hasattr(jsonlogger, "JsonFormatter")
+    else jsonlogger  # Fallback stub already acts as formatter
+)
+
+
+class CustomJsonFormatter(_jsonformatter_base):  # type: ignore[misc]
     def add_fields(self, log_record, record, message_dict):
         super(CustomJsonFormatter, self).add_fields(log_record, record, message_dict)
         log_record["level"] = record.levelname

@@ -1,0 +1,18 @@
+api_version: praxis/v1
+kind: PluginManifest
+metadata:
+  name: hello-world
+  version: 0.1.0
+  description: A Praxis plugin for hello-world
+  author: Your Name
+  author_email: your.email@example.com
+  license: MIT
+compatibility:
+  praxis: '>=1.0.0,<2.0.0'
+  python: '>=3.8,<4.0'
+capabilities: []
+dependencies: []
+entrypoints:
+- name: hello_world
+  module: plugin_simple
+  class_name: HelloWorldPlugin

@@ -6,19 +6,64 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.httpsredirect import HTTPSRedirectMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.openapi.utils import get_openapi
-from strawberry.fastapi import GraphQLRouter
+
+# strawberry is optional for unit-tests that don't hit GraphQL routes
+# GraphQL optional dependency ----------------------------------------------
+
+try:
+    from strawberry.fastapi import GraphQLRouter  # type: ignore
+
+    _graphql_available = True
+except ModuleNotFoundError:  # pragma: no cover
+    _graphql_available = False
+
+    class GraphQLRouter:  # noqa: D401
+        def __init__(self, *args, **kwargs):  # noqa: D401
+            raise RuntimeError(
+                "GraphQL support requires the 'strawberry' extra. Install praxis[graphql] to enable."
+            )
+
 
 # from fastapi.middleware.gzip import GZipMiddleware
 # from slowapi import Limiter, _rate_limit_exceeded_handler
 # from slowapi.util import get_remote_address
 # from slowapi.errors import RateLimitExceeded
 # from slowapi.middleware import SlowAPIMiddleware
-from src.api import agent, chat, chat_models, evaluation, models, pipeline, plugin
-from src.api.webhooks.router import router as webhook_router
-from src.api.webhooks.router import v1_router as slack_v1_router
+def _safe_import(path: str):  # noqa: D401
+    try:
+        module = __import__(path, fromlist=["*"])  # noqa: WPS421
+        return module
+    except ModuleNotFoundError as exc:  # pragma: no cover
+        # During unit-tests many heavy optional deps are absent.
+        import logging
+
+        logging.getLogger(__name__).warning("Optional module %s missing: %s", path, exc)
+        return None
+
+
+# Optional API sub-modules ---------------------------------------------------
+
+agent = _safe_import("src.api.agent")
+chat = _safe_import("src.api.chat")
+chat_models = _safe_import("src.api.chat_models")
+evaluation = _safe_import("src.api.evaluation")
+models = _safe_import("src.api.models")
+pipeline = _safe_import("src.api.pipeline")
+plugin = _safe_import("src.api.plugin")
+
+# Webhooks routers (may depend on external libs)
+webhook_router_mod = _safe_import("src.api.webhooks.router")
+if webhook_router_mod:
+    webhook_router = getattr(webhook_router_mod, "router", None)
+    slack_v1_router = getattr(webhook_router_mod, "v1_router", None)
+else:
+    webhook_router = None
+    slack_v1_router = None
 from src.config import settings
-from src.graphql.context import get_context
-from src.graphql.schema import schema
+
+if _graphql_available:
+    from src.graphql.context import get_context  # type: ignore
+    from src.graphql.schema import schema  # type: ignore
 from src.logger import get_logger
 from src.utils.helpers import get_current_timestamp
 
@@ -70,22 +115,37 @@ app.add_middleware(
 # Add Gzip compression
 # app.add_middleware(GZipMiddleware, minimum_size=1000, exclude_paths=["/v1/chat/completions"])
 
+# ------------------------------------------------------------
+# GraphQL route (optional)
+# ------------------------------------------------------------
 
-graphql_app = GraphQLRouter(
-    schema,
-    context_getter=get_context,
-)
-app.include_router(graphql_app, prefix="/graphql")
+if _graphql_available:
+    graphql_app = GraphQLRouter(
+        schema,  # type: ignore[name-defined]
+        context_getter=get_context,  # type: ignore[name-defined]
+    )
+    app.include_router(graphql_app, prefix="/graphql")
 
-app.include_router(models.router, prefix="/api", tags=["Models"])
-app.include_router(chat_models.router, prefix="/api", tags=["Chat Models"])
-app.include_router(chat.router, prefix="/api", tags=["Chat"])
-app.include_router(pipeline.router, prefix="/api", tags=["Pipelines"])
-app.include_router(plugin.router, prefix="/api/v1", tags=["Plugins"])
-app.include_router(agent.router, prefix="/api/v1", tags=["Agents"])
-app.include_router(evaluation.router, prefix="/api", tags=["Evaluation"])
-app.include_router(webhook_router)
-app.include_router(slack_v1_router)
+
+# Register routers only if their modules were successfully imported.
+if models and hasattr(models, "router"):
+    app.include_router(models.router, prefix="/api", tags=["Models"])
+if chat_models and hasattr(chat_models, "router"):
+    app.include_router(chat_models.router, prefix="/api", tags=["Chat Models"])
+if chat and hasattr(chat, "router"):
+    app.include_router(chat.router, prefix="/api", tags=["Chat"])
+if pipeline and hasattr(pipeline, "router"):
+    app.include_router(pipeline.router, prefix="/api", tags=["Pipelines"])
+if plugin and hasattr(plugin, "router"):
+    app.include_router(plugin.router, prefix="/api/v1", tags=["Plugins"])
+if agent and hasattr(agent, "router"):
+    app.include_router(agent.router, prefix="/api/v1", tags=["Agents"])
+if evaluation and hasattr(evaluation, "router"):
+    app.include_router(evaluation.router, prefix="/api", tags=["Evaluation"])
+if webhook_router is not None:
+    app.include_router(webhook_router)
+if slack_v1_router is not None:
+    app.include_router(slack_v1_router)
 
 
 @app.get("/")
