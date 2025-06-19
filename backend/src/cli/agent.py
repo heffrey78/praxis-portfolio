@@ -45,7 +45,7 @@ def agent_callback(ctx: typer.Context):
 
 def get_available_agents() -> List[tuple[str, str]]:
     """Get list of available agents with their descriptions."""
-    agents_dir = Path("agents")
+    agents_dir = Path("agent_configs")
     available_agents: List[tuple[str, str]] = []
 
     if not agents_dir.exists():
@@ -118,7 +118,7 @@ async def run_agent_interactive(
         # Initialize the agent service
         agent_service = AgentService(
             agent_name=agent_name,
-            agents_base_path=Path("agents"),
+            agents_base_path=Path("agent_configs"),
             history_storage="file",
             enable_mlflow=True,
         )
@@ -251,7 +251,7 @@ def list_agents():
     table.add_column("Configuration Path", style="yellow")
 
     for name, description in sorted(available_agents):
-        config_path = f"agents/{name}/agent_config.yaml"
+        config_path = f"agent_configs/{name}/agent_config.yaml"
         table.add_row(name, description, config_path)
 
     console.print(table)
@@ -331,7 +331,7 @@ async def run_agent_oneshot(
         # Initialize the agent service
         agent_service = AgentService(
             agent_name=agent_name,
-            agents_base_path=Path("agents"),
+            agents_base_path=Path("agent_configs"),
             history_storage="file",
             enable_mlflow=True,
         )
@@ -389,14 +389,14 @@ async def _show_agent_async(agent_name: str):
         # Load and display agent configuration
         agent_service = AgentService(
             agent_name=agent_name,
-            agents_base_path=Path("agents"),
+            agents_base_path=Path("agent_configs"),
             history_storage="file",
             enable_mlflow=False,  # Don't need MLflow for just showing config
         )
 
         console.print(f"\n[bold]{agent_name}[/bold]")
         console.print(
-            f"\n[bold]Configuration Path:[/bold] agents/{agent_name}/agent_config.yaml"
+            f"\n[bold]Configuration Path:[/bold] agent_configs/{agent_name}/agent_config.yaml"
         )
         console.print(f"[bold]Default Agent:[/bold] {agent_service.default_agent_name}")
 

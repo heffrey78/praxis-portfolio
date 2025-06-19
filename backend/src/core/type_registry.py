@@ -1,5 +1,5 @@
 import logging
-from typing import Any, Dict, Optional, Set, Type
+from typing import Any, Dict, List, Optional, Set, Type
 
 from pydantic import BaseModel
 
@@ -55,24 +55,24 @@ class TypeRegistry:
 
         # First pass: determine primary semantic type for each field
         for field_name, field_info in fields_dict.items():
-            field_own_semantic_type = None
+            field_own_semantic_type: Optional[str] = None
             # Pydantic v2 uses field.json_schema_extra, v1 uses field.field_info.extra
-            field_schema_extra_dict = None
+            field_schema_extra_dict: Optional[Dict[str, Any]] = None
             if hasattr(field_info, "json_schema_extra") and isinstance(
                 field_info.json_schema_extra, dict
             ):
-                field_schema_extra_dict = field_info.json_schema_extra
+                field_schema_extra_dict = dict(field_info.json_schema_extra)
             elif (
                 hasattr(field_info, "field_info")
                 and hasattr(field_info.field_info, "extra")
                 and isinstance(field_info.field_info.extra, dict)
             ):
-                field_schema_extra_dict = field_info.field_info.extra
+                field_schema_extra_dict = dict(field_info.field_info.extra)
 
             if field_schema_extra_dict:
                 field_own_semantic_type = field_schema_extra_dict.get("semantic_type")
 
-            determined_semantic_type_for_field = None  # Default
+            determined_semantic_type_for_field: Optional[str] = None  # Default
 
             if field_own_semantic_type:
                 determined_semantic_type_for_field = field_own_semantic_type
@@ -117,19 +117,19 @@ class TypeRegistry:
             "compatible_with", []
         )
         for field_name, field_info in fields_dict.items():
-            field_schema_extra_dict = None
+            field_schema_extra_dict: Optional[Dict[str, Any]] = None
             if hasattr(field_info, "json_schema_extra") and isinstance(
                 field_info.json_schema_extra, dict
             ):
-                field_schema_extra_dict = field_info.json_schema_extra
+                field_schema_extra_dict = dict(field_info.json_schema_extra)
             elif (
                 hasattr(field_info, "field_info")
                 and hasattr(field_info.field_info, "extra")
                 and isinstance(field_info.field_info.extra, dict)
             ):
-                field_schema_extra_dict = field_info.field_info.extra
+                field_schema_extra_dict = dict(field_info.field_info.extra)
 
-            compatible_fields_for_this_field = (
+            compatible_fields_for_this_field: List[str] = (
                 field_schema_extra_dict.get("compatible_with", [])
                 if field_schema_extra_dict
                 else []
@@ -148,6 +148,7 @@ class TypeRegistry:
                 )
                 if semantic_type_to_propagate not in self._type_mappings:
                     self._type_mappings[semantic_type_to_propagate] = set()
+                compatible_name: str
                 for compatible_name in compatible_fields_for_this_field:
                     self._type_mappings[semantic_type_to_propagate].add(compatible_name)
                     # Only set _field_to_semantic if it's not already more specific or doesn't exist
@@ -188,7 +189,7 @@ class TypeRegistry:
 
     def _infer_model_semantic_type(self, model_class: Type[BaseModel]) -> str:
         """Infers a model's semantic type from its name if not specified."""
-        name = model_class.__name__.lower()
+        name: str = model_class.__name__.lower()
         # More specific inferences first
         if "transcript" in name:
             return "transcript"

@@ -5,10 +5,10 @@
 groups = ["default", "dev"]
 strategy = ["inherit_metadata"]
 lock_version = "4.5.0"
-content_hash = "sha256:99afbc179353235473c69a6be0e9461824ac967a8467ac9bd3c3bc639f8aecef"
+content_hash = "sha256:f070773c1f21ee011f4fcade6df8d12f2c9d7a122c994e738100e33a91122f13"
 
 [[metadata.targets]]
-requires_python = "~=3.11"
+requires_python = ">=3.11,<3.13"
 
 [[package]]
 name = "agno"
@@ -3113,7 +3113,7 @@ files = [
 
 [[package]]
 name = "openai-agents"
-version = "0.0.16"
+version = "0.0.17"
 requires_python = ">=3.9"
 summary = "OpenAI Agents SDK"
 groups = ["default"]
@@ -3127,8 +3127,8 @@ dependencies = [
     "typing-extensions<5,>=4.12.2",
 ]
 files = [
-    {file = "openai_agents-0.0.16-py3-none-any.whl", hash = "sha256:e2bac96424162247a21d8bb8b3e2c61dc8eb2e795dd03b640cb346b7869578ac"},
-    {file = "openai_agents-0.0.16.tar.gz", hash = "sha256:4f01bf4ae0667bb5836f4425e88ba8c0629fe427a2d0e9dd6a42f5b5a14bf49b"},
+    {file = "openai_agents-0.0.17-py3-none-any.whl", hash = "sha256:924e0be145b42fb8984e35ab9d14e4948a2251c3b122a02ca989b223e4d39c27"},
+    {file = "openai_agents-0.0.17.tar.gz", hash = "sha256:44f9c8e80b461c64cfdcf55d162ca8bb0594f4b2ada48daf1be34a8d4cd0759f"},
 ]
 
 [[package]]
@@ -4532,6 +4532,17 @@ files = [
 ]
 
 [[package]]
+name = "restrictedpython"
+version = "7.3"
+requires_python = "<3.13,>=3.7"
+summary = "RestrictedPython is a defined subset of the Python language which allows to provide a program input into a trusted environment."
+groups = ["default"]
+files = [
+    {file = "RestrictedPython-7.3-py3-none-any.whl", hash = "sha256:40a6170bbcfc48b32962831d9281a61608c8e56e7c02fd8e2397225f516a6ed4"},
+    {file = "RestrictedPython-7.3.tar.gz", hash = "sha256:8888304c7858fdcfd86c50b58561797375ba40319d2b6ffb5d24b08b6a2dcd61"},
+]
+
+[[package]]
 name = "rich"
 version = "13.9.4"
 requires_python = ">=3.8.0"
@@ -5498,6 +5509,20 @@ files = [
 ]
 
 [[package]]
+name = "vulture"
+version = "2.14"
+requires_python = ">=3.8"
+summary = "Find dead code"
+groups = ["dev"]
+dependencies = [
+    "tomli>=1.1.0; python_version < \"3.11\"",
+]
+files = [
+    {file = "vulture-2.14-py2.py3-none-any.whl", hash = "sha256:d9a90dba89607489548a49d557f8bac8112bd25d3cbc8aeef23e860811bd5ed9"},
+    {file = "vulture-2.14.tar.gz", hash = "sha256:cb8277902a1138deeab796ec5bef7076a6e0248ca3607a3f3dee0b6d9e9b8415"},
+]
+
+[[package]]
 name = "waitress"
 version = "3.0.2"
 requires_python = ">=3.9.0"
@@ -5852,7 +5877,7 @@ requires_python = ">=3.8"
 summary = "Zstandard bindings for Python"
 groups = ["default"]
 dependencies = [
-    "cffi>=1.17; platform_python_implementation == \"PyPy\"",
+    "cffi>=1.11; platform_python_implementation == \"PyPy\"",
 ]
 files = [
     {file = "zstandard-0.23.0-cp311-cp311-macosx_10_9_x86_64.whl", hash = "sha256:34895a41273ad33347b2fc70e1bff4240556de3c46c6ea430a7ed91f9042aa4e"},

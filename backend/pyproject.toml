@@ -18,7 +18,7 @@ readme = "README.md"
 authors = [
     {name = "Praxis Team"},
 ]
-requires-python = ">=3.11,<4.0"
+requires-python = ">=3.11,<3.13"
 dependencies = [
     "pyyaml>=6.0.1,<7.0.0",
     "yt-dlp>=2025.1.15,<2026.0.0",
@@ -67,8 +67,9 @@ dependencies = [
     "mcp[cli]>=1.8.1",
     "pytest-mock>=3.14.0",
     "slack-sdk>=3.35.0",
-    "openai-agents>=0.0.16",
-    "mlflow>=2.22.0"
+    "openai-agents>=0.0.17",
+    "mlflow>=2.22.0",
+    "RestrictedPython>=7.0,<7.4"
 ]
 
 [project.optional-dependencies]
@@ -90,6 +91,7 @@ dev = [
     "types-PyYAML>=6.0.12.20250516",
     "types-pytz>=2025.2.0.20250516",
     "pandas-stubs>=2.2.3.250527",
+    "vulture>=2.14",
 ]
 
 [project.scripts]

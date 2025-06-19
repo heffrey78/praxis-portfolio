@@ -110,6 +110,7 @@ class PluginQuery:
         )
         if container is None:
             from src.core.dependency_container import DependencyContainer
+
             container = DependencyContainer()
 
         # Get the plugin service from the container
@@ -138,6 +139,7 @@ class PluginQuery:
         )
         if container is None:
             from src.core.dependency_container import DependencyContainer
+
             container = DependencyContainer()
 
         # Get the plugin service from the container

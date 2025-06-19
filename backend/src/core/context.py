@@ -51,6 +51,9 @@ class PipelineContext:
         self._loop_iteration_index: Optional[int] = (
             None  # Index for loop artifact naming
         )
+        self._loop_step_name: Optional[str] = (
+            None  # Name of the loop step for artifact naming
+        )
         self._saved_artifacts: List[ArtifactInfo] = []  # Track saved artifacts
 
     @property
@@ -169,6 +172,7 @@ class PipelineContext:
             new_context._container = self._container
             new_context._current_step = self._current_step
             new_context._loop_iteration_index = self._loop_iteration_index
+            new_context._loop_step_name = self._loop_step_name
             new_context._saved_artifacts = deepcopy(self._saved_artifacts)
             return new_context
 
@@ -267,6 +271,21 @@ class PipelineContext:
         """Get the current loop iteration index."""
         return self._loop_iteration_index
 
+    def set_loop_context(self, step_name: str, iteration_index: int) -> None:
+        """Set both loop step name and iteration index for artifact naming.
+
+        Args:
+            step_name: Name of the loop step
+            iteration_index: The iteration index
+        """
+        self._loop_step_name = step_name
+        self._loop_iteration_index = iteration_index
+
+    def clear_loop_context(self) -> None:
+        """Clear loop context (step name and iteration index)."""
+        self._loop_step_name = None
+        self._loop_iteration_index = None
+
     async def save_artifact(
         self,
         name: str,
@@ -278,11 +297,16 @@ class PipelineContext:
     ) -> str:
         """Saves an artifact and returns its relative path."""
         logger.info(
-            f"PipelineContext.save_artifact: Called. name='{name}', type(content)='{type(content)}', subdir='{subdir}', content_type='{content_type}', loop_idx={self._loop_iteration_index}"
+            f"PipelineContext.save_artifact: Called. name='{name}', type(content)='{type(content)}', subdir='{subdir}', content_type='{content_type}', loop_idx={self._loop_iteration_index}, loop_step={self._loop_step_name}"
         )
         filename_to_save = name
         if self._loop_iteration_index is not None:
-            filename_to_save = f"loop_{self._loop_iteration_index}_{name}"
+            if self._loop_step_name:
+                filename_to_save = (
+                    f"{self._loop_step_name}_loop_{self._loop_iteration_index}_{name}"
+                )
+            else:
+                filename_to_save = f"loop_{self._loop_iteration_index}_{name}"
             logger.debug(
                 f"PipelineContext.save_artifact: Applying loop prefix. filename_to_save='{filename_to_save}'"
             )

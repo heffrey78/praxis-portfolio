@@ -13,7 +13,13 @@ from pydantic.fields import FieldInfo
 
 from src.core.artifact_manager import ArtifactManager
 from src.core.context import PipelineContext
-from src.core.step_config import ConnectionInput, StepConfig
+from src.core.step_config import (
+    ConditionalDependency,
+    ConnectionInput,
+    LoopConfig,
+    StepConfig,
+    StepConnections,
+)
 
 if TYPE_CHECKING:
     from src.core.pipeline_definition import PipelineDefinition
@@ -21,9 +27,6 @@ if TYPE_CHECKING:
 
 # Regular expression to parse ${step.field} references
 CONNECTION_REF_REGEX = re.compile(r"\${([a-zA-Z0-9_-]+)\.([a-zA-Z0-9_-]+)}")
-# --- Added: Regex to parse conditional dependencies (copied from dag_executor.py) ---
-CONDITIONAL_DEP_REGEX = re.compile(r"^([a-zA-Z0-9_\-]+)\.(true|false)$", re.IGNORECASE)
-# --- End Added ---
 
 logger = logging.getLogger(__name__)
 
@@ -114,7 +117,7 @@ class ConnectionResolver:
             # --- End Debug Logging ---
 
             # Process explicit connections first
-            explicit_connections: Dict[str, Any] = {}
+            explicit_connections: Dict[str, Union[ConnectionInput, str]] = {}
             if hasattr(step, "connections") and step.connections is not None:
                 inputs_dict = getattr(step.connections, "inputs", {})
                 if isinstance(inputs_dict, dict):
@@ -139,7 +142,7 @@ class ConnectionResolver:
         step: StepConfig,
         field_name: str,
         field: FieldInfo,
-        explicit_connections: Dict[str, str],
+        explicit_connections: Dict[str, Union[ConnectionInput, str]],
         pipeline_def: "PipelineDefinition",
     ) -> None:
         """Resolve connection for a single field.
@@ -171,18 +174,13 @@ class ConnectionResolver:
                     logger.debug(
                         f"Using pre-parsed explicit connection for {step.name}.{field_name}"
                     )
-                elif isinstance(connection_value, str):
-                    # Parse the string connection reference
+                else:
+                    # connection_value must be a string - parse the string connection reference
                     logger.debug(
                         f"Parsing string explicit connection for {step.name}.{field_name}"
                     )
                     source_step, source_field = self._parse_connection_ref(
                         connection_value
-                    )
-                else:
-                    # Unexpected type
-                    raise ValueError(
-                        f"Unexpected type for explicit connection value: {type(connection_value)}"
                     )
 
                 # Ensure we got step and field
@@ -348,15 +346,23 @@ class ConnectionResolver:
         if is_loop_step:
             loop_config = source_step.loop_config
             assert loop_config is not None  # Already checked in is_loop_step condition
-            if loop_config.result_name == source_field:
+            if (
+                isinstance(loop_config, LoopConfig)
+                and loop_config.result_name == source_field
+            ):
                 # The source field matches the loop's result name.
                 # Type checking is difficult here pre-execution. Assume compatibility for now.
                 logger.debug(
                     f"Validated connection from loop step '{source_step_name}' result '{source_field}' to '{target_step.name}.{target_field}'"
                 )
                 return  # Valid loop connection
+            if isinstance(loop_config, LoopConfig):
+                raise ValueError(
+                    f"Connection source field '{source_field}' does not match result_name ('{loop_config.result_name}') "
+                    f"for loop step '{source_step_name}'."
+                )
             raise ValueError(
-                f"Connection source field '{source_field}' does not match result_name ('{loop_config.result_name}') "
+                f"Connection source field '{source_field}' does not match result_name "
                 f"for loop step '{source_step_name}'."
             )
         # --- End Loop Handling ---
@@ -431,29 +437,21 @@ class ConnectionResolver:
             # Handle both string and ConditionalDependency types
             if isinstance(dep, str):
                 dep_name = dep
-            else:
+            elif isinstance(dep, ConditionalDependency):
                 # ConditionalDependency object
-                dep_name = dep.step if hasattr(dep, "step") else str(dep)
+                dep_name = dep.step
+            else:
+                # Dict type - try to extract step field
+                if "step" in dep:
+                    dep_name = str(dep["step"])
+                else:
+                    dep_name = str(dep)
 
-            base_dep_name: str = dep_name
-            is_conditional_dep: bool = False
-            match = CONDITIONAL_DEP_REGEX.match(dep_name)
-            if match:
-                base_dep_name = match.group(1)
-                is_conditional_dep = True
-                logger.debug(
-                    f"Resolving implicit connection for '{step.name}.{field_name}' past conditional dependency '{dep_name}'. Looking at base step '{base_dep_name}'."
-                )
-
-            # Find the dependency step definition using the base name
-            dep_step = next(
-                (s for s in pipeline_def.steps if s.name == base_dep_name), None
-            )
+            # Find the dependency step definition
+            dep_step = next((s for s in pipeline_def.steps if s.name == dep_name), None)
             if not dep_step:
-                # Log original dep_name in warning if conditional
-                log_dep_name = dep_name if is_conditional_dep else base_dep_name
                 logger.warning(
-                    f"Dependency step '{log_dep_name}' (base: '{base_dep_name}') not found in pipeline definition while checking outputs for '{step.name}'."
+                    f"Dependency step '{dep_name}' not found in pipeline definition while checking outputs for '{step.name}'."
                 )
                 continue
 
@@ -466,7 +464,11 @@ class ConnectionResolver:
                 assert (
                     loop_config is not None
                 )  # Already checked in is_loop_step condition
-                if loop_config.result_name and loop_config.result_name == field_name:
+                if (
+                    isinstance(loop_config, LoopConfig)
+                    and loop_config.result_name
+                    and loop_config.result_name == field_name
+                ):
                     # Check if the loop's result_name is compatible with the target field
                     # Compatibility check here is basic: primarily name matching or semantic types if available.
                     # Exact type checking is hard pre-execution.
@@ -584,7 +586,9 @@ class ConnectionResolver:
                     compat_value: Any = schema_extra["compatible_with"]
                     if isinstance(compat_value, list):
                         # Ensure all items are strings
-                        str_values = [str(v) for v in compat_value if v is not None]
+                        str_values: List[str] = [
+                            str(v) for v in compat_value if v is not None
+                        ]
                         compatible_types.update(str_values)
                     elif isinstance(compat_value, str):
                         compatible_types.add(compat_value)
@@ -657,7 +661,7 @@ class ConnectionResolver:
         Returns:
             List of field names that pipeline plugins can provide for this target
         """
-        compatible_fields = []
+        compatible_fields: List[str] = []
 
         # Define the same field mappings used in PipelinePlugin._apply_field_mappings
         # These map from common pipeline outputs to target field types
@@ -680,7 +684,8 @@ class ConnectionResolver:
                 compatible_fields.extend(reverse_field_mappings[compatible_type])
 
         # Remove duplicates and return
-        return list(set(compatible_fields))
+        unique_fields: Set[str] = set(compatible_fields)
+        return list(unique_fields)
 
 
 class EnhancedContext(PipelineContext):
@@ -740,7 +745,9 @@ class EnhancedContext(PipelineContext):
         # Look for pipeline plugin characteristic patterns:
         # 1. Has a key ending with "_result"
         # 2. The result contains multiple sub-fields that are typical pipeline outputs
-        result_keys: List[str] = [k for k in step_output if k.endswith("_result")]
+        result_keys: List[str] = [
+            str(k) for k in step_output if str(k).endswith("_result")
+        ]
         if result_keys:
             # Check if this looks like a pipeline plugin by examining the result structure
             result_data: Any = step_output[result_keys[0]]
@@ -846,7 +853,7 @@ class EnhancedContext(PipelineContext):
                                 else:
                                     logger.warning(
                                         f"Source field '{source_field_name}' not found in output dict of step '{source_step_name}'. "
-                                        f"Available keys in '{source_step_name}' output: {list(source_step_output_data.keys())}. "
+                                        f"Available keys in '{source_step_name}' output: {[str(k) for k in source_step_output_data]}. "
                                         f"Connection to {step_name}.{input_field} will be missing."
                                     )
                         # If the output of the source step is not a dict, but the connection expects a specific field,
@@ -976,6 +983,18 @@ class EnhancedContext(PipelineContext):
         # Ensure it has a clean _saved_artifacts list
         plugin_run_ctx._saved_artifacts = []
 
+        # Copy loop context if present
+        if hasattr(self, "_loop_iteration_index"):
+            plugin_run_ctx._loop_iteration_index = self._loop_iteration_index
+            logger.debug(
+                f"DIAGNOSTIC (EnhancedContext.prepare_context_for_plugin for {step_name}): Copied _loop_iteration_index = {self._loop_iteration_index}"
+            )
+        if hasattr(self, "_loop_step_name"):
+            plugin_run_ctx._loop_step_name = self._loop_step_name
+            logger.debug(
+                f"DIAGNOSTIC (EnhancedContext.prepare_context_for_plugin for {step_name}): Copied _loop_step_name = {self._loop_step_name}"
+            )
+
         logger.debug(
             f"DIAGNOSTIC (EnhancedContext.prepare_context_for_plugin for {step_name}): final plugin_run_ctx._data.keys() = {list(plugin_run_ctx._data.keys())}"
         )
@@ -1000,7 +1019,7 @@ def suggest_connections(
         connection_map = resolver.resolve_connections(pipeline_def)
 
         # Convert to explicit connections
-        updated_steps = []
+        updated_steps: List[StepConfig] = []
         for step in pipeline_def.steps:
             for target_key, source_key in connection_map.items():
                 target_step, target_field = target_key
@@ -1008,13 +1027,12 @@ def suggest_connections(
 
                 if target_step == step.name:
                     if not hasattr(step, "connections") or step.connections is None:
-                        from src.core.step_config import StepConnections
-
                         step.connections = StepConnections(inputs={})
 
-                    step.connections.inputs[target_field] = (
-                        f"${{{source_step}.{source_field}}}"
-                    )
+                    if isinstance(step.connections, StepConnections):
+                        step.connections.inputs[target_field] = (
+                            f"${{{source_step}.{source_field}}}"
+                        )
 
             updated_steps.append(step)
 

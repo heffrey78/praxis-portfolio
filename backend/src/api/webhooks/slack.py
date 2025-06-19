@@ -5,12 +5,12 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
 from fastapi import Request  # Removed APIRouter, Form, BackgroundTasks
-
 from slack_sdk.errors import SlackApiError
 
 # Import new adapter
 # Import slack_sdk components
 from slack_sdk.web.async_client import AsyncWebClient  # Use async client
+
 from src.config import settings  # Use global settings object for SLACK_BOT_TOKEN
 from src.core.dependency_container import (
     DependencyContainer,

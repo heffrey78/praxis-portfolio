@@ -1,0 +1,123 @@
+# Parallel Branches with Conditional Convergence
+# This pipeline demonstrates parallel execution with selective result processing
+
+id: parallel-branches-example
+name: Multi-Channel Analysis Pipeline
+description: Analyze data through multiple parallel channels with conditional result processing
+
+parameters:
+  - name: input_file
+    type: string
+    required: true
+    description: Input file to analyze
+  - name: analysis_channels
+    type: list
+    default: ["text", "metadata", "structure", "quality"]
+    description: Analysis channels to run in parallel
+
+steps:
+  # Step 1: Load and prepare data
+  - name: load_data
+    plugin: universal_loader
+    config:
+      file_path: "${input_file}"
+      extract_all: true
+    description: Load data and extract components
+
+  # Step 2: Run parallel analysis channels
+  # Text analysis branch
+  - name: analyze_text
+    plugin: text_analyzer
+    depends_on:
+      - step: load_data
+        when: "'text' in analysis_channels and text_content is not None"
+    config:
+      deep_analysis: true
+      extract_entities: true
+      sentiment_analysis: true
+    description: Analyze text content
+
+  # Metadata analysis branch
+  - name: analyze_metadata
+    plugin: metadata_analyzer
+    depends_on:
+      - step: load_data
+        when: "'metadata' in analysis_channels and metadata is not None"
+    config:
+      validate_schema: true
+      extract_patterns: true
+    description: Analyze metadata
+
+  # Structure analysis branch
+  - name: analyze_structure
+    plugin: structure_analyzer
+    depends_on:
+      - step: load_data
+        when: "'structure' in analysis_channels"
+    config:
+      detect_format: true
+      validate_integrity: true
+    description: Analyze data structure
+
+  # Quality analysis branch
+  - name: analyze_quality
+    plugin: quality_analyzer
+    depends_on:
+      - step: load_data
+        when: "'quality' in analysis_channels"
+    config:
+      comprehensive_check: true
+      generate_score: true
+    description: Analyze data quality
+
+  # Step 3: Conditional aggregation based on available results
+  - name: aggregate_high_confidence
+    plugin: result_aggregator
+    depends_on:
+      - step: analyze_text
+        when: "text_confidence > 0.8"
+      - step: analyze_metadata
+        when: "metadata_confidence > 0.8"
+      - step: analyze_structure
+        when: "structure_confidence > 0.8"
+      - step: analyze_quality
+        when: "quality_score > 0.8"
+    fail_on_error: false
+    config:
+      aggregation_mode: "high_confidence"
+      weight_by_confidence: true
+    description: Aggregate high-confidence results
+
+  - name: aggregate_all_available
+    plugin: result_aggregator
+    depends_on:
+      - analyze_text
+      - analyze_metadata
+      - analyze_structure
+      - analyze_quality
+    fail_on_error: false
+    config:
+      aggregation_mode: "all_available"
+      include_partial: true
+    description: Aggregate all available results
+
+  # Step 4: Choose final result based on aggregation quality
+  - name: select_best_result
+    plugin: result_selector
+    depends_on:
+      - aggregate_high_confidence
+      - aggregate_all_available
+    config:
+      selection_criteria: "completeness_and_confidence"
+      fallback_to_partial: true
+    description: Select best aggregation result
+
+  # Step 5: Generate report
+  - name: generate_report
+    plugin: analysis_report_generator
+    depends_on: [select_best_result]
+    config:
+      include_channel_details: true
+      visualize_confidence: true
+      export_format: "pdf"
+    description: Generate comprehensive analysis report

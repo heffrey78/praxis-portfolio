@@ -35,6 +35,26 @@ class LoopExecutionStrategy:
         self.parent_executor_use_connections = parent_executor_use_connections
         self.progress_callback = progress_callback
 
+    def _create_synthetic_body(self, step: StepConfig) -> List[StepConfig]:
+        """Create a synthetic loop body from the step's own configuration."""
+        if step.plugin == "pipeline_loop" or (
+            step.loop_config and isinstance(step.loop_config, LoopConfig) and step.loop_config.body
+        ):
+            # Already has a body or is a pipeline_loop - no synthesis needed
+            return step.loop_config.body if isinstance(step.loop_config, LoopConfig) else []
+
+        # Create a synthetic step that mirrors the parent step
+        synthetic_step = StepConfig(
+            name=f"{step.name}_iteration",
+            plugin=step.plugin,
+            config=step.config.copy() if step.config else {},
+            depends_on=[],  # No dependencies within loop iteration
+            fail_on_error=step.fail_on_error,
+        )
+
+        logger.debug(f"Created synthetic body for direct plugin loop '{step.name}'")
+        return [synthetic_step]
+
     async def execute_loop(
         self, parent_context: PipelineContext, step: StepConfig
     ) -> None:
@@ -51,6 +71,10 @@ class LoopExecutionStrategy:
         any_iteration_failed = False
 
         try:
+            # Handle dict-based loop configs by converting to LoopConfig
+            if isinstance(loop_config, dict):
+                loop_config = LoopConfig(**loop_config)
+            
             if loop_config.condition:
                 any_iteration_failed = await self._execute_condition_based_loop(
                     parent_context, step, loop_context, loop_config
@@ -109,6 +133,13 @@ class LoopExecutionStrategy:
             logger.warning(f"Loop step {step.name}: No items to iterate over.")
             return False  # No iterations, so no failures
 
+        # Determine effective body - use existing or create synthetic
+        effective_body = self._create_synthetic_body(step)
+
+        if not effective_body:
+            logger.warning(f"Loop step {step.name} has no executable body")
+            return False
+
         for i, item_data in enumerate(items):
             logger.info(
                 f"Starting loop iteration {i + 1}/{len(items)} for step {step.name}"
@@ -122,11 +153,15 @@ class LoopExecutionStrategy:
             if loop_config.index_name:
                 iteration_context[loop_config.index_name] = i
 
-            # Record iteration index via public API
-            iteration_context.set_loop_iteration_index(i)
+            # Record iteration index and step name via public API
+            iteration_context.set_loop_context(step.name, i)
+            logger.info(
+                f"Loop {step.name}: Set loop context (step={step.name}, index={i}) on context id={id(iteration_context)}"
+            )
 
             try:
-                await self._run_loop_body(iteration_context, loop_config.body)
+                # Single execution path for all loop patterns
+                await self._run_loop_body(iteration_context, effective_body)
                 logger.info(f"Completed loop iteration {i + 1} of {step.name}")
             except Exception as e:
                 logger.error(
@@ -171,6 +206,13 @@ class LoopExecutionStrategy:
         loop_counter = 0
         max_iterations = loop_config.max_iterations
 
+        # Determine effective body - use existing or create synthetic
+        effective_body = self._create_synthetic_body(step)
+
+        if not effective_body:
+            logger.warning(f"Loop step {step.name} has no executable body")
+            return False
+
         while loop_counter < max_iterations:
             # Condition should be evaluated against the current state of loop_context
             if not loop_config.condition:
@@ -201,11 +243,12 @@ class LoopExecutionStrategy:
             if loop_config.index_name:
                 iteration_context[loop_config.index_name] = loop_counter
 
-            # Record iteration index via public API
-            iteration_context.set_loop_iteration_index(loop_counter)
+            # Record iteration index and step name via public API
+            iteration_context.set_loop_context(step.name, loop_counter)
 
             try:
-                await self._run_loop_body(iteration_context, loop_config.body)
+                # Single execution path for all loop patterns
+                await self._run_loop_body(iteration_context, effective_body)
                 # IMPORTANT: Update loop_context with the results from this iteration's execution,
                 # so the condition for the *next* iteration is evaluated on the updated state.
                 if hasattr(iteration_context, "get_data"):

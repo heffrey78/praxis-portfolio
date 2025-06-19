@@ -1,0 +1,113 @@
+# Nested Loops Example
+# This pipeline demonstrates loops within loops for matrix processing
+
+id: nested-loops-example
+name: Matrix Data Processing
+description: Process a matrix of data using nested loops
+
+parameters:
+  - name: data_sources
+    type: list
+    required: true
+    description: List of data source identifiers
+  - name: processing_modes
+    type: list
+    default: ["fast", "accurate"]
+    description: Processing modes to apply to each source
+
+steps:
+  # Step 1: Initialize results matrix
+  - name: init_matrix
+    plugin: matrix_initializer
+    config:
+      rows: "${len(data_sources)}"
+      cols: "${len(processing_modes)}"
+    description: Initialize results storage matrix
+
+  # Step 2: Outer loop - iterate over data sources
+  - name: process_sources
+    plugin: pipeline_loop
+    depends_on: [init_matrix]
+    loop_config:
+      collection: data_sources
+      item_name: source
+      index_name: source_idx
+      result_name: source_results
+      body:
+        # Step 2.1: Load source data
+        - name: load_source
+          plugin: data_loader
+          config:
+            source_id: "${source}"
+            cache_enabled: true
+          description: Load data from source
+
+        # Step 2.2: Inner loop - apply each processing mode
+        - name: apply_modes
+          plugin: pipeline_loop
+          depends_on: [load_source]
+          loop_config:
+            collection: processing_modes
+            item_name: mode
+            index_name: mode_idx
+            result_name: mode_results
+            body:
+              # Step 2.2.1: Process with current mode
+              - name: process_data
+                plugin: data_processor
+                config:
+                  input_data: "${source_data}"
+                  mode: "${mode}"
+                  source_name: "${source}"
+                description: Process data with specific mode
+
+              # Step 2.2.2: Validate results
+              - name: validate_result
+                plugin: result_validator
+                depends_on: [process_data]
+                config:
+                  expected_format: "matrix_cell"
+                  row: "${source_idx}"
+                  col: "${mode_idx}"
+                description: Validate processing results
+
+              # Step 2.2.3: Store in matrix
+              - name: store_result
+                plugin: matrix_setter
+                depends_on: [validate_result]
+                config:
+                  matrix_name: "results_matrix"
+                  row: "${source_idx}"
+                  col: "${mode_idx}"
+                  value: "${processed_result}"
+                description: Store result in matrix position
+
+        # Step 2.3: Aggregate mode results for source
+        - name: aggregate_source
+          plugin: result_aggregator
+          depends_on: [apply_modes]
+          config:
+            source: "${source}"
+            results: "${mode_results}"
+            calculate_best: true
+          description: Aggregate results across modes
+
+  # Step 3: Analyze complete matrix
+  - name: analyze_matrix
+    plugin: matrix_analyzer
+    depends_on: [process_sources]
+    config:
+      matrix: "${results_matrix}"
+      generate_heatmap: true
+      find_optimal: true
+    description: Analyze the complete results matrix
+
+  # Step 4: Generate comprehensive report
+  - name: generate_report
+    plugin: matrix_report_generator
+    depends_on: [analyze_matrix]
+    config:
+      include_visualization: true
+      include_recommendations: true
+      export_format: "html"
+    description: Generate detailed matrix analysis report

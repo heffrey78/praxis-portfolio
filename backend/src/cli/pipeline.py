@@ -227,13 +227,11 @@ class PipelineExecutor:
                         "Logic error: loop_to_use was not set for provider cleanup."
                     )  # Should not happen
             except Exception as e:
-                # Format error message to avoid RuntimeWarning about unawaited coroutine
-                error_msg = str(e)
-                if "coroutine" in error_msg and "was never awaited" not in error_msg:
-                    error_msg = f"Error during async provider cleanup execution: {type(e).__name__}"
-                else:
-                    error_msg = f"Error during async provider cleanup execution: TYPE={type(e).__name__}, MSG={error_msg}"
-                logger.error(error_msg, exc_info=True)
+                # Log error without including the exception message to avoid pytest warnings
+                logger.error(
+                    f"Error during async provider cleanup execution: {type(e).__name__}",
+                    exc_info=False,
+                )
             finally:
                 if we_created_loop and loop_to_use:
                     logger.debug(
@@ -883,13 +881,18 @@ def run_pipeline(
     ),
     quiet: bool = typer.Option(False, "--quiet", "-q", help="Suppress progress output"),
     verbose: bool = typer.Option(
-        False, "--verbose", "-v", help="Show detailed execution information"
+        False,
+        "--verbose",
+        "-v",
+        help="Show detailed execution information and enable debug logging",
     ),
-    debug: bool = typer.Option(False, "--debug", help="Enable debug logging"),
+    debug: bool = typer.Option(
+        False, "--debug", help="Enable debug logging (same as -v)"
+    ),
 ):
     """Run a pipeline with the specified parameters."""
-    # Configure logging based on debug flag
-    setup_logging(debug)
+    # Configure logging based on debug or verbose flag (they are now equivalent)
+    setup_logging(debug or verbose)
 
     try:
         container = DependencyContainer()

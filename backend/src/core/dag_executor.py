@@ -433,6 +433,15 @@ class DAGExecutor:
                 )
                 # Use public APIs to copy prepared context data without touching protected members
                 context_for_plugin_run_final.update(prepared_context.get_data())
+                # Copy loop context if present
+                if hasattr(prepared_context, "_loop_iteration_index"):
+                    context_for_plugin_run_final._loop_iteration_index = (
+                        prepared_context._loop_iteration_index
+                    )
+                if hasattr(prepared_context, "_loop_step_name"):
+                    context_for_plugin_run_final._loop_step_name = (
+                        prepared_context._loop_step_name
+                    )
                 logger.debug(
                     f"Step {step.name}: Using prepared context with resolved connections"
                 )
@@ -448,7 +457,12 @@ class DAGExecutor:
                     # Pass other necessary attributes
                 )
                 # Copy over other attributes
-                for attr in ["metadata", "step_outputs"]:
+                for attr in [
+                    "metadata",
+                    "step_outputs",
+                    "_loop_iteration_index",
+                    "_loop_step_name",
+                ]:
                     if hasattr(context_arg, attr):
                         setattr(
                             context_for_plugin_run_final,
@@ -682,12 +696,14 @@ class DAGExecutor:
                     "_container",
                     "_current_step",
                     "_loop_iteration_index",
+                    "_loop_step_name",
                 ]:
                     if hasattr(context, attr_name):
+                        attr_value = getattr(context, attr_name)
                         setattr(
                             new_enhanced_context_for_this_scope,
                             attr_name,
-                            getattr(context, attr_name),
+                            attr_value,
                         )
 
                 # The context used internally by this DAGExecutor instance will be this new one.
@@ -819,8 +835,6 @@ class DAGExecutor:
                     try:
                         # Unpack result and artifacts
                         _, saved_artifacts = await task
-
-                        # No need to check for condition_if plugin outcomes anymore
 
                         # Only mark step as completed if it exists in our DAG state
                         if self._state.has_step(step_name):

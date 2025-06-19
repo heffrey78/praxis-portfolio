@@ -69,10 +69,22 @@ class ConditionParser:
         elif isinstance(node, ast.UnaryOp):
             if isinstance(node.op, ast.Not):
                 self._validate_ast(node.operand)
+            elif isinstance(node.op, (ast.USub, ast.UAdd)):
+                # Allow unary minus and plus for negative/positive numbers
+                self._validate_ast(node.operand)
             else:
                 raise ValueError(f"Unsupported unary operator: {type(node.op)}")
         elif isinstance(node, ast.Attribute):
-            self._validate_ast(node.value)
+            # Only allow attribute access on context variables, not built-ins
+            if isinstance(node.value, ast.Name):
+                # Simple attribute access like user.name is OK
+                pass
+            elif isinstance(node.value, ast.Attribute):
+                # Nested attribute access like user.profile.name
+                self._validate_ast(node.value)
+            else:
+                # Block attribute access on literals like [].__class__
+                raise ValueError("Attribute access on literals is not allowed")
         elif isinstance(node, ast.Name):
             # Context variables are allowed
             pass
@@ -115,6 +127,10 @@ class ConditionParser:
         if isinstance(node, ast.UnaryOp):
             if isinstance(node.op, ast.Not):
                 return not self._eval_node(node.operand, context)
+            if isinstance(node.op, ast.USub):
+                return -self._eval_node(node.operand, context)
+            if isinstance(node.op, ast.UAdd):
+                return +self._eval_node(node.operand, context)
             return None
         if isinstance(node, ast.Attribute):
             obj: Any = self._eval_node(node.value, context)

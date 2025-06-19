@@ -1,8 +1,7 @@
 import json
 import logging
-from typing import Any, Dict, Optional, Tuple
+from typing import Tuple
 
-from src.core.artifact_manager import ArtifactManager
 from src.core.context import PipelineContext
 from src.plugins.plugin_base import PluginBase
 
@@ -16,7 +15,7 @@ logger = logging.getLogger(__name__)
 
 
 class MockWebScraper:
-    async def scrape(self, url: str) -> Tuple[str, dict]:
+    async def scrape(self, url: str) -> Tuple[str, dict[str, str]]:
         text = "This is mock web content for testing"
         metadata = {
             "url": url,
@@ -85,29 +84,6 @@ class WebScrapePlugin(PluginBase):
     VERSION = "1.0.0"
     DESCRIPTION = "Scrapes text content and metadata from a given URL."
 
-    def __init__(
-        self,
-        artifact_manager: Optional[ArtifactManager] = None,
-        config: Optional[Dict[str, Any]] = None,
-        provider_manager: Optional[Any] = None,
-    ) -> None:
-        raw_config = config or {}
-        # Pass raw_config to super for potential base class logic, but ignore its self.cfg assignment
-        super().__init__(artifact_manager, raw_config, provider_manager)
-
-        # Explicitly initialize self.cfg with the correct Pydantic model within this subclass
-        try:
-            # Use the imported WebScrapeConfig directly
-            self.cfg = WebScrapeConfig(**raw_config)
-        except Exception as e:
-            self.logger.error(
-                f"Failed to parse configuration into WebScrapeConfig: {e}",
-                exc_info=True,
-            )
-            # Fallback to default values if parsing fails
-            self.cfg = WebScrapeConfig(base_url="https://r.jina.ai", mock_mode=False)
-            self.logger.warning(f"Using default configuration for {self.NAME}")
-
     async def run(self, context: PipelineContext) -> None:
         """Run the web scraping plugin."""
         logger.info(
@@ -123,14 +99,13 @@ class WebScrapePlugin(PluginBase):
 
         try:
             # Prepare config for the pure scraping function
+            base_url = self.get_config("base_url", "https://r.jina.ai")
+            mock_mode = self.get_config("mock_mode", False)
+
             scrape_config = ScrapeConfig(
                 url=url_to_use,
-                base_url=self.cfg.base_url
-                if isinstance(self.cfg, WebScrapeConfig)
-                else "https://r.jina.ai",
-                mock_mode=self.cfg.mock_mode
-                if isinstance(self.cfg, WebScrapeConfig)
-                else False,
+                base_url=base_url,
+                mock_mode=mock_mode,
             )
 
             # Perform scraping

@@ -6,3 +6,4 @@
       - how do we handle vector databases in this case?
 - documentation site
 - rip out vectore store manager and where it's used in chat_service.py
+- Automatic generating documentation

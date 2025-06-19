@@ -85,13 +85,17 @@ class PipelinePlugin(PluginBase):
             if parent_dag_executor and hasattr(
                 parent_dag_executor, "_progress_callback"
             ):
-                parent_callback: Optional[Callable[[StepProgress], None]] = getattr(parent_dag_executor, "_progress_callback", None)
+                parent_callback: Optional[Callable[[StepProgress], None]] = getattr(
+                    parent_dag_executor, "_progress_callback", None
+                )
                 if parent_callback:
                     # Get the current step name from the parent context
                     parent_step_name = getattr(context, "_current_step", "unknown")
 
                     # Create a wrapper callback that prefixes sub-pipeline steps
-                    def nested_progress_callback(pipeline_id: str, progress: StepProgress) -> None:
+                    def nested_progress_callback(
+                        _pipeline_id: str, progress: StepProgress
+                    ) -> None:
                         # Create a modified progress object with prefixed step name
                         from src.core.dag_executor import StepProgress
 
@@ -111,7 +115,9 @@ class PipelinePlugin(PluginBase):
                         parent_callback(nested_progress)
 
                     # Set the nested callback on the sub-orchestrator
-                    nested_callback: Callable[[str, StepProgress], None] = nested_progress_callback
+                    nested_callback: Callable[[str, StepProgress], None] = (
+                        nested_progress_callback
+                    )
                     sub_orchestrator.set_progress_callback(nested_callback)
                     self.logger.debug(
                         f"Set nested progress callback for sub-pipeline '{self.pipeline_definition.id}'"

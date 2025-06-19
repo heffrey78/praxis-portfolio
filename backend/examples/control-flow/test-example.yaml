@@ -1,0 +1,101 @@
+# Test Example for Enhanced Control Flow
+# This pipeline demonstrates loops and conditionals using a simple echo plugin
+
+id: test-control-flow
+name: Test Control Flow Features
+description: Tests conditional execution and loops with echo plugin
+
+params:
+  - name: threshold
+    type: integer
+    default: 5
+    description: Threshold value for conditional branching
+  - name: items_to_process
+    type: string
+    default: "apple,banana,cherry"
+    description: Comma-separated list of items to process
+
+steps:
+  # Step 1: Initialize and prepare data
+  - name: initialize
+    plugin: echo
+    config:
+      echo_value: "Starting control flow test"
+      set_context:
+        counter: 0
+        threshold: "${threshold}"
+        items: "${items_to_process.split(',')}"
+        results: []
+    description: Initialize context with test data
+
+  # Step 2: Check threshold (sets condition for branching)
+  - name: check_threshold
+    plugin: echo
+    depends_on: [initialize]
+    config:
+      echo_value: "Checking if counter (${counter}) exceeds threshold (${threshold})"
+      set_context:
+        above_threshold: "${counter > threshold}"
+    description: Evaluate threshold condition
+
+  # Step 3A: Execute if below threshold
+  - name: process_below_threshold
+    plugin: echo
+    depends_on:
+      - step: check_threshold
+        when: "above_threshold == false"
+    config:
+      echo_value: "Counter is below threshold - processing normally"
+      set_context:
+        processing_mode: "normal"
+    description: Handles below-threshold case
+
+  # Step 3B: Execute if above threshold
+  - name: process_above_threshold
+    plugin: echo
+    depends_on:
+      - step: check_threshold
+        when: "above_threshold == true"
+    config:
+      echo_value: "Counter exceeds threshold - using fast mode"
+      set_context:
+        processing_mode: "fast"
+    description: Handles above-threshold case
+
+  # Step 4: Process items in a for-each loop
+  - name: process_items
+    plugin: echo
+    depends_on: [process_below_threshold, process_above_threshold]
+    loop_config:
+      type: for_each
+      items: items
+      item_name: current_item
+      index_name: item_index
+      result_name: item_results
+    config:
+      echo_value: "Processing item ${item_index}: ${current_item} in ${processing_mode} mode"
+      set_context:
+        processed_item: "${current_item.upper()}"
+        processing_index: "${item_index}"
+    description: Process each item in the list
+
+  # Step 5: Count-based loop example
+  - name: countdown
+    plugin: echo
+    depends_on: [process_items]
+    loop_config:
+      type: count
+      count: 3
+      index_name: countdown_index
+    config:
+      echo_value: "Countdown: ${3 - countdown_index}"
+      delay: 0.5
+    description: Simple countdown using count loop
+
+  # Step 6: Final summary
+  - name: summarize
+    plugin: echo
+    depends_on: [countdown]
+    config:
+      echo_value: "Test completed! Processed ${len(item_results)} items in ${processing_mode} mode"
+    description: Generate final summary

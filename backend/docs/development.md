@@ -23,10 +23,11 @@ This document provides guidelines and best practices for **implementing and exte
 4. [Core Components](#core-components)  
 5. [Implementation Steps](#implementation-steps)  
 6. [Adding or Modifying Plugins](#adding-or-modifying-plugins)  
-7. [Parallel Execution & DAG Details](#parallel-execution--dag-details)  
-8. [Testing Strategy](#testing-strategy)  
-9. [References](#references)  
-10. [Plugin Development Guidelines](#plugin-development-guidelines)
+7. [Enhanced Control Flow](#enhanced-control-flow)  
+8. [Parallel Execution & DAG Details](#parallel-execution--dag-details)  
+9. [Testing Strategy](#testing-strategy)  
+10. [References](#references)  
+11. [Plugin Development Guidelines](#plugin-development-guidelines)
 
 ---
 
@@ -361,6 +362,91 @@ steps:
   - name: "extract_pdf"
     plugin: "pdf_extractor"
     depends_on: []
+```
+
+---
+
+## Enhanced Control Flow
+
+Praxis supports enhanced control flow features that make pipelines more dynamic and expressive. These features include inline conditional dependencies, native loop support, and a programmatic pipeline builder API.
+
+### Key Components
+
+1. **ConditionParser** (`src/core/condition_parser.py`)
+   - Safely evaluates condition expressions
+   - Supports comparison, logical, and membership operators
+   - Prevents execution of arbitrary code
+
+2. **ConditionalDependency** (`src/core/step_config.py`)
+   - Represents dependencies with inline conditions
+   - Replaces legacy `.true`/`.false` suffix pattern
+   - Evaluated at runtime by DAGState
+
+3. **LoopConfig** (`src/core/step_config.py`)
+   - Configuration for loop steps
+   - Supports for-each, count-based, and conditional loops
+   - Integrated with LoopExecutionStrategy
+
+4. **PipelineBuilder** (`src/core/pipeline_builder.py`)
+   - Fluent API for programmatic pipeline construction
+   - Generates pipelines with enhanced control flow
+   - Exports to YAML format
+
+### Documentation
+
+- **[Enhanced Control Flow Guide](enhanced-control-flow-guide.md)** - Comprehensive guide with examples
+- **[Quick Reference](enhanced-control-flow-quick-reference.md)** - Cheat sheet for syntax and patterns
+
+### Example: Conditional Dependencies
+
+```yaml
+steps:
+  - name: validate_data
+    plugin: validator
+    
+  - name: process_valid
+    plugin: processor
+    depends_on:
+      - step: validate_data
+        when: "validation_passed == true"
+        
+  - name: handle_invalid
+    plugin: error_handler
+    depends_on:
+      - step: validate_data
+        when: "validation_passed == false"
+```
+
+### Example: Loop Configuration
+
+```yaml
+- name: process_items
+  plugin: pipeline_loop
+  loop_config:
+    collection: items
+    item_name: current_item
+    body:
+      - name: transform
+        plugin: transformer
+        config:
+          input: "${current_item}"
+```
+
+### Example: PipelineBuilder
+
+```python
+from src.core.pipeline_builder import PipelineBuilder
+
+pipeline = (
+    PipelineBuilder("my-pipeline")
+    .with_param("threshold", "float", default=0.8)
+    .step("analyze")
+    .branch(
+        ("score > threshold", lambda b: b.step("high_quality")),
+        ("score <= threshold", lambda b: b.step("standard"))
+    )
+    .build()
+)
 ```
 
 ---

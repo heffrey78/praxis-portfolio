@@ -1,0 +1,185 @@
+# Simple test pipeline for enhanced control flow using only echo plugin
+#
+# This pipeline demonstrates all loop types supported by Praxis:
+# 1. For-Each Loop (process_items) - Direct plugin loop iterating over a collection
+# 2. Count Loop (countdown) - Direct plugin loop with fixed iterations
+# 3. While Loop (while_loop_example) - Condition-based loop with body
+# 4. Nested Loops (nested_loops) - Loops within loops with body pattern
+# 5. Body Loop Pattern (body_loop_example) - Count loop with explicit multi-step body
+#
+# All loops now generate uniquely named artifacts with the pattern:
+# {loop_step_name}_loop_{iteration_index}_{artifact_name}
+#
+id: test-echo-control-flow
+name: Echo Control Flow Test
+description: Tests conditionals and loops using only the echo plugin
+
+params:
+  - name: test_value
+    type: string
+    default: "10"
+    description: Test value for conditionals (will be converted to int)
+  - name: item_list
+    type: string
+    default: "red,green,blue"
+    description: Comma-separated list for loop testing
+
+steps:
+  # Initialize context
+  - name: init
+    plugin: echo
+    config:
+      echo_value: "Initializing test"
+      set_context:
+        value: "${int(test_value)}"
+        items: "${item_list.split(',')}"
+        is_large: "${int(test_value) > 5}"
+
+  # Conditional branch - only runs if value is large
+  - name: handle_large
+    plugin: echo
+    depends_on:
+      - step: init
+        when: "is_large == true"
+    config:
+      echo_value: "Value ${value} is large (> 5)"
+      set_context:
+        branch_taken: "large"
+
+  # Conditional branch - only runs if value is small
+  - name: handle_small
+    plugin: echo
+    depends_on:
+      - step: init
+        when: "is_large == false"
+    config:
+      echo_value: "Value ${value} is small (<= 5)"
+      set_context:
+        branch_taken: "small"
+
+  # For-each loop over items
+  - name: process_items
+    plugin: echo
+    depends_on: [init]
+    loop_config:
+      type: for_each
+      collection: items
+      item_name: color
+      index_name: idx
+      result_name: processed_colors
+    config:
+      echo_value: "Processing color ${idx}: ${color}"
+      set_context:
+        processed_color: "Color ${idx} is ${color} (${len(color)} chars)"
+        color_upper: "${color.upper()}"
+        color_length: "${len(color)}"
+
+  # Count loop
+  - name: countdown
+    plugin: echo
+    depends_on: [process_items]
+    loop_config:
+      type: count
+      count: 3
+      index_name: i
+    config:
+      echo_value: "Countdown: ${3 - i}"
+      delay: 0.2
+
+  # While loop (condition-based)
+  - name: while_loop_example
+    plugin: echo
+    depends_on: [countdown]
+    loop_config:
+      type: condition
+      condition: continue_loop
+      max_iterations: 5
+      body:
+        - name: increment_counter
+          plugin: echo
+          config:
+            echo_value: "While loop iteration ${counter}"
+            set_context:
+              counter: "${counter + 1}"
+              continue_loop: "${counter < 3}"
+    config:
+      echo_value: "Starting while loop"
+      set_context:
+        counter: 0
+        continue_loop: true
+
+  # Nested loops example
+  - name: nested_loops
+    plugin: echo
+    depends_on: [while_loop_example]
+    loop_config:
+      type: for_each
+      collection: items  # ['red', 'green', 'blue']
+      item_name: color
+      index_name: color_idx
+      body:
+        # Outer loop body
+        - name: process_color
+          plugin: echo
+          config:
+            echo_value: "Processing color: ${color}"
+
+        # Inner loop - process each shade
+        - name: process_shades
+          plugin: echo
+          depends_on: [process_color]
+          loop_config:
+            type: count
+            count: 2
+            index_name: shade_idx
+            body:
+              - name: create_shade
+                plugin: echo
+                config:
+                  echo_value: "  Color ${color}, Shade ${shade_idx}: ${['light', 'dark'][shade_idx]} ${color}"
+                  set_context:
+                    shade_name: "${['light', 'dark'][shade_idx]} ${color}"
+    config:
+      echo_value: "Starting nested loops"
+
+  # Count loop with explicit body (demonstrating body pattern)
+  - name: body_loop_example
+    plugin: echo  # This plugin is ignored when body is present
+    depends_on: [nested_loops]
+    loop_config:
+      type: count
+      count: 2
+      index_name: iteration
+      body:
+        # Step 1: First step in loop body
+        - name: step_one
+          plugin: echo
+          config:
+            echo_value: "Body loop iteration ${iteration}: Step 1"
+            set_context:
+              step_one_done: true
+
+        # Step 2: Second step depends on first
+        - name: step_two
+          plugin: echo
+          depends_on: [step_one]
+          config:
+            echo_value: "Body loop iteration ${iteration}: Step 2 (after step 1)"
+            delay: 0.1
+
+        # Step 3: Final step
+        - name: step_three
+          plugin: echo
+          depends_on: [step_two]
+          config:
+            echo_value: "Body loop iteration ${iteration}: Step 3 - Complete!"
+    config:
+      # This config is ignored when body is present
+      echo_value: "This won't be used"
+
+  # Final summary
+  - name: summary
+    plugin: echo
+    depends_on: [body_loop_example]
+    config:
+      echo_value: "Test complete! Branch taken: ${branch_taken}, Processed ${len(items)} colors"

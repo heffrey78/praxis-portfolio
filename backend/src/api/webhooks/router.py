@@ -4,8 +4,8 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 import httpx
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response, status
-
 from slack_sdk.web.async_client import AsyncWebClient
+
 from src.cli.chat import run_agnostic_agent_for_slack
 from src.config import settings
 from src.core.dependency_container import DependencyContainer

@@ -1,0 +1,118 @@
+# While Loop Example
+# This pipeline demonstrates conditional loops that continue while a condition is true
+
+id: while-loop-example
+name: Poll Until Complete
+description: Poll a job status until completion using a while loop
+
+parameters:
+  - name: job_id
+    type: string
+    required: true
+    description: ID of the job to monitor
+  - name: poll_interval
+    type: int
+    default: 10
+    description: Seconds between status checks
+  - name: timeout_minutes
+    type: int
+    default: 30
+    description: Maximum time to wait in minutes
+
+steps:
+  # Step 1: Initialize monitoring
+  - name: init_monitoring
+    plugin: job_monitor_init
+    config:
+      job_id: "${job_id}"
+      start_time: "${now()}"
+      timeout_seconds: "${timeout_minutes * 60}"
+    description: Initialize job monitoring context
+
+  # Step 2: Poll job status in a while loop
+  - name: poll_job_status
+    plugin: pipeline_loop
+    depends_on: [init_monitoring]
+    loop_config:
+      condition: "job_status not in ['completed', 'failed', 'cancelled'] and not timeout_reached"
+      max_iterations: 180  # Safety limit: 180 * 10s = 30 minutes
+      body:
+        # Step 2.1: Check job status
+        - name: check_status
+          plugin: job_status_checker
+          config:
+            job_id: "${job_id}"
+          description: Query current job status
+
+        # Step 2.2: Check for timeout
+        - name: check_timeout
+          plugin: timeout_checker
+          depends_on: [check_status]
+          config:
+            start_time: "${start_time}"
+            timeout_seconds: "${timeout_seconds}"
+          description: Check if timeout has been reached
+
+        # Step 2.3: Log progress
+        - name: log_progress
+          plugin: progress_logger
+          depends_on: [check_status]
+          config:
+            job_id: "${job_id}"
+            status: "${job_status}"
+            progress: "${job_progress}"
+          description: Log current progress
+
+        # Step 2.4: Wait before next check (unless complete)
+        - name: wait_interval
+          plugin: delay
+          depends_on:
+            - step: check_status
+              when: "job_status not in ['completed', 'failed', 'cancelled']"
+          config:
+            seconds: "${poll_interval}"
+          description: Wait before next status check
+
+  # Step 3: Handle different completion states
+  - name: handle_success
+    plugin: success_handler
+    depends_on:
+      - step: poll_job_status
+        when: "job_status == 'completed'"
+    config:
+      job_id: "${job_id}"
+      collect_results: true
+    description: Handle successful job completion
+
+  - name: handle_failure
+    plugin: failure_handler
+    depends_on:
+      - step: poll_job_status
+        when: "job_status == 'failed'"
+    config:
+      job_id: "${job_id}"
+      collect_logs: true
+    description: Handle job failure
+
+  - name: handle_timeout
+    plugin: timeout_handler
+    depends_on:
+      - step: poll_job_status
+        when: "timeout_reached == true"
+    config:
+      job_id: "${job_id}"
+      force_cancel: true
+    description: Handle timeout condition
+
+  # Step 4: Generate final report
+  - name: final_report
+    plugin: monitoring_report
+    depends_on:
+      - handle_success
+      - handle_failure
+      - handle_timeout
+    fail_on_error: false
+    config:
+      include_timeline: true
+      include_logs: true
+    description: Generate comprehensive monitoring report

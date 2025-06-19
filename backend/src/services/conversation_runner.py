@@ -62,10 +62,6 @@ class _AgentStub:
         self.tools = kwargs.get("tools", [])
 
 
-class _RunConfigStub:
-    """Stub RunConfig implementation."""
-
-
 class _MockResponse:
     """Mock response for testing."""
 
@@ -89,30 +85,17 @@ class _RunnerStub:
         return _MockResponse(agent)
 
 
-# Import from the actual openai-agents package
 try:
-    from openai_agents import Agent, RunConfig, Runner, TResponseInputItem
+    # These don't exist in the stub, so define them
+    Runner = _RunnerStub
+    TResponseInputItem = Dict[str, Any]
 
-    _agents_available = True
 except ImportError:
-    # For environments where openai-agents is not installed
-    # Use the local stub for testing
-    try:
-        import agents
-
-        Agent = agents.Agent
-        # These don't exist in the stub, so define them
-        RunConfig = Any
-        Runner = _RunnerStub
-        TResponseInputItem = Dict[str, Any]
-        _agents_available = False
-    except ImportError:
-        # Fallback to complete stubs
-        Agent = _AgentStub
-        RunConfig = Any
-        Runner = _RunnerStub
-        TResponseInputItem = Dict[str, Any]
-        _agents_available = False
+    # Fallback to complete stubs
+    Agent = _AgentStub
+    Runner = _RunnerStub
+    TResponseInputItem = Dict[str, Any]
+    _agents_available = False
 
 
 class ConversationRunner:
@@ -195,9 +178,8 @@ class ConversationRunner:
         current_input_items = list(filtered_input_items)
         current_input_items.append({"role": "user", "content": user_message})
 
-        # Create run config
-        run_config = RunConfig()
-        run_kwargs = {"run_config": run_config, "context": context_obj}
+        # Create run kwargs with context
+        run_kwargs = {"context": context_obj}
 
         # Execute the conversation
         try:
@@ -238,15 +220,11 @@ class ConversationRunner:
         """Filter out tool calls and outputs from history."""
         filtered_items: List[Dict[str, Any]] = []
         for item in full_history_items:
-            if (
-                isinstance(item, dict)
-                and item.get("role")
-                not in [
-                    "tool_call",
-                    "tool_output",
-                ]
-                or not isinstance(item, dict)
-            ):
+            # Skip items that have tool_call or tool_output role
+            if item.get("role") not in [
+                "tool_call",
+                "tool_output",
+            ]:
                 filtered_items.append(item)
         return filtered_items
 

@@ -7,10 +7,12 @@ Praxis is a flexible, pipeline-based system for executing graphs. It supports pa
 ## Features
 
 - **Pipeline-Based Processing**: Define complex workflows using YAML configurations
+- **Enhanced Control Flow**: Native support for conditional execution, loops (for-each, count, while), and branching
 - **Parallel Execution**: Automatically parallelize independent processing steps
 - **Plugin System**: Easily extend functionality with custom plugins
 - **Artifact Management**: Organized storage of processing outputs
 - **Progress Tracking**: Real-time status updates for pipeline execution
+- **Programmatic API**: Build pipelines programmatically with the PipelineBuilder API
 
 ## Installation
 

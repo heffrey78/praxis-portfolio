@@ -45,15 +45,19 @@ def step_config_to_dict(step: StepConfig) -> Dict[str, Any]:
 
     # Add connections if present
     if step.connections:
+        from src.core.step_config import StepConnections
+
         connections_dict: Dict[str, Dict[str, str]] = {"inputs": {}}
-        for target_field, connection in step.connections.inputs.items():
-            if isinstance(connection, ConnectionInput):
-                connections_dict["inputs"][target_field] = (
-                    f"${{{connection.source_step}.{connection.source_field}}}"
-                )
-            else:
-                connections_dict["inputs"][target_field] = connection
-        result["connections"] = connections_dict
+        if isinstance(step.connections, StepConnections):
+            for target_field, connection in step.connections.inputs.items():
+                if isinstance(connection, ConnectionInput):
+                    connections_dict["inputs"][target_field] = (
+                        f"${{{connection.source_step}.{connection.source_field}}}"
+                    )
+                else:
+                    # This should not happen after StepConnections __post_init__
+                    connections_dict["inputs"][target_field] = str(connection)
+            result["connections"] = connections_dict
 
     # Add other fields if present
     if step.config:

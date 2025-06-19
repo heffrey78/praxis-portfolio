@@ -1,0 +1,70 @@
+# For-Each Loop Example
+# This pipeline demonstrates iterating over a collection of items
+
+id: for-each-loop-example
+name: Batch File Processing
+description: Process multiple files using a for-each loop
+
+params:
+  - name: file_directory
+    type: string
+    required: true
+    description: Directory containing files to process
+  - name: file_pattern
+    type: string
+    default: "*.csv"
+    description: Pattern to match files
+
+steps:
+  # Step 1: List files in directory
+  - name: list_files
+    plugin: file_lister
+    config:
+      directory: "${file_directory}"
+      pattern: "${file_pattern}"
+      recursive: false
+    description: Lists files and stores in 'files' context variable
+
+  # Step 2: Validate each file using a loop
+  - name: validate_files
+    plugin: file_validator
+    depends_on: [list_files]
+    loop_config:
+      type: for_each
+      items: files
+      item_name: current_file
+      index_name: file_index
+      result_name: validation_results
+    config:
+      file_path: "${current_file}"
+      check_format: true
+      check_size: true
+    description: Validates each file in the loop
+
+  # Step 3: Process only valid files using another loop
+  - name: process_valid_files
+    plugin: csv_processor
+    depends_on: [validate_files]
+    loop_config:
+      type: for_each
+      items: files
+      item_name: current_file
+      index_name: file_index
+      result_name: processed_files
+    # This step only executes when the file at this index was valid
+    config:
+      input_file: "${current_file}"
+      output_prefix: "processed_${file_index}"
+      skip_if_invalid: "${validation_results[file_index].is_valid == false}"
+    description: Processes valid CSV files
+
+  # Step 4: Generate summary report
+  - name: generate_summary
+    plugin: summary_generator
+    depends_on: [process_valid_files]
+    config:
+      include_statistics: true
+      validation_results: "${validation_results}"
+      processed_files: "${processed_files}"
+      total_count: "${len(files)}"
+    description: Generates processing summary

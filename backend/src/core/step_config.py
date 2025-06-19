@@ -1,5 +1,6 @@
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Union, cast
+
 from typing_extensions import override
 
 
@@ -63,7 +64,9 @@ class ConnectionInput:
 class StepConnections:
     """Configuration for step connections."""
 
-    inputs: Dict[str, Union[str, ConnectionInput, Dict[str, Any]]] = field(default_factory=dict)
+    inputs: Dict[str, Union[str, ConnectionInput, Dict[str, Any]]] = field(
+        default_factory=dict
+    )
 
     def __post_init__(self) -> None:
         # Convert string connections to ConnectionInput objects
@@ -95,13 +98,14 @@ class StepConnections:
                 # Handle cases where ConnectionInput might be provided as a dict
                 try:
                     # Extract and validate the required fields
-                    source_step = source.get('source_step', '')
-                    source_field = source.get('source_field', '')
-                    if not isinstance(source_step, str) or not isinstance(source_field, str):
-                        raise ValueError(f"source_step and source_field must be strings")
+                    source_step = source.get("source_step", "")
+                    source_field = source.get("source_field", "")
+                    if not isinstance(source_step, str) or not isinstance(
+                        source_field, str
+                    ):
+                        raise ValueError("source_step and source_field must be strings")
                     processed_inputs[target_field] = ConnectionInput(
-                        source_step=source_step,
-                        source_field=source_field
+                        source_step=source_step, source_field=source_field
                     )
                 except TypeError as e:
                     raise ValueError(
@@ -109,14 +113,18 @@ class StepConnections:
                     ) from e
 
         # Replace the inputs with processed ones
-        self.inputs = cast(Dict[str, Union[str, ConnectionInput, Dict[str, Any]]], processed_inputs)
+        self.inputs = cast(
+            Dict[str, Union[str, ConnectionInput, Dict[str, Any]]], processed_inputs
+        )
 
 
 @dataclass
 class StepConfig:
     name: str
     plugin: str
-    depends_on: List[Union[str, ConditionalDependency, Dict[str, Any]]] = field(default_factory=list)
+    depends_on: List[Union[str, ConditionalDependency, Dict[str, Any]]] = field(
+        default_factory=list
+    )
     critical: bool = True
     fail_on_error: Optional[bool] = None
     loop_config: Optional[Union[LoopConfig, Dict[str, Any]]] = None
@@ -139,14 +147,16 @@ class StepConfig:
                 # Must be a dict at this point based on the type annotation
                 # Convert dict to ConditionalDependency
                 # Extract and validate the required fields
-                step = dep.get('step', '')
-                when = dep.get('when')
+                step = dep.get("step", "")
+                when = dep.get("when")
                 if not isinstance(step, str):
                     raise ValueError(f"step must be a string, got {type(step)}")
                 if when is not None and not isinstance(when, str):
                     raise ValueError(f"when must be a string or None, got {type(when)}")
                 processed_deps.append(ConditionalDependency(step=step, when=when))
-        self.depends_on = cast(List[Union[str, ConditionalDependency, Dict[str, Any]]], processed_deps)
+        self.depends_on = cast(
+            List[Union[str, ConditionalDependency, Dict[str, Any]]], processed_deps
+        )
 
         if self.fail_on_error is None:
             self.fail_on_error = self.critical
@@ -159,16 +169,16 @@ class StepConfig:
                 # Convert dict to LoopConfig with proper type handling
                 loop_dict = self.loop_config
                 self.loop_config = LoopConfig(
-                    body=loop_dict.get('body', []),
-                    collection=loop_dict.get('collection'),
-                    item_name=loop_dict.get('item_name'),
-                    index_name=loop_dict.get('index_name'),
-                    result_name=loop_dict.get('result_name'),
-                    count=loop_dict.get('count'),
-                    delay=loop_dict.get('delay'),
-                    fail_fast=loop_dict.get('fail_fast', False),
-                    max_iterations=loop_dict.get('max_iterations', 100),
-                    condition=loop_dict.get('condition')
+                    body=loop_dict.get("body", []),
+                    collection=loop_dict.get("collection"),
+                    item_name=loop_dict.get("item_name"),
+                    index_name=loop_dict.get("index_name"),
+                    result_name=loop_dict.get("result_name"),
+                    count=loop_dict.get("count"),
+                    delay=loop_dict.get("delay"),
+                    fail_fast=loop_dict.get("fail_fast", False),
+                    max_iterations=loop_dict.get("max_iterations", 100),
+                    condition=loop_dict.get("condition"),
                 )
         if self.connections is not None:
             if isinstance(self.connections, StepConnections):
@@ -178,4 +188,4 @@ class StepConfig:
                 # Must be a dict at this point
                 # Convert dict to StepConnections with proper type handling
                 conn_dict = self.connections
-                self.connections = StepConnections(inputs=conn_dict.get('inputs', {}))
+                self.connections = StepConnections(inputs=conn_dict.get("inputs", {}))

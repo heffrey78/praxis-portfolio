@@ -1,8 +1,11 @@
 """Plugin to Tool Adapter for OpenAI Agents Framework."""
 
-import sys
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Dict, Optional, Type
+from typing import Any, Dict, Optional, Type
+
+# Import from the openai-agents package
+from agents.run_context import RunContextWrapper
+from agents.tool import FunctionTool, function_tool
 
 from src.core.artifact_manager import ArtifactManager
 from src.core.context import PipelineContext
@@ -10,44 +13,6 @@ from src.core.plugin_discovery import PluginDiscovery
 
 # Import BaseModel from plugin_base to avoid type conflicts
 from src.plugins.plugin_base import PluginBase, get_model_fields
-
-# Handle agents imports similar to conversation_runner.py
-original_path = sys.path[:]
-current_dir = str(Path(__file__).parent.parent.parent)
-if current_dir in sys.path:
-    sys.path.remove(current_dir)
-
-if TYPE_CHECKING:
-    from typing_extensions import Protocol
-
-    class RunContextWrapper(Protocol):
-        pass
-
-    class FunctionTool(Protocol):
-        pass
-
-    def function_tool(*args: Any, **kwargs: Any) -> Any: ...
-else:
-    try:
-        import agents as _agents_module  # type: ignore
-
-        RunContextWrapper = _agents_module.run_context.RunContextWrapper  # type: ignore
-        FunctionTool = _agents_module.tool.FunctionTool  # type: ignore
-        function_tool = _agents_module.tool.function_tool  # type: ignore
-    except (ImportError, AttributeError):
-        # Create stubs if not available
-        class RunContextWrapper:  # type: ignore[no-redef]
-            pass
-
-        class FunctionTool:  # type: ignore[no-redef]
-            pass
-
-        def function_tool(*_args: Any, **_kwargs: Any) -> Any:  # type: ignore[no-redef]
-            raise RuntimeError("Agents module not available")
-
-
-# Restore original path
-sys.path[:] = original_path
 
 
 class PluginToolAdapter:

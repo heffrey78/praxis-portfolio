@@ -1,0 +1,85 @@
+# Multi-Branch Conditional Example
+# This pipeline demonstrates multiple conditional branches based on data quality scores
+
+id: multi-branch-example
+name: Multi-Branch Quality Processing
+description: Routes data through different processing paths based on quality scores
+
+parameters:
+  - name: data_file
+    type: string
+    required: true
+    description: Path to data file
+  - name: quality_thresholds
+    type: dict
+    default:
+      high: 0.9
+      medium: 0.7
+      low: 0.5
+    description: Thresholds for quality levels
+
+steps:
+  # Step 1: Analyze data quality
+  - name: analyze_quality
+    plugin: quality_analyzer
+    config:
+      file_path: "${data_file}"
+      detailed_analysis: true
+    description: Analyzes data quality and sets 'quality_score' in context
+
+  # Step 2: Premium processing for high-quality data
+  - name: premium_processing
+    plugin: premium_processor
+    depends_on:
+      - step: analyze_quality
+        when: "quality_score >= quality_thresholds['high']"
+    config:
+      mode: "high_precision"
+      enable_ml_enhancement: true
+    description: Premium processing for high-quality data
+
+  # Step 3: Standard processing for medium-quality data
+  - name: standard_processing
+    plugin: standard_processor
+    depends_on:
+      - step: analyze_quality
+        when: "quality_score >= quality_thresholds['medium'] and quality_score < quality_thresholds['high']"
+    config:
+      mode: "balanced"
+      apply_corrections: true
+    description: Standard processing for medium-quality data
+
+  # Step 4: Basic processing for low-quality data
+  - name: basic_processing
+    plugin: basic_processor
+    depends_on:
+      - step: analyze_quality
+        when: "quality_score >= quality_thresholds['low'] and quality_score < quality_thresholds['medium']"
+    config:
+      mode: "conservative"
+      validate_output: true
+    description: Basic processing for low-quality data
+
+  # Step 5: Reject very low-quality data
+  - name: reject_data
+    plugin: data_rejector
+    depends_on:
+      - step: analyze_quality
+        when: "quality_score < quality_thresholds['low']"
+    config:
+      reason: "quality_below_threshold"
+      archive: true
+    description: Rejects data below minimum quality threshold
+
+  # Step 6: Merge results from all branches
+  - name: consolidate_results
+    plugin: result_consolidator
+    depends_on:
+      - premium_processing
+      - standard_processing
+      - basic_processing
+      - reject_data
+    fail_on_error: false
+    config:
+      include_quality_metrics: true
+    description: Consolidates results from all processing branches

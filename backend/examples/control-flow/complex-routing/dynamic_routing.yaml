@@ -1,0 +1,167 @@
+# Dynamic Routing Example
+# This pipeline demonstrates complex routing based on multiple factors
+
+id: dynamic-routing-example
+name: Intelligent Content Router
+description: Routes content through different processing paths based on type, size, and priority
+
+parameters:
+  - name: content_path
+    type: string
+    required: true
+    description: Path to content file
+  - name: priority
+    type: string
+    default: "normal"
+    description: Processing priority (low, normal, high, critical)
+  - name: size_thresholds
+    type: dict
+    default:
+      small: 1048576      # 1MB
+      medium: 10485760    # 10MB
+      large: 104857600    # 100MB
+    description: Size thresholds in bytes
+
+steps:
+  # Step 1: Analyze content
+  - name: analyze_content
+    plugin: content_analyzer
+    config:
+      path: "${content_path}"
+      detect_type: true
+      calculate_size: true
+      extract_metadata: true
+    description: Analyzes content type, size, and metadata
+
+  # Step 2: Determine routing strategy
+  - name: determine_route
+    plugin: routing_calculator
+    depends_on: [analyze_content]
+    config:
+      rules:
+        - condition: "content_type == 'video' and size > size_thresholds['large']"
+          route: "distributed_video"
+        - condition: "content_type == 'video' and size <= size_thresholds['large']"
+          route: "standard_video"
+        - condition: "content_type == 'image' and priority == 'critical'"
+          route: "fast_image"
+        - condition: "content_type == 'image'"
+          route: "standard_image"
+        - condition: "content_type == 'text' and size < size_thresholds['small']"
+          route: "inline_text"
+        - condition: "content_type == 'text'"
+          route: "batch_text"
+        - default: "generic_processor"
+    description: Calculates optimal processing route
+
+  # Step 3: Route to distributed video processing
+  - name: distributed_video_processing
+    plugin: distributed_video_processor
+    depends_on:
+      - step: determine_route
+        when: "selected_route == 'distributed_video'"
+    config:
+      split_chunks: true
+      parallel_workers: 4
+      optimize_quality: true
+    description: Process large videos using distributed computing
+
+  # Step 4: Route to standard video processing
+  - name: standard_video_processing
+    plugin: video_processor
+    depends_on:
+      - step: determine_route
+        when: "selected_route == 'standard_video'"
+    config:
+      quality_preset: "balanced"
+      generate_thumbnails: true
+    description: Process standard videos
+
+  # Step 5: Route to fast image processing
+  - name: fast_image_processing
+    plugin: image_processor
+    depends_on:
+      - step: determine_route
+        when: "selected_route == 'fast_image'"
+    config:
+      mode: "fast"
+      skip_optimization: true
+      priority_queue: true
+    description: Fast track for critical images
+
+  # Step 6: Route to standard image processing
+  - name: standard_image_processing
+    plugin: image_processor
+    depends_on:
+      - step: determine_route
+        when: "selected_route == 'standard_image'"
+    config:
+      mode: "quality"
+      optimize: true
+      generate_variants: true
+    description: Standard image processing with optimization
+
+  # Step 7: Route to inline text processing
+  - name: inline_text_processing
+    plugin: text_processor
+    depends_on:
+      - step: determine_route
+        when: "selected_route == 'inline_text'"
+    config:
+      mode: "inline"
+      extract_entities: true
+    description: Process small text files inline
+
+  # Step 8: Route to batch text processing
+  - name: batch_text_processing
+    plugin: text_batch_processor
+    depends_on:
+      - step: determine_route
+        when: "selected_route == 'batch_text'"
+    config:
+      batch_size: 100
+      enable_nlp: true
+    description: Process larger text files in batches
+
+  # Step 9: Generic fallback processing
+  - name: generic_processing
+    plugin: generic_processor
+    depends_on:
+      - step: determine_route
+        when: "selected_route == 'generic_processor'"
+    config:
+      attempt_conversion: true
+      log_unsupported: true
+    description: Fallback for unrecognized content types
+
+  # Step 10: Post-processing based on priority
+  - name: priority_post_processing
+    plugin: priority_handler
+    depends_on:
+      - distributed_video_processing
+      - standard_video_processing
+      - fast_image_processing
+      - standard_image_processing
+      - inline_text_processing
+      - batch_text_processing
+      - generic_processing
+    fail_on_error: false
+    config:
+      apply_rules:
+        - condition: "priority == 'critical'"
+          actions: ["notify_completion", "expedite_delivery"]
+        - condition: "priority == 'high'"
+          actions: ["queue_for_review"]
+        - condition: "processing_time > 300"
+          actions: ["log_slow_processing"]
+    description: Apply priority-based post-processing
+
+  # Step 11: Generate routing report
+  - name: generate_routing_report
+    plugin: routing_reporter
+    depends_on: [priority_post_processing]
+    config:
+      include_metrics: true
+      include_route_reasoning: true
+      include_performance_data: true
+    description: Generate comprehensive routing analysis report

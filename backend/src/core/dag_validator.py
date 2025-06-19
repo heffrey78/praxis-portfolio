@@ -99,7 +99,7 @@ class DAGValidator:
         Parse a dependency into a ParsedDependency object.
 
         Args:
-            dep: String representation of a dependency (e.g. "step1" or "step1.true")
+            dep: String representation of a dependency (e.g. "step1")
                  or a ConditionalDependency object
 
         Returns:

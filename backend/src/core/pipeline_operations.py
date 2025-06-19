@@ -190,7 +190,9 @@ async def reconstruct_context(
 
             # Get the rerun format hint from the field's metadata
             rerun_format_hint: Optional[str] = None
-            if hasattr(field_info, "json_schema_extra") and isinstance(field_info.json_schema_extra, dict):
+            if hasattr(field_info, "json_schema_extra") and isinstance(
+                field_info.json_schema_extra, dict
+            ):
                 # Cast to Dict[str, Any] since we've confirmed it's a dict
                 schema_extra = cast(Dict[str, Any], field_info.json_schema_extra)
                 hint_value = schema_extra.get("rerun_artifact_format")

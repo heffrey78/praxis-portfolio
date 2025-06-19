@@ -89,7 +89,8 @@
    - **Command Pattern**: Each plugin is effectively a "command" that gets executed by the orchestrator.
 
 2. **Configuration-as-Code**  
-   - YAML files let non-devs define pipelines. Each step includes `plugin`, `depends_on`, and optionally `config` for configuration.
+   - YAML files let non-devs define pipelines. Each step includes `plugin`, `depends_on` (with optional inline conditions), `loop_config` for iterations, and optionally `config` for configuration.
+   - Supports enhanced control flow with inline conditions (`when: "condition"`), native loops (for-each, count, while), and parallel execution.
    - Decouples business logic from the orchestrator.
 
 3. **Progress Reporting & Hooks**  
@@ -99,22 +100,30 @@
    - Each pipeline run (task) has a unique directory: `artifacts/<task_id>/`.  
    - **File**: `artifact_manager.py` is responsible for reading/writing artifacts with thread safety.
 
-5. **Pipeline Generation**
-   - The `PipelineBuilder` in `src/core/pipeline_builder.py` can automatically construct a pipeline by connecting compatible plugins from an input type to desired output types.
-   - This uses a type system where plugins declare their input and output types, enabling automatic discovery of compatible plugin chains.
+5. **Enhanced Control Flow**
+   - **Inline Conditions**: Dependencies can include `when` clauses for conditional execution (e.g., `depends_on: [{step: "validate", when: "is_valid == true"}]`)
+   - **ConditionParser** (`src/core/condition_parser.py`): Safely evaluates condition expressions
+   - **Native Loops**: Support for for-each, count-based, and while loops via `LoopConfig`
+   - **PipelineBuilder** (`src/core/pipeline_builder.py`): Fluent API for programmatic pipeline construction
+   - Replaces legacy `.true`/`.false` suffix patterns with modern inline conditions
 
-6. **Provider Management**
+6. **Pipeline Generation**
+   - The `PipelineBuilder` in `src/core/pipeline_builder.py` can programmatically construct pipelines with enhanced control flow features.
+   - Supports method chaining for intuitive pipeline construction with branches, loops, and parallel execution.
+   - Can export to YAML format for configuration-as-code approach.
+
+7. **Provider Management**
    - The `ServiceRegistry` manages AI service providers, allowing the system to switch between providers (e.g., OpenAI, Azure) without code changes.
    - Providers can be configured via YAML and selected at runtime.
 
-7. **Task History**
+8. **Task History**
    - The system keeps track of all pipeline runs, their parameters, and results.
    - The `task_history` command group provides ways to view, export, and manage this history.
 
-8. **Automated Testing**  
+9. **Automated Testing**  
    - Under `tests/`, we have unit tests (e.g., `test_artifact_manager.py`, `test_cli.py`) and integration tests (e.g., `test_full_pipeline.py`). This ensures each plugin and the entire pipeline can be tested in isolation.
 
-9. **Trade-offs**  
+10. **Trade-offs**  
    - Using a custom DAG executor vs. adopting a library like Airflow. The custom approach is simpler for a smaller codebase, but might have fewer advanced scheduling features.  
    - Concurrency approach is `asyncio`-based, which is efficient for IO-bound tasks (like calling external APIs, file downloads).
 
@@ -127,8 +136,9 @@
    - The `PipelineExecutor` in `pipeline.py` bridges synchronous CLI calls with asynchronous execution by using a ThreadPoolExecutor and event loop management.
 
 2. **Formal DAG Representation**  
-   - `StepConfig` objects (in `src/core/step_config.py`) define step dependencies. The **`DAGValidator`** component is responsible for parsing these dependencies (including conditional ones), building an internal graph representation, and checking for cycles using DFS to ensure the pipeline is a valid DAG.
-   - Loop constructs, defined by `LoopConfig`, are managed by the **`LoopExecutionStrategy`**. This component handles the iteration logic (collection, count, or condition-based), prepares the context for each iteration, and orchestrates the execution of the loop body, typically by invoking a `DAGExecutor` for the body steps.
+   - `StepConfig` objects (in `src/core/step_config.py`) define step dependencies. Dependencies can include `ConditionalDependency` objects with `when` clauses for conditional execution.
+   - The **`DAGValidator`** component is responsible for parsing these dependencies (including conditional ones using `ConditionParser`), building an internal graph representation, and checking for cycles using DFS to ensure the pipeline is a valid DAG.
+   - Loop constructs, defined by `LoopConfig`, are managed by the **`LoopExecutionStrategy`**. This component handles the iteration logic (collection, count, or condition-based), prepares the context for each iteration, and orchestrates the execution of the loop body, typically by invoking a nested `DAGExecutor` for the body steps.
 
 3. **Plugin System Architecture**  
    - Each plugin is effectively a "**command**" in the Command Pattern, but also part of a **parallel** or **map-reduce** flow if steps are repeated.
@@ -430,7 +440,6 @@ The modern approach to creating plugins uses a declarative style with Pydantic m
 
 1. **Declarative Models**:
    - Plugins define their interfaces using class attributes: `input`, `output`, and `config`
-   - This replaces the older approach of defining constants like `INPUT_TYPES` and `OUTPUT_TYPES`
    - Interface is now fully type-checked and validated
 
 2. **Type System in Models**:
@@ -468,58 +477,6 @@ The modern approach to creating plugins uses a declarative style with Pydantic m
    - Models (`models.py`) define the plugin interface and validation
    - Types (`types.py`) define internal data structures
    - Plugin implementation is focused on business logic
-
-## Adding a New Plugin (Deprecated Guide)
-
-**Note: This approach is deprecated. Please use the Modern Guide above for new plugins.**
-
-1. **Create a Python File** in `src/plugins/transform/translate.py` (for instance).
-2. **Inherit from** `PluginBase`:
-   ```python
-   from src.plugins.plugin_base import PluginBase
-
-   class TranslatePlugin(PluginBase):
-       INPUT_TYPES = ["transcript"]
-       OUTPUT_TYPES = ["translated_text"]
-       TYPE_DESCRIPTIONS = {
-           "translated_text": "Text translated to another language"
-       }
-
-       async def run(self, context):
-           # read original text
-           original = context["transcript"]
-           # call some translation API
-           provider = context.get_provider()
-           result = await provider.translate(original, target_language="es")
-           context["translated_text"] = result
-
-           # Save as artifact
-           artifact_manager = context.artifact_manager
-           artifact_manager.write_text("translation.txt", result)
-   ```
-3. **Register** the plugin in `step_registry.py` or rely on `plugin_discovery.py` for automatic discovery.
-
-4. **Add Step in a Pipeline YAML**:
-   ```yaml
-   steps:
-     - name: translate_to_spanish
-       plugin: translate
-       depends_on: [transcribe]
-       config:
-         target_language: "es"
-   ```
-   - Now your pipeline can do transcription, then translation.
-
-5. **Test Your Plugin**:
-   ```bash
-   # Test the plugin in isolation
-   praxis plugin run translate --param transcript=@input.txt
-   
-   # Test it in a pipeline
-   praxis pipeline run my_pipeline_with_translate
-   ```
-
----
 
 ## Error Handling & Debugging in Depth
 

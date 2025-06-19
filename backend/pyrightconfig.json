@@ -51,7 +51,9 @@
     {
       "root": ".",
       "pythonVersion": "3.11",
-      "extraPaths": ["."]
+      "extraPaths": [".", ".venv/lib/python3.11/site-packages"]
     }
-  ]
+  ],
+  "venvPath": ".",
+  "venv": ".venv"
 }

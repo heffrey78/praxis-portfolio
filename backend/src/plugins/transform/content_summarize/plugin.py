@@ -1,8 +1,6 @@
 import logging
 import time
-from typing import Any, Dict, Optional
 
-from src.core.artifact_manager import ArtifactManager
 from src.core.context import PipelineContext
 from src.plugins.plugin_base import PluginBase
 from src.plugins.transform.content_summarize.models import (
@@ -44,25 +42,6 @@ class ContentSummarizePlugin(PluginBase):
     OutputModel = ContentSummarizeOutput
     ConfigModel = ContentSummarizeConfig
 
-    def __init__(
-        self,
-        artifact_manager: Optional[ArtifactManager] = None,
-        config: Optional[Dict[str, Any]] = None,
-        provider_manager: Optional[Any] = None,
-    ) -> None:
-        super().__init__(artifact_manager, config, provider_manager)
-        config = config or {}
-        # The base class will handle parsing the config with ConfigModel
-        # We can access it via self.cfg if parsing succeeds
-        if not isinstance(self.cfg, ContentSummarizeConfig):
-            # Fallback if base class parsing failed
-            self.cfg = ContentSummarizeConfig(
-                temperature=config.get("temperature", 0.3),
-                max_themes=config.get("max_themes", 5),
-                mock_mode=config.get("mock_mode", False),
-                model=config.get("model", None),
-            )
-
     async def run(self, context: PipelineContext) -> None:
         """Run the content summarization plugin."""
         self.validate_requirements(context)
@@ -78,23 +57,23 @@ class ContentSummarizePlugin(PluginBase):
         try:
             logger.info("Starting content summarization...")
 
+            # Get config values using the new get_config method
+            temperature = self.get_config("temperature", 0.3)
+            max_themes = self.get_config("max_themes", 5)
+            model = self.get_config("model")
+            mock_mode = self.get_config("mock_mode", False)
+
             config = SummarizeConfig(
                 text=input_text,
                 output_dir=str(context.artifacts_dir),
-                temperature=self.cfg.temperature
-                if isinstance(self.cfg, ContentSummarizeConfig)
-                else 0.3,
-                max_themes=self.cfg.max_themes
-                if isinstance(self.cfg, ContentSummarizeConfig)
-                else 5,
-                model=self.cfg.model
-                if isinstance(self.cfg, ContentSummarizeConfig)
-                else None,
+                temperature=temperature,
+                max_themes=max_themes,
+                model=model,
             )
 
             # Process content
             start_time = time.time()
-            if isinstance(self.cfg, ContentSummarizeConfig) and self.cfg.mock_mode:
+            if mock_mode:
                 result = await create_mock_summary(config)
             else:
                 result = await process_content(context, config, self)

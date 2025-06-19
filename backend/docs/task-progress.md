@@ -1,5 +1,109 @@
 # Task Progress
 
+Last Updated: 2025-06-19
+
+## Recently Completed
+
+### Review and Refinement of Loop Artifact Task (2025-06-19)
+- **What was done:**
+  - Reviewed TASK-20250618-01 (Fix Loop Artifact Overwriting Issue)
+  - Analyzed the current loop execution patterns (body-based vs direct plugin)
+  - Identified that direct plugin loops don't execute because `_run_loop_body` gets an empty body
+  - Proposed and documented a unified execution model approach
+  - Updated the task to use synthetic body creation for cleaner architecture
+
+- **Key insights:**
+  - The issue stems from two different loop patterns being handled differently
+  - Direct plugin loops (intuitive syntax) were not executing the plugin at all
+  - A unified model using synthetic body creation maintains single execution path
+  - This approach simplifies the codebase while enabling better DX
+
+- **Architectural improvements:**
+  - Single execution path through `_run_loop_body` for all loop types
+  - Synthetic body creation makes direct plugin loops work transparently
+  - No breaking changes to existing pipelines
+  - Cleaner, more maintainable implementation
+
+### Created Plugin Base Rewrite Task (2025-06-19)
+- **What was done:**
+  - Created TASK-20250619-01 for complete rewrite of plugin_base.py
+  - Identified all legacy code patterns that need removal
+  - Designed modern, clean architecture without type checking workarounds
+  - Documented comprehensive implementation strategy
+
+- **Key improvements planned:**
+  - Remove `_is_modern_pydantic_plugin` method (all plugins are modern)
+  - Eliminate Pydantic v1/v2 compatibility code
+  - Remove deprecated methods like `_prepare_input_data`
+  - Clean type annotations throughout
+  - Simplified initialization and provider management
+  - Modern Python 3.11+ features
+
+## What's Next
+
+### High Priority Tasks
+
+1. **Implement Loop Artifact Fix (TASK-20250618-01)**
+   - Create `_create_synthetic_body` method in `LoopExecutionStrategy`
+   - Update both collection/count and condition-based loop methods
+   - Add comprehensive tests for direct plugin loops
+   - Verify artifact creation with proper `loop_{index}_` prefixes
+
+2. **Complete Plugin Base Rewrite (TASK-20250619-01)**
+   - Audit all existing plugins for compatibility
+   - Implement clean PluginBase without legacy code
+   - Update all plugins to use modern patterns
+   - Ensure type safety throughout
+   - Create migration documentation
+
+3. **Example Pipeline Updates**
+   - Review and update examples to showcase both loop patterns
+   - Add clear documentation on when to use each pattern
+   - Create migration guide for existing pipelines
+
+### Medium Priority
+
+1. **Testing Infrastructure**
+   - Add integration tests for nested loops with mixed patterns
+   - Performance benchmarks comparing synthetic vs explicit bodies
+   - Edge case testing for validation rules
+   - Type checking validation for all plugins
+
+2. **Documentation Updates**
+   - Update control flow guide with unified execution model
+   - Update plugin development guide for modern patterns
+   - Add architectural decision records (ADRs)
+   - Create visual diagrams showing execution flow
+
+3. **Monitoring and Observability**
+   - Add metrics to track usage of each loop pattern
+   - Log when synthetic bodies are created
+   - Monitor performance impact
+   - Track plugin initialization patterns
+
+### Future Considerations
+
+1. **Pipeline Builder API**
+   - Ensure PipelineBuilder generates optimal patterns
+   - Consider whether to generate direct or body-based loops
+   - Add validation at build time
+   - Support for modern plugin patterns
+
+2. **Long-term Architecture**
+   - Evaluate if pipeline_loop plugin is still needed
+   - Consider deprecation path if direct pattern proves superior
+   - Plan for potential syntax enhancements
+   - Full commitment to modern Python patterns
+
+## Notes
+
+- The unified execution model significantly improves code maintainability
+- The plugin base rewrite will eliminate years of technical debt
+- These changes enable the intuitive syntax developers expect
+- No breaking changes ensures smooth adoption
+- Architecture is becoming more consistent and easier to reason about
+- Focus on developer experience improvements
+
 ## Completed
 
 *   Extracted Twitter handles for some speakers from web searches.
@@ -2895,3 +2999,151 @@ All changes maintain backward compatibility while improving type safety and maki
 1. **Run all tests** to ensure no regressions from the type annotation changes
 2. **Consider improving registry base classes** to use more specific Callable types instead of `Callable[..., Any]`
 3. **Address the TODO** about converting callable guardrails to OutputGuardrail objects
+
+---
+
+## Externalized Plugin System Foundation (2025-01-19)
+
+### Summary
+Created comprehensive task breakdown for implementing a secure, modular externalized plugin system for Praxis. The implementation follows security-first principles with proper isolation, capability-based access control, and robust lifecycle management.
+
+### Completed Tasks
+
+#### 🎯 TASK-20250119-01: Plugin Manifest Specification and Models
+- **Status**: BACKLOG (Ready for implementation)
+- **Priority**: HIGH
+- **Key Features**:
+  - YAML-based plugin manifest format
+  - Pydantic models for validation
+  - Capability declarations
+  - Compatibility specifications
+  - Cryptographic signature support
+
+#### 🔒 TASK-20250119-02: Secure Plugin Loader Base Architecture  
+- **Status**: BACKLOG (Ready for implementation)
+- **Priority**: HIGH
+- **Key Features**:
+  - Abstract base class for all plugin loaders
+  - Security context enforcement
+  - Concurrent plugin loading
+  - Comprehensive audit logging
+  - Plugin validation pipeline
+
+#### 📁 TASK-20250119-03: Local Folder Plugin Loader
+- **Status**: BACKLOG (Ready for implementation)
+- **Priority**: HIGH
+- **Key Features**:
+  - Development-focused plugin loading
+  - Dynamic Python module loading
+  - Hot-reload support
+  - Pattern-based filtering
+  - Nested directory support
+
+#### 🛡️ TASK-20250119-04: Plugin Security Sandbox
+- **Status**: BACKLOG (Ready for implementation)
+- **Priority**: HIGH
+- **Key Features**:
+  - Capability-based security model
+  - Runtime function patching
+  - Resource usage monitoring
+  - Comprehensive audit trail
+  - Graceful violation handling
+
+#### ♻️ TASK-20250119-05: Plugin Lifecycle Manager
+- **Status**: BACKLOG (Ready for implementation)
+- **Priority**: MEDIUM
+- **Key Features**:
+  - Complete state machine (9 states)
+  - Dependency resolution
+  - Health monitoring
+  - Automatic restart policies
+  - Event-driven architecture
+
+### Architecture Decisions
+
+1. **Security First**: Every design decision prioritizes security
+   - Capability-based access control
+   - Sandboxed execution
+   - Comprehensive audit logging
+
+2. **Modular Design**: Clear separation of concerns
+   - Plugin discovery (Loaders)
+   - Security enforcement (Sandbox)
+   - Lifecycle management (Manager)
+   - Manifest validation (Models)
+
+3. **Developer Experience**: Focus on ease of use
+   - Local folder loading for development
+   - Hot-reload capabilities
+   - Clear error messages
+   - Comprehensive documentation
+
+4. **Production Ready**: Built for scale and reliability
+   - Concurrent loading
+   - Resource monitoring
+   - Health checks
+   - Graceful degradation
+
+### Implementation Strategy
+
+**Phase 1: Foundation (Tasks 1-2)**
+- Implement manifest models and validation
+- Create secure loader base architecture
+- Establish security patterns
+
+**Phase 2: Core Functionality (Tasks 3-5)**
+- Implement local folder loader
+- Add security sandbox
+- Create lifecycle manager
+
+**Phase 3: Package Support (Future)**
+- Add package-based plugin loading
+- Implement dependency management
+- Create plugin registry
+
+**Phase 4: Advanced Features (Future)**
+- Git repository support (excluded from MVP due to complexity)
+- Plugin marketplace
+- Remote plugin execution
+
+### Next Steps
+
+1. **Begin Implementation**: Start with TASK-20250119-01 (Plugin Manifest Models)
+2. **Security Review**: Have security team review sandbox design
+3. **Performance Testing**: Benchmark concurrent loading scenarios
+4. **Documentation**: Create plugin developer guide
+5. **Example Plugins**: Build reference implementations
+
+### Testing Strategy
+
+- Unit tests for each component (85%+ coverage)
+- Integration tests for plugin loading pipeline
+- Security penetration tests for sandbox
+- Performance benchmarks for scale
+- End-to-end tests with real plugins
+
+### Risks and Mitigations
+
+1. **Performance Impact**: Sandboxing adds overhead
+   - Mitigation: Lazy loading, caching, optional sandbox
+
+2. **Dependency Conflicts**: Plugin dependencies may conflict
+   - Mitigation: Isolated environments per plugin
+
+3. **Security Vulnerabilities**: Plugins could exploit weaknesses
+   - Mitigation: Multiple security layers, regular audits
+
+4. **Complexity**: System has many moving parts
+   - Mitigation: Clear interfaces, comprehensive tests
+
+### Success Metrics
+
+- Plugin load time < 100ms per plugin
+- Security sandbox overhead < 5%
+- 100% of capability violations blocked
+- Zero security breaches from plugins
+- Developer satisfaction > 90%
+
+**Tasks Created**: 5  
+**Estimated Implementation Time**: 4-6 weeks  
+**Next Review**: After Phase 1 implementation

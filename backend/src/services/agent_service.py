@@ -4,13 +4,7 @@ import logging
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional
 
-try:
-    from openai_agents import Agent
-except ImportError:
-    # Fallback for test environments
-    from typing import Any
-
-    Agent = Any
+from agents import Agent
 
 from .agent_factory import AgentFactory
 from .config.agent_config_loader import AgentConfigLoader
@@ -21,6 +15,8 @@ from .history.sqlite_history import SQLiteHistoryManager
 from .mcp.mcp_server_manager import MCPServerManager
 from .registries.guardrail_registry import GuardrailRegistry
 from .registries.tool_registry import ToolRegistry
+
+AgentType = Agent
 
 logger = logging.getLogger(__name__)
 
@@ -35,7 +31,7 @@ class AgentService:
     def __init__(
         self,
         agent_name: str,
-        agents_base_path: Path = Path("agents"),
+        agents_base_path: Path = Path("agent_configs"),
         history_storage: str = "file",  # "file" or "sqlite"
         history_path: Optional[Path] = None,
         tool_registry: Optional[ToolRegistry] = None,
@@ -82,9 +78,8 @@ class AgentService:
         # Create artifact manager for plugin tools
         from src.core.artifact_manager import ArtifactManager
 
-        artifact_manager = ArtifactManager(
-            base_dir=str(self.agents_base_path / self.agent_name / "artifacts")
-        )
+        artifact_path = self.agents_base_path / self.agent_name / "artifacts"
+        artifact_manager = ArtifactManager(base_dir=str(artifact_path))
 
         # Create agent factory
         self.agent_factory = AgentFactory(
@@ -96,7 +91,7 @@ class AgentService:
         )
 
         # Create agents (will be initialized asynchronously)
-        self.agent_map: Dict[str, Agent] = {}
+        self.agent_map: Dict[str, Any] = {}  # Using Any to avoid type issues
         self.default_agent_name: str = self.config.get("default_agent_name", "")
 
         if not self.default_agent_name:
@@ -129,13 +124,17 @@ class AgentService:
         """Create the appropriate history manager."""
         if storage_type == "file":
             # Default to agent's history directory
-            if not history_path:
-                history_path = self.agents_base_path / self.agent_name / "history"
-            return FileHistoryManager(history_path)
+            resolved_path: Path
+            if history_path is None:
+                resolved_path = self.agents_base_path / self.agent_name / "history"
+            else:
+                resolved_path = history_path
+            return FileHistoryManager(resolved_path)
         if storage_type == "sqlite":
             # Default to conversation_history.db in agent's history directory (for consistency)
-            if not history_path:
-                history_dir = self.agents_base_path / self.agent_name / "history"
+            db_path: Path
+            if history_path is None:
+                history_dir: Path = self.agents_base_path / self.agent_name / "history"
                 history_dir.mkdir(
                     parents=True, exist_ok=True
                 )  # Ensure directory exists
@@ -177,11 +176,11 @@ class AgentService:
             session_id, user_message, self.agent_map, self.default_agent_name, stream
         )
 
-    def register_tool(self, name: str, func: Callable) -> None:
+    def register_tool(self, name: str, func: Callable[..., Any]) -> None:
         """Register a tool dynamically."""
         self.tool_registry.register(name, func)
 
-    def register_guardrail(self, name: str, func: Callable) -> None:
+    def register_guardrail(self, name: str, func: Callable[..., Any]) -> None:
         """Register a guardrail dynamically."""
         self.guardrail_registry.register(name, func)
 
@@ -190,7 +189,7 @@ class AgentService:
         await self._ensure_initialized()
         return list(self.agent_map.keys())
 
-    def get_agent(self, name: str) -> Optional[Agent]:
+    def get_agent(self, name: str) -> Optional[Any]:  # Using Any to avoid type issues
         """Get a specific agent by name."""
         return self.agent_map.get(name)
 
