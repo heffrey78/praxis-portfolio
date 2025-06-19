@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from typing import List, Optional
 
 import strawberry
-from strawberry.types import Info
+from strawberry.types import Info  # noqa: TC002
 
 from src.services.plugin_service import PluginInfo
 

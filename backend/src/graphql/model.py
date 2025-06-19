@@ -3,7 +3,7 @@
 from typing import List, Optional
 
 import strawberry
-from strawberry.types import Info
+from strawberry.types import Info  # noqa: TC002
 
 from src.logger import get_logger
 from src.services.model_service import ModelService

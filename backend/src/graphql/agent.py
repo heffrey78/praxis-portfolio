@@ -4,12 +4,10 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, List, Optional, cast
+from typing import List, Optional, cast
 
 import strawberry
-
-if TYPE_CHECKING:
-    from strawberry import Info
+from strawberry.types import Info  # noqa: TC002
 
 from src.api.agent import AgentInfo, MCPServerConfig  # noqa: TC001
 from src.services.agent_info_service import AgentInfoService
@@ -135,7 +133,7 @@ def _convert_to_gql_type(
 @strawberry.type
 class AgentQuery:
     @strawberry.field
-    async def agents(self, info: "Info") -> List[GQLAgentInfo]:
+    async def agents(self, info: Info) -> List[GQLAgentInfo]:
         """Get all available agents."""
         try:
             # Get the agent info service from the context
@@ -151,7 +149,7 @@ class AgentQuery:
             raise
 
     @strawberry.field
-    async def agent(self, info: "Info", id: str) -> Optional[GQLAgentInfo]:
+    async def agent(self, info: Info, id: str) -> Optional[GQLAgentInfo]:
         """Get a specific agent by ID."""
         try:
             # Get the agent info service from the context
@@ -168,7 +166,7 @@ class AgentQuery:
             raise
 
     @strawberry.field
-    async def entry_point_agents(self, info: "Info") -> List[GQLAgentInfo]:
+    async def entry_point_agents(self, info: Info) -> List[GQLAgentInfo]:
         """Get all agents that are entry points for their configurations."""
         try:
             # Get the agent info service from the context
@@ -185,7 +183,7 @@ class AgentQuery:
 
     @strawberry.field
     async def agents_by_configuration(
-        self, info: "Info", configuration_name: str
+        self, info: Info, configuration_name: str
     ) -> List[GQLAgentInfo]:
         """Get all agents belonging to a specific configuration."""
         try:
@@ -204,7 +202,7 @@ class AgentQuery:
             raise
 
     @strawberry.field
-    async def configuration_names(self, info: "Info") -> List[str]:
+    async def configuration_names(self, info: Info) -> List[str]:
         """Get all available configuration names."""
         try:
             # Get the agent info service from the context
