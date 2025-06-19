@@ -1,82 +1,90 @@
+"""Project-wide logging utilities.
+
+This module sets up a JSON logger that works *even when the optional
+``python-json-logger`` package is not installed*.  It degrades
+gracefully to a minimal JSON formatter implemented with the standard
+library.
+"""
+
+from __future__ import annotations
+
+import json
 import logging
 import sys
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
+from typing import Any, Dict
 
-# ``python-json-logger`` is optional for unit-test environments.
-# Fallback to the built-in formatter when the dependency is absent.
+# ---------------------------------------------------------------------------
+# JSON formatter (optional dependency)
+# ---------------------------------------------------------------------------
+
+
 try:
-    from pythonjsonlogger import jsonlogger  # type: ignore
+    from pythonjsonlogger import jsonlogger as _jsonlogger  # type: ignore
 
-    class _JsonFormatterMixin(jsonlogger.JsonFormatter):  # type: ignore
+    class _BaseJsonFormatter(_jsonlogger.JsonFormatter):  # type: ignore[name-defined]
         pass
 
-except ModuleNotFoundError:  # pragma: no cover
-    import json
+except ModuleNotFoundError:  # pragma: no cover – fallback path
 
-    class _JsonFormatterMixin(logging.Formatter):  # type: ignore
-        def add_fields(self, log_record, record, message_dict):  # noqa: D401
-            log_record.update(message_dict)
+    class _BaseJsonFormatter(logging.Formatter):
+        """Minimal JSON formatter used when *python-json-logger* is absent."""
 
-        def format(self, record):  # noqa: D401
-            log_record = {
+        def format(self, record: logging.LogRecord) -> str:  # noqa: D401
+            log_entry: Dict[str, Any] = {
                 "timestamp": self.formatTime(record, datefmt="%Y-%m-%dT%H:%M:%S"),
                 "level": record.levelname,
-                "name": record.name,
+                "logger": record.name,
                 "message": record.getMessage(),
             }
-            return json.dumps(log_record)
+            return json.dumps(log_entry)
 
 
-# Re-export under the original name so downstream code works.
-jsonlogger = _JsonFormatterMixin  # type: ignore
+class CustomJsonFormatter(_BaseJsonFormatter):
+    """Adds extra fields that are expected by downstream log pipelines."""
 
-from src.config import settings
-
-# Create logs directory if it doesn't exist
-log_dir = Path("logs")
-log_dir.mkdir(exist_ok=True)
-
-
-# Configure JSON formatter
-# The *jsonlogger* symbol may refer to a module or a fallback class.
-# We detect which case and derive from the correct base class.
-
-_jsonformatter_base = (
-    getattr(jsonlogger, "JsonFormatter", jsonlogger)  # type: ignore[arg-type]
-    if hasattr(jsonlogger, "JsonFormatter")
-    else jsonlogger  # Fallback stub already acts as formatter
-)
+    def add_fields(  # type: ignore[override]
+        self,
+        log_record: Dict[str, Any],
+        record: logging.LogRecord,
+        message_dict: Dict[str, Any],
+    ) -> None:  # pragma: no cover
+        # Only available when inheriting from python-json-logger variant
+        if hasattr(super(), "add_fields"):
+            super().add_fields(log_record, record, message_dict)  # type: ignore[misc]
+        log_record.setdefault("level", record.levelname)
+        log_record.setdefault("logger", record.name)
 
 
-class CustomJsonFormatter(_jsonformatter_base):  # type: ignore[misc]
-    def add_fields(self, log_record, record, message_dict):
-        super(CustomJsonFormatter, self).add_fields(log_record, record, message_dict)
-        log_record["level"] = record.levelname
-        log_record["logger"] = record.name
+# ---------------------------------------------------------------------------
+# Public helper
+# ---------------------------------------------------------------------------
 
 
-# Create logger
-logger = logging.getLogger("api")
-logger.setLevel(settings.LOG_LEVEL)
+def get_logger(name: str | None = None) -> logging.Logger:  # noqa: D401
+    """Return a project-configured logger (singleton)."""
 
-# Create JSON formatter
-json_formatter = CustomJsonFormatter("%(timestamp)s %(level)s %(name)s %(message)s")
+    logger = logging.getLogger(name or "praxis")
+    if logger.handlers:
+        return logger  # Already set up
 
-# Create console handler
-console_handler = logging.StreamHandler(sys.stdout)
-console_handler.setFormatter(json_formatter)
-logger.addHandler(console_handler)
+    logger.setLevel(logging.INFO)
 
-# Create rotating file handler
-file_handler = RotatingFileHandler(
-    log_dir / "api.log",
-    maxBytes=10 * 1024 * 1024,  # 10MB
-    backupCount=5,
-)
-file_handler.setFormatter(json_formatter)
-logger.addHandler(file_handler)
+    # Console handler ------------------------------------------------------
 
+    console_handler = logging.StreamHandler(sys.stdout)
+    console_handler.setFormatter(CustomJsonFormatter())
+    logger.addHandler(console_handler)
 
-def get_logger():
+    # File handler ---------------------------------------------------------
+
+    logs_dir = Path("logs")
+    logs_dir.mkdir(exist_ok=True)
+    file_handler = RotatingFileHandler(
+        logs_dir / "praxis.log", maxBytes=10 * 1024 * 1024, backupCount=5
+    )
+    file_handler.setFormatter(CustomJsonFormatter())
+    logger.addHandler(file_handler)
+
     return logger

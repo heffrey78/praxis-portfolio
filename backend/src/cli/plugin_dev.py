@@ -39,7 +39,7 @@ class PluginReloadHandler(FileSystemEventHandler):
         self.plugin_path = plugin_path
         self.reload_callback = reload_callback
         self.last_reload = 0
-        self.reload_delay: float = 1.0  # Debounce reloads
+        self.reload_delay = 1.0  # Debounce reloads (float)
 
     def on_modified(self, event: FileSystemEvent):
         if event.is_directory:
@@ -57,9 +57,14 @@ class PluginReloadHandler(FileSystemEventHandler):
                 self.reload_callback()
 
 
+# The *plugin_type* argument is currently unused but kept for future
+# template variations.  We prefix it with an underscore to silence the
+# unused-arg linter.
+
+
 def create_plugin_structure(
-    plugin_path: Path, plugin_name: str, plugin_type: str
-) -> None:  # noqa: ARG001
+    plugin_path: Path, plugin_name: str, _plugin_type: str
+) -> None:
     """Create the basic plugin directory structure."""
     # Create directories
     plugin_path.mkdir(parents=True, exist_ok=True)
@@ -850,9 +855,9 @@ def test_plugin(
     config: Optional[str] = typer.Option(
         None, "--config", "-c", help="Plugin configuration as JSON"
     ),
-    isolated: bool = typer.Option(
+    _isolated: bool = typer.Option(
         True, "--isolated/--no-isolated", help="Run in isolated environment"
-    ),  # noqa: ARG001
+    ),
     coverage: bool = typer.Option(False, "--coverage", help="Generate coverage report"),
 ):
     """Run plugin tests in an isolated environment.

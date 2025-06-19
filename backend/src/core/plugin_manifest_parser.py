@@ -28,6 +28,19 @@ class PluginManifestParser:
                 f"Failed to parse manifest from {manifest_path}: {e}"
             ) from e
 
+    # ------------------------------------------------------------------
+    # Backwards-compat helpers
+    # ------------------------------------------------------------------
+
+    # Older implementation examples (and some recently added code paths)
+    # called a non-existent ``parse_yaml`` helper.  To avoid touching all
+    # call-sites we expose this thin alias that simply forwards to
+    # ``parse_file``.
+
+    def parse_yaml(self, manifest_path: Path) -> PluginManifest:  # noqa: D401
+        """Alias for :py:meth:`parse_file`. Added for backward-compat."""
+        return self.parse_file(manifest_path)
+
     def parse_string(self, manifest_content: str) -> PluginManifest:
         """Parse manifest from YAML string."""
         try:

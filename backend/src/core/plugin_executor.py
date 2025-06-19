@@ -14,10 +14,11 @@ from src.plugins.plugin_base import PluginBase, get_model_fields
 from .artifact_manager import ArtifactManager
 from .context import PipelineContext
 from .plugin_discovery import PluginDiscovery
-from .plugin_loader_base import SecurityContext
+from .plugin_loader_base import SecurityContext, PluginSource
 from .plugin_local_folder_loader import LocalFolderPluginLoader
 from .plugin_manager import PluginManager
 from .providers.base import ServiceRegistry
+# Import delayed to avoid circular dependency
 
 logger = logging.getLogger(__name__)
 
@@ -38,13 +39,15 @@ class PluginExecutor:
     artifact management.
     """
 
-    def __init__(self, use_plugin_manager: bool = True):
+    def __init__(self, use_plugin_manager: bool = True, enable_sandbox: bool = True):
         """Initialize the executor with plugin discovery.
 
         Args:
             use_plugin_manager: If True, use PluginManager for external plugin support
+            enable_sandbox: If True, enable security sandbox for external plugins
         """
         self.use_plugin_manager = use_plugin_manager
+        self.enable_sandbox = enable_sandbox
 
         if use_plugin_manager:
             # Initialize plugin manager for external plugin support
@@ -67,6 +70,15 @@ class PluginExecutor:
         config_path = Path(__file__).parent.parent / "config" / "providers.yaml"
         if config_path.exists():
             self.service_registry.load_config(config_path)
+            
+        # Initialize sandboxed executor for external plugins
+        if enable_sandbox:
+            # Delayed import to avoid circular dependency
+            from .sandboxed_plugin_executor import SandboxedPluginExecutor
+            self.sandboxed_executor = SandboxedPluginExecutor()
+            # Share the same plugin registry and service registry
+            self.sandboxed_executor.plugins = self.plugins
+            self.sandboxed_executor.service_registry = self.service_registry
 
     def _setup_plugin_loaders(self):
         """Set up plugin loaders for the manager."""
@@ -140,6 +152,25 @@ class PluginExecutor:
         """Get plugin classes from the plugin manager."""
         # get_all_plugins() already returns Dict[str, Type[PluginBase]]
         return self.plugin_manager.get_all_plugins()
+        
+    def _is_external_plugin(self, plugin_name: str) -> bool:
+        """Check if a plugin is external (not built-in).
+        
+        Args:
+            plugin_name: Name of the plugin
+            
+        Returns:
+            True if plugin is external, False if built-in
+        """
+        if not self.use_plugin_manager:
+            return False
+            
+        metadata = self.plugin_manager.get_plugin_metadata(plugin_name)
+        if metadata:
+            # External plugins come from LOCAL_FOLDER or PACKAGE sources
+            return metadata.source in (PluginSource.LOCAL_FOLDER, PluginSource.PACKAGE)
+        
+        return False
 
     def _get_pydantic_model_attr(
         self, plugin_class: Type[PluginBase], preferred_name: str, fallback_name: str
@@ -417,6 +448,17 @@ class PluginExecutor:
         if plugin_name not in self.plugins:
             raise ValueError(f"Plugin '{plugin_name}' not found")
 
+        # Check if this is an external plugin that should be sandboxed
+        if self.enable_sandbox and self._is_external_plugin(plugin_name):
+            logger.info(f"Executing external plugin '{plugin_name}' in sandbox")
+            return await self.sandboxed_executor.execute_plugin_sandboxed(
+                plugin_name=plugin_name,
+                params=params,
+                artifacts_dir=artifacts_dir,
+                config=config,
+            )
+
+        # Execute internal plugin without sandbox
         plugin_class = self.plugins[plugin_name]
 
         try:

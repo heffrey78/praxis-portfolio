@@ -59,13 +59,15 @@ if webhook_router_mod:
 else:
     webhook_router = None
     slack_v1_router = None
-from src.config import settings
+# noqa directive avoids import-order lint error because dynamic optional
+# imports above must run before loading configuration.
+from src.config import settings  # noqa: E402
 
 if _graphql_available:
     from src.graphql.context import get_context  # type: ignore
     from src.graphql.schema import schema  # type: ignore
-from src.logger import get_logger
-from src.utils.helpers import get_current_timestamp
+from src.logger import get_logger  # noqa: E402
+from src.utils.helpers import get_current_timestamp  # noqa: E402
 
 # limiter = Limiter(key_func=get_remote_address, default_limits=["100/minute"])
 

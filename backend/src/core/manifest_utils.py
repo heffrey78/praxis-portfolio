@@ -101,11 +101,8 @@ def verify_manifest_signature(manifest: PluginManifest) -> bool:
 
                 pub_key.verify(signature_bytes, _canonicalise_manifest_payload(manifest))
                 return True
-            except ImportError:
-                # cryptography not installed – skip this verification path
-                pass
-            except (InvalidSignature, ValueError):
-                # Signature invalid or not base64-decodable – fall through
+            except (ImportError, ValueError, Exception):  # noqa: BLE001
+                # cryptography not available or signature invalid – ignore.
                 pass
 
     except Exception:  # noqa: BLE001

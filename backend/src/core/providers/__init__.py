@@ -54,11 +54,9 @@ from .errors import (
     RateLimitError,
     ServiceUnavailableError,
 )
-from .ollama import OllamaChatProvider
-from .openai import OpenAIChatProvider, OpenAIEmbeddingService
 
 # NB: ProviderError and related classes live in errors.py which does not
-# import heavy dependencies – so we can safely re-export them here.
+# import heavy dependencies – safe to re-export.
 
 
 __all__ = [

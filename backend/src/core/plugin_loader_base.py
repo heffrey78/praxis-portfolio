@@ -244,10 +244,8 @@ class PluginLoader(ABC):
 
         if self.security_context.signature_required and not manifest.signature:
             errors.append("Plugin signature is required but not provided")
-
-        if manifest.signature:
-            if not verify_manifest_signature(manifest):
-                errors.append("Manifest signature verification failed")
+        elif manifest.signature and not verify_manifest_signature(manifest):
+            errors.append("Manifest signature verification failed")
 
         return errors
 
