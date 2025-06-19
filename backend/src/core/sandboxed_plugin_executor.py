@@ -1,0 +1,204 @@
+"""Sandboxed plugin executor with security enforcement.
+
+This module provides a plugin executor that runs plugins within
+a security sandbox with capability-based access control.
+"""
+
+import logging
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Type
+
+from src.core.plugin_executor import PluginExecutor
+from src.core.plugin_manifest import PluginCapability as Capability
+from src.core.plugin_sandbox import (
+    AuditLog,
+    SandboxFactory,
+)
+from src.plugins.plugin_base import PluginBase
+
+logger = logging.getLogger(__name__)
+
+
+class SandboxedPluginExecutor(PluginExecutor):
+    """Plugin executor with security sandbox support.
+
+    Extends the base PluginExecutor to run plugins within a security
+    sandbox that enforces capability restrictions and resource limits.
+    """
+
+    def __init__(
+        self,
+        default_resource_limits: Optional[Dict[str, Any]] = None,
+        audit_log_path: Optional[Path] = None,
+    ):
+        """Initialize sandboxed executor.
+
+        Args:
+            default_resource_limits: Default resource limits for plugins
+            audit_log_path: Optional path to write audit logs
+        """
+        super().__init__()
+
+        # Set default resource limits if not provided
+        self.default_resource_limits = default_resource_limits or {
+            "max_memory_mb": 500,  # 500MB default
+            "max_cpu_seconds": 30.0,  # 30 seconds CPU time
+            "max_wall_time_seconds": 60.0,  # 60 seconds wall time
+        }
+
+        self.audit_log_path = audit_log_path
+        self._audit_logs: List[AuditLog] = []
+
+        # Create sandbox factory
+        self.sandbox_factory = SandboxFactory(
+            default_resource_limits=self.default_resource_limits,
+            audit_callback=self._handle_audit_log,
+        )
+
+    def _handle_audit_log(self, log: AuditLog) -> None:
+        """Handle audit log entries."""
+        self._audit_logs.append(log)
+
+        # Log to standard logger
+        level = logging.INFO if log.allowed else logging.WARNING
+        logger.log(
+            level,
+            f"Security audit: {log.plugin_name} - {log.action} - "
+            f"{'ALLOWED' if log.allowed else 'DENIED'}",
+        )
+
+        # Optionally write to file
+        if self.audit_log_path:
+            self._write_audit_log(log)
+
+    def _write_audit_log(self, log: AuditLog) -> None:
+        """Write audit log to file."""
+        try:
+            with self.audit_log_path.open("a") as f:
+                import json
+
+                f.write(json.dumps(log.to_dict()) + "\n")
+        except Exception as e:
+            logger.error(f"Failed to write audit log: {e}")
+
+    def _get_plugin_capabilities(
+        self, plugin_name: str, plugin_class: Type[PluginBase]
+    ) -> List[Capability]:
+        """Get capabilities for a plugin.
+
+        This method should be extended to load capabilities from
+        plugin manifests or configuration.
+
+        Args:
+            plugin_name: Name of plugin
+            plugin_class: Plugin class
+
+        Returns:
+            List of capabilities
+        """
+        # TODO: Load from plugin manifest when available
+        # For now, return empty list (no capabilities)
+        return []
+
+    async def execute_plugin_sandboxed(
+        self,
+        plugin_name: str,
+        params: Dict[str, Any],
+        artifacts_dir: Optional[str] = None,
+        capabilities: Optional[List[Capability]] = None,
+        resource_limits: Optional[Dict[str, Any]] = None,
+        config: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        """Execute a plugin within a security sandbox.
+
+        Args:
+            plugin_name: Name of plugin to execute
+            params: Plugin input parameters
+            artifacts_dir: Optional artifacts directory
+            capabilities: Optional list of capabilities to grant
+            resource_limits: Optional resource limit overrides
+            config: Optional plugin configuration
+
+        Returns:
+            Plugin execution result
+        """
+        # Get plugin class
+        plugin_class = self.plugins.get(plugin_name)
+        if not plugin_class:
+            raise ValueError(f"Plugin '{plugin_name}' not found")
+
+        # Get capabilities if not provided
+        if capabilities is None:
+            capabilities = self._get_plugin_capabilities(plugin_name, plugin_class)
+
+        # Create sandbox
+        sandbox = self.sandbox_factory.create_sandbox(
+            plugin_name=plugin_name,
+            capabilities=capabilities,
+            resource_limits=resource_limits,
+        )
+
+        # Default artifacts dir if not provided
+        if artifacts_dir is None:
+            import tempfile
+
+            artifacts_dir = tempfile.mkdtemp(prefix="plugin_sandbox_")
+
+        # Execute plugin within sandbox
+        async with sandbox.enforce_async():
+            # Use parent class execute method
+            result = await self.execute_plugin(
+                plugin_name=plugin_name,
+                params=params,
+                artifacts_dir=artifacts_dir,
+                config=config,
+            )
+
+        # Add audit summary to result
+        result["sandbox_audit"] = {
+            "capabilities_used": list(sandbox.capabilities),
+            "violations": len(
+                [log for log in sandbox.get_audit_logs() if not log.allowed]
+            ),
+            "total_operations": len(sandbox.get_audit_logs()),
+        }
+
+        return result
+
+    def get_audit_logs(self) -> List[AuditLog]:
+        """Get all audit logs from this session."""
+        return self._audit_logs.copy()
+
+    def clear_audit_logs(self) -> None:
+        """Clear audit logs."""
+        self._audit_logs.clear()
+
+
+def create_sandboxed_executor(
+    config_path: Optional[Path] = None,
+) -> SandboxedPluginExecutor:
+    """Create a sandboxed plugin executor with configuration.
+
+    Args:
+        config_path: Optional path to security configuration
+
+    Returns:
+        Configured sandboxed executor
+    """
+    # Load configuration if provided
+    config = {}
+    if config_path and config_path.exists():
+        import yaml
+
+        with config_path.open("r") as f:
+            config = yaml.safe_load(f)
+
+    # Extract settings
+    resource_limits = config.get("resource_limits", {})
+    audit_log_path = config.get("audit_log_path")
+    if audit_log_path:
+        audit_log_path = Path(audit_log_path)
+
+    return SandboxedPluginExecutor(
+        default_resource_limits=resource_limits, audit_log_path=audit_log_path
+    )

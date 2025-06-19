@@ -260,6 +260,41 @@ class PluginBase(ABC):
             Plugin output (BaseModel instance, dict, or None)
         """
 
+    async def initialize(self) -> None:
+        """Initialize plugin resources.
+
+        Called when the plugin is being prepared for use.
+        Override this method to perform async initialization.
+
+        This is optional - plugins that don't need initialization
+        don't need to override this method.
+        """
+
+    async def cleanup(self) -> None:
+        """Clean up plugin resources.
+
+        Called when the plugin is being shut down.
+        Override this method to clean up resources like
+        connections, temporary files, etc.
+
+        This is optional - plugins that don't need cleanup
+        don't need to override this method.
+        """
+
+    async def health_check(self) -> bool:
+        """Check plugin health.
+
+        Called periodically to verify the plugin is functioning correctly.
+        Override this method to implement custom health checks.
+
+        Returns:
+            True if healthy, False otherwise
+
+        This is optional - plugins that don't need health checks
+        can use the default implementation.
+        """
+        return True
+
     @property
     def cfg(self) -> BaseModel | Dict[str, Any]:
         """Access to validated configuration.

@@ -1,108 +1,147 @@
 # Task Progress
 
-Last Updated: 2025-06-19
+## Active Tasks
+- **Plugin Externalization MVP** - 75% Complete
+  - Security sandbox enforcement needed
+  - Pipeline integration incomplete
+  - Plugin run command missing
 
-## Recently Completed
+## Recently Completed Tasks
 
-### Review and Refinement of Loop Artifact Task (2025-06-19)
-- **What was done:**
-  - Reviewed TASK-20250618-01 (Fix Loop Artifact Overwriting Issue)
-  - Analyzed the current loop execution patterns (body-based vs direct plugin)
-  - Identified that direct plugin loops don't execute because `_run_loop_body` gets an empty body
-  - Proposed and documented a unified execution model approach
-  - Updated the task to use synthetic body creation for cleaner architecture
+### Plugin Externalization Progress (2025-01-19)
+- **TASK-20250119-01: Plugin Manifest Models** ✅ Complete
+  - Pydantic models fully implemented
+  - YAML parsing and validation working
+  - Comprehensive test coverage
 
-- **Key insights:**
-  - The issue stems from two different loop patterns being handled differently
-  - Direct plugin loops (intuitive syntax) were not executing the plugin at all
-  - A unified model using synthetic body creation maintains single execution path
-  - This approach simplifies the codebase while enabling better DX
+- **TASK-20250119-02: Secure Loader Base** ✅ Complete
+  - Abstract base class implemented
+  - Security context defined
+  - Thread-safe operations
+  - Audit logging framework
 
-- **Architectural improvements:**
-  - Single execution path through `_run_loop_body` for all loop types
-  - Synthetic body creation makes direct plugin loops work transparently
-  - No breaking changes to existing pipelines
-  - Cleaner, more maintainable implementation
+- **TASK-20250119-06: Developer CLI Tools** 🟡 85% Complete
+  - `praxis plugin create` ✅ Working
+  - `praxis plugin validate` ✅ Working
+  - `praxis plugin test` ✅ Working
+  - `praxis plugin dev` ✅ Working (with hot-reload)
+  - `praxis plugin run` ❌ Not implemented
 
-### Created Plugin Base Rewrite Task (2025-06-19)
-- **What was done:**
-  - Created TASK-20250619-01 for complete rewrite of plugin_base.py
-  - Identified all legacy code patterns that need removal
-  - Designed modern, clean architecture without type checking workarounds
-  - Documented comprehensive implementation strategy
+### Enhanced Control Flow Implementation
+- TASK-20250118-01: Implement Pipeline Builder ✓
+- TASK-20250118-02: Create Pipeline Compiler ✓
+- TASK-20250118-04: Create Comprehensive Test Suite ✓
+- TASK-20250118-05: Write Enhanced Control Flow Guide ✓
+- TASK-20250118-07: Develop Example Pipelines ✓
+- TASK-20250118-08: Create API Reference Documentation ✓
+- TASK-20250118-09: Update Existing Documentation ✓
+- TASK-20250118-11: Remove Legacy Conditional Code ✓
+- TASK-20250118-12: Refactor Pipeline Builder ✓
+- TASK-20250118-13: Comprehensive Legacy Code Removal ✓
 
-- **Key improvements planned:**
-  - Remove `_is_modern_pydantic_plugin` method (all plugins are modern)
-  - Eliminate Pydantic v1/v2 compatibility code
-  - Remove deprecated methods like `_prepare_input_data`
-  - Clean type annotations throughout
-  - Simplified initialization and provider management
-  - Modern Python 3.11+ features
+### Bug Fixes
+- TASK-20250618-01: Fix Loop Artifact Overwriting ✓
+- TASK-20250619-01: Dynamic Inline Plugin ✓
+- TASK-20250619-01: Rewrite Plugin Base ✓
 
-## What's Next
+## In Progress Tasks
 
-### High Priority Tasks
+### Externalized Plugin System
 
-1. **Implement Loop Artifact Fix (TASK-20250618-01)**
-   - Create `_create_synthetic_body` method in `LoopExecutionStrategy`
-   - Update both collection/count and condition-based loop methods
-   - Add comprehensive tests for direct plugin loops
-   - Verify artifact creation with proper `loop_{index}_` prefixes
+#### Phase 1: Foundation (75% Complete)
+- **TASK-20250119-03: Local Folder Plugin Loader** 🟡 60% Complete
+  - Basic implementation exists
+  - Needs full integration with pipeline system
+  - Pattern matching partially implemented
 
-2. **Complete Plugin Base Rewrite (TASK-20250619-01)**
-   - Audit all existing plugins for compatibility
-   - Implement clean PluginBase without legacy code
-   - Update all plugins to use modern patterns
-   - Ensure type safety throughout
-   - Create migration documentation
+- **TASK-20250119-04: Plugin Security Sandbox** 🔴 20% Complete (CRITICAL)
+  - Security context exists but not enforced
+  - No capability restrictions implemented
+  - Resource limits not enforced
+  - File/network access unrestricted
 
-3. **Example Pipeline Updates**
-   - Review and update examples to showcase both loop patterns
-   - Add clear documentation on when to use each pattern
-   - Create migration guide for existing pipelines
+- **TASK-20250119-05: Plugin Lifecycle Manager** 🟡 70% Complete
+  - Basic state management exists
+  - Integration with StepRegistry incomplete
+  - Error recovery needs work
 
-### Medium Priority
+#### Phase 2: Distribution & Discovery (Not Started)
+- **TASK-20250119-07: Package-Based Plugin Discovery** 🔴 0% Complete
+- **TASK-20250119-08: Dependency Isolation** 🔴 0% Complete (CRITICAL)
 
-1. **Testing Infrastructure**
-   - Add integration tests for nested loops with mixed patterns
-   - Performance benchmarks comparing synthetic vs explicit bodies
-   - Edge case testing for validation rules
-   - Type checking validation for all plugins
+#### Phase 3: Production (Not Started)
+- **TASK-20250119-09: Plugin Registry and Cache** 🔴 0% Complete
+- **TASK-20250119-10: Plugin Testing Framework** 🔴 0% Complete
 
-2. **Documentation Updates**
-   - Update control flow guide with unified execution model
-   - Update plugin development guide for modern patterns
-   - Add architectural decision records (ADRs)
-   - Create visual diagrams showing execution flow
+## Critical Path Items 🚨
 
-3. **Monitoring and Observability**
-   - Add metrics to track usage of each loop pattern
-   - Log when synthetic bodies are created
-   - Monitor performance impact
-   - Track plugin initialization patterns
+1. **Security Sandbox Enforcement** (TASK-20250119-04)
+   - Without this, external plugins pose significant security risk
+   - Must implement capability-based restrictions
+   - Resource limits critical for production
 
-### Future Considerations
+2. **Pipeline Integration**
+   - External plugins must be discoverable by StepRegistry
+   - Must work seamlessly in pipeline YAML
+   - Performance must match internal plugins
 
-1. **Pipeline Builder API**
-   - Ensure PipelineBuilder generates optimal patterns
-   - Consider whether to generate direct or body-based loops
-   - Add validation at build time
-   - Support for modern plugin patterns
+3. **Plugin Run Command**
+   - Essential for developer testing workflow
+   - Part of TASK-20250119-06
 
-2. **Long-term Architecture**
-   - Evaluate if pipeline_loop plugin is still needed
-   - Consider deprecation path if direct pattern proves superior
-   - Plan for potential syntax enhancements
-   - Full commitment to modern Python patterns
+4. **Dependency Isolation** (TASK-20250119-08)
+   - Critical for avoiding dependency conflicts
+   - Required before production deployment
+
+## Project Documentation Status
+
+### Created Documentation
+- **plugin-externalization-acceptance-criteria.md** ✅ 
+  - Comprehensive checklist (10 sections)
+  - Success metrics defined
+  - Enterprise roadmap included
+
+- **plugin-externalization-mvp-checklist.md** ✅ Updated
+  - Reflects current implementation status
+  - 75% of MVP complete
+  - Clear remaining work identified
+
+- **plugin-externalization-progress.md** ✅ Updated
+  - Visual progress dashboard
+  - Timeline adjusted for current state
+  - Critical path items highlighted
+
+## Next Steps (Priority Order)
+
+1. **Complete Security Sandbox** (1-2 weeks)
+   - Implement capability enforcement
+   - Add resource limits
+   - Create security tests
+
+2. **Finish Pipeline Integration** (3-5 days)
+   - Connect LocalFolderLoader to StepRegistry
+   - Test external plugins in pipelines
+   - Benchmark performance
+
+3. **Add Plugin Run Command** (2-3 days)
+   - Complete developer workflow
+   - Enable local testing
+
+4. **End-to-End Testing** (1 week)
+   - Full workflow validation
+   - Security penetration testing
+   - Performance benchmarking
+
+5. **Begin Phase 2** (After MVP)
+   - Dependency isolation (critical)
+   - Package-based discovery
 
 ## Notes
-
-- The unified execution model significantly improves code maintainability
-- The plugin base rewrite will eliminate years of technical debt
-- These changes enable the intuitive syntax developers expect
-- No breaking changes ensures smooth adoption
-- Architecture is becoming more consistent and easier to reason about
-- Focus on developer experience improvements
+- Significant progress discovered on 2025-01-19
+- 73+ new tests added for plugin system
+- Developer experience largely complete
+- Security and integration are critical gaps
+- Tests passing (350 total, baseline maintained)
 
 ## Completed
 

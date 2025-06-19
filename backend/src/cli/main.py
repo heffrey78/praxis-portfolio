@@ -5,7 +5,7 @@ import typer
 from rich.console import Console
 
 # Local subcommands that don't require heavy optional dependencies
-from src.cli import agent, pipeline, plugin, task_history
+from src.cli import agent, pipeline, plugin, plugin_dev, task_history
 
 # Chat module pulls in *agno* and the full OpenAI SDK.  Import it lazily so that
 # the CLI can still be used for pipeline and plugin management when those
@@ -30,6 +30,7 @@ app.add_typer(
     pipeline.app, name="pipeline", help="Manage and run content processing pipelines"
 )
 app.add_typer(plugin.app, name="plugin", help="Manage and execute individual plugins")
+app.add_typer(plugin_dev.app, name="plugin-dev", help="Plugin developer tools")
 app.add_typer(task_history.app, name="task_history", help="Manage task history")
 app.add_typer(agent.app, name="agent", help="Manage and run AI agents")
 
