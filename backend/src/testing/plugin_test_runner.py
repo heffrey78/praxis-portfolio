@@ -12,7 +12,7 @@ class PluginTestRunner:
 
     def __init__(self, plugin_path: Path):
         """Initialize test runner.
-        
+
         Args:
             plugin_path: Path to the plugin directory
         """
@@ -23,11 +23,11 @@ class PluginTestRunner:
         self, verbose: bool = False, coverage_enabled: bool = True
     ) -> Dict[str, Any]:
         """Run plugin tests.
-        
+
         Args:
             verbose: Enable verbose output
             coverage_enabled: Enable coverage reporting
-            
+
         Returns:
             Dictionary with test results
         """
@@ -61,7 +61,7 @@ class PluginTestRunner:
 
     def _parse_coverage(self) -> Optional[Dict[str, Any]]:
         """Parse coverage results.
-        
+
         Returns:
             Dictionary with coverage metrics or None if parsing fails
         """
@@ -84,11 +84,11 @@ class PluginTestGenerator:
     @staticmethod
     def generate_test_file(plugin_name: str, plugin_class_name: str) -> str:
         """Generate test file content.
-        
+
         Args:
             plugin_name: Name of the plugin
             plugin_class_name: Name of the plugin class
-            
+
         Returns:
             Generated test file content
         """
@@ -156,7 +156,7 @@ class Test{plugin_class_name}(PluginTestCase):
     @staticmethod
     def generate_conftest_file() -> str:
         """Generate pytest conftest.py file content.
-        
+
         Returns:
             Generated conftest.py content
         """

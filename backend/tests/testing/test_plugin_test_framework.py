@@ -1,10 +1,8 @@
 """Tests for the plugin testing framework."""
 
-import asyncio
 import tempfile
 from pathlib import Path
-from typing import Any, Dict
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import Mock
 
 import pytest
 from pydantic import BaseModel
@@ -46,11 +44,9 @@ class MockPlugin(PluginBase):
 
     async def initialize(self) -> None:
         """Initialize the plugin."""
-        pass
 
     async def cleanup(self) -> None:
         """Cleanup the plugin."""
-        pass
 
     async def run(self, context):
         """Mock run method."""
@@ -213,8 +209,6 @@ class TestPluginCompatibilityTester:
 
         class IncompletePlugin:
             """Plugin missing required attributes."""
-
-            pass
 
         tester = PluginCompatibilityTester()
         results = await tester.test_api_compatibility(IncompletePlugin)

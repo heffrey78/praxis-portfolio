@@ -1,12 +1,7 @@
 """Tests for the plugin test runner."""
 
-import json
-import subprocess
-import tempfile
 from pathlib import Path
 from unittest.mock import Mock, patch
-
-import pytest
 
 from src.testing.plugin_test_runner import PluginTestGenerator, PluginTestRunner
 
@@ -29,9 +24,7 @@ class TestPluginTestRunner:
         runner = PluginTestRunner(plugin_path)
 
         # Mock successful test run
-        mock_run.return_value = Mock(
-            returncode=0, stdout="All tests passed", stderr=""
-        )
+        mock_run.return_value = Mock(returncode=0, stdout="All tests passed", stderr="")
 
         results = runner.run_tests(verbose=True, coverage_enabled=False)
 
@@ -55,9 +48,7 @@ class TestPluginTestRunner:
         runner = PluginTestRunner(plugin_path)
 
         # Mock failed test run
-        mock_run.return_value = Mock(
-            returncode=1, stdout="", stderr="Test failed"
-        )
+        mock_run.return_value = Mock(returncode=1, stdout="", stderr="Test failed")
 
         results = runner.run_tests(verbose=False, coverage_enabled=False)
 
@@ -73,9 +64,7 @@ class TestPluginTestRunner:
         runner = PluginTestRunner(plugin_path)
 
         # Mock successful test run
-        mock_run.return_value = Mock(
-            returncode=0, stdout="Tests passed", stderr=""
-        )
+        mock_run.return_value = Mock(returncode=0, stdout="Tests passed", stderr="")
 
         # Mock coverage.json
         coverage_data = {
@@ -129,9 +118,7 @@ class TestPluginTestGenerator:
 
     def test_generate_test_file(self):
         """Test generating test file content."""
-        content = PluginTestGenerator.generate_test_file(
-            "my-plugin", "MyPlugin"
-        )
+        content = PluginTestGenerator.generate_test_file("my-plugin", "MyPlugin")
 
         assert "Tests for my-plugin plugin" in content
         assert "class TestMyPlugin(PluginTestCase):" in content

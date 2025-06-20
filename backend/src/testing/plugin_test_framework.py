@@ -45,12 +45,12 @@ class PluginTestCase:
         config: Optional[Dict[str, Any]] = None,
     ) -> Any:
         """Run plugin with test data.
-        
+
         Args:
             plugin: Plugin instance to test
             input_data: Input data for the plugin
             config: Optional configuration for the plugin
-            
+
         Returns:
             Plugin output
         """
@@ -63,10 +63,10 @@ class PluginTestCase:
 
     def create_test_context(self, data: Dict[str, Any]) -> PipelineContext:
         """Create test context with data.
-        
+
         Args:
             data: Data to populate in the context
-            
+
         Returns:
             Configured PipelineContext
         """
@@ -81,17 +81,17 @@ class PluginTestCase:
 
     def assert_output_schema(self, output: Any, expected_model: Type) -> None:
         """Assert output matches expected Pydantic model.
-        
+
         Args:
             output: Plugin output to validate
             expected_model: Expected Pydantic model type
-            
+
         Raises:
             AssertionError: If output doesn't match expected model
         """
-        assert isinstance(output, expected_model), (
-            f"Output type {type(output)} does not match expected {expected_model}"
-        )
+        assert isinstance(
+            output, expected_model
+        ), f"Output type {type(output)} does not match expected {expected_model}"
         # Validate all fields are present
         output.model_dump()  # Will raise if invalid
 
@@ -127,10 +127,10 @@ class PluginTestFixtures:
     @staticmethod
     def sample_file_artifact(content: str = "test content") -> Path:
         """Create temporary file artifact.
-        
+
         Args:
             content: Content to write to the file
-            
+
         Returns:
             Path to the temporary file
         """
@@ -141,11 +141,11 @@ class PluginTestFixtures:
     @staticmethod
     def mock_api_response(data: Dict[str, Any], status: int = 200) -> Mock:
         """Mock API response for source plugins.
-        
+
         Args:
             data: Response data
             status: HTTP status code
-            
+
         Returns:
             Mock response object
         """
@@ -168,7 +168,7 @@ class PluginPerformanceTester:
 
     def __init__(self, plugin: PluginBase):
         """Initialize performance tester.
-        
+
         Args:
             plugin: Plugin instance to test
         """
@@ -182,12 +182,12 @@ class PluginPerformanceTester:
         warmup: int = 10,
     ) -> Dict[str, float]:
         """Benchmark plugin performance.
-        
+
         Args:
             input_data: Input data for the plugin
             iterations: Number of benchmark iterations
             warmup: Number of warmup iterations
-            
+
         Returns:
             Dictionary with performance metrics
         """
@@ -216,10 +216,10 @@ class PluginPerformanceTester:
 
     def _create_context(self, data: Dict[str, Any]) -> PipelineContext:
         """Create fresh context for each iteration.
-        
+
         Args:
             data: Data to populate in the context
-            
+
         Returns:
             Fresh PipelineContext
         """
@@ -240,11 +240,11 @@ class PluginCompatibilityTester:
         self, plugin_class: Type[PluginBase], manifest_path: Path
     ) -> bool:
         """Test if plugin is compatible with manifest.
-        
+
         Args:
             plugin_class: Plugin class to test
             manifest_path: Path to plugin manifest
-            
+
         Returns:
             True if compatible, False otherwise
         """
@@ -259,10 +259,10 @@ class PluginCompatibilityTester:
         self, plugin_class: Type[PluginBase]
     ) -> Dict[str, bool]:
         """Test plugin API compatibility.
-        
+
         Args:
             plugin_class: Plugin class to test
-            
+
         Returns:
             Dictionary of compatibility test results
         """
@@ -286,10 +286,10 @@ def create_plugin_test_suite(
     plugin_class: Type[PluginBase],
 ) -> Type[PluginTestCase]:
     """Create standard test suite for a plugin.
-    
+
     Args:
         plugin_class: Plugin class to create tests for
-        
+
     Returns:
         Generated test class
     """
@@ -313,7 +313,9 @@ def create_plugin_test_suite(
             assert hasattr(plugin, "OutputModel")
             assert hasattr(plugin, "ConfigModel")
 
-        async def test_plugin_run_method(self, plugin: PluginBase, mock_context: PipelineContext) -> None:
+        async def test_plugin_run_method(
+            self, plugin: PluginBase, mock_context: PipelineContext
+        ) -> None:
             """Test plugin run method exists and is async."""
             assert hasattr(plugin, "run")
             assert asyncio.iscoroutinefunction(plugin.run)

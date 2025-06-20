@@ -1,8 +1,11 @@
 """
 Tests for json-path-extractor plugin using the testing framework.
 """
+
 import pytest
-from src.testing.plugin_test_framework import PluginTestCase, PluginTestFixtures
+
+from src.testing.plugin_test_framework import PluginTestCase
+
 from ..plugin import JSONPathExtractorPlugin
 
 
@@ -25,10 +28,7 @@ class TestJSONPathExtractorPlugin(PluginTestCase):
                         {"id": 2, "name": "Bob", "age": 25},
                     ],
                     "total": 2,
-                    "metadata": {
-                        "version": "1.0",
-                        "timestamp": "2024-01-01T00:00:00Z"
-                    }
+                    "metadata": {"version": "1.0", "timestamp": "2024-01-01T00:00:00Z"},
                 }
             }
         }
@@ -40,7 +40,7 @@ class TestJSONPathExtractorPlugin(PluginTestCase):
             "paths": {
                 "user_names": "$.users[*].name",
                 "total_users": "$.total",
-                "version": "$.metadata.version"
+                "version": "$.metadata.version",
             }
         }
 
@@ -58,11 +58,8 @@ class TestJSONPathExtractorPlugin(PluginTestCase):
     async def test_missing_path_handling(self, plugin, test_data):
         """Test handling of missing paths."""
         config = {
-            "paths": {
-                "existing": "$.total",
-                "missing": "$.nonexistent.path"
-            },
-            "ignore_missing": True
+            "paths": {"existing": "$.total", "missing": "$.nonexistent.path"},
+            "ignore_missing": True,
         }
 
         result = await self.run_plugin(plugin, test_data, config)
@@ -73,12 +70,7 @@ class TestJSONPathExtractorPlugin(PluginTestCase):
     @pytest.mark.asyncio()
     async def test_error_on_missing_path(self, plugin, test_data):
         """Test error when missing paths are not ignored."""
-        config = {
-            "paths": {
-                "missing": "$.nonexistent.path"
-            },
-            "ignore_missing": False
-        }
+        config = {"paths": {"missing": "$.nonexistent.path"}, "ignore_missing": False}
 
         with pytest.raises(Exception):
             await self.run_plugin(plugin, test_data, config)
@@ -90,7 +82,7 @@ class TestJSONPathExtractorPlugin(PluginTestCase):
             "paths": {
                 "adult_users": "$.users[?(@.age >= 30)].name",
                 "first_user": "$.users[0]",
-                "user_ages": "$.users[*].age"
+                "user_ages": "$.users[*].age",
             }
         }
 
@@ -100,7 +92,7 @@ class TestJSONPathExtractorPlugin(PluginTestCase):
         assert result.extracted["first_user"]["name"] == "Alice"
         assert result.extracted["user_ages"] == [30, 25]
 
-    @pytest.mark.benchmark
+    @pytest.mark.benchmark()
     async def test_performance(self, plugin):
         """Test plugin performance with large dataset."""
         # Create large test data
@@ -118,7 +110,7 @@ class TestJSONPathExtractorPlugin(PluginTestCase):
         config = {
             "paths": {
                 "all_names": "$.users[*].name",
-                "adult_count": "$.users[?(@.age >= 30)].id"
+                "adult_count": "$.users[?(@.age >= 30)].id",
             }
         }
 
@@ -127,9 +119,11 @@ class TestJSONPathExtractorPlugin(PluginTestCase):
         tester = PluginPerformanceTester(plugin)
         plugin_with_config = plugin.__class__(config)
         tester.plugin = plugin_with_config
-        
+
         results = await tester.benchmark(large_data, iterations=10)
 
         # Assert performance requirements
         assert results["mean"] < 0.5  # 500ms max for large dataset
-        print(f"Performance: mean={results['mean']:.3f}s, min={results['min']:.3f}s, max={results['max']:.3f}s")
+        print(
+            f"Performance: mean={results['mean']:.3f}s, min={results['min']:.3f}s, max={results['max']:.3f}s"
+        )

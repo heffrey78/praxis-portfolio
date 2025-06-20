@@ -14,11 +14,12 @@ from src.core.plugin_loader_base import (
     PluginSource,
     SecurityContext,
 )
-from src.core.plugin_local_folder_loader import LocalFolderPluginLoader
 from src.core.plugin_manager import PluginManager
 from src.core.plugin_manifest import (
     PluginCompatibility,
     PluginDependency,
+)
+from src.core.plugin_manifest import (
     PluginMetadata as ManifestMetadata,
 )
 from src.plugins.plugin_base import PluginBase
@@ -74,6 +75,7 @@ class TestPluginManagerDependencyIsolation:
         # Mock plugin discovery
         async def mock_discover():
             return [manifest]
+
         mock_loader.discover_plugins = Mock(side_effect=mock_discover)
 
         # Mock successful plugin load
@@ -85,8 +87,10 @@ class TestPluginManagerDependencyIsolation:
             manifest=manifest,
             source=PluginSource.LOCAL_FOLDER,
         )
+
         async def mock_load(plugin_name, lazy=False):
             return load_result
+
         mock_loader.load_plugin = Mock(side_effect=mock_load)
 
         # Mock plugin metadata
@@ -106,9 +110,10 @@ class TestPluginManagerDependencyIsolation:
         manager_with_isolation.register_loader(mock_loader)
 
         # Mock environment creation
-        with patch("venv.create") as mock_venv_create, patch(
-            "subprocess.run"
-        ) as mock_run:
+        with (
+            patch("venv.create") as mock_venv_create,
+            patch("subprocess.run") as mock_run,
+        ):
             # Mock successful pip operations
             mock_run.return_value = Mock(returncode=0, stdout="", stderr="")
 
@@ -157,6 +162,7 @@ class TestPluginManagerDependencyIsolation:
 
         async def mock_discover():
             return [manifest]
+
         mock_loader.discover_plugins = Mock(side_effect=mock_discover)
         plugin_class = type("TestPlugin", (PluginBase,), {})
         load_result = PluginLoadResult(
@@ -166,8 +172,10 @@ class TestPluginManagerDependencyIsolation:
             manifest=manifest,
             source=PluginSource.LOCAL_FOLDER,
         )
+
         async def mock_load(plugin_name, lazy=False):
             return load_result
+
         mock_loader.load_plugin = Mock(side_effect=mock_load)
 
         metadata = PluginMetadata(
@@ -181,16 +189,19 @@ class TestPluginManagerDependencyIsolation:
             plugin_class=plugin_class,
         )
         mock_loader.get_plugin_metadata = Mock(return_value=metadata)
+
         async def mock_unload(plugin_name):
             return True
+
         mock_loader.unload_plugin = Mock(side_effect=mock_unload)
 
         manager_with_isolation.register_loader(mock_loader)
 
         # Load plugin first
-        with patch("venv.create") as mock_venv_create, patch(
-            "subprocess.run"
-        ) as mock_run:
+        with (
+            patch("venv.create") as mock_venv_create,
+            patch("subprocess.run") as mock_run,
+        ):
             mock_run.return_value = Mock(returncode=0, stdout="", stderr="")
 
             def create_mock_env(env_path, **kwargs):
@@ -254,6 +265,7 @@ class TestPluginManagerDependencyIsolation:
         # Mock discovery to return both manifests
         async def mock_discover():
             return [manifest1, manifest2]
+
         mock_loader.discover_plugins = Mock(side_effect=mock_discover)
 
         # Create different plugin classes
@@ -270,7 +282,7 @@ class TestPluginManagerDependencyIsolation:
                     manifest=manifest1,
                     source=PluginSource.LOCAL_FOLDER,
                 )
-            elif plugin_name == "plugin2":
+            if plugin_name == "plugin2":
                 return PluginLoadResult(
                     plugin_name="plugin2",
                     success=True,
@@ -294,7 +306,7 @@ class TestPluginManagerDependencyIsolation:
                     manifest=manifest1,
                     plugin_class=plugin_class1,
                 )
-            elif plugin_name == "plugin2":
+            if plugin_name == "plugin2":
                 return PluginMetadata(
                     name="plugin2",
                     version="1.0.0",
@@ -311,9 +323,10 @@ class TestPluginManagerDependencyIsolation:
         manager_with_isolation.register_loader(mock_loader)
 
         # Load both plugins
-        with patch("venv.create") as mock_venv_create, patch(
-            "subprocess.run"
-        ) as mock_run:
+        with (
+            patch("venv.create") as mock_venv_create,
+            patch("subprocess.run") as mock_run,
+        ):
             mock_run.return_value = Mock(returncode=0, stdout="", stderr="")
 
             def create_mock_env(env_path, **kwargs):
