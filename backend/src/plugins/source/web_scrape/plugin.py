@@ -1,4 +1,5 @@
 import logging
+from pathlib import Path
 from typing import Tuple
 
 from src.core.async_utils import AsyncFileOps, AsyncJsonOps
@@ -84,7 +85,7 @@ class WebScrapePlugin(PluginBase):
     VERSION = "1.0.0"
     DESCRIPTION = "Scrapes text content and metadata from a given URL."
 
-    async def run(self, context: PipelineContext) -> None:
+    async def run(self, context: PipelineContext) -> WebScrapeOutput:
         """Run the web scraping plugin."""
         logger.info(
             f"WebScrapePlugin effective config (self.cfg): {self.cfg.model_dump_json(indent=2) if isinstance(self.cfg, WebScrapeConfig) else str(self.cfg)}"
@@ -125,7 +126,7 @@ class WebScrapePlugin(PluginBase):
 
             logger.info(f"Scraped content saved to {text_file_path}")
 
-            # Set outputs in context
+            # Set outputs in context (for backward compatibility)
             context["text"] = result.text
             context["metadata"] = result.metadata
             context["text_file_path"] = str(text_file_path)
@@ -135,6 +136,16 @@ class WebScrapePlugin(PluginBase):
             context["text"] = result.text
             context["transcript"] = result.text  # Provide transcript for compatibility
             context["output_dir"] = str(output_dir)
+
+            # Return the output model
+            return WebScrapeOutput(
+                text=result.text,
+                metadata=result.metadata,
+                transcript=result.text,
+                text_file_path=Path(text_file_path),
+                metadata_file_path=Path(metadata_file_path),
+                output_dir=output_dir,
+            )
 
         except Exception as e:
             logger.error(f"Web scraping failed for {url_to_use}: {str(e)}")

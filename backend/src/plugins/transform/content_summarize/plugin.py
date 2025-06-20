@@ -42,7 +42,7 @@ class ContentSummarizePlugin(PluginBase):
     OutputModel = ContentSummarizeOutput
     ConfigModel = ContentSummarizeConfig
 
-    async def run(self, context: PipelineContext) -> None:
+    async def run(self, context: PipelineContext) -> ContentSummarizeOutput:
         """Run the content summarization plugin."""
         self.validate_requirements(context)
 
@@ -91,6 +91,14 @@ class ContentSummarizePlugin(PluginBase):
 
             logger.info(
                 f"Content summarization completed in {processing_time:.2f} seconds"
+            )
+
+            # Return the output model
+            return ContentSummarizeOutput(
+                summary=result.summary,
+                key_points=result.key_points,
+                themes=result.themes,
+                metadata=result.metadata,
             )
 
             # Results are already set in context by update_context(result)
