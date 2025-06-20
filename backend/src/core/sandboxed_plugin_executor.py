@@ -194,14 +194,15 @@ class SandboxedPluginExecutor:
 
             artifacts_dir = tempfile.mkdtemp(prefix="plugin_sandbox_")
 
-        # Execute plugin with sandbox context
-        result = await self.executor.execute_plugin(
-            plugin_name=plugin_name,
-            params=params,
-            artifacts_dir=artifacts_dir,
-            config=config,
-            sandbox=sandbox,
-        )
+        # Execute plugin within sandbox context
+        async with sandbox.enforce_async():
+            result = await self.executor.execute_plugin(
+                plugin_name=plugin_name,
+                params=params,
+                artifacts_dir=artifacts_dir,
+                config=config,
+                sandbox=None,  # Don't pass sandbox, we're already in context
+            )
 
         # Add audit summary to result
         result["sandbox_audit"] = {

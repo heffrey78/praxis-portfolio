@@ -431,7 +431,6 @@ class PluginExecutor:
         params: Dict[str, Any],
         artifacts_dir: str,
         config: Optional[Dict[str, Any]] = None,
-        sandbox: Optional[Any] = None,
     ) -> Dict[str, Any]:
         """Execute a single plugin with the provided parameters.
 
@@ -440,7 +439,6 @@ class PluginExecutor:
             params: Dictionary of input parameters
             artifacts_dir: Directory for plugin artifacts
             config: Optional plugin configuration
-            sandbox: Optional sandbox context to use for plugin execution
 
         Returns:
             Dictionary containing plugin outputs
@@ -512,11 +510,7 @@ class PluginExecutor:
                     logger.debug(f"Calling {plugin_name}.run(context)")
                     # Modern plugins expect validated inputs to be in the context
                     # The plugin's run method will extract from context based on InputModel fields
-                    if sandbox:
-                        async with sandbox.enforce_async():
-                            plugin_output_model = await plugin.run(context)
-                    else:
-                        plugin_output_model = await plugin.run(context)
+                    plugin_output_model = await plugin.run(context)
                 except Exception as e:
                     logger.error(
                         f"Error preparing inputs or calling modern plugin {plugin_name}: {e}",

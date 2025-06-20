@@ -3186,3 +3186,9 @@ Created comprehensive task breakdown for implementing a secure, modular external
 **Tasks Created**: 5  
 **Estimated Implementation Time**: 4-6 weeks  
 **Next Review**: After Phase 1 implementation
+
+### Documentation Improvements (2025-06-20)
+- **docs/code-review-directive.md** ✅ Added
+  - Comprehensive code review checklist distilled from tasks, development, and testing guides
+  - Focus on correctness, architecture, security, and maintainability for LLM-generated changes
+  - Includes prohibited patterns, severity levels, and quick-reference checklist
