@@ -313,6 +313,10 @@ class PluginManager:
         if not result.success or not result.manifest:
             return result
 
+        assert (
+            self.dependency_isolator is not None
+        )  # Always true when this method is called
+
         try:
             # Create isolated environment
             env = await self.dependency_isolator.create_environment(
@@ -375,7 +379,7 @@ class PluginManager:
         Returns:
             Dictionary with plugin statistics
         """
-        stats = {
+        stats: Dict[str, Any] = {
             "total_plugins": len(self._plugin_registry),
             "by_source": {},
             "by_state": {},

@@ -274,7 +274,7 @@ class PluginLoader(ABC):
         lazy: bool,
     ) -> None:
         """Record plugin load in tracking structures.
-        
+
         Args:
             plugin_name: Name of the plugin
             manifest: Plugin manifest

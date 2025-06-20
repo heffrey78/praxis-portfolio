@@ -328,6 +328,9 @@ class StepRegistry:
 
     async def _register_external_plugins_async(self) -> None:
         """Register external plugins from PluginManager."""
+        if not self._plugin_manager:
+            return
+
         try:
             # Initialize the plugin manager
             await self._plugin_manager.initialize()

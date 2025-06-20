@@ -256,7 +256,7 @@ class LocalFolderPluginLoader(PluginLoader):
                     if manifest.metadata.name == plugin_name:
                         return plugin_dir
                 except Exception:
-                    continue
+                    continue  # nosec B112 - Expected behavior to skip invalid manifests
 
         return None
 

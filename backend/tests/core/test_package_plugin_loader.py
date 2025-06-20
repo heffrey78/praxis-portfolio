@@ -291,6 +291,6 @@ class TestPackagePluginLoader:
                 await package_loader.discover_plugins()
 
                 # Load plugin - should raise PluginLoadError
-                with pytest.raises(Exception) as exc_info:
+                with pytest.raises(PluginLoadError) as exc_info:
                     await package_loader.load_plugin("mock-plugin")
                 assert "Failed to load plugin" in str(exc_info.value)
