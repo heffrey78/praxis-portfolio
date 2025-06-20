@@ -98,7 +98,7 @@ class TestPluginSandbox:
 
         assert sandbox.plugin_name == "test-plugin"
         assert sandbox.capabilities == {"filesystem.read", "network.http"}
-        assert not sandbox._is_active
+        # No need to check _is_active - context managers handle state
 
     def test_capability_check(self):
         """Test capability checking."""

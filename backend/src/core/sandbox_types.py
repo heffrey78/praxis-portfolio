@@ -77,11 +77,22 @@ class ResourceMonitor:
         self.max_wall_time_seconds = max_wall_time_seconds
         self._start_time: Optional[float] = None
         self._start_cpu_time: Optional[float] = None
+        self._baseline_memory_mb: Optional[float] = None
 
     def start(self) -> None:
         """Start resource monitoring."""
         self._start_time = time.time()
         self._start_cpu_time = time.process_time()
+
+        # Capture baseline memory usage so that a limit smaller than the current
+        # process footprint does not immediately fail.  Subsequent checks will
+        # compare *incremental* usage against the configured ceiling.
+        if self.max_memory_mb and hasattr(resource, "getrusage"):
+            usage = resource.getrusage(resource.RUSAGE_SELF)
+            baseline_mb = usage.ru_maxrss / 1024
+            if sys.platform == "darwin":
+                baseline_mb = usage.ru_maxrss / 1024 / 1024
+            self._baseline_memory_mb = baseline_mb
 
     def check_limits(self, plugin_name: str) -> None:
         """Check if any resource limits have been exceeded."""
@@ -111,7 +122,12 @@ class ResourceMonitor:
             if sys.platform == "darwin":
                 memory_mb = usage.ru_maxrss / 1024 / 1024  # macOS reports in bytes
 
-            if memory_mb > self.max_memory_mb:
+            # If we captured a baseline, compare against the *increase* in
+            # memory usage rather than the absolute value.  This prevents
+            # false-positives when the limit is lower than the interpreter's
+            # initial footprint.
+            effective_baseline = self._baseline_memory_mb or 0.0
+            if (memory_mb - effective_baseline) > self.max_memory_mb:
                 raise ResourceLimitExceededError(
                     "memory", self.max_memory_mb, memory_mb, plugin_name
                 )

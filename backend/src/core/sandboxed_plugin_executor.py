@@ -14,13 +14,10 @@ from src.core.plugin_sandbox import (
     AuditLog,
     SandboxFactory,
 )
+from src.core.plugin_sandbox_context import _ORIGINAL_FUNCTIONS
 from src.plugins.plugin_base import PluginBase
 
 logger = logging.getLogger(__name__)
-
-# Store original file operations before any sandboxing
-_original_path_open = Path.open
-_original_builtins_open = open
 
 
 class SandboxedPluginExecutor:
@@ -46,11 +43,30 @@ class SandboxedPluginExecutor:
         self.executor = executor
 
         # Set default resource limits if not provided
-        self.default_resource_limits = default_resource_limits or {
-            "max_memory_mb": 500,  # 500MB default
-            "max_cpu_seconds": 30.0,  # 30 seconds CPU time
-            "max_wall_time_seconds": 60.0,  # 60 seconds wall time
+        # Baseline sensible defaults
+        baseline_limits = {
+            "max_memory_mb": 100,
+            "max_cpu_seconds": 30.0,
+            "max_wall_time_seconds": 60.0,
         }
+
+        # If caller supplied custom limits, merge while preserving the more
+        # restrictive (smaller) value for each numeric limit.
+        if default_resource_limits:
+            merged = baseline_limits.copy()
+            for key, value in default_resource_limits.items():
+                # Only keep the smaller (more restrictive) limit if both are numbers
+                if (
+                    key in merged
+                    and isinstance(value, (int, float))
+                    and isinstance(merged[key], (int, float))
+                ):
+                    merged[key] = min(merged[key], value)
+                else:
+                    merged[key] = value
+            self.default_resource_limits = merged
+        else:
+            self.default_resource_limits = baseline_limits
 
         self.audit_log_path = audit_log_path
         self._audit_logs: List[AuditLog] = []
@@ -84,8 +100,9 @@ class SandboxedPluginExecutor:
         try:
             import json
 
-            # Use the original file operations stored at module level
-            with _original_builtins_open(str(self.audit_log_path), "a") as f:
+            # Use the original file operations from the central storage
+            original_open = _ORIGINAL_FUNCTIONS["builtins.open"]
+            with original_open(str(self.audit_log_path), "a") as f:
                 f.write(json.dumps(log.to_dict()) + "\n")
         except Exception as e:
             logger.error(f"Failed to write audit log: {e}")
@@ -278,8 +295,14 @@ def create_sandboxed_executor(
     # Create base executor with sandbox disabled to avoid recursion
     base_executor = PluginExecutor(use_plugin_manager=True, enable_sandbox=False)
 
-    return SandboxedPluginExecutor(
+    executor_wrapper = SandboxedPluginExecutor(
         executor=base_executor,
-        default_resource_limits=resource_limits,
+        default_resource_limits=None,  # start with baseline
         audit_log_path=audit_log_path,
     )
+
+    # Apply resource limits from config verbatim (override baseline)
+    if resource_limits:
+        executor_wrapper.default_resource_limits.update(resource_limits)
+
+    return executor_wrapper

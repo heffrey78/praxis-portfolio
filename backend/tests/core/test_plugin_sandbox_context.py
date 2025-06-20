@@ -136,6 +136,36 @@ class TestCompositePatcher:
 class TestPluginSandboxContext:
     """Test the PluginSandboxContext class."""
 
+    def test_capabilities_validation(self):
+        """Test that capabilities parameter is properly validated."""
+        # Valid capabilities
+        sandbox = PluginSandboxContext(
+            plugin_name="test_plugin",
+            capabilities={"filesystem.read", "network.http"},
+        )
+        assert sandbox.capabilities == {"filesystem.read", "network.http"}
+
+        # Invalid type - list instead of set
+        with pytest.raises(TypeError, match="capabilities must be a set"):
+            PluginSandboxContext(
+                plugin_name="test_plugin",
+                capabilities=["filesystem.read"],  # Should be a set
+            )
+
+        # Invalid type - string instead of set
+        with pytest.raises(TypeError, match="capabilities must be a set"):
+            PluginSandboxContext(
+                plugin_name="test_plugin",
+                capabilities="filesystem.read",  # Should be a set
+            )
+
+        # Invalid capability type - non-string in set
+        with pytest.raises(TypeError, match="All capabilities must be strings"):
+            PluginSandboxContext(
+                plugin_name="test_plugin",
+                capabilities={123, "filesystem.read"},  # Contains non-string
+            )
+
     def test_file_read_capability(self):
         """Test file read capability enforcement."""
         sandbox = PluginSandboxContext(
@@ -143,13 +173,13 @@ class TestPluginSandboxContext:
             capabilities={"filesystem.read"},
         )
 
-        with sandbox:
-            # Should allow reading
-            with tempfile.NamedTemporaryFile(mode="w", delete=False) as f:
-                f.write("test content")
-                temp_path = f.name
+        # Create temp file outside sandbox
+        with tempfile.NamedTemporaryFile(mode="w", delete=False) as f:
+            f.write("test content")
+            temp_path = f.name
 
-            try:
+        try:
+            with sandbox:
                 # Reading should work
                 path = Path(temp_path)
                 with path.open("r") as f:
@@ -159,8 +189,9 @@ class TestPluginSandboxContext:
                 # Path operations should work
                 content = path.read_text()
                 assert content == "test content"
-            finally:
-                Path(temp_path).unlink()
+        finally:
+            # Clean up outside sandbox
+            Path(temp_path).unlink()
 
     def test_file_write_capability_denied(self):
         """Test file write capability denial."""
@@ -450,3 +481,222 @@ class TestPluginSandboxContext:
                     f.write("new content")
         finally:
             temp_path.unlink()
+
+    def test_additional_file_operations(self):
+        """Test additional file operations are properly sandboxed."""
+        sandbox = PluginSandboxContext(
+            plugin_name="test_plugin",
+            capabilities={"filesystem.read"},
+        )
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            test_file = Path(tmpdir) / "test.bin"
+            test_file.write_bytes(b"binary content")
+
+            with sandbox:
+                # Read operations should work
+                content = test_file.read_bytes()
+                assert content == b"binary content"
+
+                # Write operations should be denied
+                with pytest.raises(CapabilityViolationError):
+                    test_file.write_bytes(b"new content")
+
+                # Directory operations should be denied
+                with pytest.raises(CapabilityViolationError):
+                    (Path(tmpdir) / "newdir").mkdir()
+
+                with pytest.raises(CapabilityViolationError):
+                    test_file.unlink()
+
+                # OS-level operations should also be denied
+                with pytest.raises(CapabilityViolationError):
+                    Path(str(test_file)).unlink()
+
+                with pytest.raises(CapabilityViolationError):
+                    Path(str(Path(tmpdir) / "newdir2")).mkdir()
+
+    def test_nested_sandbox_warning(self):
+        """Test that nested sandboxes generate warnings."""
+        sandbox1 = PluginSandboxContext(
+            plugin_name="plugin1",
+            capabilities={"filesystem.read"},
+        )
+
+        sandbox2 = PluginSandboxContext(
+            plugin_name="plugin2",
+            capabilities={"filesystem.write"},
+        )
+
+        with sandbox1:
+            logs1 = sandbox1.get_audit_logs()
+
+            with sandbox2:
+                logs2 = sandbox2.get_audit_logs()
+
+                # Check for nested warning
+                nested_warnings = [
+                    log for log in logs2 if log.action == "sandbox_nested_warning"
+                ]
+                assert len(nested_warnings) == 1
+                assert nested_warnings[0].details["parent_sandbox"] == "plugin1"
+
+    def test_thread_local_isolation(self):
+        """Test that sandboxes are isolated per thread."""
+        import threading
+
+        results = {}
+        errors = {}
+
+        def thread_func(thread_id: int):
+            try:
+                sandbox = PluginSandboxContext(
+                    plugin_name=f"plugin_{thread_id}",
+                    capabilities={"filesystem.read"} if thread_id % 2 == 0 else set(),
+                )
+
+                with sandbox:
+                    # Try to read a file
+                    try:
+                        with tempfile.NamedTemporaryFile() as f:
+                            Path(f.name).read_text()
+                        results[thread_id] = "read_success"
+                    except CapabilityViolationError:
+                        results[thread_id] = "read_denied"
+            except Exception as e:
+                errors[thread_id] = str(e)
+
+        # Run multiple threads
+        threads = []
+        for i in range(4):
+            t = threading.Thread(target=thread_func, args=(i,))
+            threads.append(t)
+            t.start()
+
+        for t in threads:
+            t.join()
+
+        # Check results
+        assert len(errors) == 0, f"Thread errors: {errors}"
+        assert results[0] == "read_success"  # Even thread IDs have read capability
+        assert results[1] == "read_denied"  # Odd thread IDs don't
+        assert results[2] == "read_success"
+        assert results[3] == "read_denied"
+
+    def test_comprehensive_network_operations(self):
+        """Test comprehensive network operation sandboxing."""
+        sandbox = PluginSandboxContext(
+            plugin_name="test_plugin",
+            capabilities=set(),  # No network capabilities
+        )
+
+        with sandbox:
+            # All network operations should be denied
+            with pytest.raises(CapabilityViolationError):
+                socket.create_connection(("example.com", 80))
+
+            with pytest.raises(CapabilityViolationError):
+                urllib.request.urlretrieve("http://example.com")
+
+    def test_subprocess_variations(self):
+        """Test various subprocess operations are sandboxed."""
+        sandbox = PluginSandboxContext(
+            plugin_name="test_plugin",
+            capabilities=set(),  # No subprocess capabilities
+        )
+
+        with sandbox:
+            # All subprocess operations should be denied
+            with pytest.raises(CapabilityViolationError):
+                subprocess.call(["echo", "test"])
+
+            with pytest.raises(CapabilityViolationError):
+                subprocess.check_call(["echo", "test"])
+
+            with pytest.raises(CapabilityViolationError):
+                subprocess.check_output(["echo", "test"])
+
+    def test_environment_operations(self):
+        """Test environment variable operations."""
+        sandbox = PluginSandboxContext(
+            plugin_name="test_plugin",
+            capabilities=set(),  # No environment capabilities
+        )
+
+        with sandbox:
+            # Non-sensitive reads should work
+            os.getenv("PATH")
+
+            # Sensitive reads should be denied
+            with pytest.raises(CapabilityViolationError):
+                os.getenv("AWS_SECRET_ACCESS_KEY")
+
+            # Writes should be denied if putenv exists
+            if hasattr(os, "putenv"):
+                with pytest.raises(CapabilityViolationError):
+                    os.putenv("TEST_VAR", "value")
+
+    @pytest.mark.asyncio()
+    async def test_overlapping_sandboxes(self):
+        """Test that overlapping sandboxes work correctly (with warnings)."""
+        sandbox1 = PluginSandboxContext(
+            plugin_name="plugin1",
+            capabilities={"filesystem.read"},
+        )
+        sandbox2 = PluginSandboxContext(
+            plugin_name="plugin2",
+            capabilities={"filesystem.write"},
+        )
+
+        # Track audit logs to check for nested warning
+        audit_logs1: list = []
+        audit_logs2: list = []
+
+        def audit_callback1(log):
+            audit_logs1.append(log)
+
+        def audit_callback2(log):
+            audit_logs2.append(log)
+
+        sandbox1.audit_callback = audit_callback1
+        sandbox2.audit_callback = audit_callback2
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            test_file = Path(tmpdir) / "test.txt"
+            test_file.write_text("original")
+
+            # Enter first sandbox - read allowed, write denied
+            with sandbox1:
+                # Can read
+                content = test_file.read_text()
+                assert content == "original"
+
+                # Cannot write
+                with pytest.raises(CapabilityViolationError):
+                    test_file.write_text("modified")
+
+                # Enter second sandbox - this should generate a warning
+                with sandbox2:
+                    # In the nested sandbox, write should work but read should fail
+                    # (if we had true isolation, which we don't yet)
+                    # For now, we just verify the warning is generated
+
+                    # Check that we got a nested sandbox warning
+                    warning_logs = [
+                        log
+                        for log in audit_logs2
+                        if log.action == "sandbox_nested_warning"
+                    ]
+                    assert len(warning_logs) > 0
+                    assert warning_logs[0].details["parent_sandbox"] == "plugin1"
+
+                    # The second sandbox's capabilities take precedence
+                    test_file.write_text("modified")
+
+                    # Read should fail because second sandbox doesn't have read capability
+                    with pytest.raises(CapabilityViolationError):
+                        content = test_file.read_text()
+
+                # Back in first sandbox - should revert to first sandbox's rules
+                # But due to global patching, the behavior is unpredictable
+                # This test documents current behavior, not ideal behavior

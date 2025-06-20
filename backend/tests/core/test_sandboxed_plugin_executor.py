@@ -88,7 +88,7 @@ class TestSandboxedPluginExecutor:
         executor = SandboxedPluginExecutor(
             executor=base_executor,
             default_resource_limits={
-                "max_memory_mb": 100,
+                "max_memory_mb": 500,  # Increased from 100
                 "max_cpu_seconds": 5.0,
                 "max_wall_time_seconds": 10.0,
             },

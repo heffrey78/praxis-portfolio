@@ -80,8 +80,12 @@ class PluginSandbox:
             audit_callback=self._handle_audit_callback,
         )
 
-        with context:
-            yield self
+        try:
+            with context:
+                self._context = context
+                yield self
+        finally:
+            self._context = None
 
     @asynccontextmanager
     async def enforce_async(self) -> AsyncGenerator["PluginSandbox", None]:
@@ -99,8 +103,12 @@ class PluginSandbox:
             audit_callback=self._handle_audit_callback,
         )
 
-        async with context.async_context():
-            yield self
+        try:
+            async with context.async_context():
+                self._context = context
+                yield self
+        finally:
+            self._context = None
 
     def get_audit_logs(self) -> List[AuditLog]:
         """Get all audit logs from this sandbox session."""
