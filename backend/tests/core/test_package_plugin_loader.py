@@ -140,7 +140,10 @@ class TestPackagePluginLoader:
             manifests2 = await package_loader.discover_plugins()
 
             assert manifests1 == manifests2
-            assert "mock-plugin" in package_loader._manifests
+            # Check that manifest is cached using the mixin's method
+            cached_manifest = package_loader._get_cached_manifest("mock-plugin")
+            assert cached_manifest is not None
+            assert cached_manifest.metadata.name == "mock-plugin"
 
     @pytest.mark.asyncio()
     async def test_discover_plugins_no_manifest(self, package_loader):

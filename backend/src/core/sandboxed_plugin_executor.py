@@ -223,10 +223,10 @@ class SandboxedPluginExecutor:
         plugin_class = self.executor.plugins[plugin_name]
 
         # Process parameters
-        processed_params = self.executor._process_parameters(plugin_class, params)
+        processed_params = await self.executor._process_parameters(plugin_class, params)
 
         # Create context
-        context = self.executor._create_context(processed_params, artifacts_dir)
+        context = await self.executor._create_context(processed_params, artifacts_dir)
 
         # Execute plugin within sandbox
         async with sandbox.enforce_async():

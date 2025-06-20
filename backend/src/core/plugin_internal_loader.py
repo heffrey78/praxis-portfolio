@@ -15,6 +15,10 @@ from src.core.plugin_loader_base import (
     PluginSource,
     SecurityContext,
 )
+from src.core.plugin_loader_mixins import (
+    AuditLoggingMixin,
+    FilesystemDiscoveryMixin,
+)
 from src.core.plugin_manifest import (
     PluginCompatibility,
     PluginEntrypoint,
@@ -26,7 +30,7 @@ from src.plugins.plugin_base import PluginBase
 logger = logging.getLogger(__name__)
 
 
-class InternalPluginLoader(PluginLoader):
+class InternalPluginLoader(AuditLoggingMixin, FilesystemDiscoveryMixin, PluginLoader):
     """Loads internal plugins using existing PluginDiscovery."""
 
     def __init__(
@@ -40,11 +44,11 @@ class InternalPluginLoader(PluginLoader):
             plugins_dir: Directory containing internal plugins
             security_context: Security context for plugin validation
         """
-        super().__init__(security_context)
+        PluginLoader.__init__(self, security_context)
+        FilesystemDiscoveryMixin.__init__(self)
         self.plugins_dir = plugins_dir
         self.discovery = PluginDiscovery(plugins_dir)
         self._discovered_plugins: Dict[str, Type[PluginBase]] = {}
-        self._generated_manifests: Dict[str, PluginManifest] = {}
 
     def get_source_type(self) -> PluginSource:
         """Get the source type for this loader."""
@@ -69,7 +73,7 @@ class InternalPluginLoader(PluginLoader):
 
             # Generate manifest from plugin class
             manifest = self._generate_manifest_from_class(normalized_name, plugin_class)
-            self._generated_manifests[normalized_name] = manifest
+            self._cache_discovered_manifest(manifest)
             manifests.append(manifest)
 
         logger.info(f"Discovered {len(manifests)} internal plugins")
@@ -86,11 +90,8 @@ class InternalPluginLoader(PluginLoader):
         Returns:
             Plugin manifest or None if not found
         """
-        # Ensure plugins are discovered
-        if not self._discovered_plugins:
-            await self.discover_plugins()
-
-        return self._generated_manifests.get(plugin_name)
+        # Use mixin method for filesystem discovery
+        return await self._ensure_manifest_discovered_filesystem(plugin_name)
 
     async def _load_plugin_implementation(
         self, plugin_name: str, manifest: PluginManifest
@@ -134,17 +135,14 @@ class InternalPluginLoader(PluginLoader):
             plugin_path: Plugin path
             lazy: Whether lazy loading was used (ignored for internal)
         """
-        # Call parent implementation
-        await super()._finalize_plugin_load(
-            plugin_name, manifest, plugin_class, plugin_path, lazy
-        )
-
-        # Add audit logging
-        self._create_audit_log(
-            action="load_plugin",
-            plugin_name=plugin_name,
-            success=True,
-            details={"internal": True},
+        # Use mixin method for audit logging
+        await self._finalize_plugin_load_with_audit(
+            plugin_name,
+            manifest,
+            plugin_class,
+            plugin_path,
+            lazy,
+            audit_details={"internal": True},
         )
 
     def _generate_manifest_from_class(

@@ -25,12 +25,16 @@ import importlib
 import importlib.metadata
 import logging
 from pathlib import Path
-from typing import TYPE_CHECKING, Dict, List, Optional, Type
+from typing import TYPE_CHECKING, List, Optional, Type
 
 from src.core.plugin_loader_base import (
     PluginLoader,
     PluginLoadError,
     PluginSource,
+)
+from src.core.plugin_loader_mixins import (
+    AuditLoggingMixin,
+    ManifestCachingMixin,
 )
 
 if TYPE_CHECKING:
@@ -43,17 +47,15 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-class PackagePluginLoader(PluginLoader):
+class PackagePluginLoader(AuditLoggingMixin, ManifestCachingMixin, PluginLoader):
     """Loader that discovers plugins via ``importlib.metadata.entry_points``."""
 
     MANIFEST_FILENAME = "praxis_plugin.yaml"
     ENTRYPOINT_GROUP = "praxis.plugins"
 
     def __init__(self, security_context: Optional["SecurityContext"] = None):
-        super().__init__(security_context)
-
-        # Cache of manifest by plugin name
-        self._manifests: Dict[str, "PluginManifest"] = {}
+        PluginLoader.__init__(self, security_context)
+        ManifestCachingMixin.__init__(self)
 
     # ---------------------------------------------------------------------
     # PluginLoader abstract API
@@ -75,8 +77,9 @@ class PackagePluginLoader(PluginLoader):
 
         for ep in importlib.metadata.entry_points(group=self.ENTRYPOINT_GROUP):
             plugin_name = ep.name
-            if plugin_name in self._manifests:
-                manifests.append(self._manifests[plugin_name])
+            cached_manifest = self._get_cached_manifest(plugin_name)
+            if cached_manifest:
+                manifests.append(cached_manifest)
                 continue
 
             try:
@@ -93,7 +96,7 @@ class PackagePluginLoader(PluginLoader):
                 manifest = self.manifest_parser.parse_yaml(manifest_path)
 
                 # Cache + collect
-                self._manifests[manifest.metadata.name] = manifest
+                self._cache_manifest(manifest.metadata.name, manifest)
                 manifests.append(manifest)
 
             except Exception as exc:  # noqa: BLE001
@@ -114,10 +117,12 @@ class PackagePluginLoader(PluginLoader):
         Returns:
             Plugin manifest or None if not found
         """
-        if plugin_name not in self._manifests:
+        cached_manifest = self._get_cached_manifest(plugin_name)
+        if not cached_manifest:
             await self.discover_plugins()
+            cached_manifest = self._get_cached_manifest(plugin_name)
 
-        return self._manifests.get(plugin_name)
+        return cached_manifest
 
     async def _load_plugin_implementation(
         self, plugin_name: str, manifest: "PluginManifest"
@@ -156,3 +161,30 @@ class PackagePluginLoader(PluginLoader):
                 self.get_source_type(),
                 exc,
             ) from exc
+
+    async def _finalize_plugin_load(
+        self,
+        plugin_name: str,
+        manifest: "PluginManifest",
+        plugin_class: Type,
+        plugin_path: str,
+        lazy: bool,
+    ) -> None:
+        """Override to add audit logging.
+
+        Args:
+            plugin_name: Plugin name
+            manifest: Plugin manifest
+            plugin_class: Loaded plugin class
+            plugin_path: Plugin path
+            lazy: Whether lazy loading was used
+        """
+        # Use mixin method for audit logging
+        await self._finalize_plugin_load_with_audit(
+            plugin_name,
+            manifest,
+            plugin_class,
+            plugin_path,
+            lazy,
+            audit_details={"source": "package"},
+        )

@@ -19,20 +19,26 @@ from src.core.plugin_loader_base import (
     PluginSource,
     SecurityContext,
 )
+from src.core.plugin_loader_mixins import (
+    AuditLoggingMixin,
+    FilesystemDiscoveryMixin,
+    ModuleLoadingMixin,
+)
 from src.core.plugin_manifest import PluginManifest
 from src.plugins.plugin_base import PluginBase
 
 logger = logging.getLogger(__name__)
 
 
-class LocalFolderPluginLoader(PluginLoader):
+class LocalFolderPluginLoader(
+    AuditLoggingMixin, FilesystemDiscoveryMixin, ModuleLoadingMixin, PluginLoader
+):
     """Loads plugins from local filesystem directories.
 
     This loader scans directories for plugins with praxis_plugin.yaml manifests
     and dynamically loads Python modules from folder paths.
     """
 
-    MANIFEST_FILENAME = "praxis_plugin.yaml"
     PLUGIN_MODULE_NAMES = ["plugin.py", "__init__.py"]
 
     def __init__(
@@ -52,13 +58,13 @@ class LocalFolderPluginLoader(PluginLoader):
             security_context: Security context for plugin validation
             enable_hot_reload: Enable module reloading on changes
         """
-        super().__init__(security_context)
+        PluginLoader.__init__(self, security_context)
+        FilesystemDiscoveryMixin.__init__(self)
+        ModuleLoadingMixin.__init__(self)
         self.root_path = Path(root_path).resolve()
         self.include_patterns = include_patterns or ["*"]
         self.exclude_patterns = exclude_patterns or []
         self.enable_hot_reload = enable_hot_reload
-        self._module_cache: Dict[str, Type[PluginBase]] = {}
-        self._discovered_manifests: Dict[str, PluginManifest] = {}
 
         if not self.root_path.exists():
             raise ValueError(f"Plugin root path does not exist: {self.root_path}")
@@ -89,7 +95,7 @@ class LocalFolderPluginLoader(PluginLoader):
                 manifest = await self._load_manifest_from_directory(plugin_dir)
                 if manifest:
                     manifests.append(manifest)
-                    self._discovered_manifests[manifest.metadata.name] = manifest
+                    self._cache_discovered_manifest(manifest)
                     logger.info(
                         f"Discovered plugin: {manifest.metadata.name} at {plugin_dir}"
                     )
@@ -110,11 +116,8 @@ class LocalFolderPluginLoader(PluginLoader):
         Returns:
             Plugin manifest or None if not found
         """
-        if plugin_name not in self._discovered_manifests:
-            # Try to rediscover
-            await self.discover_plugins()
-
-        return self._discovered_manifests.get(plugin_name)
+        # Use mixin method for filesystem discovery
+        return await self._ensure_manifest_discovered_filesystem(plugin_name)
 
     async def _load_plugin_implementation(
         self, plugin_name: str, manifest: PluginManifest
@@ -162,17 +165,9 @@ class LocalFolderPluginLoader(PluginLoader):
             plugin_path: Plugin path
             lazy: Whether lazy loading was used
         """
-        # Call parent implementation
-        await super()._finalize_plugin_load(
+        # Use mixin method for audit logging
+        await self._finalize_plugin_load_with_audit(
             plugin_name, manifest, plugin_class, plugin_path, lazy
-        )
-
-        # Add audit logging
-        self._create_audit_log(
-            action="load_plugin",
-            plugin_name=plugin_name,
-            success=True,
-            details={"path": plugin_path, "lazy": lazy},
         )
 
     async def reload_plugin(self, plugin_name: str) -> PluginLoadResult:
@@ -186,7 +181,7 @@ class LocalFolderPluginLoader(PluginLoader):
         """
         if self.enable_hot_reload and plugin_name in self._module_cache:
             # Clear module cache
-            del self._module_cache[plugin_name]
+            self._module_cache.pop(plugin_name, None)
 
             # Find and reload module
             plugin_dir = await self._find_plugin_directory(plugin_name)
@@ -312,8 +307,9 @@ class LocalFolderPluginLoader(PluginLoader):
             Plugin class
         """
         # Check cache first
-        if plugin_name in self._module_cache and not self.enable_hot_reload:
-            return self._module_cache[plugin_name]
+        cached_module = self._get_cached_module(plugin_name, self.enable_hot_reload)
+        if cached_module:
+            return cached_module
 
         # Find plugin module file
         plugin_module_path = None
@@ -424,7 +420,7 @@ class LocalFolderPluginLoader(PluginLoader):
             )
 
         # Cache the class
-        self._module_cache[plugin_name] = plugin_class
+        self._cache_module(plugin_name, plugin_class)
 
         return plugin_class
 

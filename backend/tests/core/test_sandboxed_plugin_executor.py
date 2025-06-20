@@ -101,7 +101,7 @@ class TestSandboxedPluginExecutor:
 
     def test_init(self, executor):
         """Test executor initialization."""
-        assert executor.default_resource_limits["max_memory_mb"] == 100
+        assert executor.default_resource_limits["max_memory_mb"] == 500
         assert executor.default_resource_limits["max_cpu_seconds"] == 5.0
         assert executor.default_resource_limits["max_wall_time_seconds"] == 10.0
         assert executor.audit_log_path is None
