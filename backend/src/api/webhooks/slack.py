@@ -322,7 +322,7 @@ class SlackAdapter(WebhookAdapter):
             poll_interval = 0.5  # seconds
             status = "unknown"  # Initialize status before the loop
             for attempt in range(max_attempts):
-                loop_start_time = asyncio.get_event_loop().time()
+                loop_start_time = asyncio.get_running_loop().time()
                 logger.debug(
                     f"SlackAdapter.respond: Polling for task {task_id}, attempt {attempt + 1}/{max_attempts}. Time in loop: {(attempt * poll_interval):.1f}s"
                 )

@@ -157,13 +157,8 @@ class OpenAIChatProvider(ChatProvider):
                 if loop.is_running():
                     loop.create_task(self._cleanup())
                 else:
-                    # Create new event loop for cleanup
-                    cleanup_loop = asyncio.new_event_loop()
-                    asyncio.set_event_loop(cleanup_loop)
-                    try:
-                        cleanup_loop.run_until_complete(self._cleanup())
-                    finally:
-                        cleanup_loop.close()
+                    # Use asyncio.run for proper event loop handling
+                    asyncio.run(self._cleanup())
             except Exception as e:
                 logger.error(f"Error during cleanup: {str(e)}")
 
@@ -442,13 +437,8 @@ class OpenAIEmbeddingService(EmbeddingService):
                 if loop.is_running():
                     loop.create_task(self._cleanup())
                 else:
-                    # Create new event loop for cleanup
-                    cleanup_loop = asyncio.new_event_loop()
-                    asyncio.set_event_loop(cleanup_loop)
-                    try:
-                        cleanup_loop.run_until_complete(self._cleanup())
-                    finally:
-                        cleanup_loop.close()
+                    # Use asyncio.run for proper event loop handling
+                    asyncio.run(self._cleanup())
             except Exception as e:
                 logger.error(f"Error during cleanup: {str(e)}")
 

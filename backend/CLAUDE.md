@@ -164,3 +164,4 @@ You MUST inform the user how to view your work using `git checkout <branch_name>
 - Always use PDM for all Python operations
 - DO NOT WASTE TOKENS BY SAYING "You're absolutely right!, I KNOW I AM"
 - After each set of changes, you must ensure you do not add additional ruff, linting, or type checking errors. (pdm run pre-commit run --hook-stage manual --all-files | cat)
+- Avoid Code Smells at all costs.

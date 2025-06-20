@@ -132,27 +132,19 @@ class PluginExecutor:
     def _sync_initialize_plugin_manager(self):
         """Initialize plugin manager synchronously."""
         try:
-            # Try to use existing event loop
-            loop = asyncio.get_event_loop()
-            if loop.is_running():
-                # Can't run sync in running loop, defer initialization
-                logger.warning(
-                    "Event loop already running, deferring plugin manager initialization"
-                )
-                return
+            # Check if we're already in an async context
+            asyncio.get_running_loop()
+            # If we get here, we're in an async context
+            logger.warning(
+                "Already in async context, deferring plugin manager initialization"
+            )
+            return
         except RuntimeError:
-            loop = None
-
-        # Create new event loop if needed
-        if not loop:
-            loop = asyncio.new_event_loop()
-            asyncio.set_event_loop(loop)
-
-        try:
-            loop.run_until_complete(self.plugin_manager.initialize(lazy=False))
-        finally:
-            # Don't close the loop if we didn't create it
+            # Not in an async context, safe to use asyncio.run()
             pass
+
+        # Use asyncio.run() for proper event loop handling
+        asyncio.run(self.plugin_manager.initialize(lazy=False))
 
     def _get_plugins_from_manager(self) -> Dict[str, Type[PluginBase]]:
         """Get plugin classes from the plugin manager."""

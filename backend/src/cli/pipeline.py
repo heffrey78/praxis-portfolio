@@ -87,12 +87,21 @@ _thread_local = threading.local()
 def get_event_loop() -> asyncio.AbstractEventLoop:
     """Get or create an event loop for the current thread."""
     try:
-        loop = _thread_local.loop
-    except AttributeError:
-        loop = asyncio.new_event_loop()
-        asyncio.set_event_loop(loop)
-        _thread_local.loop = loop
-    return loop
+        # First try to get a running loop
+        return asyncio.get_running_loop()
+    except RuntimeError:
+        # No running loop, check thread-local storage
+        try:
+            loop = _thread_local.loop
+            if loop.is_closed():
+                raise AttributeError("Loop is closed")
+            return loop
+        except AttributeError:
+            # Create new loop for this thread
+            loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(loop)
+            _thread_local.loop = loop
+            return loop
 
 
 class PipelineExecutor:

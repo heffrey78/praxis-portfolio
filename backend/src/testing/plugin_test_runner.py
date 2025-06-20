@@ -171,16 +171,12 @@ class Test{plugin_class_name}(PluginTestCase):
         return '''"""
 Pytest configuration for plugin tests.
 """
-import asyncio
 import pytest
 
 
-@pytest.fixture(scope="session")
-def event_loop():
-    """Create event loop for async tests."""
-    loop = asyncio.get_event_loop_policy().new_event_loop()
-    yield loop
-    loop.close()
+# Use pytest-asyncio's event loop fixture instead of creating our own
+# This avoids event loop conflicts and follows best practices
+pytest_plugins = ("pytest_asyncio",)
 
 
 def pytest_configure(config):
