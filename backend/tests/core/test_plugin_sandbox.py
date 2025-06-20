@@ -202,7 +202,7 @@ class TestPluginSandbox:
         )
 
         with sandbox.enforce(), pytest.raises(CapabilityViolationError):
-            os.getenv("MY_CUSTOM_VAR")  # Custom var not in allowed list
+            os.getenv("MY_SECRET_KEY")  # Sensitive var requires capability
 
     def test_audit_logging(self):
         """Test audit log generation."""
@@ -283,20 +283,20 @@ class TestPluginSandbox:
     @pytest.mark.asyncio()
     async def test_async_resource_monitoring(self):
         """Test resource monitoring in async context."""
-        monitor = ResourceMonitor(max_wall_time_seconds=0.2)
+        monitor = ResourceMonitor(max_wall_time_seconds=0.1)
         sandbox = PluginSandbox(
             plugin_name="test-plugin", capabilities=set(), resource_monitor=monitor
         )
 
-        async with sandbox.enforce_async():
-            # Should work initially
-            await asyncio.sleep(0.05)
+        async def run_with_limit():
+            async with sandbox.enforce_async():
+                # Should work initially
+                await asyncio.sleep(0.05)
+                # Wait for limit to be exceeded
+                await asyncio.sleep(0.15)
 
-            # Wait for limit
-            await asyncio.sleep(0.2)
-
-            # The monitor task should have detected the violation
-            # and raised it during the context exit
+        with pytest.raises(ResourceLimitExceededError):
+            await run_with_limit()
 
 
 class TestCapabilityEnforcer:

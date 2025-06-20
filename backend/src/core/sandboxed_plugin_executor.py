@@ -4,6 +4,7 @@ This module provides a plugin executor that runs plugins within
 a security sandbox with capability-based access control.
 """
 
+import json
 import logging
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Type
@@ -194,15 +195,37 @@ class SandboxedPluginExecutor:
 
             artifacts_dir = tempfile.mkdtemp(prefix="plugin_sandbox_")
 
-        # Execute plugin within sandbox context
+        # We need to handle artifact saving specially for sandboxed execution
+        # The plugin may not have filesystem.write capability, but we still need
+        # to save the outputs.json artifact
+
+        # First, we'll run the plugin with a modified execute method
+        plugin_class = self.executor.plugins[plugin_name]
+
+        # Process parameters
+        processed_params = self.executor._process_parameters(plugin_class, params)
+
+        # Create context
+        context = self.executor._create_context(processed_params, artifacts_dir)
+
+        # Execute plugin within sandbox
         async with sandbox.enforce_async():
-            result = await self.executor.execute_plugin(
-                plugin_name=plugin_name,
-                params=params,
-                artifacts_dir=artifacts_dir,
+            # Initialize plugin instance
+            plugin = plugin_class(
+                artifact_manager=context.artifact_manager,
                 config=config,
-                sandbox=None,  # Don't pass sandbox, we're already in context
             )
+
+            # Execute plugin
+            plugin_output_model = await plugin.run(context)
+
+        # Process outputs outside sandbox
+        result = {}
+        if hasattr(plugin_output_model, "model_dump"):
+            result = plugin_output_model.model_dump(mode="json")
+
+        # Save outputs artifact outside sandbox context
+        await context.save_artifact("outputs.json", json.dumps(result, indent=2))
 
         # Add audit summary to result
         result["sandbox_audit"] = {

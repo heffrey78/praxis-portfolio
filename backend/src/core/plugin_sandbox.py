@@ -55,6 +55,8 @@ class PluginSandbox:
         self.resource_monitor = resource_monitor or ResourceMonitor()
         self.audit_callback = audit_callback
         self._audit_logs: List[AuditLog] = []
+        self._is_active = False
+        self._context: Optional[PluginSandboxContext] = None
 
     def _handle_audit_callback(self, log: AuditLog) -> None:
         """Handle audit log from context."""
@@ -107,6 +109,79 @@ class PluginSandbox:
     def check_resource_limits(self) -> None:
         """Manually check resource limits."""
         self.resource_monitor.check_limits(self.plugin_name)
+
+    def _check_capability(self, capability: str, action: str) -> None:
+        """Check if capability is allowed.
+
+        Args:
+            capability: Capability to check
+            action: Action being performed
+
+        Raises:
+            CapabilityViolationError: If capability is not allowed
+        """
+        from datetime import datetime, timezone
+
+        # Create audit log
+        audit_log = AuditLog(
+            plugin_name=self.plugin_name,
+            capability=capability,
+            action=action,
+            allowed=capability in self.capabilities,
+            timestamp=datetime.now(timezone.utc),
+        )
+        self._handle_audit_callback(audit_log)
+
+        if capability not in self.capabilities:
+            raise CapabilityViolationError(
+                capability=capability, plugin_name=self.plugin_name, action=action
+            )
+
+    def activate(self) -> None:
+        """Activate sandbox (for backward compatibility)."""
+        if self._is_active:
+            raise RuntimeError("Sandbox is already active")
+
+        from datetime import datetime, timezone
+
+        # Generate activation audit log
+        audit_log = AuditLog(
+            plugin_name=self.plugin_name,
+            capability="sandbox.activate",
+            action="sandbox_activated",
+            allowed=True,
+            timestamp=datetime.now(timezone.utc),
+        )
+        self._handle_audit_callback(audit_log)
+
+        # For backward compatibility, create a context but don't use it
+        self._context = PluginSandboxContext(
+            plugin_name=self.plugin_name,
+            capabilities=self.capabilities,
+            resource_monitor=self.resource_monitor,
+            audit_callback=self._handle_audit_callback,
+        )
+        self._is_active = True
+
+    def deactivate(self) -> None:
+        """Deactivate sandbox (for backward compatibility)."""
+        if not self._is_active:
+            raise RuntimeError("Sandbox is not active")
+
+        from datetime import datetime, timezone
+
+        # Generate deactivation audit log
+        audit_log = AuditLog(
+            plugin_name=self.plugin_name,
+            capability="sandbox.deactivate",
+            action="sandbox_deactivated",
+            allowed=True,
+            timestamp=datetime.now(timezone.utc),
+        )
+        self._handle_audit_callback(audit_log)
+
+        self._context = None
+        self._is_active = False
 
 
 class SandboxFactory:

@@ -4,10 +4,10 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 from fastapi import Request
-from starlette.datastructures import FormData
-
 from slack_sdk.errors import SlackApiError
 from slack_sdk.web.async_client import AsyncWebClient
+from starlette.datastructures import FormData
+
 from src.api.webhooks.email import SendGridAdapter
 from src.api.webhooks.github import GitHubPRAdapter, GitHubPRCommentAdapter
 from src.api.webhooks.slack import DEFAULT_CHANNEL_MESSAGE_COUNT, SlackAdapter
