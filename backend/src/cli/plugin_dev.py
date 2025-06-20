@@ -1202,21 +1202,22 @@ def create_package_plugin(
         )
         pyproject_template = (template_path / "pyproject.toml").read_text()
 
-        # Replace special placeholders first
-        pyproject_template = pyproject_template.replace(
-            '"___AUTHOR_PLACEHOLDER___"', f'{{name = "{author}", email = "{email}"}}'
-        )
-        pyproject_template = pyproject_template.replace(
-            '"___LICENSE_PLACEHOLDER___"', f'{{text = "{license_type}"}}'
-        )
-
-        # Then do normal format substitution
+        # First do the format substitution for all the simple placeholders
         pyproject_content = pyproject_template.format(
             plugin_name=name,
             plugin_name_underscore=package_name,
             package_name=package_name,
             description=description,
             github_username=github_username,
+        )
+
+        # Then replace the special placeholders that contain TOML table syntax
+        pyproject_content = pyproject_content.replace(
+            '["___AUTHOR_PLACEHOLDER___"]',
+            f'[{{name = "{author}", email = "{email}"}}]',
+        )
+        pyproject_content = pyproject_content.replace(
+            '"___LICENSE_PLACEHOLDER___"', f'{{text = "{license_type}"}}'
         )
         (package_path / "pyproject.toml").write_text(pyproject_content)
         progress.advance(task)

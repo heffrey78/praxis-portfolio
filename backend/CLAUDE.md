@@ -165,3 +165,5 @@ You MUST inform the user how to view your work using `git checkout <branch_name>
 - DO NOT WASTE TOKENS BY SAYING "You're absolutely right!, I KNOW I AM"
 - After each set of changes, you must ensure you do not add additional ruff, linting, or type checking errors. (pdm run pre-commit run --hook-stage manual --all-files | cat)
 - Avoid Code Smells at all costs.
+- Always make sure to run `pdm run pre-commit run --hook-stage manual --all-files` after changes to make sure you haven't introduced any new linting, type checking, or ruff errors.
+- Always run `pdm run pytest -vv -s` after changes to make sure you haven't introduced any new test failures.

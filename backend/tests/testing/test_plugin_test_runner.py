@@ -134,8 +134,7 @@ class TestPluginTestGenerator:
         """Test generating conftest.py content."""
         content = PluginTestGenerator.generate_conftest_file()
 
-        assert "import asyncio" in content
         assert "import pytest" in content
-        assert "def event_loop():" in content
+        assert 'pytest_plugins = ("pytest_asyncio",)' in content
         assert "def pytest_configure(config):" in content
         assert "benchmark: mark test as a performance benchmark" in content
