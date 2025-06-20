@@ -5,7 +5,7 @@ from unittest.mock import Mock, patch
 
 import pytest
 
-from src.core.plugin_loader_base import PluginSource, SecurityContext
+from src.core.plugin_loader_base import PluginLoadError, PluginSource, SecurityContext
 from src.core.plugin_manifest import (
     PluginCompatibility,
     PluginEntrypoint,
@@ -167,7 +167,7 @@ class TestPackagePluginLoader:
         """Test loading a plugin that doesn't exist."""
         result = await package_loader.load_plugin("nonexistent-plugin")
         assert not result.success
-        assert "not found among entry-points" in result.error
+        assert "Plugin 'nonexistent-plugin' not found" in result.error
 
     @pytest.mark.asyncio()
     async def test_load_plugin_success(self, package_loader, mock_manifest, tmp_path):
@@ -252,10 +252,10 @@ class TestPackagePluginLoader:
             # Discover first
             await package_loader.discover_plugins()
 
-            # Load plugin
-            result = await package_loader.load_plugin("mock-plugin")
-            assert not result.success
-            assert "does not declare any entrypoints" in result.error
+            # Load plugin - should raise PluginLoadError
+            with pytest.raises(PluginLoadError) as exc_info:
+                await package_loader.load_plugin("mock-plugin")
+            assert "does not declare any entrypoints" in str(exc_info.value)
 
     @pytest.mark.asyncio()
     async def test_load_plugin_import_error(
