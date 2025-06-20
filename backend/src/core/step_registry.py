@@ -32,19 +32,40 @@ class PluginInfo:
 class StepRegistry:
     """Registry for plugin classes and their resolved interfaces."""
 
-    def __init__(self, container: ContainerProtocol) -> None:
+    def __init__(
+        self, container: ContainerProtocol, plugin_manager: Optional[Any] = None
+    ) -> None:
         self._container = container
         self._plugin_info: Dict[str, PluginInfo] = {}
+        self._plugin_manager = plugin_manager
         self.discover_and_register()
 
     def discover_and_register(self) -> None:
         """Discover and register all available plugins."""
+        # First, discover and register internal plugins
         plugin_root = Path(__file__).parent.parent / "plugins"
         discovery = PluginDiscovery(plugin_root)
         plugins = discovery.discover_plugins()
 
         for name, plugin_class in plugins.items():
             self.register_plugin(name, plugin_class)
+
+        # Then, register external plugins from PluginManager if available
+        if self._plugin_manager:
+            try:
+                # Initialize plugin manager asynchronously if needed
+                import asyncio
+
+                try:
+                    asyncio.get_running_loop()
+                    # We're in an async context, create a task
+                    asyncio.create_task(self._register_external_plugins_async())
+                except RuntimeError:
+                    # No event loop, use sync version
+                    asyncio.run(self._register_external_plugins_async())
+            except Exception as e:
+                logger.warning(f"Failed to register external plugins: {e}")
+                # Continue without external plugins rather than failing
 
     def register_plugin(self, name: str, plugin_class: Type[PluginBase]) -> None:
         """Register a plugin, analyze its interface, and store PluginInfo."""
@@ -304,3 +325,32 @@ class StepRegistry:
             input_model=input_model,
             output_model=output_model,
         )
+
+    async def _register_external_plugins_async(self) -> None:
+        """Register external plugins from PluginManager."""
+        try:
+            # Initialize the plugin manager
+            await self._plugin_manager.initialize()
+
+            # Get all external plugins
+            external_plugins = self._plugin_manager.get_all_plugins()
+
+            for plugin_name, plugin_class in external_plugins.items():
+                # Skip if already registered (internal plugins take precedence)
+                if plugin_name in self._plugin_info:
+                    logger.debug(
+                        f"Skipping external plugin '{plugin_name}' - already registered internally"
+                    )
+                    continue
+
+                try:
+                    self.register_plugin(plugin_name, plugin_class)
+                    logger.info(f"Registered external plugin: {plugin_name}")
+                except Exception as e:
+                    logger.error(
+                        f"Failed to register external plugin '{plugin_name}': {e}"
+                    )
+                    # Continue with other plugins
+
+        except Exception as e:
+            logger.error(f"Error during external plugin registration: {e}")

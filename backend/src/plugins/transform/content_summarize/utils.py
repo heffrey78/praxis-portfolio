@@ -35,7 +35,7 @@ def _process_key_points(points_data: List[Any]) -> List[str]:
     return processed
 
 
-async def create_mock_summary(config: SummarizeConfig) -> SummarizeResult:  # noqa: ARG001
+async def create_mock_summary(_config: SummarizeConfig) -> SummarizeResult:
     """Create a mock summary for testing."""
     return SummarizeResult(
         summary="This is a mock overview summary for testing purposes.",

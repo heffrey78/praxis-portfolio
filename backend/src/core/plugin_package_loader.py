@@ -24,7 +24,6 @@ from __future__ import annotations
 import importlib
 import importlib.metadata
 import logging
-import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from types import ModuleType
@@ -84,7 +83,9 @@ class PackagePluginLoader(PluginLoader):
                 manifest_path = _find_manifest(module)
                 if not manifest_path:
                     logger.warning(
-                        "Entry-point %s does not ship a %s file", plugin_name, self.MANIFEST_FILENAME
+                        "Entry-point %s does not ship a %s file",
+                        plugin_name,
+                        self.MANIFEST_FILENAME,
                     )
                     continue
 
@@ -95,11 +96,15 @@ class PackagePluginLoader(PluginLoader):
                 manifests.append(manifest)
 
             except Exception as exc:  # noqa: BLE001
-                logger.error("Failed to inspect plugin entry-point %s: %s", plugin_name, exc)
+                logger.error(
+                    "Failed to inspect plugin entry-point %s: %s", plugin_name, exc
+                )
 
         return manifests
 
-    async def load_plugin(self, plugin_name: str, lazy: bool = False) -> PluginLoadResult:  # noqa: D401
+    async def load_plugin(
+        self, plugin_name: str, lazy: bool = False
+    ) -> PluginLoadResult:  # noqa: D401
         start = datetime.now(timezone.utc)
 
         if plugin_name not in self._manifests:
@@ -157,5 +162,8 @@ class PackagePluginLoader(PluginLoader):
         except Exception as exc:  # noqa: BLE001
             logger.error("Error loading plugin %s: %s", plugin_name, exc)
             raise PluginLoadError(
-                f"Failed to load plugin '{plugin_name}'", plugin_name, self.get_source_type(), exc
+                f"Failed to load plugin '{plugin_name}'",
+                plugin_name,
+                self.get_source_type(),
+                exc,
             ) from exc

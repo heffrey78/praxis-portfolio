@@ -1,0 +1,111 @@
+# {plugin_title} Plugin
+
+{description}
+
+## Installation
+
+Install this plugin using pip:
+
+```bash
+pip install praxis-plugin-{plugin_name}
+```
+
+Or install from source:
+
+```bash
+git clone https://github.com/{github_username}/praxis-plugin-{plugin_name}.git
+cd praxis-plugin-{plugin_name}
+pip install -e .
+```
+
+## Usage
+
+Once installed, this plugin is automatically discovered by Praxis and can be used in pipelines:
+
+```yaml
+steps:
+  - name: {plugin_name_underscore}_step
+    plugin: {plugin_name_underscore}
+    config:
+      mode: default
+      verbose: true
+    connections:
+      - from: previous_step.output
+        to: data
+```
+
+### CLI Testing
+
+```bash
+# Run the plugin with sample data
+praxis plugin run {plugin_name_underscore} --param data=@input.json
+
+# Run with custom configuration
+praxis plugin run {plugin_name_underscore} --param data=@input.json --config '{{"mode": "advanced"}}'
+```
+
+## Configuration
+
+The plugin accepts the following configuration options:
+
+- `mode` (str): Processing mode (default: "default")
+- `verbose` (bool): Enable verbose logging (default: false)
+- `timeout` (float): Operation timeout in seconds (default: 30.0)
+
+## Development
+
+### Setting up Development Environment
+
+```bash
+# Clone the repository
+git clone https://github.com/{github_username}/praxis-plugin-{plugin_name}.git
+cd praxis-plugin-{plugin_name}
+
+# Create a virtual environment
+python -m venv venv
+source venv/bin/activate  # On Windows: venv\Scripts\activate
+
+# Install in development mode
+pip install -e ".[dev]"
+```
+
+### Running Tests
+
+```bash
+# Run all tests
+pytest
+
+# Run with coverage
+pytest --cov={package_name} --cov-report=term-missing
+
+# Run specific test
+pytest tests/test_plugin.py::test_successful_run
+```
+
+### Building and Publishing
+
+```bash
+# Build the package
+python -m build
+
+# Upload to PyPI (requires credentials)
+python -m twine upload dist/*
+```
+
+## License
+
+{license}
+
+## Contributing
+
+Contributions are welcome! Please feel free to submit a Pull Request.
+
+1. Fork the repository
+2. Create your feature branch (`git checkout -b feature/amazing-feature`)
+3. Commit your changes (`git commit -m 'Add some amazing feature'`)
+4. Push to the branch (`git push origin feature/amazing-feature`)
+5. Open a Pull Request
+
+## Author
+
+{author} <{email}>

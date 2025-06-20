@@ -31,7 +31,7 @@ class PraxisContext:
 
 
 @asynccontextmanager
-async def praxis_lifespan(server: FastMCP) -> AsyncIterator[PraxisContext]:  # noqa: ARG001
+async def praxis_lifespan(server: Any) -> AsyncIterator[PraxisContext]:
     """Initialize and clean up Praxis resources.
 
     Args:
@@ -40,6 +40,8 @@ async def praxis_lifespan(server: FastMCP) -> AsyncIterator[PraxisContext]:  # n
     Yields:
         PraxisContext: The Praxis context object
     """
+    # server parameter is required by MCP framework but not used here
+    _ = server
     # Create the Praxis dependency container
     container = DependencyContainer()
 
@@ -64,7 +66,7 @@ def create_server(**settings: Any) -> FastMCP:
     container = DependencyContainer()
 
     @asynccontextmanager
-    async def lifespan(app: FastMCP):  # noqa: ARG001
+    async def lifespan():
         logger.info("Praxis MCP Server Lifespan: Startup")
 
         # Access host, port, and sse_path from the 'settings' dictionary

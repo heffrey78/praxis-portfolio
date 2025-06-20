@@ -8,7 +8,6 @@ import logging
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Type
 
-from src.core.plugin_executor import PluginExecutor
 from src.core.plugin_manifest import PluginCapability as Capability
 from src.core.plugin_sandbox import (
     AuditLog,
@@ -19,25 +18,27 @@ from src.plugins.plugin_base import PluginBase
 logger = logging.getLogger(__name__)
 
 
-class SandboxedPluginExecutor(PluginExecutor):
+class SandboxedPluginExecutor:
     """Plugin executor with security sandbox support.
 
-    Extends the base PluginExecutor to run plugins within a security
-    sandbox that enforces capability restrictions and resource limits.
+    Uses composition to wrap a PluginExecutor and add security
+    sandbox enforcement with capability restrictions and resource limits.
     """
 
     def __init__(
         self,
+        executor: Any,  # Type is Any to avoid circular import
         default_resource_limits: Optional[Dict[str, Any]] = None,
         audit_log_path: Optional[Path] = None,
     ):
         """Initialize sandboxed executor.
 
         Args:
+            executor: The PluginExecutor instance to wrap
             default_resource_limits: Default resource limits for plugins
             audit_log_path: Optional path to write audit logs
         """
-        super().__init__()
+        self.executor = executor
 
         # Set default resource limits if not provided
         self.default_resource_limits = default_resource_limits or {
@@ -165,7 +166,7 @@ class SandboxedPluginExecutor(PluginExecutor):
             Plugin execution result
         """
         # Get plugin class
-        plugin_class = self.plugins.get(plugin_name)
+        plugin_class = self.executor.plugins.get(plugin_name)
         if not plugin_class:
             raise ValueError(f"Plugin '{plugin_name}' not found")
 
@@ -188,8 +189,8 @@ class SandboxedPluginExecutor(PluginExecutor):
 
         # Execute plugin within sandbox
         async with sandbox.enforce_async():
-            # Use parent class execute method
-            result = await self.execute_plugin(
+            # Use wrapped executor's execute method
+            result = await self.executor.execute_plugin(
                 plugin_name=plugin_name,
                 params=params,
                 artifacts_dir=artifacts_dir,
@@ -227,6 +228,9 @@ def create_sandboxed_executor(
     Returns:
         Configured sandboxed executor
     """
+    # Import PluginExecutor here to avoid circular import
+    from src.core.plugin_executor import PluginExecutor
+
     # Load configuration if provided
     config = {}
     if config_path and config_path.exists():
@@ -241,6 +245,11 @@ def create_sandboxed_executor(
     if audit_log_path:
         audit_log_path = Path(audit_log_path)
 
+    # Create base executor with sandbox disabled to avoid recursion
+    base_executor = PluginExecutor(use_plugin_manager=True, enable_sandbox=False)
+
     return SandboxedPluginExecutor(
-        default_resource_limits=resource_limits, audit_log_path=audit_log_path
+        executor=base_executor,
+        default_resource_limits=resource_limits,
+        audit_log_path=audit_log_path,
     )

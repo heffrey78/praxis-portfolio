@@ -64,10 +64,10 @@ class InternalPluginLoader(PluginLoader):
         for plugin_name, plugin_class in raw_plugins.items():
             # Normalize plugin name (convert underscores to hyphens)
             normalized_name = plugin_name.replace("_", "-")
-            
+
             # Store with normalized name
             self._discovered_plugins[normalized_name] = plugin_class
-            
+
             # Generate manifest from plugin class
             manifest = self._generate_manifest_from_class(normalized_name, plugin_class)
             self._generated_manifests[normalized_name] = manifest
@@ -144,7 +144,7 @@ class InternalPluginLoader(PluginLoader):
         # Extract metadata from class
         version = getattr(plugin_class, "VERSION", "1.0.0")
         description = plugin_class.__doc__ or f"Internal {plugin_name} plugin"
-        
+
         # Clean up description
         if description:
             description = description.strip().split("\n")[0]

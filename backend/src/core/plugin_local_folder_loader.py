@@ -359,11 +359,15 @@ class LocalFolderPluginLoader(PluginLoader):
                 self.get_source_type(),
             )
 
-        # Generate unique module name
-        module_name = f"praxis_plugin_{plugin_name.replace('-', '_')}"
+        # Generate the full module name that will be used
+        parent_package_name = "praxis_external_plugins"
+        plugin_package_name = f"{parent_package_name}.{plugin_name.replace('-', '_')}"
+        full_module_name = f"{plugin_package_name}.plugin"
 
-        # Load module dynamically
-        spec = importlib.util.spec_from_file_location(module_name, plugin_module_path)
+        # Load module dynamically with the full name
+        spec = importlib.util.spec_from_file_location(
+            full_module_name, plugin_module_path
+        )
         if not spec or not spec.loader:
             raise PluginLoadError(
                 f"Failed to create module spec for {plugin_module_path}",
@@ -381,23 +385,18 @@ class LocalFolderPluginLoader(PluginLoader):
 
             # Create a proper package structure in sys.modules
             # First, create the parent package
-            parent_package_name = "praxis_external_plugins"
             if parent_package_name not in sys.modules:
                 parent_module = type(sys)("praxis_external_plugins")
                 parent_module.__path__ = [str(plugin_dir.parent)]
                 sys.modules[parent_package_name] = parent_module
 
             # Then create the plugin package
-            plugin_package_name = (
-                f"{parent_package_name}.{plugin_name.replace('-', '_')}"
-            )
             plugin_package = type(sys)(plugin_package_name)
             plugin_package.__path__ = [str(plugin_dir)]
             plugin_package.__file__ = str(plugin_dir / "__init__.py")
             sys.modules[plugin_package_name] = plugin_package
 
             # Now set up the actual module
-            full_module_name = f"{plugin_package_name}.plugin"
             module.__name__ = full_module_name
             module.__file__ = str(plugin_module_path)
             module.__package__ = plugin_package_name
@@ -428,34 +427,32 @@ class LocalFolderPluginLoader(PluginLoader):
             class_name = entrypoint.class_name
             if hasattr(module, class_name):
                 candidate_class = getattr(module, class_name)
-                if isinstance(candidate_class, type):
-                    # Check if it's a PluginBase subclass or has required attributes
-                    if issubclass(candidate_class, PluginBase) or (
+                if isinstance(candidate_class, type) and (
+                    issubclass(candidate_class, PluginBase)
+                    or (
                         hasattr(candidate_class, "run")
                         and hasattr(candidate_class, "NAME")
                         and hasattr(candidate_class, "VERSION")
-                    ):
-                        plugin_class = candidate_class
-                        break
+                    )
+                ):
+                    plugin_class = candidate_class
+                    break
 
         if not plugin_class:
             # Try to find any suitable plugin class
             for attr_name in dir(module):
                 attr = getattr(module, attr_name)
-                if isinstance(attr, type):
-                    # Check PluginBase subclass
-                    if (
-                        issubclass(attr, PluginBase)
-                        and attr is not PluginBase
-                        or (
-                            hasattr(attr, "run")
-                            and hasattr(attr, "NAME")
-                            and hasattr(attr, "VERSION")
-                            and attr_name.endswith("Plugin")
-                        )
-                    ):
-                        plugin_class = attr
-                        break
+                if isinstance(attr, type) and (
+                    (issubclass(attr, PluginBase) and attr is not PluginBase)
+                    or (
+                        hasattr(attr, "run")
+                        and hasattr(attr, "NAME")
+                        and hasattr(attr, "VERSION")
+                        and attr_name.endswith("Plugin")
+                    )
+                ):
+                    plugin_class = attr
+                    break
 
         if not plugin_class:
             raise PluginLoadError(

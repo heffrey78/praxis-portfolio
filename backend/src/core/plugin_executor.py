@@ -1,5 +1,4 @@
 import asyncio
-import inspect
 import json
 import logging
 import os
@@ -14,10 +13,11 @@ from src.plugins.plugin_base import PluginBase, get_model_fields
 from .artifact_manager import ArtifactManager
 from .context import PipelineContext
 from .plugin_discovery import PluginDiscovery
-from .plugin_loader_base import SecurityContext, PluginSource
+from .plugin_loader_base import PluginSource, SecurityContext
 from .plugin_local_folder_loader import LocalFolderPluginLoader
 from .plugin_manager import PluginManager
 from .providers.base import ServiceRegistry
+
 # Import delayed to avoid circular dependency
 
 logger = logging.getLogger(__name__)
@@ -70,15 +70,14 @@ class PluginExecutor:
         config_path = Path(__file__).parent.parent / "config" / "providers.yaml"
         if config_path.exists():
             self.service_registry.load_config(config_path)
-            
+
         # Initialize sandboxed executor for external plugins
+        self.sandboxed_executor = None
         if enable_sandbox:
             # Delayed import to avoid circular dependency
             from .sandboxed_plugin_executor import SandboxedPluginExecutor
-            self.sandboxed_executor = SandboxedPluginExecutor()
-            # Share the same plugin registry and service registry
-            self.sandboxed_executor.plugins = self.plugins
-            self.sandboxed_executor.service_registry = self.service_registry
+
+            self.sandboxed_executor = SandboxedPluginExecutor(executor=self)
 
     def _setup_plugin_loaders(self):
         """Set up plugin loaders for the manager."""
@@ -88,6 +87,13 @@ class PluginExecutor:
         plugins_dir = Path(__file__).parent.parent / "plugins"
         internal_loader = InternalPluginLoader(plugins_dir)
         self.plugin_manager.register_loader(internal_loader)
+
+        # Add package-based plugin loader for pip-installed plugins
+        from .plugin_package_loader import PackagePluginLoader
+
+        package_loader = PackagePluginLoader(security_context=SecurityContext())
+        self.plugin_manager.register_loader(package_loader)
+        logger.info("Registered package-based plugin loader")
 
         # Add external plugin loader if paths are configured
         external_paths = self._get_external_plugin_paths()
@@ -152,24 +158,24 @@ class PluginExecutor:
         """Get plugin classes from the plugin manager."""
         # get_all_plugins() already returns Dict[str, Type[PluginBase]]
         return self.plugin_manager.get_all_plugins()
-        
+
     def _is_external_plugin(self, plugin_name: str) -> bool:
         """Check if a plugin is external (not built-in).
-        
+
         Args:
             plugin_name: Name of the plugin
-            
+
         Returns:
             True if plugin is external, False if built-in
         """
         if not self.use_plugin_manager:
             return False
-            
+
         metadata = self.plugin_manager.get_plugin_metadata(plugin_name)
         if metadata:
             # External plugins come from LOCAL_FOLDER or PACKAGE sources
             return metadata.source in (PluginSource.LOCAL_FOLDER, PluginSource.PACKAGE)
-        
+
         return False
 
     def _get_pydantic_model_attr(
@@ -477,8 +483,6 @@ class PluginExecutor:
 
             logger.info(f"Executing plugin {plugin_name}")
 
-            # Determine if the plugin is modern and if its signature matches the modern pattern
-
             # Check for InputModel or input attribute that is a Pydantic BaseModel
             input_model_attr = self._get_pydantic_model_attr(
                 plugin_class, "InputModel", "input"
@@ -486,53 +490,14 @@ class PluginExecutor:
 
             is_modern_by_input_attr = input_model_attr is not None
 
-            expects_modern_signature = False
-            run_signature_details = "unknown"
-            try:
-                class_run_method = plugin_class.run
-                sig = inspect.signature(class_run_method)
-                run_params = list(sig.parameters.values())
-                run_signature_details = str(sig)
-
-                if len(run_params) >= 3:  # Expects self, inputs, context
-                    inputs_param = run_params[1]
-                    context_param = run_params[2]
-
-                    inputs_annotated_correctly = False
-                    if (
-                        inputs_param.annotation != inspect.Parameter.empty
-                        and isinstance(inputs_param.annotation, type)
-                        and issubclass(inputs_param.annotation, BaseModel)
-                    ):
-                        inputs_annotated_correctly = True
-
-                    context_annotated_correctly = False
-                    if (
-                        context_param.annotation != inspect.Parameter.empty
-                        and isinstance(context_param.annotation, type)
-                        and issubclass(context_param.annotation, PipelineContext)
-                    ):
-                        context_annotated_correctly = True
-
-                    if inputs_annotated_correctly and context_annotated_correctly:
-                        expects_modern_signature = True
-            except Exception as e_inspect:
-                logger.debug(
-                    f"Could not robustly determine run signature for {plugin_name}: {e_inspect}"
-                )
-                run_signature_details = f"Error inspecting: {e_inspect}"
-
-            # Log the decision factors
             logger.debug(
                 f"PluginExecutor decision for {plugin_name}: "
-                f"is_modern_by_input_attr={is_modern_by_input_attr}, "
-                f"expects_modern_signature={expects_modern_signature}, "
-                f"run_signature='{run_signature_details}'"
+                f"is_modern_by_input_attr={is_modern_by_input_attr}"
             )
 
-            if is_modern_by_input_attr and expects_modern_signature:
+            if is_modern_by_input_attr:
                 logger.debug(
-                    f"Plugin {plugin_name} detected as modern with input model and matching signature."
+                    f"Plugin {plugin_name} detected as modern with input model."
                 )
                 # is_modern_by_input_attr guarantees input_model_attr is not None
                 assert input_model_attr is not None
@@ -546,7 +511,7 @@ class PluginExecutor:
                     }
                     # Validate inputs by creating model instance (validation happens in constructor)
                     InputModel(**relevant_params_for_model)
-                    logger.debug(f"Calling {plugin_name}.run(inputs, context)")
+                    logger.debug(f"Calling {plugin_name}.run(context)")
                     # Modern plugins expect validated inputs to be in the context
                     # The plugin's run method will extract from context based on InputModel fields
                     plugin_output_model = await plugin.run(context)
@@ -557,10 +522,10 @@ class PluginExecutor:
                     )
                     raise
             else:
-                # Plugin must have an InputModel or signature that expects inputs
+                # Plugin must have an InputModel
                 raise ValueError(
-                    f"Plugin {plugin_name} does not have a valid InputModel or does not expect inputs parameter. "
-                    f"Legacy plugins without Pydantic models are no longer supported."
+                    f"Plugin {plugin_name} does not have a valid InputModel. "
+                    f"All plugins must define InputModel with Pydantic models."
                 )
 
             final_outputs = {}

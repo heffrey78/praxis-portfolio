@@ -4,7 +4,6 @@ import asyncio
 import json
 import re
 import shutil
-import subprocess
 import sys
 import time
 from pathlib import Path
@@ -46,7 +45,12 @@ class PluginReloadHandler(FileSystemEventHandler):
             return
 
         # Check if the modified file is a Python file in our plugin
-        event_path = Path(event.src_path)
+        src_path = (
+            event.src_path.decode()
+            if isinstance(event.src_path, bytes)
+            else event.src_path
+        )
+        event_path = Path(src_path)
         if event_path.suffix == ".py" and self.plugin_path in event_path.parents:
             current_time = time.time()
             if current_time - self.last_reload > self.reload_delay:
@@ -103,7 +107,7 @@ class {plugin_name.title().replace("-", "")}Result:
     (plugin_path / "types.py").write_text(content)
 
 
-def create_models_file(plugin_path: Path, plugin_name: str, plugin_type: str) -> None:  # noqa: ARG001
+def create_models_file(plugin_path: Path, plugin_name: str, _plugin_type: str) -> None:
     """Create models.py with Pydantic models."""
     content = f'''"""Pydantic models for {plugin_name} plugin interface."""
 
@@ -848,120 +852,126 @@ def validate_plugin(
 
 @app.command("test")
 def test_plugin(
-    plugin_name: str = typer.Argument(..., help="Plugin name to test"),
-    test_data: Optional[Path] = typer.Option(
-        None, "--data", "-d", help="Path to test data JSON file"
+    plugin_path: Path = typer.Argument(
+        ..., help="Path to plugin directory", exists=True, dir_okay=True
     ),
-    config: Optional[str] = typer.Option(
-        None, "--config", "-c", help="Plugin configuration as JSON"
+    verbose: bool = typer.Option(False, "--verbose", "-v", help="Verbose output"),
+    coverage: bool = typer.Option(
+        True, "--coverage/--no-coverage", help="Generate coverage report"
     ),
-    _isolated: bool = typer.Option(
-        True, "--isolated/--no-isolated", help="Run in isolated environment"
+    generate_template: bool = typer.Option(
+        False, "--generate", "-g", help="Generate test template if tests don't exist"
     ),
-    coverage: bool = typer.Option(False, "--coverage", help="Generate coverage report"),
 ):
-    """Run plugin tests in an isolated environment.
+    """Run tests for a plugin with coverage reporting.
 
     Example:
-        praxis plugin-dev test my_plugin
-        praxis plugin-dev test my_plugin --data test_input.json --coverage
+        praxis plugin-dev test ./my-plugin
+        praxis plugin-dev test ./my-plugin --verbose
+        praxis plugin-dev test ./my-plugin --no-coverage
+        praxis plugin-dev test ./my-plugin --generate
     """
-    # Setup logging
-    setup_logging(False)
+    from src.testing.plugin_test_runner import PluginTestGenerator, PluginTestRunner
 
-    console.print(f"[cyan]Testing plugin: {plugin_name}[/cyan]\n")
+    console = Console()
 
-    # Find plugin directory
-    plugin_dir = None
-    for category in ["source", "transform", "sink", "core"]:
-        potential_path = Path(f"src/plugins/{category}/{plugin_name.replace('_', '-')}")
-        if potential_path.exists():
-            plugin_dir = potential_path
-            break
+    # Check if tests directory exists
+    test_dir = plugin_path / "tests"
+    if not test_dir.exists() and generate_template:
+        console.print("[yellow]No tests found. Generating test template...[/yellow]")
 
-    if not plugin_dir:
-        console.print(f"[red]Error: Plugin '{plugin_name}' not found[/red]")
+        # Find plugin.py file
+        plugin_file = plugin_path / "plugin.py"
+        if not plugin_file.exists():
+            console.print("[red]Error: plugin.py not found![/red]")
+            raise typer.Exit(1)
+
+        # Extract plugin class name
+        import ast
+
+        with plugin_file.open() as f:
+            tree = ast.parse(f.read())
+
+        plugin_class_name = None
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ClassDef) and any(
+                isinstance(base, ast.Name) and base.id == "PluginBase"
+                for base in node.bases
+            ):
+                plugin_class_name = node.name
+                break
+
+        if not plugin_class_name:
+            console.print("[red]Error: Could not find plugin class![/red]")
+            raise typer.Exit(1)
+
+        # Create tests directory
+        test_dir.mkdir(parents=True)
+        (test_dir / "__init__.py").touch()
+
+        # Generate test file
+        test_content = PluginTestGenerator.generate_test_file(
+            plugin_path.name, plugin_class_name
+        )
+        test_file = test_dir / f"test_{plugin_path.name.replace('-', '_')}.py"
+        test_file.write_text(test_content)
+
+        # Generate conftest.py
+        conftest_content = PluginTestGenerator.generate_conftest_file()
+        (test_dir / "conftest.py").write_text(conftest_content)
+
+        console.print(f"[green]✓ Generated test template at {test_file}[/green]")
+        console.print("[yellow]Please edit the test file and run tests again.[/yellow]")
+        return
+
+    if not test_dir.exists():
+        console.print("[red]Error: No tests directory found![/red]")
+        console.print("Use --generate to create a test template.")
         raise typer.Exit(1)
 
-    # Run unit tests if they exist
-    test_dir = Path(f"tests/plugins/{plugin_dir.parent.name}/{plugin_dir.name}")
-    if test_dir.exists():
-        console.print("[bold]Running unit tests...[/bold]")
+    # Run tests
+    runner = PluginTestRunner(plugin_path)
+    console.print(f"[cyan]Running tests for {plugin_path.name}...[/cyan]\n")
 
-        cmd = ["pdm", "run", "pytest", str(test_dir), "-v"]
-        if coverage:
-            cmd.extend(
-                [
-                    "--cov",
-                    f"src.plugins.{plugin_dir.parent.name}.{plugin_dir.name}",
-                    "--cov-report",
-                    "term-missing",
-                ]
-            )
+    with console.status("Running tests..."):
+        results = runner.run_tests(verbose=verbose, coverage_enabled=coverage)
 
-        result = subprocess.run(cmd, capture_output=False)
-        if result.returncode != 0:
-            console.print("\n[red]Unit tests failed![/red]")
-            raise typer.Exit(1)
-        console.print("\n[green]✓ Unit tests passed![/green]")
+    # Display results
+    if results["success"]:
+        console.print("[green]✓ All tests passed![/green]\n")
     else:
-        console.print("[yellow]No unit tests found[/yellow]")
+        console.print("[red]✗ Tests failed![/red]\n")
 
-    # Run integration test with sample data
-    if test_data or Confirm.ask("\nRun integration test with sample data?"):
-        console.print("\n[bold]Running integration test...[/bold]")
+    # Show output
+    if verbose or not results["success"]:
+        console.print("[bold]Test output:[/bold]")
+        console.print(results["stdout"])
+        if results["stderr"]:
+            console.print("\n[bold red]Errors:[/bold red]")
+            console.print(results["stderr"])
 
-        # Prepare test data
-        if test_data and test_data.exists():
-            with test_data.open() as f:
-                data = json.load(f)
+    # Show coverage if enabled
+    if coverage and results["coverage"]:
+        cov = results["coverage"]
+        console.print("\n[bold]Coverage Report:[/bold]")
+        console.print(f"  Total Coverage: {cov['percent']:.1f}%")
+        console.print(
+            f"  Lines Covered: {cov['lines'] - cov['missing']}/{cov['lines']}"
+        )
+
+        # Color code coverage percentage
+        if cov["percent"] >= 90:
+            color = "green"
+        elif cov["percent"] >= 70:
+            color = "yellow"
         else:
-            # Use default test data
-            data = {"data": {"test": "sample data"}, "options": {"test_mode": True}}
+            color = "red"
 
-        # Prepare parameters
-        params = []
-        for key, value in data.items():
-            if isinstance(value, (dict, list)):
-                # Save complex data to temp file
-                import tempfile
+        console.print(f"\n[{color}]Coverage: {cov['percent']:.1f}%[/{color}]")
 
-                with tempfile.NamedTemporaryFile(
-                    mode="w", suffix=".json", delete=False
-                ) as f:
-                    json.dump(value, f)
-                    params.extend(["--param", f"{key}=@{f.name}"])
-            else:
-                params.extend(["--param", f"{key}={value}"])
-
-        # Add config if provided
-        if config:
-            params.extend(["--config", config])
-
-        # Run plugin
-        cmd = ["pdm", "run", "praxis", "plugin", "run", plugin_name] + params
-
-        with Progress(
-            SpinnerColumn(),
-            TextColumn("[progress.description]{task.description}"),
-            transient=True,
-        ) as progress:
-            progress.add_task("Running plugin...", total=None)
-
-            result = subprocess.run(cmd, capture_output=True, text=True, check=False)
-            progress.stop()
-
-        if result.returncode == 0:
-            console.print("[green]✓ Integration test passed![/green]")
-            console.print("\n[bold]Plugin output:[/bold]")
-            console.print(result.stdout)
-        else:
-            console.print("[red]✗ Integration test failed![/red]")
-            console.print("\n[bold red]Error output:[/bold red]")
-            console.print(result.stderr)
-            raise typer.Exit(1)
-
-    console.print("\n[green]✓ All tests completed successfully![/green]")
+    # Exit with appropriate code
+    if not results["success"]:
+        raise typer.Exit(1)
 
 
 @app.command("dev")
@@ -1066,3 +1076,327 @@ def dev_mode(
         observer.join()
     else:
         console.print("\n[dim]Development mode completed (watch mode disabled)[/dim]")
+
+
+@app.command("create-package")
+def create_package_plugin(
+    name: Optional[str] = typer.Option(
+        None, "--name", "-n", help="Plugin name (kebab-case)"
+    ),
+    plugin_type: Optional[str] = typer.Option(
+        None, "--type", "-t", help="Plugin type: source, transform, sink"
+    ),
+    path: Optional[Path] = typer.Option(
+        None, "--path", "-p", help="Directory where the package will be created"
+    ),
+    author: Optional[str] = typer.Option(None, "--author", "-a", help="Author name"),
+    email: Optional[str] = typer.Option(None, "--email", "-e", help="Author email"),
+    github_username: Optional[str] = typer.Option(
+        None, "--github", "-g", help="GitHub username"
+    ),
+    interactive: bool = typer.Option(
+        True, "--interactive/--no-interactive", "-i/-I", help="Interactive mode"
+    ),
+):
+    """Create a new plugin as a distributable Python package.
+
+    This creates a complete Python package structure that can be:
+    - Published to PyPI
+    - Installed via pip
+    - Automatically discovered by Praxis
+
+    Example:
+        praxis plugin-dev create-package --name awesome-transform --type transform
+        praxis plugin-dev create-package -i  # Interactive mode
+    """
+    # Setup logging
+    setup_logging(False)
+
+    # Collect plugin information
+    if interactive or not all([name, plugin_type, author, email]):
+        console.print("[bold cyan]Package Plugin Creation Wizard[/bold cyan]\n")
+
+        if not name:
+            while True:
+                name = Prompt.ask("Plugin name (kebab-case)", default="")
+                if name and re.match("^[a-z0-9-]+$", name):
+                    break
+                console.print(
+                    "[red]Invalid name. Use only lowercase letters, numbers and hyphens.[/red]"
+                )
+
+        if not plugin_type:
+            plugin_type = questionary.select(
+                "Plugin type:", choices=["source", "transform", "sink", "core"]
+            ).ask()
+
+        description = Prompt.ask(
+            "Brief description", default=f"A {plugin_type} plugin for Praxis"
+        )
+
+        if not author:
+            author = Prompt.ask("Author name", default="Your Name")
+
+        if not email:
+            email = Prompt.ask("Author email", default="your.email@example.com")
+
+        if not github_username:
+            github_username = Prompt.ask("GitHub username", default="yourusername")
+
+        license_type = questionary.select(
+            "License:",
+            choices=["MIT", "Apache-2.0", "GPL-3.0", "BSD-3-Clause", "Other"],
+        ).ask()
+
+        if license_type == "Other":
+            license_type = Prompt.ask("License name")
+    else:
+        description = f"A {plugin_type} plugin for Praxis"
+        github_username = github_username or "yourusername"
+        license_type = "Apache-2.0"
+
+    # Ensure required variables are not None
+    assert name is not None, "Plugin name is required"
+    assert plugin_type is not None, "Plugin type is required"
+    assert author is not None, "Author name is required"
+    assert email is not None, "Author email is required"
+
+    # Determine package path
+    if not path:
+        path = Path.cwd()
+
+    package_dir_name = f"praxis-plugin-{name}"
+    package_path = path / package_dir_name
+
+    # Check if package already exists
+    if package_path.exists():
+        if not Confirm.ask(
+            f"[yellow]Package directory {package_path} already exists. Overwrite?[/yellow]",
+            default=False,
+        ):
+            console.print("[red]Package creation cancelled.[/red]")
+            raise typer.Exit(1)
+        shutil.rmtree(package_path)
+
+    # Create package structure
+    with Progress(
+        SpinnerColumn(),
+        TextColumn("[progress.description]{task.description}"),
+        transient=True,
+    ) as progress:
+        task = progress.add_task("Creating package structure...", total=10)
+
+        # Create main package directory
+        package_path.mkdir(parents=True, exist_ok=True)
+        progress.advance(task)
+
+        # Create source directory
+        package_name = name.replace("-", "_")
+        src_path = package_path / package_name
+        src_path.mkdir(parents=True, exist_ok=True)
+        progress.advance(task)
+
+        # Copy and fill pyproject.toml template
+        template_path = (
+            Path(__file__).parent.parent.parent / "templates" / "python-package"
+        )
+        pyproject_template = (template_path / "pyproject.toml").read_text()
+        pyproject_content = pyproject_template.format(
+            plugin_name=name,
+            plugin_name_underscore=package_name,
+            package_name=package_name,
+            description=description,
+            author=author,
+            email=email,
+            license=license_type,
+            github_username=github_username,
+        )
+        (package_path / "pyproject.toml").write_text(pyproject_content)
+        progress.advance(task)
+
+        # Create plugin structure in source directory
+        create_plugin_structure(src_path, name, plugin_type)
+        progress.advance(task)
+
+        # Create plugin files
+        create_types_file(src_path, name)
+        progress.advance(task)
+
+        create_models_file(src_path, name, plugin_type)
+        progress.advance(task)
+
+        create_plugin_file(src_path, name, plugin_type)
+        progress.advance(task)
+
+        # Create manifest in package
+        metadata = {
+            "description": description,
+            "author": author,
+            "email": email,
+            "license": license_type,
+        }
+        create_manifest_file(src_path, name, metadata)
+        progress.advance(task)
+
+        # Create package-specific README
+        readme_template = (template_path / "README.md.template").read_text()
+        readme_content = readme_template.format(
+            plugin_name=name,
+            plugin_name_underscore=package_name,
+            plugin_title=name.title().replace("-", " "),
+            package_name=package_name,
+            description=description,
+            author=author,
+            email=email,
+            license=license_type,
+            github_username=github_username,
+        )
+        (package_path / "README.md").write_text(readme_content)
+        progress.advance(task)
+
+        # Create tests directory
+        tests_path = package_path / "tests"
+        tests_path.mkdir(parents=True, exist_ok=True)
+        (tests_path / "__init__.py").write_text("")
+
+        # Create test file for the plugin
+        test_content = f'''"""Tests for {name} plugin."""
+
+import pytest
+from pathlib import Path
+
+from {package_name}.plugin import {name.title().replace("-", "")}Plugin
+from {package_name}.models import (
+    {name.title().replace("-", "")}Input,
+    {name.title().replace("-", "")}Output,
+    {name.title().replace("-", "")}Config
+)
+
+
+def test_plugin_metadata():
+    """Test plugin has correct metadata."""
+    assert {name.title().replace("-", "")}Plugin.NAME == "{name}"
+    assert {name.title().replace("-", "")}Plugin.VERSION == "0.1.0"
+
+
+def test_input_model_validation():
+    """Test input model validation."""
+    # Valid input
+    valid_input = {name.title().replace("-", "")}Input(
+        data={{"key": "value"}},
+        options={{"opt1": True}}
+    )
+    assert valid_input.data == {{"key": "value"}}
+
+    # Test required fields
+    with pytest.raises(ValueError):
+        {name.title().replace("-", "")}Input()  # Missing required 'data' field
+'''
+        (tests_path / "test_plugin.py").write_text(test_content)
+        progress.advance(task)
+
+        # Create additional package files
+        (package_path / ".gitignore").write_text("""# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+ENV/
+env.bak/
+venv.bak/
+.venv
+
+# Distribution / packaging
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# Testing
+.tox/
+.coverage
+.coverage.*
+.cache
+nosetests.xml
+coverage.xml
+*.cover
+.hypothesis/
+.pytest_cache/
+
+# IDEs
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+""")
+
+        # Create setup.cfg for additional config
+        (package_path / "setup.cfg").write_text("""[metadata]
+long_description = file: README.md
+long_description_content_type = text/markdown
+
+[options]
+python_requires = >=3.8
+package_dir =
+    = .
+packages = find:
+include_package_data = True
+
+[options.extras_require]
+dev =
+    pytest>=6.0
+    pytest-cov>=2.0
+    pytest-asyncio>=0.18
+    ruff>=0.0.280
+    pyright>=1.1.300
+    build>=0.10.0
+    twine>=4.0.0
+
+[options.package_data]
+* = praxis_plugin.yaml
+""")
+
+    console.print(
+        f"\n[green]✓ Package '{package_dir_name}' created successfully![/green]"
+    )
+    console.print(f"[dim]Location: {package_path}[/dim]")
+
+    # Show next steps
+    console.print("\n[bold]Next steps:[/bold]")
+    console.print(f"1. Navigate to the package: [yellow]cd {package_path}[/yellow]")
+    console.print(
+        "2. Create a virtual environment: [yellow]python -m venv venv[/yellow]"
+    )
+    console.print(
+        "3. Activate it: [yellow]source venv/bin/activate[/yellow] (Linux/Mac) or [yellow]venv\\Scripts\\activate[/yellow] (Windows)"
+    )
+    console.print(
+        "4. Install in development mode: [yellow]pip install -e .[dev][/yellow]"
+    )
+    console.print(
+        f"5. Implement your plugin logic in [cyan]{package_name}/plugin.py[/cyan]"
+    )
+    console.print("6. Run tests: [yellow]pytest[/yellow]")
+    console.print("7. Build package: [yellow]python -m build[/yellow]")
+    console.print("8. Publish to PyPI: [yellow]twine upload dist/*[/yellow]")

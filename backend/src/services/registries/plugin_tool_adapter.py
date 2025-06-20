@@ -214,10 +214,10 @@ async def {plugin_name}_wrapper({param_str}) -> Dict[str, Any]:
         # Fallback for plugins without input models
         async def generic_wrapper(
             _ctx: RunContextWrapper,
-            **kwargs,  # noqa: ARG001
+            **plugin_kwargs,
         ) -> Dict[str, Any]:
             """Generic wrapper for plugin execution."""
-            return await self._execute_plugin(plugin_class, plugin_name, kwargs)
+            return await self._execute_plugin(plugin_class, plugin_name, plugin_kwargs)
 
         return generic_wrapper
 

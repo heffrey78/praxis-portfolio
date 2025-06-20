@@ -31,7 +31,9 @@ def _canonicalise_manifest_payload(manifest: PluginManifest) -> bytes:  # noqa: 
     # Convert to a plain mapping and drop the ``signature`` key.
     manifest_dict: Mapping[str, Any] = manifest.model_dump(exclude={"signature"})
 
-    canonical_json: str = json.dumps(manifest_dict, separators=(",", ":"), sort_keys=True)
+    canonical_json: str = json.dumps(
+        manifest_dict, separators=(",", ":"), sort_keys=True
+    )
 
     return canonical_json.encode()
 
@@ -78,9 +80,11 @@ def verify_manifest_signature(manifest: PluginManifest) -> bool:
         # --- base64 raw digest ---
         try:
             decoded = base64.b64decode(manifest.signature, validate=True)
-            if len(decoded) == 32 and decoded == hashlib.sha256(
-                _canonicalise_manifest_payload(manifest)
-            ).digest():
+            if (
+                len(decoded) == 32
+                and decoded
+                == hashlib.sha256(_canonicalise_manifest_payload(manifest)).digest()
+            ):
                 return True
         except Exception:  # noqa: BLE001
             pass  # Not a base64 digest; fall through.
@@ -89,17 +93,19 @@ def verify_manifest_signature(manifest: PluginManifest) -> bool:
         public_key_b64 = os.getenv("PRAXIS_PLUGIN_PUB_KEY")
         if public_key_b64:
             try:
+                from cryptography.exceptions import InvalidSignature
                 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
                     Ed25519PublicKey,
                 )
-                from cryptography.exceptions import InvalidSignature
 
                 pub_key_bytes = base64.b64decode(public_key_b64)
                 pub_key = Ed25519PublicKey.from_public_bytes(pub_key_bytes)
 
                 signature_bytes = base64.b64decode(manifest.signature)
 
-                pub_key.verify(signature_bytes, _canonicalise_manifest_payload(manifest))
+                pub_key.verify(
+                    signature_bytes, _canonicalise_manifest_payload(manifest)
+                )
                 return True
             except (ImportError, ValueError, Exception):  # noqa: BLE001
                 # cryptography not available or signature invalid – ignore.

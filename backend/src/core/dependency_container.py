@@ -13,6 +13,10 @@ from src.core.orchestrator import PipelineOrchestrator
 from src.core.pipeline_definition import ParamDefinition, PipelineDefinition
 from src.core.pipeline_plugin_factory import PipelinePluginFactory
 from src.core.plugin_discovery import PluginDiscovery
+from src.core.plugin_loader_base import SecurityContext
+from src.core.plugin_local_folder_loader import LocalFolderPluginLoader
+from src.core.plugin_manager import PluginManager
+from src.core.plugin_package_loader import PackagePluginLoader
 from src.core.providers import ServiceRegistry
 from src.core.step_config import LoopConfig, StepConfig
 from src.core.step_registry import StepRegistry
@@ -60,7 +64,14 @@ class DependencyContainer(ContainerBase):
         artifacts_dir = Path(self._config["artifacts_dir"])
         self._instances[ArtifactManager] = ArtifactManager(str(artifacts_dir))
         self._instances[TaskManager] = TaskManager(str(artifacts_dir), self)
-        self._instances[StepRegistry] = StepRegistry(self)
+
+        # Initialize PluginManager for external plugin support
+        self._instances[PluginManager] = self._initialize_plugin_manager()
+
+        # Pass PluginManager to StepRegistry for external plugin integration
+        self._instances[StepRegistry] = StepRegistry(
+            self, self._instances[PluginManager]
+        )
         self._instances[PipelineRegistry] = PipelineRegistry()
         self._instances[ServiceRegistry] = ServiceRegistry()
         self._instances[PluginExecutionService] = PluginExecutionService(self)
@@ -428,6 +439,68 @@ class DependencyContainer(ContainerBase):
     def get_service_registry(self) -> ServiceRegistry:
         """Get the service registry instance."""
         return self._instances[ServiceRegistry]
+
+    def get_plugin_manager(self) -> PluginManager:
+        """Get the plugin manager instance."""
+        return self._instances[PluginManager]
+
+    def _initialize_plugin_manager(self) -> PluginManager:
+        """Initialize plugin manager with appropriate loaders."""
+        import logging
+
+        logger = logging.getLogger(__name__)
+
+        # Create plugin manager with security context
+        plugin_manager = PluginManager(
+            security_context=SecurityContext(),
+            enable_dependency_isolation=False,  # Can be enabled later if needed
+        )
+
+        # Don't add internal plugin loader here - StepRegistry handles internal plugins
+        # We only want PluginManager to handle external plugins
+
+        # Add package-based plugin loader for pip-installed plugins
+        package_loader = PackagePluginLoader(security_context=SecurityContext())
+        plugin_manager.register_loader(package_loader)
+        logger.info("Registered package-based plugin loader")
+
+        # Add external plugin paths from environment or config
+        external_paths = self._get_external_plugin_paths()
+        for path in external_paths:
+            if path.exists():
+                loader = LocalFolderPluginLoader(
+                    root_path=path, security_context=SecurityContext()
+                )
+                plugin_manager.register_loader(loader)
+                logger.info(f"Registered external plugin path: {path}")
+
+        return plugin_manager
+
+    def _get_external_plugin_paths(self) -> List[Path]:
+        """Get configured external plugin paths."""
+        paths = []
+
+        # Check environment variable
+        env_paths = os.environ.get("PRAXIS_PLUGIN_PATHS", "")
+        if env_paths:
+            for path_str in env_paths.split(":"):
+                path = Path(path_str).expanduser().resolve()
+                if path.exists() and path.is_dir():
+                    paths.append(path)
+
+        # Check config
+        config_paths = self._config.get("external_plugin_paths", [])
+        for path_str in config_paths:
+            path = Path(path_str).expanduser().resolve()
+            if path.exists() and path.is_dir():
+                paths.append(path)
+
+        # Default path in user home
+        default_path = Path.home() / ".praxis" / "plugins"
+        if default_path.exists():
+            paths.append(default_path)
+
+        return paths
 
     def get_orchestrator(self) -> PipelineOrchestrator:
         """Get or create the pipeline orchestrator instance."""

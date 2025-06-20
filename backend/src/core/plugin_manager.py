@@ -6,8 +6,13 @@ with unified discovery, loading, and lifecycle management.
 
 import asyncio
 import logging
-from typing import Any, Dict, List, Optional, Type
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Type
 
+from src.core.plugin_dependency_isolator import DependencyIsolator
+
+if TYPE_CHECKING:
+    from src.core.plugin_dependency_isolator import PluginEnvironment
 from src.core.plugin_loader_base import (
     PluginLoader,
     PluginLoadResult,
@@ -25,17 +30,33 @@ logger = logging.getLogger(__name__)
 class PluginManager:
     """Manages plugins from multiple sources with unified interface."""
 
-    def __init__(self, security_context: Optional[SecurityContext] = None):
+    def __init__(
+        self,
+        security_context: Optional[SecurityContext] = None,
+        enable_dependency_isolation: bool = False,
+        dependency_base_path: Optional[Path] = None,
+    ):
         """Initialize plugin manager.
 
         Args:
             security_context: Default security context for all loaders
+            enable_dependency_isolation: Whether to enable dependency isolation
+            dependency_base_path: Base path for virtual environments
         """
         self.security_context = security_context or SecurityContext()
         self._loaders: Dict[PluginSource, PluginLoader] = {}
         self._plugin_registry: Dict[str, PluginMetadata] = {}
         self._load_lock = asyncio.Lock()
         self._initialized = False
+
+        # Dependency isolation
+        self.enable_dependency_isolation = enable_dependency_isolation
+        self.dependency_isolator: Optional[DependencyIsolator] = None
+        self._plugin_environments: Dict[str, "PluginEnvironment"] = {}
+        if enable_dependency_isolation:
+            if not dependency_base_path:
+                dependency_base_path = Path.home() / ".praxis" / "environments"
+            self.dependency_isolator = DependencyIsolator(dependency_base_path)
 
     def register_loader(self, loader: PluginLoader) -> None:
         """Register a plugin loader.
@@ -171,6 +192,13 @@ class PluginManager:
                     result = await loader.load_plugin(plugin_name, lazy=False)
 
                     if result.success:
+                        # Apply dependency isolation if enabled
+                        if (
+                            self.enable_dependency_isolation
+                            and self.dependency_isolator
+                        ):
+                            result = await self._apply_dependency_isolation(result)
+
                         # Update registry
                         metadata = loader.get_plugin_metadata(plugin_name)
                         if metadata:
@@ -201,6 +229,16 @@ class PluginManager:
             return False
 
         metadata = self._plugin_registry[plugin_name]
+
+        # Clean up isolated environment if exists
+        if (
+            self.enable_dependency_isolation
+            and self.dependency_isolator
+            and plugin_name in self._plugin_environments
+        ):
+            self.dependency_isolator.cleanup_environment(plugin_name)
+            del self._plugin_environments[plugin_name]
+            logger.info(f"Cleaned up isolated environment for {plugin_name}")
 
         # Find the loader that loaded this plugin
         loader = self._loaders.get(metadata.source)
@@ -260,6 +298,46 @@ class PluginManager:
             Plugin metadata or None
         """
         return self._plugin_registry.get(plugin_name)
+
+    async def _apply_dependency_isolation(
+        self, result: PluginLoadResult
+    ) -> PluginLoadResult:
+        """Apply dependency isolation to a loaded plugin.
+
+        Args:
+            result: Plugin load result
+
+        Returns:
+            Updated plugin load result
+        """
+        if not result.success or not result.manifest:
+            return result
+
+        try:
+            # Create isolated environment
+            env = await self.dependency_isolator.create_environment(
+                result.plugin_name, result.manifest
+            )
+
+            # Activate the environment
+            env.activate()
+
+            logger.info(
+                f"Created isolated environment for plugin {result.plugin_name} "
+                f"at {env.env_path}"
+            )
+
+            # Store environment info
+            self._plugin_environments[result.plugin_name] = env
+
+        except Exception as e:
+            logger.error(
+                f"Failed to create isolated environment for {result.plugin_name}: {e}"
+            )
+            result.warnings.append(f"Dependency isolation failed: {e}")
+            # Don't fail the plugin load, just warn
+
+        return result
 
     def get_plugins_by_capability(self, capability: str) -> List[str]:
         """Get plugins that require a specific capability.

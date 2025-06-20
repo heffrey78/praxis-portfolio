@@ -70,7 +70,7 @@ def main(
         envvar="PRAXIS_MCP_TRANSPORT",
     ),
     debug: bool = typer.Option(False, "--debug", help="Enable debug logging"),
-    version: bool = typer.Option(  # noqa: ARG001
+    _version: bool = typer.Option(
         False,
         "--version",
         "-v",

@@ -9,12 +9,8 @@ failing imports.
 from __future__ import annotations
 
 import contextlib
-import importlib
 import logging
-import os
-import sys
 from pathlib import Path
-from types import ModuleType
 from typing import Iterator
 
 logger = logging.getLogger(__name__)

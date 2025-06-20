@@ -80,7 +80,7 @@ logger = get_logger()
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:  # noqa: ARG001
+async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
     # Startup
     await init_db()
     logger.info("Application startup")
@@ -151,7 +151,7 @@ if slack_v1_router is not None:
 
 
 @app.get("/")
-async def root(request: Request):  # noqa: ARG001
+async def root(_request: Request):
     logger.info("Root endpoint accessed")
     return {"message": "Welcome to the API"}
 

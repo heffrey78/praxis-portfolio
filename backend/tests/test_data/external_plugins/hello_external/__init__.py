@@ -1,0 +1,1 @@
+"""Test external plugin package."""

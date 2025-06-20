@@ -29,9 +29,7 @@ class GraphQLContext(BaseContext):
             self.container = DependencyContainer()
         return self
 
-    async def __aexit__(
-        self, exc_type, exc_val, exc_tb
-    ) -> bool:  # noqa: D401
+    async def __aexit__(self, exc_type, exc_val, exc_tb) -> bool:  # noqa: D401
         return False
 
 
