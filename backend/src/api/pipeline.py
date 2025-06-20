@@ -5,6 +5,7 @@ from fastapi import APIRouter, BackgroundTasks, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from src.core.async_utils import AsyncFileOps
 from src.core.context import PipelineContext
 from src.core.dag_executor import StepProgress
 from src.core.dependency_container import DependencyContainer
@@ -500,7 +501,7 @@ async def get_pipeline_results(task_id: str):
 
     # Get task directory
     task_dir = task_manager.get_task_dir(task_id)
-    if not task_dir.exists():
+    if not await AsyncFileOps.exists(task_dir):
         raise HTTPException(
             status_code=404, detail=f"Task directory not found: {task_id}"
         )
@@ -510,33 +511,40 @@ async def get_pipeline_results(task_id: str):
 
     # Process JSON artifacts
     json_dir = task_dir / "json"
-    if json_dir.exists():
-        for file in json_dir.glob("*.json"):
+    if await AsyncFileOps.exists(json_dir):
+        json_files = await AsyncFileOps.glob(str(json_dir / "*.json"))
+        for file in json_files:
             name = file.stem  # filename without extension
+            stat = await AsyncFileOps.stat(file)
             artifacts[name] = ArtifactInfo(
                 path=str(file.relative_to(task_dir)),
                 type="json",
-                size=file.stat().st_size,
+                size=stat.st_size,
             )
 
     # Process text artifacts
     text_dir = task_dir / "text"
-    if text_dir.exists():
-        for file in text_dir.glob("*.txt"):
+    if await AsyncFileOps.exists(text_dir):
+        text_files = await AsyncFileOps.glob(str(text_dir / "*.txt"))
+        for file in text_files:
             name = file.stem
+            stat = await AsyncFileOps.stat(file)
             artifacts[name] = ArtifactInfo(
                 path=str(file.relative_to(task_dir)),
                 type="text",
-                size=file.stat().st_size,
+                size=stat.st_size,
             )
 
     # Process root directory artifacts
-    for file in task_dir.glob("*.{json,txt}"):
+    json_files = await AsyncFileOps.glob(str(task_dir / "*.json"))
+    txt_files = await AsyncFileOps.glob(str(task_dir / "*.txt"))
+    for file in json_files + txt_files:
         name = file.stem
+        stat = await AsyncFileOps.stat(file)
         artifacts[name] = ArtifactInfo(
             path=str(file.relative_to(task_dir)),
             type=file.suffix.lstrip("."),
-            size=file.stat().st_size,
+            size=stat.st_size,
         )
 
     return PipelineResultResponse(
@@ -576,7 +584,7 @@ async def get_pipeline_artifact(task_id: str, artifact_path: str):
 
     # Get task directory
     task_dir = task_manager.get_task_dir(task_id)
-    if not task_dir.exists():
+    if not await AsyncFileOps.exists(task_dir):
         logger.warning(f"[Pipeline] Task directory not found: {task_id}")
         raise HTTPException(
             status_code=404, detail=f"Task directory not found: {task_id}"
@@ -584,14 +592,18 @@ async def get_pipeline_artifact(task_id: str, artifact_path: str):
 
     # Get the file
     file_path = task_dir / artifact_path
-    if not file_path.exists() or not file_path.is_file():
+    exists = await AsyncFileOps.exists(file_path)
+    is_file = await AsyncFileOps.is_file(file_path) if exists else False
+
+    if not exists or not is_file:
         logger.warning(f"[Pipeline] Artifact not found: {task_id}/{artifact_path}")
         raise HTTPException(
             status_code=404, detail=f"Artifact file not found: {artifact_path}"
         )
 
+    stat = await AsyncFileOps.stat(file_path)
     logger.info(
-        f"[Pipeline] Serving artifact: {task_id}/{artifact_path} ({file_path.stat().st_size} bytes)"
+        f"[Pipeline] Serving artifact: {task_id}/{artifact_path} ({stat.st_size} bytes)"
     )
 
     # Ensure the file is within the task directory (prevent directory traversal)
@@ -604,7 +616,7 @@ async def get_pipeline_artifact(task_id: str, artifact_path: str):
     log_artifact_creation(
         task_id=task_id,
         artifact_path=str(file_path.relative_to(task_dir)),
-        size=file_path.stat().st_size,
+        size=stat.st_size,
     )
 
     # Determine media type based on file extension

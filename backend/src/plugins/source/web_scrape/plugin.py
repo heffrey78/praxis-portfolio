@@ -1,7 +1,7 @@
-import json
 import logging
 from typing import Tuple
 
+from src.core.async_utils import AsyncFileOps, AsyncJsonOps
 from src.core.context import PipelineContext
 from src.plugins.plugin_base import PluginBase
 
@@ -95,7 +95,7 @@ class WebScrapePlugin(PluginBase):
         logger.info(f"Starting web scraping for URL: {url_to_use}")
 
         output_dir = context.artifacts_dir
-        output_dir.mkdir(parents=True, exist_ok=True)
+        await AsyncFileOps.mkdir(output_dir, parents=True, exist_ok=True)
 
         try:
             # Prepare config for the pure scraping function
@@ -114,14 +114,13 @@ class WebScrapePlugin(PluginBase):
             logger.info(
                 f"WebScrapePlugin: Text content to save (length: {len(result.text)}): '{result.text[:200]}{'...' if len(result.text) > 200 else ''}'"
             )
-            logger.info(
-                f"WebScrapePlugin: Metadata to save: {json.dumps(result.metadata, indent=2)}"
-            )
+            metadata_json = await AsyncJsonOps.dumps(result.metadata, indent=2)
+            logger.info(f"WebScrapePlugin: Metadata to save: {metadata_json}")
 
             # Save artifacts using context helper
             text_file_path = await context.save_artifact("text.txt", result.text)
             metadata_file_path = await context.save_artifact(
-                "metadata.json", json.dumps(result.metadata, indent=2)
+                "metadata.json", metadata_json
             )
 
             logger.info(f"Scraped content saved to {text_file_path}")

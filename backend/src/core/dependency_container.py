@@ -8,6 +8,7 @@ import yaml
 from typing_extensions import override
 
 from src.core.artifact_manager import ArtifactManager
+from src.core.async_utils import AsyncFileOps
 from src.core.container_base import ContainerBase
 from src.core.orchestrator import PipelineOrchestrator
 from src.core.pipeline_definition import ParamDefinition, PipelineDefinition
@@ -96,17 +97,18 @@ class DependencyContainer(ContainerBase):
         logger = logging.getLogger(__name__)  # Use the same logger pattern
 
         pipelines_dir = Path.cwd() / "src" / "pipelines"
-        if not pipelines_dir.exists():
+        if not await AsyncFileOps.exists(pipelines_dir):
             logger.warning(f"Pipelines directory not found: {pipelines_dir}")
             return
 
         registry = self.get_pipeline_registry()
         logger.info(f"Asynchronously loading pipeline definitions from {pipelines_dir}")
-        for yaml_file in pipelines_dir.glob("*.yaml"):
+        yaml_files = await AsyncFileOps.glob(str(pipelines_dir / "*.yaml"))
+        for yaml_file in yaml_files:
             try:
                 logger.debug(f"Async processing pipeline file: {yaml_file}")
-                with yaml_file.open("r") as f:
-                    data = yaml.safe_load(f)
+                content = await AsyncFileOps.read_text(yaml_file)
+                data = yaml.safe_load(content)
 
                 # Type narrow the YAML data
                 if not isinstance(data, dict):

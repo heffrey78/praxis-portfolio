@@ -11,6 +11,7 @@ from pydantic_core import PydanticUndefined
 from src.plugins.plugin_base import PluginBase, get_model_fields
 
 from .artifact_manager import ArtifactManager
+from .async_utils import AsyncFileOps, AsyncJsonOps
 from .context import PipelineContext
 from .plugin_discovery import PluginDiscovery
 from .plugin_loader_base import PluginSource, SecurityContext
@@ -307,13 +308,13 @@ class PluginExecutor:
         plugin_class = self.plugins[plugin_name]
         return self._extract_plugin_info(plugin_name, plugin_class)
 
-    def _create_context(
+    async def _create_context(
         self, params: Dict[str, Any], artifacts_dir: str
     ) -> PipelineContext:
         """Create a PipelineContext with the provided parameters."""
         # Create artifacts directory and convert to Path
         artifacts_dir_path = Path(artifacts_dir)
-        artifacts_dir_path.mkdir(parents=True, exist_ok=True)
+        await AsyncFileOps.mkdir(artifacts_dir_path, parents=True, exist_ok=True)
 
         # Initialize context with artifact manager
         artifact_manager = ArtifactManager(str(artifacts_dir_path))
@@ -341,15 +342,14 @@ class PluginExecutor:
 
         return context
 
-    def _load_file_content(self, file_path: str) -> str:
+    async def _load_file_content(self, file_path: str) -> str:
         """Load content from a file path."""
         try:
-            with Path(file_path).open("r", encoding="utf-8") as f:
-                return f.read()
+            return await AsyncFileOps.read_text(file_path)
         except Exception as e:
             raise ValueError(f"Failed to read file {file_path}: {e}") from e
 
-    def _process_parameters(
+    async def _process_parameters(
         self, plugin_class: Type[PluginBase], params: Dict[str, Any]
     ) -> Dict[str, Any]:
         """Process and validate input parameters for the plugin.
@@ -407,7 +407,7 @@ class PluginExecutor:
                 if value.startswith("@"):
                     file_path = value[1:]
                     if param_name in ("text", "transcript", "content", "file_content"):
-                        processed_value = self._load_file_content(file_path)
+                        processed_value = await self._load_file_content(file_path)
                     else:
                         processed_value = Path(file_path)
                 elif param_name.endswith(("_path", "_dir")):
@@ -415,7 +415,8 @@ class PluginExecutor:
                 # Attempt to parse as JSON if it looks like an object or array
                 elif value.strip().startswith(("{", "[")):
                     try:
-                        maybe_json = json.loads(value)
+                        # Use async JSON parsing for potentially large JSON
+                        maybe_json = await AsyncJsonOps.loads(value)
                         # If parsing succeeds, use the parsed object/list
                         processed_value = maybe_json
                         logger.debug(f"Parsed parameter '{param_name}' as JSON.")
@@ -494,10 +495,10 @@ class PluginExecutor:
 
         try:
             # Process and validate parameters based on plugin_class.input model if available
-            processed_params = self._process_parameters(plugin_class, params)
+            processed_params = await self._process_parameters(plugin_class, params)
 
             # Create context
-            context = self._create_context(processed_params, artifacts_dir)
+            context = await self._create_context(processed_params, artifacts_dir)
 
             # Initialize plugin instance
             plugin = plugin_class(
@@ -566,9 +567,8 @@ class PluginExecutor:
                 final_outputs = {}
 
             # Save outputs summary
-            await context.save_artifact(
-                "outputs.json", json.dumps(final_outputs, indent=2)
-            )
+            outputs_json = await AsyncJsonOps.dumps(final_outputs, indent=2)
+            await context.save_artifact("outputs.json", outputs_json)
 
             return final_outputs
 
