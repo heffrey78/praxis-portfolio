@@ -9,7 +9,6 @@ import importlib.util
 import logging
 import os
 import sys
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, List, Optional, Type
 
@@ -100,109 +99,81 @@ class LocalFolderPluginLoader(PluginLoader):
         logger.info(f"Discovered {len(manifests)} plugins")
         return manifests
 
-    async def load_plugin(
-        self, plugin_name: str, lazy: bool = False
-    ) -> PluginLoadResult:
-        """Load a specific plugin from the filesystem.
+    async def _ensure_manifest_discovered(
+        self, plugin_name: str
+    ) -> Optional[PluginManifest]:
+        """Override to use cached manifests.
 
         Args:
-            plugin_name: Name of plugin to load
-            lazy: If True, defer actual loading until first use
+            plugin_name: Name of plugin
 
         Returns:
-            Plugin load result
+            Plugin manifest or None if not found
         """
-        start_time = datetime.now(timezone.utc)
+        if plugin_name not in self._discovered_manifests:
+            # Try to rediscover
+            await self.discover_plugins()
 
-        try:
-            # Get manifest
-            if plugin_name not in self._discovered_manifests:
-                # Try to rediscover
-                await self.discover_plugins()
+        return self._discovered_manifests.get(plugin_name)
 
-            if plugin_name not in self._discovered_manifests:
-                return PluginLoadResult(
-                    plugin_name=plugin_name,
-                    success=False,
-                    error=f"Plugin '{plugin_name}' not found in {self.root_path}",
-                    source=self.get_source_type(),
-                    source_path=str(self.root_path),
-                )
+    async def _load_plugin_implementation(
+        self, plugin_name: str, manifest: PluginManifest
+    ) -> tuple[Type, str]:
+        """Load plugin implementation from filesystem.
 
-            manifest = self._discovered_manifests[plugin_name]
+        Args:
+            plugin_name: Name of plugin
+            manifest: Plugin manifest
 
-            # Validate manifest
-            validation_errors = self.validate_manifest(manifest)
-            if validation_errors:
-                return PluginLoadResult(
-                    plugin_name=plugin_name,
-                    success=False,
-                    error="; ".join(validation_errors),
-                    manifest=manifest,
-                    source=self.get_source_type(),
-                    source_path=str(self.root_path),
-                )
+        Returns:
+            Tuple of (plugin_class, plugin_path)
 
-            # Find plugin directory
-            plugin_dir = await self._find_plugin_directory(plugin_name)
-            if not plugin_dir:
-                return PluginLoadResult(
-                    plugin_name=plugin_name,
-                    success=False,
-                    error=f"Plugin directory not found for '{plugin_name}'",
-                    manifest=manifest,
-                    source=self.get_source_type(),
-                    source_path=str(self.root_path),
-                )
-
-            # Load plugin module
-            plugin_class = await self._load_plugin_module(
-                plugin_name, plugin_dir, manifest
-            )
-
-            # Record successful load
-            await self._record_plugin_load(manifest, plugin_class, str(plugin_dir))
-
-            # Create audit log
-            self._create_audit_log(
-                action="load_plugin",
-                plugin_name=plugin_name,
-                success=True,
-                details={"path": str(plugin_dir), "lazy": lazy},
-            )
-
-            load_time_ms = (
-                datetime.now(timezone.utc) - start_time
-            ).total_seconds() * 1000
-
-            return PluginLoadResult(
-                plugin_name=plugin_name,
-                success=True,
-                plugin_class=plugin_class,
-                manifest=manifest,
-                source=self.get_source_type(),
-                source_path=str(plugin_dir),
-                load_time_ms=load_time_ms,
-            )
-
-        except Exception as e:
-            import traceback
-
-            tb = traceback.format_exc()
-            logger.error(f"Failed to load plugin {plugin_name}: {e}\n{tb}")
-            self._create_audit_log(
-                action="load_plugin",
-                plugin_name=plugin_name,
-                success=False,
-                details={"error": str(e), "traceback": tb},
-            )
-
+        Raises:
+            PluginLoadError: If plugin cannot be loaded
+        """
+        # Find plugin directory
+        plugin_dir = await self._find_plugin_directory(plugin_name)
+        if not plugin_dir:
             raise PluginLoadError(
-                f"Failed to load plugin '{plugin_name}': {str(e)}",
+                f"Plugin directory not found for '{plugin_name}'",
                 plugin_name,
                 self.get_source_type(),
-                e,
-            ) from e
+            )
+
+        # Load plugin module
+        plugin_class = await self._load_plugin_module(plugin_name, plugin_dir, manifest)
+
+        return plugin_class, str(plugin_dir)
+
+    async def _finalize_plugin_load(
+        self,
+        plugin_name: str,
+        manifest: PluginManifest,
+        plugin_class: Type,
+        plugin_path: str,
+        lazy: bool,
+    ) -> None:
+        """Override to add audit logging.
+
+        Args:
+            plugin_name: Plugin name
+            manifest: Plugin manifest
+            plugin_class: Loaded plugin class
+            plugin_path: Plugin path
+            lazy: Whether lazy loading was used
+        """
+        # Call parent implementation
+        await super()._finalize_plugin_load(
+            plugin_name, manifest, plugin_class, plugin_path, lazy
+        )
+
+        # Add audit logging
+        self._create_audit_log(
+            action="load_plugin",
+            plugin_name=plugin_name,
+            success=True,
+            details={"path": plugin_path, "lazy": lazy},
+        )
 
     async def reload_plugin(self, plugin_name: str) -> PluginLoadResult:
         """Reload a plugin with hot-reload support.
@@ -422,19 +393,12 @@ class LocalFolderPluginLoader(PluginLoader):
             sys.path = old_path
 
         # Find plugin class
-        plugin_class = None
+        plugin_class: Optional[Type[PluginBase]] = None
         for entrypoint in manifest.entrypoints:
             class_name = entrypoint.class_name
             if hasattr(module, class_name):
                 candidate_class = getattr(module, class_name)
-                if isinstance(candidate_class, type) and (
-                    issubclass(candidate_class, PluginBase)
-                    or (
-                        hasattr(candidate_class, "run")
-                        and hasattr(candidate_class, "NAME")
-                        and hasattr(candidate_class, "VERSION")
-                    )
-                ):
+                if isinstance(candidate_class, type) and issubclass(candidate_class, PluginBase):
                     plugin_class = candidate_class
                     break
 
@@ -442,15 +406,7 @@ class LocalFolderPluginLoader(PluginLoader):
             # Try to find any suitable plugin class
             for attr_name in dir(module):
                 attr = getattr(module, attr_name)
-                if isinstance(attr, type) and (
-                    (issubclass(attr, PluginBase) and attr is not PluginBase)
-                    or (
-                        hasattr(attr, "run")
-                        and hasattr(attr, "NAME")
-                        and hasattr(attr, "VERSION")
-                        and attr_name.endswith("Plugin")
-                    )
-                ):
+                if isinstance(attr, type) and issubclass(attr, PluginBase) and attr is not PluginBase:
                     plugin_class = attr
                     break
 
