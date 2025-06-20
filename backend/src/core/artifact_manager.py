@@ -77,12 +77,12 @@ class ArtifactManager:
 
     async def _async_path_exists(self, path: Path) -> bool:
         """Check if path exists without blocking event loop."""
-        loop = asyncio.get_event_loop()
+        loop = asyncio.get_running_loop()
         return await loop.run_in_executor(None, path.exists)
 
     async def _async_makedirs(self, path: Path) -> None:
         """Create directories without blocking event loop."""
-        loop = asyncio.get_event_loop()
+        loop = asyncio.get_running_loop()
 
         def make_dirs():
             path.mkdir(parents=True, exist_ok=True)
@@ -215,7 +215,7 @@ class ArtifactManager:
                 raise FileNotFoundError(f"Artifact not found: {path}")
 
             # Use thread pool for file operations to avoid blocking
-            loop = asyncio.get_event_loop()
+            loop = asyncio.get_running_loop()
 
             if filename.endswith(".json"):
 
@@ -288,7 +288,7 @@ class ArtifactManager:
         if not await self._async_path_exists(task_dir):
             return []
 
-        loop = asyncio.get_event_loop()
+        loop = asyncio.get_running_loop()
 
         def _list_files():
             artifacts: List[ArtifactCommand] = []

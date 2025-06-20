@@ -39,7 +39,11 @@ def plugin_default_command_callback(
 
         executor = PluginExecutor()
         try:
-            plugin_info = executor.get_plugin_info(plugin_name)
+
+            async def get_info():
+                return await executor.get_plugin_info_async(plugin_name)
+
+            plugin_info = asyncio.run(get_info())
         except ValueError as e:
             console.print(
                 f"[red]Error getting plugin info for '{plugin_name}': {e}[/red]"
@@ -246,6 +250,12 @@ def _categorize_plugins(
 
 def select_plugin() -> Optional[str]:
     executor = PluginExecutor()
+
+    # Initialize plugins synchronously
+    async def init():
+        await executor._ensure_plugins_initialized()
+
+    asyncio.run(init())
     names = sorted(executor.plugins.keys())
     if not names:
         console.print("[red]No plugins found[/red]")
@@ -260,11 +270,27 @@ def select_plugin() -> Optional[str]:
 
 @app.command("list")
 def list_plugins():
-    """List all available plugins with their requirements and outputs."""
+    """List all available plugins with their requirements and outputs.
+
+    NOTE: This command remains synchronous and uses asyncio.run() internally
+    because Typer's test runner (CliRunner) does not support async commands.
+    This is a known limitation of Typer as of 2025-01. While native async
+    commands would be cleaner, using asyncio.run() at the CLI level is the
+    standard pattern throughout this codebase for compatibility.
+
+    See: https://github.com/tiangolo/typer/issues/88
+    """
     executor = PluginExecutor()
 
     # Get all plugin info
-    plugins_info = {name: executor.get_plugin_info(name) for name in executor.plugins}
+    async def get_all_info():
+        await executor._ensure_plugins_initialized()
+        info = {}
+        for name in executor.plugins:
+            info[name] = await executor.get_plugin_info_async(name)
+        return info
+
+    plugins_info = asyncio.run(get_all_info())
 
     # Categorize plugins
     categorized = _categorize_plugins(plugins_info)
@@ -282,10 +308,23 @@ def list_plugins():
 
 @app.command("info")
 def plugin_info(plugin_name: str):
-    """Get detailed information about a specific plugin."""
+    """Get detailed information about a specific plugin.
+
+    NOTE: This command remains synchronous and uses asyncio.run() internally
+    because Typer's test runner (CliRunner) does not support async commands.
+    This is a known limitation of Typer as of 2025-01. While native async
+    commands would be cleaner, using asyncio.run() at the CLI level is the
+    standard pattern throughout this codebase for compatibility.
+
+    See: https://github.com/tiangolo/typer/issues/88
+    """
     executor = PluginExecutor()
     try:
-        info = executor.get_plugin_info(plugin_name)
+
+        async def get_info():
+            return await executor.get_plugin_info_async(plugin_name)
+
+        info = asyncio.run(get_info())
         console.print_json(json.dumps(info))
     except ValueError as e:
         console.print(f"[red]Error:[/red] {e}")
@@ -320,6 +359,14 @@ def run_plugin(
     Example:
         praxis plugin run content_summarize -p transcript=@input.txt -a ./outputs
         praxis plugin run content_qa -p transcript=@input.txt -c '{"questions_count": 2}'
+
+    NOTE: This command remains synchronous and uses asyncio.run() internally
+    because Typer's test runner (CliRunner) does not support async commands.
+    This is a known limitation of Typer as of 2025-01. While native async
+    commands would be cleaner, using asyncio.run() at the CLI level is the
+    standard pattern throughout this codebase for compatibility.
+
+    See: https://github.com/tiangolo/typer/issues/88
     """
     # Setup logging
     setup_logging(debug)
@@ -368,8 +415,13 @@ def run_plugin(
     # Execute plugin
     executor = PluginExecutor()
     try:
-        # Create event loop and run
-        # Simplified asyncio handling using asyncio.run for the command as well
+        # IMPORTANT: We use asyncio.run() here because Typer's CLI commands
+        # must be synchronous. The test runner (CliRunner) does not support
+        # async commands. This is NOT an anti-pattern when used at the CLI
+        # boundary - it's the correct way to bridge sync CLI to async code.
+        #
+        # DO NOT attempt to make this command async without updating all tests
+        # and ensuring Typer supports it properly.
 
         async def do_run_command_execute():
             return await executor.execute_plugin(

@@ -37,6 +37,14 @@ class PluginExecutor:
     It provides a simplified interface for running individual plugins
     from the CLI, handling parameter validation, file loading, and
     artifact management.
+
+    IMPORTANT: This class is designed to be async-first and does NOT provide
+    synchronous wrappers for async methods. This is intentional to avoid
+    event loop conflicts in server contexts (FastAPI/uvicorn). CLI commands
+    that need to call async methods should use asyncio.run() at the CLI
+    boundary, not within this class.
+
+    See docs/event-loop-management-guide.md for detailed explanation.
     """
 
     def __init__(self, use_plugin_manager: bool = True, enable_sandbox: bool = True):
@@ -48,22 +56,20 @@ class PluginExecutor:
         """
         self.use_plugin_manager = use_plugin_manager
         self.enable_sandbox = enable_sandbox
+        self._plugins_initialized = False
+        self._init_lock = asyncio.Lock()
+        self.plugins: Dict[str, Type[PluginBase]] = {}
 
         if use_plugin_manager:
             # Initialize plugin manager for external plugin support
             self.plugin_manager = PluginManager()
             self._setup_plugin_loaders()
-
-            # Run async initialization synchronously
-            self._sync_initialize_plugin_manager()
-
-            # Get plugins from manager
-            self.plugins = self._get_plugins_from_manager()
         else:
             # Legacy: Use direct plugin discovery
             plugins_dir = Path(__file__).parent.parent / "plugins"
             self.discovery = PluginDiscovery(plugins_dir)
             self.plugins = self.discovery.discover_plugins()
+            self._plugins_initialized = True
 
         # Initialize service registry
         self.service_registry = ServiceRegistry()
@@ -129,22 +135,23 @@ class PluginExecutor:
 
         return paths
 
-    def _sync_initialize_plugin_manager(self):
-        """Initialize plugin manager synchronously."""
-        try:
-            # Check if we're already in an async context
-            asyncio.get_running_loop()
-            # If we get here, we're in an async context
-            logger.warning(
-                "Already in async context, deferring plugin manager initialization"
-            )
+    async def _ensure_plugins_initialized(self):
+        """Ensure plugins are initialized, initializing if needed."""
+        if self._plugins_initialized:
             return
-        except RuntimeError:
-            # Not in an async context, safe to use asyncio.run()
-            pass
 
-        # Use asyncio.run() for proper event loop handling
-        asyncio.run(self.plugin_manager.initialize(lazy=False))
+        async with self._init_lock:
+            # Double-check after acquiring lock
+            if self._plugins_initialized:
+                return
+
+            if self.use_plugin_manager:
+                # Initialize plugin manager asynchronously
+                await self.plugin_manager.initialize(lazy=False)
+                # Get plugins from manager
+                self.plugins = self._get_plugins_from_manager()
+
+            self._plugins_initialized = True
 
     def _get_plugins_from_manager(self) -> Dict[str, Type[PluginBase]]:
         """Get plugin classes from the plugin manager."""
@@ -280,8 +287,20 @@ class PluginExecutor:
             },
         }
 
-    def get_plugin_info(self, plugin_name: str) -> Dict[str, Any]:
-        """Get information about a plugin's requirements and outputs."""
+    async def get_plugin_info_async(self, plugin_name: str) -> Dict[str, Any]:
+        """Get information about a plugin's requirements and outputs (async version).
+
+        NOTE: There is intentionally NO synchronous wrapper for this method.
+        A sync wrapper using asyncio.run() would fail when called from within
+        an existing event loop (e.g., FastAPI/uvicorn contexts). This was a
+        critical issue fixed in TASK-20250120-01.
+
+        CLI commands that need this functionality should remain synchronous and
+        use asyncio.run() at the CLI boundary, NOT within this class.
+        """
+        # Ensure plugins are initialized before use
+        await self._ensure_plugins_initialized()
+
         if plugin_name not in self.plugins:
             raise ValueError(f"Plugin '{plugin_name}' not found")
 
@@ -443,6 +462,9 @@ class PluginExecutor:
         Returns:
             Dictionary containing plugin outputs
         """
+        # Ensure plugins are initialized before use
+        await self._ensure_plugins_initialized()
+
         if plugin_name not in self.plugins:
             raise ValueError(f"Plugin '{plugin_name}' not found")
 

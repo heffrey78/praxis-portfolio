@@ -190,6 +190,9 @@ class SandboxedPluginExecutor:
         Returns:
             Plugin execution result
         """
+        # Ensure plugins are initialized
+        await self.executor._ensure_plugins_initialized()
+
         # Get plugin class
         plugin_class = self.executor.plugins.get(plugin_name)
         if not plugin_class:
