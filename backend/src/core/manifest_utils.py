@@ -14,12 +14,13 @@ import base64
 import hashlib
 import json
 import os
-from typing import Any, Mapping
+from typing import TYPE_CHECKING, Any, Mapping
 
-from src.core.plugin_manifest import PluginManifest
+if TYPE_CHECKING:
+    from src.core.plugin_manifest import PluginManifest
 
 
-def _canonicalise_manifest_payload(manifest: PluginManifest) -> bytes:  # noqa: D401
+def _canonicalise_manifest_payload(manifest: "PluginManifest") -> bytes:  # noqa: D401
     """Produce a canonical *bytes* representation of the manifest.
 
     The signature must ignore the *signature* field itself (otherwise we
@@ -38,7 +39,7 @@ def _canonicalise_manifest_payload(manifest: PluginManifest) -> bytes:  # noqa: 
     return canonical_json.encode()
 
 
-def verify_manifest_signature(manifest: PluginManifest) -> bool:
+def verify_manifest_signature(manifest: "PluginManifest") -> bool:
     """Verify the *optional* cryptographic signature on a manifest.
 
     Design-time notes
@@ -93,7 +94,6 @@ def verify_manifest_signature(manifest: PluginManifest) -> bool:
         public_key_b64 = os.getenv("PRAXIS_PLUGIN_PUB_KEY")
         if public_key_b64:
             try:
-                from cryptography.exceptions import InvalidSignature
                 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
                     Ed25519PublicKey,
                 )

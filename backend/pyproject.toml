@@ -112,7 +112,7 @@ mcp-dev = {cmd = "sh -c 'mkdir -p logs && python -m src.mcp --transport sse --ho
 includes = ["src"]
 
 [tool.pytest.ini_options]
-testpaths = ["src/tests"]
+testpaths = ["tests"]
 python_files = ["test_*.py"]
 asyncio_mode = "auto"
 addopts = "--cov=. --cov-report=term-missing"

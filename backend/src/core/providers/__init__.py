@@ -17,6 +17,15 @@ import types
 from typing import TYPE_CHECKING
 
 from .base import ChatProvider, EmbeddingService, ServiceRegistry
+from .errors import (
+    AuthenticationError,
+    ContextLengthExceededError,
+    InvalidRequestError,
+    ModelNotFoundError,
+    ProviderError,
+    RateLimitError,
+    ServiceUnavailableError,
+)
 
 
 def _optional_import(rel_mod: str, attr: str):  # noqa: D401
@@ -43,17 +52,6 @@ OpenAIChatProvider = _optional_import(".openai", "OpenAIChatProvider")
 OpenAIEmbeddingService = _optional_import(".openai", "OpenAIEmbeddingService")
 OllamaChatProvider = _optional_import(".ollama", "OllamaChatProvider")
 AnthropicChatProvider = _optional_import(".anthropic", "AnthropicChatProvider")
-
-# Export list ---------------------------------------------------------------
-from .errors import (
-    AuthenticationError,
-    ContextLengthExceededError,
-    InvalidRequestError,
-    ModelNotFoundError,
-    ProviderError,
-    RateLimitError,
-    ServiceUnavailableError,
-)
 
 # NB: ProviderError and related classes live in errors.py which does not
 # import heavy dependencies – safe to re-export.

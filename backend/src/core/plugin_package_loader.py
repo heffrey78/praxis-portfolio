@@ -25,17 +25,20 @@ import importlib
 import importlib.metadata
 import logging
 from pathlib import Path
-from types import ModuleType
-from typing import Dict, List, Optional, Type
+from typing import TYPE_CHECKING, Dict, List, Optional, Type
 
 from src.core.plugin_loader_base import (
     PluginLoader,
     PluginLoadError,
     PluginSource,
-    SecurityContext,
 )
-from src.core.plugin_manifest import PluginManifest
-from src.plugins.plugin_base import PluginBase
+
+if TYPE_CHECKING:
+    from types import ModuleType
+
+    from src.core.plugin_loader_base import SecurityContext
+    from src.core.plugin_manifest import PluginManifest
+    from src.plugins.plugin_base import PluginBase
 
 logger = logging.getLogger(__name__)
 
@@ -46,11 +49,11 @@ class PackagePluginLoader(PluginLoader):
     MANIFEST_FILENAME = "praxis_plugin.yaml"
     ENTRYPOINT_GROUP = "praxis.plugins"
 
-    def __init__(self, security_context: Optional[SecurityContext] = None):
+    def __init__(self, security_context: Optional["SecurityContext"] = None):
         super().__init__(security_context)
 
         # Cache of manifest by plugin name
-        self._manifests: Dict[str, PluginManifest] = {}
+        self._manifests: Dict[str, "PluginManifest"] = {}
 
     # ---------------------------------------------------------------------
     # PluginLoader abstract API
@@ -59,10 +62,10 @@ class PackagePluginLoader(PluginLoader):
     def get_source_type(self) -> PluginSource:  # noqa: D401
         return PluginSource.PACKAGE
 
-    async def discover_plugins(self) -> List[PluginManifest]:  # noqa: D401
-        manifests: List[PluginManifest] = []
+    async def discover_plugins(self) -> List["PluginManifest"]:  # noqa: D401
+        manifests: List["PluginManifest"] = []
 
-        def _find_manifest(module: ModuleType) -> Optional[Path]:
+        def _find_manifest(module: "ModuleType") -> Optional[Path]:
             module_path = Path(module.__file__ or "").resolve()
             for parent in [module_path.parent] + list(module_path.parents):
                 manifest_path = parent / self.MANIFEST_FILENAME
@@ -102,7 +105,7 @@ class PackagePluginLoader(PluginLoader):
 
     async def _ensure_manifest_discovered(
         self, plugin_name: str
-    ) -> Optional[PluginManifest]:
+    ) -> Optional["PluginManifest"]:
         """Override to use cached manifests from entry-points.
 
         Args:
@@ -117,7 +120,7 @@ class PackagePluginLoader(PluginLoader):
         return self._manifests.get(plugin_name)
 
     async def _load_plugin_implementation(
-        self, plugin_name: str, manifest: PluginManifest
+        self, plugin_name: str, manifest: "PluginManifest"
     ) -> tuple[Type, str]:
         """Load plugin implementation from package.
 
@@ -142,7 +145,7 @@ class PackagePluginLoader(PluginLoader):
         ep_def = manifest.entrypoints[0]
         try:
             module = importlib.import_module(ep_def.module)
-            plugin_class: Type[PluginBase] = getattr(module, ep_def.class_name)
+            plugin_class: Type["PluginBase"] = getattr(module, ep_def.class_name)
             return plugin_class, ep_def.module
 
         except Exception as exc:  # noqa: BLE001

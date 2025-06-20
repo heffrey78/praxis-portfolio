@@ -1,6 +1,7 @@
 """Tests for plugin manager."""
 
 import asyncio
+from datetime import datetime, timezone
 from typing import List, Type
 from unittest.mock import AsyncMock
 
@@ -29,7 +30,7 @@ class MockPluginLoader(PluginLoader):
         super().__init__()
         self.source = source
         self.manifests = manifests
-        self.loaded_plugins = {}
+        self.loaded_plugins: dict[str, type] = {}
 
     async def discover_plugins(self) -> List[PluginManifest]:
         return self.manifests
@@ -191,7 +192,7 @@ class TestPluginManager:
         metadata = PluginMetadata(
             name="test-plugin",
             version="1.0.0",
-            load_time=datetime.now(),
+            load_time=datetime.now(timezone.utc),
             source=PluginSource.LOCAL_FOLDER,
             source_path="/test",
             state=PluginLoadState.LOADED,
@@ -218,7 +219,7 @@ class TestPluginManager:
         metadata = PluginMetadata(
             name="test-plugin",
             version="1.0.0",
-            load_time=datetime.now(),
+            load_time=datetime.now(timezone.utc),
             source=PluginSource.LOCAL_FOLDER,
             source_path="/test",
             state=PluginLoadState.LOADED,
@@ -240,7 +241,7 @@ class TestPluginManager:
             metadata = PluginMetadata(
                 name=f"plugin-{i}",
                 version="1.0.0",
-                load_time=datetime.now(),
+                load_time=datetime.now(timezone.utc),
                 source=source,
                 source_path=f"/test/{i}",
                 state=PluginLoadState.LOADED,
@@ -265,7 +266,7 @@ class TestPluginManager:
             metadata = PluginMetadata(
                 name=f"plugin-{i}",
                 version="1.0.0",
-                load_time=datetime.now(),
+                load_time=datetime.now(timezone.utc),
                 source=PluginSource.LOCAL_FOLDER,
                 source_path=f"/test/{i}",
                 state=state,
@@ -335,7 +336,3 @@ class TestPluginManager:
 
         # Should not duplicate plugins
         assert len(manager._plugin_registry) == initial_count
-
-
-# Import datetime for the test
-from datetime import datetime
