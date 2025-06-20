@@ -398,7 +398,9 @@ class LocalFolderPluginLoader(PluginLoader):
             class_name = entrypoint.class_name
             if hasattr(module, class_name):
                 candidate_class = getattr(module, class_name)
-                if isinstance(candidate_class, type) and issubclass(candidate_class, PluginBase):
+                if isinstance(candidate_class, type) and issubclass(
+                    candidate_class, PluginBase
+                ):
                     plugin_class = candidate_class
                     break
 
@@ -406,7 +408,11 @@ class LocalFolderPluginLoader(PluginLoader):
             # Try to find any suitable plugin class
             for attr_name in dir(module):
                 attr = getattr(module, attr_name)
-                if isinstance(attr, type) and issubclass(attr, PluginBase) and attr is not PluginBase:
+                if (
+                    isinstance(attr, type)
+                    and issubclass(attr, PluginBase)
+                    and attr is not PluginBase
+                ):
                     plugin_class = attr
                     break
 
