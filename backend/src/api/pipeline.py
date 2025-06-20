@@ -250,8 +250,15 @@ async def _run_pipeline_in_background(
         orchestrator.set_progress_callback(progress_callback)
 
         # Create context - uses validated params
+        type_registry = (
+            container.get_type_registry()
+            if hasattr(container, "get_type_registry")
+            else None
+        )
         context = PipelineContext(
-            task_id=task_id, artifact_manager=container.get_artifact_manager()
+            task_id=task_id,
+            artifact_manager=container.get_artifact_manager(),
+            type_registry=type_registry,
         )
         context.update(pipeline_params)  # Update with validated params
 
@@ -345,8 +352,15 @@ async def run_pipeline(opts: PipelineRunOptions, background_tasks: BackgroundTas
             pipeline_params.update(options["params"])
 
         # Create a *temporary* context just for validation
+        type_registry = (
+            container.get_type_registry()
+            if hasattr(container, "get_type_registry")
+            else None
+        )
         validation_context = PipelineContext(
-            task_id="_validation_", artifact_manager=container.get_artifact_manager()
+            task_id="_validation_",
+            artifact_manager=container.get_artifact_manager(),
+            type_registry=type_registry,
         )
         validation_context.update(pipeline_params)
 

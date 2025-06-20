@@ -21,6 +21,7 @@ from src.core.providers import ServiceRegistry
 from src.core.step_config import LoopConfig, StepConfig
 from src.core.step_registry import StepRegistry
 from src.core.task_manager import TaskManager
+from src.core.type_registry import TypeRegistry, create_type_registry
 from src.services.plugin_execution_service import PluginExecutionService
 
 
@@ -64,6 +65,9 @@ class DependencyContainer(ContainerBase):
         artifacts_dir = Path(self._config["artifacts_dir"])
         self._instances[ArtifactManager] = ArtifactManager(str(artifacts_dir))
         self._instances[TaskManager] = TaskManager(str(artifacts_dir), self)
+
+        # Initialize TypeRegistry for field compatibility resolution
+        self._instances[TypeRegistry] = create_type_registry()
 
         # Initialize PluginManager for external plugin support
         self._instances[PluginManager] = self._initialize_plugin_manager()
@@ -439,6 +443,10 @@ class DependencyContainer(ContainerBase):
     def get_service_registry(self) -> ServiceRegistry:
         """Get the service registry instance."""
         return self._instances[ServiceRegistry]
+
+    def get_type_registry(self) -> TypeRegistry:
+        """Get the type registry instance."""
+        return self._instances[TypeRegistry]
 
     def get_plugin_manager(self) -> PluginManager:
         """Get the plugin manager instance."""

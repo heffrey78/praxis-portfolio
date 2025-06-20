@@ -16,7 +16,7 @@ class TypeRegistry:
     requiring exact field name matches.
     """
 
-    def __init__(self):
+    def __init__(self) -> None:
         # Map semantic types to the field names that implement them
         self._type_mappings: Dict[str, Set[str]] = {
             "text_content": {"text", "transcript", "content", "timestamped_transcript"},
@@ -245,25 +245,28 @@ class TypeRegistry:
         return next(iter(models.keys()))
 
 
-# Module-level singleton
-_registry = None
+def create_type_registry() -> TypeRegistry:
+    """Create a new TypeRegistry instance with built-in models registered.
 
+    This factory function creates a new registry and registers all built-in
+    models. Each registry instance is isolated from others.
 
-def get_type_registry() -> TypeRegistry:
-    """Get the global type registry singleton."""
-    global _registry
-    if _registry is None:
-        _registry = TypeRegistry()
-        # Register built-in models
-        from src.core.type_models import (
-            MediaPath,
-            Segments,
-            TextContent,
-            TranscriptContent,
-        )
+    Returns:
+        A new TypeRegistry instance with built-in models registered
+    """
+    registry = TypeRegistry()
 
-        _registry.register_model_class(TextContent)
-        _registry.register_model_class(TranscriptContent)
-        _registry.register_model_class(MediaPath)
-        _registry.register_model_class(Segments)
-    return _registry
+    # Register built-in models
+    from src.core.type_models import (
+        MediaPath,
+        Segments,
+        TextContent,
+        TranscriptContent,
+    )
+
+    registry.register_model_class(TextContent)
+    registry.register_model_class(TranscriptContent)
+    registry.register_model_class(MediaPath)
+    registry.register_model_class(Segments)
+
+    return registry

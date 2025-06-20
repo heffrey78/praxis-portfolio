@@ -939,7 +939,7 @@ async def handle_slack_interactivity(
 
             plugin_param_blocks_submission: List[Dict[str, Any]] = []
             if not plugin_info_submission.input_types:
-                plugin_param_blocks.append(
+                plugin_param_blocks_submission.append(
                     {
                         "type": "section",
                         "text": {
@@ -949,7 +949,7 @@ async def handle_slack_interactivity(
                     }
                 )
             else:
-                plugin_param_blocks.append(
+                plugin_param_blocks_submission.append(
                     {
                         "type": "header",
                         "text": {"type": "plain_text", "text": "Plugin Inputs"},
@@ -988,7 +988,7 @@ async def handle_slack_interactivity(
                             ],
                         }
 
-                    plugin_param_blocks.append(
+                    plugin_param_blocks_submission.append(
                         {
                             "type": "input",
                             "block_id": block_id,
@@ -999,15 +999,15 @@ async def handle_slack_interactivity(
                         }
                     )
 
-            plugin_param_blocks.append({"type": "divider"})
-            plugin_param_blocks.append(
+            plugin_param_blocks_submission.append({"type": "divider"})
+            plugin_param_blocks_submission.append(
                 {
                     "type": "header",
                     "text": {"type": "plain_text", "text": "Plugin Configuration"},
                 }
             )
             if not plugin_info_submission.config_fields:
-                plugin_param_blocks.append(
+                plugin_param_blocks_submission.append(
                     {
                         "type": "section",
                         "text": {
@@ -1026,14 +1026,14 @@ async def handle_slack_interactivity(
                     )  # Check for None explicitly
                     req_info = " (required)" if cfg_field.required else ""
                     config_desc_text += f"- `{cfg_field.name}` (`{cfg_field.type}`){req_info}{default_info}: {cfg_field.description}\n"
-                plugin_param_blocks.append(
+                plugin_param_blocks_submission.append(
                     {
                         "type": "section",
                         "text": {"type": "mrkdwn", "text": config_desc_text[:2900]},
                     }
                 )
 
-            plugin_param_blocks.append(
+            plugin_param_blocks_submission.append(
                 {
                     "type": "input",
                     "block_id": "plugin_config_json_block",  # Key for state.values

@@ -380,7 +380,16 @@ class PipelineExecutor:
 
         # Create context with task ID, artifact manager, and provider
         logger.debug("Creating context")
-        context = PipelineContext(task_id=task_id, artifact_manager=artifact_manager)
+        type_registry = (
+            self.container.get_type_registry()
+            if hasattr(self.container, "get_type_registry")
+            else None
+        )
+        context = PipelineContext(
+            task_id=task_id,
+            artifact_manager=artifact_manager,
+            type_registry=type_registry,
+        )
         context.update(params)
 
         # Add provider to context if available
@@ -994,7 +1003,14 @@ async def execute_pipeline(
 
         # Create task and context
         task_id = task_manager.create_task(pipeline.id, params)
-        context = PipelineContext(task_id, container.get_artifact_manager())
+        type_registry = (
+            container.get_type_registry()
+            if hasattr(container, "get_type_registry")
+            else None
+        )
+        context = PipelineContext(
+            task_id, container.get_artifact_manager(), type_registry=type_registry
+        )
         context.update(params)
 
         if not quiet:
@@ -1300,8 +1316,15 @@ async def reconstruct_context(
             prerequisite_artifacts.update(dep_progress.get("artifacts", {}))
 
     # 6. Reconstruct Context
+    type_registry = (
+        container.get_type_registry()
+        if hasattr(container, "get_type_registry")
+        else None
+    )
     context = PipelineContext(
-        task_id=task_details["task_id"], artifact_manager=artifact_manager
+        task_id=task_details["task_id"],
+        artifact_manager=artifact_manager,
+        type_registry=type_registry,
     )
 
     # Add original parameters

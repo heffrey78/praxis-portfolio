@@ -1,7 +1,7 @@
 # TASK-20250120-04 - Replace Singleton Anti-patterns with Dependency Injection
-Status: BACKLOG
+Status: ACTIVE
 Priority: MEDIUM
-Assignee: TBD
+Assignee: LLM
 Created: 2025-01-20
 Updated: 2025-01-20
 

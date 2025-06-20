@@ -17,6 +17,7 @@ from src.core.plugin_types import PluginType
 
 if TYPE_CHECKING:
     from src.core.providers import ChatProvider
+    from src.core.type_registry import TypeRegistry
 
 logger = logging.getLogger(__name__)
 
@@ -91,6 +92,9 @@ class PluginBase(ABC):
     # Provider management
     _is_shutting_down: ClassVar[bool] = False
 
+    # Type registry for field compatibility (injected via set_type_registry)
+    _type_registry: Optional["TypeRegistry"] = None
+
     def __init__(
         self,
         artifact_manager: Optional[ArtifactManager] = None,
@@ -128,21 +132,20 @@ class PluginBase(ABC):
 
     def _register_with_type_system(self) -> None:
         """Register plugin models with the type system."""
-        try:
-            from src.core.type_registry import get_type_registry
+        # Use injected registry if available
+        registry = self._type_registry
 
-            registry = get_type_registry()
+        if registry is None:
+            self.logger.debug("Type registry not available - skipping registration")
+            return
 
-            if self.InputModel:
-                registry.register_model_class(self.InputModel)
-                self._update_types_from_model(self.InputModel, is_input=True)
+        if self.InputModel:
+            registry.register_model_class(self.InputModel)
+            self._update_types_from_model(self.InputModel, is_input=True)
 
-            if self.OutputModel:
-                registry.register_model_class(self.OutputModel)
-                self._update_types_from_model(self.OutputModel, is_input=False)
-
-        except ImportError:
-            self.logger.debug("Type registry not available")
+        if self.OutputModel:
+            registry.register_model_class(self.OutputModel)
+            self._update_types_from_model(self.OutputModel, is_input=False)
 
     def _update_types_from_model(
         self, model_class: Type[BaseModel], is_input: bool
@@ -158,6 +161,18 @@ class PluginBase(ABC):
         for field_name, field_info in fields.items():
             if field_info.description:
                 self.TYPE_DESCRIPTIONS[field_name] = field_info.description
+
+    @classmethod
+    def set_type_registry(cls, registry: Optional["TypeRegistry"]) -> None:
+        """Set the type registry for this plugin class.
+
+        This should be called by the plugin loading system to inject
+        the type registry before plugin instances are created.
+
+        Args:
+            registry: The type registry to use for field compatibility
+        """
+        cls._type_registry = registry
 
     async def get_provider(self, context: PipelineContext) -> "ChatProvider":
         """Get AI provider for chat operations.

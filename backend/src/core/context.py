@@ -10,6 +10,7 @@ from src.core.artifact_manager import ArtifactManager
 if TYPE_CHECKING:
     from src.core.dependency_container import DependencyContainer
     from src.core.providers import ChatProvider
+    from src.core.type_registry import TypeRegistry
 
 logger = logging.getLogger(__name__)
 
@@ -33,12 +34,18 @@ class PipelineContext:
     - Transparent field type resolution
     """
 
-    def __init__(self, task_id: str, artifact_manager: ArtifactManager):
+    def __init__(
+        self,
+        task_id: str,
+        artifact_manager: ArtifactManager,
+        type_registry: Optional["TypeRegistry"] = None,
+    ):
         """Initialize the context.
 
         Args:
             task_id: ID of the task this context belongs to
             artifact_manager: Manager for storing artifacts
+            type_registry: Optional TypeRegistry for field compatibility resolution
         """
         self.task_id = task_id
         self.artifact_manager = artifact_manager
@@ -55,6 +62,7 @@ class PipelineContext:
             None  # Name of the loop step for artifact naming
         )
         self._saved_artifacts: List[ArtifactInfo] = []  # Track saved artifacts
+        self._type_registry = type_registry  # Store injected type registry
 
     @property
     def artifacts_dir(self) -> Path:
@@ -92,65 +100,54 @@ class PipelineContext:
 
     def _find_compatible_value(self, key: str) -> Optional[Any]:
         """Find a compatible value for the requested key based on semantic type."""
-        # Import here to avoid circular imports
-        try:
-            from src.core.type_registry import get_type_registry
+        # If no type registry is available, we can't do compatibility resolution
+        if self._type_registry is None:
+            return None
 
-            registry = get_type_registry()
+        registry = self._type_registry
 
-            # Add debug logging
-            logger.debug(f"Looking for compatible value for key '{key}'")
-            logger.debug(f"Available fields: {list(self._data.keys())}")
+        # Add debug logging
+        logger.debug(f"Looking for compatible value for key '{key}'")
+        logger.debug(f"Available fields: {list(self._data.keys())}")
 
-            # Look for any compatible field name in the context
-            # Add explicit type check for text/content/transcript fields
-            if key in ("text", "content", "transcript"):
-                # First priority: check for the expected source field
-                if "transcript" in self._data and isinstance(
-                    self._data["transcript"], str
-                ):
+        # Look for any compatible field name in the context
+        # Add explicit type check for text/content/transcript fields
+        if key in ("text", "content", "transcript"):
+            # First priority: check for the expected source field
+            if "transcript" in self._data and isinstance(self._data["transcript"], str):
+                logger.debug(f"Found direct compatible field 'transcript' for '{key}'")
+                return self._data["transcript"]
+
+            # Second priority: check for other text fields
+            for text_field in (
+                "text",
+                "content",
+                "transcript",
+                "timestamped_transcript",
+            ):
+                if text_field in self._data and isinstance(self._data[text_field], str):
                     logger.debug(
-                        f"Found direct compatible field 'transcript' for '{key}'"
+                        f"Found str-type compatible field '{text_field}' for '{key}'"
                     )
-                    return self._data["transcript"]
+                    return self._data[text_field]
 
-                # Second priority: check for other text fields
-                for text_field in (
-                    "text",
-                    "content",
-                    "transcript",
-                    "timestamped_transcript",
+        # Fall back to standard registry compatibility
+        for field, value in self._data.items():
+            if registry.are_compatible(field, key):
+                logger.debug(
+                    f"Registry says field '{field}' is compatible with '{key}'"
+                )
+
+                # Extra check for text fields - they must be strings
+                if key in ("text", "content", "transcript") and not isinstance(
+                    value, str
                 ):
-                    if text_field in self._data and isinstance(
-                        self._data[text_field], str
-                    ):
-                        logger.debug(
-                            f"Found str-type compatible field '{text_field}' for '{key}'"
-                        )
-                        return self._data[text_field]
-
-            # Fall back to standard registry compatibility
-            for field, value in self._data.items():
-                if registry.are_compatible(field, key):
-                    logger.debug(
-                        f"Registry says field '{field}' is compatible with '{key}'"
+                    logger.warning(
+                        f"Field '{field}' matched as compatible with '{key}', but value is not a string. Type: {type(value)}"
                     )
+                    continue  # Skip non-string values for text fields
 
-                    # Extra check for text fields - they must be strings
-                    if key in ("text", "content", "transcript") and not isinstance(
-                        value, str
-                    ):
-                        logger.warning(
-                            f"Field '{field}' matched as compatible with '{key}', but value is not a string. Type: {type(value)}"
-                        )
-                        continue  # Skip non-string values for text fields
-
-                    return value
-        except ImportError:
-            # Type registry not available, fall back to standard behavior
-            pass
-        except Exception as e:
-            logger.error(f"Error finding compatible value for '{key}': {e}")
+                return value
 
         return None
 
@@ -165,7 +162,9 @@ class PipelineContext:
     def copy(self) -> "PipelineContext":
         """Create a deep copy of the context."""
         with self._lock:
-            new_context = PipelineContext(self.task_id, self.artifact_manager)
+            new_context = PipelineContext(
+                self.task_id, self.artifact_manager, self._type_registry
+            )
             new_context._data = deepcopy(self._data)
             new_context._provider = self._provider
             new_context._model = self._model

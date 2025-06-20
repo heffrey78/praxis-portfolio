@@ -317,9 +317,16 @@ class PluginExecutor:
 
         # Initialize context with artifact manager
         artifact_manager = ArtifactManager(str(artifacts_dir_path))
+
+        # Get type registry if available
+        type_registry = None
+        if hasattr(self, "type_registry"):
+            type_registry = self.type_registry
+
         context = PipelineContext(
             task_id="plugin_run",  # Use a fixed task_id for plugin runs
             artifact_manager=artifact_manager,
+            type_registry=type_registry,
         )
 
         # Update context with parameters

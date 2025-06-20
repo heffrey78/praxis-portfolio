@@ -82,6 +82,10 @@ def mock_container():
     step_registry = MagicMock()
     container.get_step_registry.return_value = step_registry
 
+    # Mock type registry for the new dependency injection pattern
+    type_registry = MagicMock()
+    container.get_type_registry = MagicMock(return_value=type_registry)
+
     return container
 
 
@@ -173,7 +177,7 @@ def test_run_pipeline_invalid_param_format():
     assert "Error: Invalid parameter format" in result.stdout
 
 
-def test_run_pipeline_quiet_mode():
+def test_run_pipeline_quiet_mode(mock_container):
     """Test running pipeline in quiet mode."""
     result = runner.invoke(
         app,

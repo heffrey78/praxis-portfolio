@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
 from src.core.artifact_manager import ArtifactManager
 from src.core.context import PipelineContext
-from src.core.type_registry import TypeRegistry, get_type_registry
+from src.core.type_registry import TypeRegistry, create_type_registry
 
 
 class SampleInput(BaseModel):
@@ -42,9 +42,12 @@ def test_type_registry_compatible_fields():
 
 
 def test_context_field_resolution(tmp_path):
-    # Create context
+    # Create isolated registry for this test
+    registry = create_type_registry()
+
+    # Create context with isolated registry
     artifact_manager = ArtifactManager(tmp_path)
-    context = PipelineContext("test_task", artifact_manager)
+    context = PipelineContext("test_task", artifact_manager, type_registry=registry)
 
     # Add data
     context["transcript"] = "This is a test transcript"
@@ -64,12 +67,12 @@ def test_context_field_resolution(tmp_path):
 
 
 def test_built_in_type_compatibility(tmp_path):
-    # Get registry to ensure built-in types are registered
-    registry = get_type_registry()
+    # Create registry with built-in types registered
+    registry = create_type_registry()
 
-    # Create context
+    # Create context with isolated registry
     artifact_manager = ArtifactManager(tmp_path)
-    context = PipelineContext("test_task", artifact_manager)
+    context = PipelineContext("test_task", artifact_manager, type_registry=registry)
 
     # Print the compatible fields for debugging
     media_path_compatible = registry.get_compatible_fields("media_path")
