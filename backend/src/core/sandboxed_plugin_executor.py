@@ -17,6 +17,10 @@ from src.plugins.plugin_base import PluginBase
 
 logger = logging.getLogger(__name__)
 
+# Store original file operations before any sandboxing
+_original_path_open = Path.open
+_original_builtins_open = open
+
 
 class SandboxedPluginExecutor:
     """Plugin executor with security sandbox support.
@@ -74,10 +78,13 @@ class SandboxedPluginExecutor:
 
     def _write_audit_log(self, log: AuditLog) -> None:
         """Write audit log to file."""
+        if not self.audit_log_path:
+            return
         try:
-            with self.audit_log_path.open("a") as f:
-                import json
+            import json
 
+            # Use the original file operations stored at module level
+            with _original_builtins_open(str(self.audit_log_path), "a") as f:
                 f.write(json.dumps(log.to_dict()) + "\n")
         except Exception as e:
             logger.error(f"Failed to write audit log: {e}")
@@ -187,15 +194,14 @@ class SandboxedPluginExecutor:
 
             artifacts_dir = tempfile.mkdtemp(prefix="plugin_sandbox_")
 
-        # Execute plugin within sandbox
-        async with sandbox.enforce_async():
-            # Use wrapped executor's execute method
-            result = await self.executor.execute_plugin(
-                plugin_name=plugin_name,
-                params=params,
-                artifacts_dir=artifacts_dir,
-                config=config,
-            )
+        # Execute plugin with sandbox context
+        result = await self.executor.execute_plugin(
+            plugin_name=plugin_name,
+            params=params,
+            artifacts_dir=artifacts_dir,
+            config=config,
+            sandbox=sandbox,
+        )
 
         # Add audit summary to result
         result["sandbox_audit"] = {

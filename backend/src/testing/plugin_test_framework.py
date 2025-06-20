@@ -57,7 +57,7 @@ class PluginTestCase:
         context = self.create_test_context(input_data)
 
         if config:
-            plugin = plugin.__class__(config)
+            plugin = plugin.__class__(artifact_manager=None, config=config)
 
         return await plugin.run(context)
 
@@ -328,7 +328,8 @@ def create_plugin_test_suite(
 
             try:
                 result = await self.run_plugin(plugin, input_data)
-                self.assert_output_schema(result, plugin.OutputModel)
+                if plugin.OutputModel is not None:
+                    self.assert_output_schema(result, plugin.OutputModel)
             except Exception as e:
                 pytest.skip(f"Plugin requires specific input: {e}")
 

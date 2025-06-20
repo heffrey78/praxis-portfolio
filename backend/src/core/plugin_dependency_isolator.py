@@ -10,7 +10,7 @@ import json
 import logging
 import os
 import shutil
-import subprocess
+import subprocess  # nosec B404 - Required for virtual environment management
 import sys
 import venv
 from concurrent.futures import ThreadPoolExecutor
@@ -86,7 +86,9 @@ class PluginEnvironment:
 
         env["PATH"] = f"{scripts_dir}{os.pathsep}{env['PATH']}"
 
-        return subprocess.run(
+        return subprocess.run(  # nosec B603
+            # Safe: python_path is controlled by us (from venv creation)
+            # and cmd is constructed internally, not from user input
             [str(self.python_path)] + cmd,
             env=env,
             capture_output=True,
@@ -186,7 +188,8 @@ class DependencyIsolator:
         """
         # Upgrade pip first
         logger.info(f"Upgrading pip for {env.plugin_id}")
-        result = subprocess.run(
+        result = subprocess.run(  # nosec B603
+            # Safe: pip_path is from our controlled venv, not user input
             [str(env.pip_path), "install", "--upgrade", "pip"],
             capture_output=True,
             text=True,
@@ -207,7 +210,9 @@ class DependencyIsolator:
 
             logger.info(f"Installing dependencies for {env.plugin_id}: {requirements}")
 
-            result = subprocess.run(
+            result = subprocess.run(  # nosec B603
+                # Safe: pip_path is from our controlled venv, requirements are
+                # from manifest (validated), not arbitrary user input
                 [str(env.pip_path), "install"] + requirements,
                 capture_output=True,
                 text=True,

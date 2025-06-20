@@ -5,6 +5,7 @@ from unittest.mock import MagicMock, Mock, patch
 
 import pytest
 import yaml
+from pydantic import ValidationError
 from typer.testing import CliRunner
 
 from src.cli.plugin_dev import app
@@ -446,7 +447,7 @@ class TestManifestModels:
 
     def test_invalid_plugin_name(self):
         """Test that invalid plugin names are rejected."""
-        with pytest.raises(ValueError):
+        with pytest.raises(ValidationError, match=r"String should match pattern"):
             PluginMetadata(
                 name="Test Plugin",  # Invalid: contains space
                 version="1.0.0",
@@ -456,7 +457,7 @@ class TestManifestModels:
 
     def test_invalid_version(self):
         """Test that invalid versions are rejected."""
-        with pytest.raises(ValueError):
+        with pytest.raises(ValidationError, match=r"Version must be in format X\.Y\.Z"):
             PluginMetadata(
                 name="test-plugin",
                 version="1.0",  # Invalid: missing patch version
@@ -473,5 +474,7 @@ class TestManifestModels:
         assert cap.level == "required"
 
         # Invalid level
-        with pytest.raises(ValueError):
+        with pytest.raises(
+            ValidationError, match=r"Level must be 'required' or 'optional'"
+        ):
             PluginCapability(name="network.http", level="invalid")

@@ -6,8 +6,8 @@ build-backend = "setuptools.build_meta"
 name = "praxis-plugin-{plugin_name}"
 version = "0.1.0"
 description = "{description}"
-authors = [{{name = "{author}", email = "{email}"}}]
-license = {{text = "{license}"}}
+authors = ["___AUTHOR_PLACEHOLDER___"]
+license = "___LICENSE_PLACEHOLDER___"
 readme = "README.md"
 requires-python = ">=3.8"
 keywords = ["praxis", "plugin"]
@@ -28,7 +28,7 @@ dependencies = [
 ]
 
 [project.entry-points."praxis.plugins"]
-{plugin_name_underscore} = "{package_name}"
+"{plugin_name_underscore}" = "{package_name}"
 
 [project.urls]
 Homepage = "https://github.com/{github_username}/praxis-plugin-{plugin_name}"

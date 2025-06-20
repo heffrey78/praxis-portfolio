@@ -41,6 +41,18 @@ class TestCreatePackageCommand:
             ],
         )
 
+        if result.exit_code != 0:
+            print(f"Exit code: {result.exit_code}")
+            print(f"Output: {result.output}")
+            if result.exception:
+                print(f"Exception: {result.exception}")
+                import traceback
+
+                traceback.print_exception(
+                    type(result.exception),
+                    result.exception,
+                    result.exception.__traceback__,
+                )
         assert result.exit_code == 0
         assert (
             "Package 'praxis-plugin-test-plugin' created successfully!" in result.output
@@ -55,7 +67,7 @@ class TestCreatePackageCommand:
         assert pyproject_path.exists()
         pyproject_content = pyproject_path.read_text()
         assert 'name = "praxis-plugin-test-plugin"' in pyproject_content
-        assert 'test_plugin = "test_plugin"' in pyproject_content
+        assert '"test_plugin" = "test_plugin"' in pyproject_content
 
         # Check source directory
         src_path = package_path / "test_plugin"
@@ -243,7 +255,7 @@ class TestCreatePackageCommand:
         # Check pyproject.toml substitutions
         pyproject_content = (package_path / "pyproject.toml").read_text()
         assert 'name = "praxis-plugin-data-processor"' in pyproject_content
-        assert 'data_processor = "data_processor"' in pyproject_content
+        assert '"data_processor" = "data_processor"' in pyproject_content
         assert (
             'authors = [{name = "Jane Smith", email = "jane@smith.com"}]'
             in pyproject_content

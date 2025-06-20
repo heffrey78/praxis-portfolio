@@ -290,6 +290,7 @@ class TestPluginManagerDependencyIsolation:
                     manifest=manifest2,
                     source=PluginSource.LOCAL_FOLDER,
                 )
+            return None
 
         mock_loader.load_plugin = Mock(side_effect=mock_load_plugin)
 
@@ -317,6 +318,7 @@ class TestPluginManagerDependencyIsolation:
                     manifest=manifest2,
                     plugin_class=plugin_class2,
                 )
+            return None
 
         mock_loader.get_plugin_metadata = Mock(side_effect=mock_get_metadata)
 

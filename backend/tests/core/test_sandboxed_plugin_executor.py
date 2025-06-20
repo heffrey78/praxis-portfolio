@@ -1,5 +1,6 @@
 """Tests for sandboxed plugin executor."""
 
+import contextlib
 import tempfile
 from pathlib import Path
 from typing import Optional, Union
@@ -59,11 +60,11 @@ class SandboxTestPlugin(PluginBase):
             try:
                 # Handle both str and Path
                 file_path = (
-                    inputs.file_path
+                    Path(inputs.file_path)
                     if isinstance(inputs.file_path, str)
-                    else str(inputs.file_path)
+                    else inputs.file_path
                 )
-                with open(file_path, "r") as f:
+                with file_path.open("r") as f:
                     file_content = f.read()
             except Exception as e:
                 file_content = f"Error: {str(e)}"
@@ -200,7 +201,9 @@ class TestSandboxedPluginExecutor:
         executor.executor.plugins["slow-plugin"] = SlowPlugin
 
         # Execute with strict time limit
-        with pytest.raises(Exception):  # Should raise resource limit error
+        with pytest.raises(
+            RuntimeError, match="resource limit"
+        ):  # Should raise resource limit error
             await executor.execute_plugin_sandboxed(
                 plugin_name="slow-plugin",
                 params={"text": "Test"},
@@ -223,10 +226,8 @@ class TestSandboxedPluginExecutor:
         with sandbox.enforce():
             # Trigger some capability checks
             sandbox._check_capability("filesystem.read", "test read")
-            try:
+            with contextlib.suppress(CapabilityViolationError):
                 sandbox._check_capability("filesystem.write", "test write")
-            except CapabilityViolationError:
-                pass
 
         # Check audit logs
         logs = executor.get_audit_logs()

@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     from src.core.plugin_dependency_isolator import PluginEnvironment
 from src.core.plugin_loader_base import (
     PluginLoader,
+    PluginLoadError,
     PluginLoadResult,
     PluginLoadState,
     PluginMetadata,
@@ -200,9 +201,15 @@ class PluginManager:
                             result = await self._apply_dependency_isolation(result)
 
                         # Update registry
-                        metadata = loader.get_plugin_metadata(plugin_name)
-                        if metadata:
-                            self._plugin_registry[plugin_name] = metadata
+                        metadata_maybe = loader.get_plugin_metadata(plugin_name)
+                        if metadata_maybe is None:
+                            raise PluginLoadError(
+                                f"No metadata found for loaded plugin '{plugin_name}'",
+                                plugin_name,
+                                loader.get_source_type(),
+                            )
+                        plugin_metadata: PluginMetadata = metadata_maybe
+                        self._plugin_registry[plugin_name] = plugin_metadata
 
                     return result
 

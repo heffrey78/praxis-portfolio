@@ -1,7 +1,7 @@
 """Test runner for plugin tests with coverage support."""
 
 import json
-import subprocess
+import subprocess  # nosec B404 - Required for running pytest
 import sys
 from pathlib import Path
 from typing import Any, Dict, Optional
@@ -50,7 +50,15 @@ class PluginTestRunner:
 
         args.append(str(self.test_path))
 
-        result = subprocess.run(args, capture_output=True, text=True, check=False)
+        result = subprocess.run(  # nosec B603
+            # Safe: args are constructed with controlled values:
+            # sys.executable (current Python), fixed pytest arguments,
+            # and plugin_path/test_path from constructor (not user input)
+            args,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
 
         return {
             "success": result.returncode == 0,

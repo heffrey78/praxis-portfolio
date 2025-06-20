@@ -23,12 +23,12 @@ from typing import Any, Dict
 try:
     from pythonjsonlogger import jsonlogger as _jsonlogger  # type: ignore
 
-    class _BaseJsonFormatter(_jsonlogger.JsonFormatter):  # type: ignore[name-defined]
+    class _BaseJsonFormatter(_jsonlogger.JsonFormatter):  # type: ignore[misc]
         pass
 
 except ModuleNotFoundError:  # pragma: no cover – fallback path
 
-    class _BaseJsonFormatter(logging.Formatter):
+    class _BaseJsonFormatter(logging.Formatter):  # type: ignore[no-redef]
         """Minimal JSON formatter used when *python-json-logger* is absent."""
 
         def format(self, record: logging.LogRecord) -> str:  # noqa: D401

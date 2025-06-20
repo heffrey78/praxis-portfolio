@@ -3,7 +3,7 @@ try:
     from strawberry.fastapi import BaseContext  # type: ignore
 except ModuleNotFoundError:  # pragma: no cover
 
-    class BaseContext:  # noqa: D401
+    class BaseContext:  # type: ignore[no-redef]  # noqa: D401
         """Fallback stub when *strawberry* dependency is absent."""
 
         async def __aenter__(self):  # noqa: D401

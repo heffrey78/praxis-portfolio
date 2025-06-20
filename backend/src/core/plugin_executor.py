@@ -439,6 +439,7 @@ class PluginExecutor:
         params: Dict[str, Any],
         artifacts_dir: str,
         config: Optional[Dict[str, Any]] = None,
+        sandbox: Optional[Any] = None,
     ) -> Dict[str, Any]:
         """Execute a single plugin with the provided parameters.
 
@@ -447,6 +448,7 @@ class PluginExecutor:
             params: Dictionary of input parameters
             artifacts_dir: Directory for plugin artifacts
             config: Optional plugin configuration
+            sandbox: Optional sandbox context to use for plugin execution
 
         Returns:
             Dictionary containing plugin outputs
@@ -457,6 +459,10 @@ class PluginExecutor:
         # Check if this is an external plugin that should be sandboxed
         if self.enable_sandbox and self._is_external_plugin(plugin_name):
             logger.info(f"Executing external plugin '{plugin_name}' in sandbox")
+            if not self.sandboxed_executor:
+                raise RuntimeError(
+                    "Sandbox is enabled but sandboxed executor not initialized"
+                )
             return await self.sandboxed_executor.execute_plugin_sandboxed(
                 plugin_name=plugin_name,
                 params=params,
@@ -514,7 +520,11 @@ class PluginExecutor:
                     logger.debug(f"Calling {plugin_name}.run(context)")
                     # Modern plugins expect validated inputs to be in the context
                     # The plugin's run method will extract from context based on InputModel fields
-                    plugin_output_model = await plugin.run(context)
+                    if sandbox:
+                        async with sandbox.enforce_async():
+                            plugin_output_model = await plugin.run(context)
+                    else:
+                        plugin_output_model = await plugin.run(context)
                 except Exception as e:
                     logger.error(
                         f"Error preparing inputs or calling modern plugin {plugin_name}: {e}",

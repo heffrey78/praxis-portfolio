@@ -17,7 +17,7 @@ try:
 except ModuleNotFoundError:  # pragma: no cover
     _graphql_available = False
 
-    class GraphQLRouter:  # noqa: D401
+    class GraphQLRouter:  # type: ignore[no-redef]  # noqa: D401
         def __init__(self, *args, **kwargs):  # noqa: D401
             raise RuntimeError(
                 "GraphQL support requires the 'strawberry' extra. Install praxis[graphql] to enable."

@@ -13,7 +13,7 @@ import time
 from contextlib import asynccontextmanager, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Set, Union
+from typing import Any, AsyncGenerator, Callable, Dict, Generator, List, Optional, Set
 
 from src.core.plugin_manifest import PluginCapability as Capability
 
@@ -193,9 +193,7 @@ class PluginSandbox:
 
         original_open = builtins.open
 
-        def wrapped_open(
-            file: Union[str, Path], mode: str = "r", *args: Any, **kwargs: Any
-        ) -> Any:
+        def wrapped_open(file: Any, mode: str = "r", *args: Any, **kwargs: Any) -> Any:
             # Determine required capability based on mode
             if "w" in mode or "a" in mode or "x" in mode:
                 self._check_capability("filesystem.write", f"open({file}, {mode})")
@@ -205,18 +203,42 @@ class PluginSandbox:
             return original_open(file, mode, *args, **kwargs)
 
         self._original_functions["open"] = original_open
-        builtins.open = wrapped_open
+        builtins.open = wrapped_open  # type: ignore[assignment]
+
+        # Wrap pathlib.Path.open
+        if "Path.open" not in self._original_functions:
+            original_path_open = Path.open
+
+            def wrapped_path_open(
+                self: Path, mode: str = "r", *args: Any, **kwargs: Any
+            ) -> Any:
+                # Determine required capability based on mode
+                if "w" in mode or "a" in mode or "x" in mode:
+                    sandbox._check_capability(
+                        "filesystem.write", f"Path.open({self}, {mode})"
+                    )
+                else:
+                    sandbox._check_capability(
+                        "filesystem.read", f"Path.open({self}, {mode})"
+                    )
+
+                return original_path_open(self, mode, *args, **kwargs)
+
+            # Store reference to current sandbox instance
+            sandbox = self
+            self._original_functions["Path.open"] = original_path_open
+            Path.open = wrapped_path_open  # type: ignore[assignment]
 
         # Wrap os.path operations
         if "os.listdir" not in self._original_functions:
             original_listdir = os.listdir
 
-            def wrapped_listdir(path: Union[str, Path] = ".") -> List[str]:
+            def wrapped_listdir(path: Any = ".") -> List[str]:
                 self._check_capability("filesystem.read", f"os.listdir({path})")
                 return original_listdir(path)
 
             self._original_functions["os.listdir"] = original_listdir
-            os.listdir = wrapped_listdir
+            os.listdir = wrapped_listdir  # type: ignore[assignment]
 
     def _wrap_network_operations(self) -> None:
         """Wrap network operations to enforce network capabilities."""
@@ -230,7 +252,7 @@ class PluginSandbox:
                 return original_socket(*args, **kwargs)
 
             self._original_functions["socket.socket"] = original_socket
-            socket.socket = wrapped_socket
+            socket.socket = wrapped_socket  # type: ignore[misc,assignment]
 
         # Wrap urllib for HTTP
         try:
@@ -246,13 +268,13 @@ class PluginSandbox:
                     return original_urlopen(url, *args, **kwargs)
 
                 self._original_functions["urllib.request.urlopen"] = original_urlopen
-                urllib.request.urlopen = wrapped_urlopen
+                urllib.request.urlopen = wrapped_urlopen  # type: ignore[assignment]
         except ImportError:
             pass
 
     def _wrap_subprocess_operations(self) -> None:
         """Wrap subprocess operations to enforce system capabilities."""
-        import subprocess
+        import subprocess  # nosec B404 - Importing to wrap/sandbox subprocess operations
 
         # Wrap subprocess.run
         if "subprocess.run" not in self._original_functions:
@@ -274,7 +296,7 @@ class PluginSandbox:
                 return original_popen(*args, **kwargs)
 
             self._original_functions["subprocess.Popen"] = original_popen
-            subprocess.Popen = wrapped_popen
+            subprocess.Popen = wrapped_popen  # type: ignore[misc,assignment]
 
     def _wrap_environment_operations(self) -> None:
         """Wrap environment variable operations."""
@@ -313,6 +335,10 @@ class PluginSandbox:
         for name, func in self._original_functions.items():
             if name == "open":
                 builtins.open = func
+            elif name == "Path.open":
+                from pathlib import Path
+
+                Path.open = func  # type: ignore[method-assign]
             elif name.startswith("os."):
                 attr_name = name.split(".", 1)[1]
                 setattr(os, attr_name, func)
@@ -327,7 +353,7 @@ class PluginSandbox:
                 attr_name = name.split(".", 2)[2]
                 setattr(urllib.request, attr_name, func)
             elif name.startswith("subprocess."):
-                import subprocess
+                import subprocess  # nosec B404 - Restoring sandboxed subprocess functions
 
                 attr_name = name.split(".", 1)[1]
                 setattr(subprocess, attr_name, func)
@@ -363,7 +389,7 @@ class PluginSandbox:
         self._audit_log("sandbox_deactivated")
 
     @contextmanager
-    def enforce(self):
+    def enforce(self) -> Generator["PluginSandbox", None, None]:
         """Context manager for sandbox enforcement."""
         self.activate()
         try:
@@ -372,12 +398,12 @@ class PluginSandbox:
             self.deactivate()
 
     @asynccontextmanager
-    async def enforce_async(self):
+    async def enforce_async(self) -> AsyncGenerator["PluginSandbox", None]:
         """Async context manager for sandbox enforcement."""
         self.activate()
         try:
             # Create a task to periodically check resource limits
-            async def monitor_resources():
+            async def monitor_resources() -> None:
                 while self._is_active:
                     try:
                         self.resource_monitor.check_limits(self.plugin_name)

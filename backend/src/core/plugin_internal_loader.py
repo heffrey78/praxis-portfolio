@@ -199,4 +199,5 @@ class InternalPluginLoader(PluginLoader):
             capabilities=[],  # Internal plugins have full access
             dependencies=[],
             entrypoints=[entrypoint],
+            signature=None,  # Internal plugins don't need signatures
         )

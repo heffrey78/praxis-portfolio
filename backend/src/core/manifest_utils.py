@@ -87,8 +87,9 @@ def verify_manifest_signature(manifest: "PluginManifest") -> bool:
                 == hashlib.sha256(_canonicalise_manifest_payload(manifest)).digest()
             ):
                 return True
-        except Exception:  # noqa: BLE001
-            pass  # Not a base64 digest; fall through.
+        except Exception:  # noqa: BLE001 # nosec B110
+            # Not a base64 digest; fall through to next validation method
+            pass
 
         # --- Ed25519 (optional) ---
         public_key_b64 = os.getenv("PRAXIS_PLUGIN_PUB_KEY")
@@ -107,12 +108,14 @@ def verify_manifest_signature(manifest: "PluginManifest") -> bool:
                     signature_bytes, _canonicalise_manifest_payload(manifest)
                 )
                 return True
-            except (ImportError, ValueError, Exception):  # noqa: BLE001
-                # cryptography not available or signature invalid – ignore.
+            except (ImportError, ValueError, Exception):  # noqa: BLE001 # nosec B110
+                # cryptography not available or signature invalid – ignore and
+                # continue without Ed25519 verification (optional dependency)
                 pass
 
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001 # nosec B110
         # Any unexpected failure is treated as verification failure.
+        # This is intentional to ensure fail-closed security behavior.
         pass
 
     return False

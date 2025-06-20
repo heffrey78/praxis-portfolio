@@ -110,7 +110,7 @@ class PluginManifest(BaseModel):
                 "compatibility": {"praxis": ">=1.0.0,<2.0.0", "python": ">=3.8,<4.0"},
                 "capabilities": [
                     {"name": "network.http", "level": "required"},
-                    {"name": "filesystem.read", "level": "optional", "scope": "/tmp"},
+                    {"name": "filesystem.read", "level": "optional", "scope": "/tmp"},  # nosec B108 - Example data only
                 ],
                 "entrypoints": [
                     {

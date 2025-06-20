@@ -1,6 +1,7 @@
 """Tests for plugin manifest models and parsing."""
 
 import pytest
+from pydantic import ValidationError
 
 from src.core.plugin_capabilities import (
     DANGEROUS_CAPABILITIES,
@@ -41,7 +42,7 @@ class TestPluginManifest:
 
     def test_invalid_plugin_name(self):
         """Test that invalid plugin names are rejected."""
-        with pytest.raises(ValueError):
+        with pytest.raises(ValidationError, match=r"String should match pattern"):
             PluginMetadata(
                 name="Test Plugin",  # Spaces not allowed
                 version="1.0.0",
@@ -67,7 +68,7 @@ class TestPluginManifest:
 
     def test_invalid_version_format(self):
         """Test that invalid version formats are rejected."""
-        with pytest.raises(ValueError):
+        with pytest.raises(ValidationError, match=r"Version must be in format X\.Y\.Z"):
             PluginMetadata(
                 name="test-plugin",
                 version="1.0",  # Missing patch version
@@ -75,7 +76,7 @@ class TestPluginManifest:
                 author="Author",
             )
 
-        with pytest.raises(ValueError):
+        with pytest.raises(ValidationError, match=r"Version must be in format X\.Y\.Z"):
             PluginMetadata(
                 name="test-plugin",
                 version="1.0.0.0",  # Too many parts
@@ -83,7 +84,7 @@ class TestPluginManifest:
                 author="Author",
             )
 
-        with pytest.raises(ValueError):
+        with pytest.raises(ValidationError, match=r"Version parts must be numeric"):
             PluginMetadata(
                 name="test-plugin",
                 version="1.0.alpha",  # Non-numeric part
@@ -96,7 +97,9 @@ class TestPluginManifest:
         cap = PluginCapability(name="network.http", level="required")
         assert cap.level == "required"
 
-        with pytest.raises(ValueError):
+        with pytest.raises(
+            ValidationError, match=r"Level must be 'required' or 'optional'"
+        ):
             PluginCapability(name="network.http", level="invalid")
 
     def test_capability_with_scope(self):
@@ -111,7 +114,7 @@ class TestPluginManifest:
         assert ">=1.0.0" in compat.praxis
 
         # Invalid specs
-        with pytest.raises(ValueError):
+        with pytest.raises(ValidationError, match="Invalid version specification"):
             PluginCompatibility(
                 praxis="1.0.0",  # No operator
                 python=">=3.8",

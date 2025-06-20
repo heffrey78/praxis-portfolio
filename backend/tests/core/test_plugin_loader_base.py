@@ -1,7 +1,7 @@
 """Tests for plugin loader base architecture."""
 
 import asyncio
-from typing import List, Type
+from typing import Dict, List, Type
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -30,7 +30,7 @@ class MockPluginLoader(PluginLoader):
     def __init__(self, manifests: List[PluginManifest], security_context=None):
         super().__init__(security_context)
         self.manifests = manifests
-        self.mock_plugins = {}
+        self.mock_plugins: Dict[str, Type[PluginBase]] = {}
 
     async def discover_plugins(self) -> List[PluginManifest]:
         """Return predefined manifests."""

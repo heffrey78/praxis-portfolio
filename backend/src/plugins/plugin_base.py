@@ -269,6 +269,7 @@ class PluginBase(ABC):
         This is optional - plugins that don't need initialization
         don't need to override this method.
         """
+        return
 
     async def cleanup(self) -> None:
         """Clean up plugin resources.
@@ -280,6 +281,7 @@ class PluginBase(ABC):
         This is optional - plugins that don't need cleanup
         don't need to override this method.
         """
+        return
 
     async def health_check(self) -> bool:
         """Check plugin health.

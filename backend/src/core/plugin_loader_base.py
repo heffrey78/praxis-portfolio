@@ -457,6 +457,7 @@ class PluginLoader(ABC):
             tracer = trace.get_tracer(__name__)
             with tracer.start_as_current_span("plugin.audit", attributes=log_entry):
                 pass
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001 # nosec B110
             # OpenTelemetry not installed or misconfigured – ignore.
+            # This is an optional telemetry feature that should not break execution.
             pass

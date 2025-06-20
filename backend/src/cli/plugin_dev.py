@@ -37,7 +37,7 @@ class PluginReloadHandler(FileSystemEventHandler):
     def __init__(self, plugin_path: Path, reload_callback):
         self.plugin_path = plugin_path
         self.reload_callback = reload_callback
-        self.last_reload = 0
+        self.last_reload = 0.0
         self.reload_delay = 1.0  # Debounce reloads (float)
 
     def on_modified(self, event: FileSystemEvent):
@@ -1201,14 +1201,21 @@ def create_package_plugin(
             Path(__file__).parent.parent.parent / "templates" / "python-package"
         )
         pyproject_template = (template_path / "pyproject.toml").read_text()
+
+        # Replace special placeholders first
+        pyproject_template = pyproject_template.replace(
+            '"___AUTHOR_PLACEHOLDER___"', f'{{name = "{author}", email = "{email}"}}'
+        )
+        pyproject_template = pyproject_template.replace(
+            '"___LICENSE_PLACEHOLDER___"', f'{{text = "{license_type}"}}'
+        )
+
+        # Then do normal format substitution
         pyproject_content = pyproject_template.format(
             plugin_name=name,
             plugin_name_underscore=package_name,
             package_name=package_name,
             description=description,
-            author=author,
-            email=email,
-            license=license_type,
             github_username=github_username,
         )
         (package_path / "pyproject.toml").write_text(pyproject_content)

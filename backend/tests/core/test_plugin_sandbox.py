@@ -1,12 +1,14 @@
 """Tests for plugin security sandbox."""
 
 import asyncio
+import contextlib
 import os
 import socket
 import subprocess
 import tempfile
 import time
 import urllib.request
+from pathlib import Path
 from typing import Any, List
 
 import pytest
@@ -122,21 +124,20 @@ class TestPluginSandbox:
 
         with tempfile.NamedTemporaryFile(mode="w", delete=False) as f:
             f.write("test content")
-            temp_path = f.name
+            temp_path = Path(f.name)
 
         try:
             with sandbox.enforce():
                 # Read should work
-                with open(temp_path, "r") as f:
+                with temp_path.open("r") as f:
                     content = f.read()
                 assert content == "test content"
 
                 # Write should fail
-                with pytest.raises(CapabilityViolationError):
-                    with open(temp_path, "w") as f:
-                        f.write("new content")
+                with pytest.raises(CapabilityViolationError), temp_path.open("w") as f:
+                    f.write("new content")
         finally:
-            os.unlink(temp_path)
+            temp_path.unlink()
 
     def test_filesystem_write_capability(self):
         """Test filesystem write capability enforcement."""
@@ -145,20 +146,19 @@ class TestPluginSandbox:
         )
 
         with tempfile.NamedTemporaryFile(mode="w", delete=False) as f:
-            temp_path = f.name
+            temp_path = Path(f.name)
 
         try:
             with sandbox.enforce():
                 # Write should work
-                with open(temp_path, "w") as f:
+                with temp_path.open("w") as f:
                     f.write("new content")
 
                 # But read should fail (no read capability)
-                with pytest.raises(CapabilityViolationError):
-                    with open(temp_path, "r") as f:
-                        _ = f.read()
+                with pytest.raises(CapabilityViolationError), temp_path.open("r") as f:
+                    _ = f.read()
         finally:
-            os.unlink(temp_path)
+            temp_path.unlink()
 
     def test_network_socket_capability(self):
         """Test network socket capability enforcement."""
@@ -167,9 +167,8 @@ class TestPluginSandbox:
             capabilities=set(),  # No network capability
         )
 
-        with sandbox.enforce():
-            with pytest.raises(CapabilityViolationError):
-                socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        with sandbox.enforce(), pytest.raises(CapabilityViolationError):
+            socket.socket(socket.AF_INET, socket.SOCK_STREAM)
 
     def test_network_http_capability(self):
         """Test network HTTP capability enforcement."""
@@ -178,9 +177,8 @@ class TestPluginSandbox:
             capabilities=set(),  # No network capability
         )
 
-        with sandbox.enforce():
-            with pytest.raises(CapabilityViolationError):
-                urllib.request.urlopen("http://example.com")
+        with sandbox.enforce(), pytest.raises(CapabilityViolationError):
+            urllib.request.urlopen("http://example.com")
 
     def test_subprocess_capability(self):
         """Test subprocess capability enforcement."""
@@ -203,9 +201,8 @@ class TestPluginSandbox:
             capabilities=set(),  # No environment capability
         )
 
-        with sandbox.enforce():
-            with pytest.raises(CapabilityViolationError):
-                os.getenv("MY_CUSTOM_VAR")  # Custom var not in allowed list
+        with sandbox.enforce(), pytest.raises(CapabilityViolationError):
+            os.getenv("MY_CUSTOM_VAR")  # Custom var not in allowed list
 
     def test_audit_logging(self):
         """Test audit log generation."""
@@ -225,10 +222,8 @@ class TestPluginSandbox:
             sandbox._check_capability("filesystem.read", "test read")
 
             # Failed capability check
-            try:
+            with contextlib.suppress(CapabilityViolationError):
                 sandbox._check_capability("filesystem.write", "test write")
-            except CapabilityViolationError:
-                pass
 
         # Check audit logs
         logs = sandbox.get_audit_logs()
@@ -270,21 +265,20 @@ class TestPluginSandbox:
 
         with tempfile.NamedTemporaryFile(mode="w", delete=False) as f:
             f.write("test content")
-            temp_path = f.name
+            temp_path = Path(f.name)
 
         try:
             async with sandbox.enforce_async():
                 # Read should work
-                with open(temp_path, "r") as f:
+                with temp_path.open("r") as f:
                     content = f.read()
                 assert content == "test content"
 
                 # Write should fail
-                with pytest.raises(CapabilityViolationError):
-                    with open(temp_path, "w") as f:
-                        f.write("new content")
+                with pytest.raises(CapabilityViolationError), temp_path.open("w") as f:
+                    f.write("new content")
         finally:
-            os.unlink(temp_path)
+            temp_path.unlink()
 
     @pytest.mark.asyncio()
     async def test_async_resource_monitoring(self):
@@ -606,12 +600,12 @@ class TestIntegration:
 
             @requires_capability("filesystem.read")
             def read_data(self, path: str) -> str:
-                with open(path, "r") as f:
+                with Path(path).open("r") as f:
                     return f.read()
 
             @requires_capability("filesystem.write")
             def write_data(self, path: str, content: str) -> None:
-                with open(path, "w") as f:
+                with Path(path).open("w") as f:
                     f.write(content)
 
         plugin = SamplePlugin()
@@ -623,19 +617,19 @@ class TestIntegration:
 
         with tempfile.NamedTemporaryFile(mode="w", delete=False) as f:
             f.write("test content")
-            temp_path = f.name
+            temp_path = Path(f.name)
 
         try:
             with sandbox.enforce():
                 # Read should work
-                content = plugin.read_data(temp_path)
+                content = plugin.read_data(str(temp_path))
                 assert content == "test content"
 
                 # Write should fail due to sandbox
                 with pytest.raises(CapabilityViolationError):
-                    plugin.write_data(temp_path, "new content")
+                    plugin.write_data(str(temp_path), "new content")
         finally:
-            os.unlink(temp_path)
+            temp_path.unlink()
 
     def test_sandbox_isolation(self):
         """Test that sandbox modifications don't leak."""

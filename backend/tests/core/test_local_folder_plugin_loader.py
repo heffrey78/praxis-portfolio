@@ -3,7 +3,7 @@
 import asyncio
 import tempfile
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 from unittest.mock import patch
 
 import pytest
@@ -63,7 +63,7 @@ class TestLocalFolderPluginLoader:
         base_dir: Path,
         plugin_name: str,
         manifest_data: Dict[str, Any],
-        plugin_code: str = None,
+        plugin_code: Optional[str] = None,
     ) -> Path:
         """Create a plugin directory structure.
 
