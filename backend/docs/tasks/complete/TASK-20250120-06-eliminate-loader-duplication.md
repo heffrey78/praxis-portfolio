@@ -1,9 +1,10 @@
 # TASK-20250120-06 - Eliminate Code Duplication in Plugin Loaders
-Status: BACKLOG
+Status: COMPLETE
 Priority: LOW
-Assignee: TBD
+Assignee: Claude
 Created: 2025-01-20
 Updated: 2025-01-20
+Completed: 2025-01-20
 
 ## User Story
 As a developer maintaining the plugin system
@@ -60,6 +61,23 @@ Scenario: Easy maintenance
   Then all loaders automatically get the fix
   And no loader-specific patches needed
 ```
+
+## Implementation Summary
+
+Extracted common functionality into reusable mixins:
+
+1. **FilesystemDiscoveryMixin**: Handles manifest discovery and caching from filesystem
+2. **AuditLoggingMixin**: Provides standardized audit logging with finalize_plugin_load wrapper
+3. **ModuleLoadingMixin**: Manages module caching and name generation
+4. **ManifestCachingMixin**: Centralizes manifest cache management with timestamps
+
+Refactored all plugin loaders to use appropriate mixins:
+- InternalPluginLoader: Uses FilesystemDiscovery and AuditLogging
+- LocalFolderPluginLoader: Uses Filesystem, Audit, and Module mixins
+- PackagePluginLoader: Uses Audit and ManifestCaching mixins
+
+Also fixed async compatibility issue in SandboxedPluginExecutor where _create_context
+and _process_parameters were not being awaited (side effect of TASK-20250120-05).
 
 ## Testing & Validation Steps
 
