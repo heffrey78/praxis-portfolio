@@ -24,7 +24,6 @@ from __future__ import annotations
 import importlib
 import importlib.metadata
 import logging
-from datetime import datetime, timezone
 from pathlib import Path
 from types import ModuleType
 from typing import Dict, List, Optional, Type
@@ -32,7 +31,6 @@ from typing import Dict, List, Optional, Type
 from src.core.plugin_loader_base import (
     PluginLoader,
     PluginLoadError,
-    PluginLoadResult,
     PluginSource,
     SecurityContext,
 )
@@ -102,62 +100,50 @@ class PackagePluginLoader(PluginLoader):
 
         return manifests
 
-    async def load_plugin(
-        self, plugin_name: str, lazy: bool = False
-    ) -> PluginLoadResult:  # noqa: D401
-        start = datetime.now(timezone.utc)
+    async def _ensure_manifest_discovered(
+        self, plugin_name: str
+    ) -> Optional[PluginManifest]:
+        """Override to use cached manifests from entry-points.
 
+        Args:
+            plugin_name: Name of plugin
+
+        Returns:
+            Plugin manifest or None if not found
+        """
         if plugin_name not in self._manifests:
             await self.discover_plugins()
 
-        manifest = self._manifests.get(plugin_name)
-        if not manifest:
-            return PluginLoadResult(
-                plugin_name=plugin_name,
-                success=False,
-                error=f"Plugin '{plugin_name}' not found among entry-points",
-                source=self.get_source_type(),
-            )
+        return self._manifests.get(plugin_name)
 
-        # Validate
-        errors = self.validate_manifest(manifest)
-        if errors:
-            return PluginLoadResult(
-                plugin_name=plugin_name,
-                success=False,
-                error="; ".join(errors),
-                manifest=manifest,
-                source=self.get_source_type(),
-            )
+    async def _load_plugin_implementation(
+        self, plugin_name: str, manifest: PluginManifest
+    ) -> tuple[Type, str]:
+        """Load plugin implementation from package.
 
+        Args:
+            plugin_name: Name of plugin
+            manifest: Plugin manifest
+
+        Returns:
+            Tuple of (plugin_class, module_path)
+
+        Raises:
+            PluginLoadError: If plugin cannot be loaded
+        """
         # Load plugin class – we take the first entrypoint specified in the manifest.
         if not manifest.entrypoints:
-            return PluginLoadResult(
-                plugin_name=plugin_name,
-                success=False,
-                error="Manifest does not declare any entrypoints",
-                manifest=manifest,
-                source=self.get_source_type(),
+            raise PluginLoadError(
+                "Manifest does not declare any entrypoints",
+                plugin_name,
+                self.get_source_type(),
             )
 
         ep_def = manifest.entrypoints[0]
         try:
             module = importlib.import_module(ep_def.module)
             plugin_class: Type[PluginBase] = getattr(module, ep_def.class_name)
-
-            # Record
-            await self._record_plugin_load(manifest, plugin_class)
-
-            load_ms = (datetime.now(timezone.utc) - start).total_seconds() * 1000
-
-            return PluginLoadResult(
-                plugin_name=plugin_name,
-                success=True,
-                plugin_class=plugin_class,
-                manifest=manifest,
-                source=self.get_source_type(),
-                load_time_ms=load_ms,
-            )
+            return plugin_class, ep_def.module
 
         except Exception as exc:  # noqa: BLE001
             logger.error("Error loading plugin %s: %s", plugin_name, exc)

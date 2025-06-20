@@ -5,14 +5,13 @@ with the PluginLoader interface for use with PluginManager.
 """
 
 import logging
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, List, Optional, Type
 
 from src.core.plugin_discovery import PluginDiscovery
 from src.core.plugin_loader_base import (
     PluginLoader,
-    PluginLoadResult,
+    PluginLoadError,
     PluginSource,
     SecurityContext,
 )
@@ -76,57 +75,76 @@ class InternalPluginLoader(PluginLoader):
         logger.info(f"Discovered {len(manifests)} internal plugins")
         return manifests
 
-    async def load_plugin(
-        self, plugin_name: str, lazy: bool = False
-    ) -> PluginLoadResult:
-        """Load a specific internal plugin.
+    async def _ensure_manifest_discovered(
+        self, plugin_name: str
+    ) -> Optional[PluginManifest]:
+        """Override to use internal plugin discovery.
 
         Args:
-            plugin_name: Name of plugin to load
-            lazy: Ignored for internal plugins (always loaded)
+            plugin_name: Name of plugin
 
         Returns:
-            Plugin load result
+            Plugin manifest or None if not found
         """
-        start_time = datetime.now(timezone.utc)
-
         # Ensure plugins are discovered
         if not self._discovered_plugins:
             await self.discover_plugins()
 
+        return self._generated_manifests.get(plugin_name)
+
+    async def _load_plugin_implementation(
+        self, plugin_name: str, manifest: PluginManifest
+    ) -> tuple[Type, str]:
+        """Load internal plugin implementation.
+
+        Args:
+            plugin_name: Name of plugin
+            manifest: Plugin manifest
+
+        Returns:
+            Tuple of (plugin_class, plugin_path)
+
+        Raises:
+            PluginLoadError: If plugin cannot be loaded
+        """
         if plugin_name not in self._discovered_plugins:
-            return PluginLoadResult(
-                plugin_name=plugin_name,
-                success=False,
-                error=f"Internal plugin '{plugin_name}' not found",
-                source=self.get_source_type(),
-                source_path=str(self.plugins_dir),
+            raise PluginLoadError(
+                f"Internal plugin '{plugin_name}' not found",
+                plugin_name,
+                self.get_source_type(),
             )
 
         plugin_class = self._discovered_plugins[plugin_name]
-        manifest = self._generated_manifests.get(plugin_name)
+        return plugin_class, str(self.plugins_dir)
 
-        # Record successful load
-        await self._record_plugin_load(manifest, plugin_class, str(self.plugins_dir))
+    async def _finalize_plugin_load(
+        self,
+        plugin_name: str,
+        manifest: PluginManifest,
+        plugin_class: Type,
+        plugin_path: str,
+        lazy: bool,
+    ) -> None:
+        """Override to add audit logging for internal plugins.
 
-        # Create audit log
+        Args:
+            plugin_name: Plugin name
+            manifest: Plugin manifest
+            plugin_class: Loaded plugin class
+            plugin_path: Plugin path
+            lazy: Whether lazy loading was used (ignored for internal)
+        """
+        # Call parent implementation
+        await super()._finalize_plugin_load(
+            plugin_name, manifest, plugin_class, plugin_path, lazy
+        )
+
+        # Add audit logging
         self._create_audit_log(
             action="load_plugin",
             plugin_name=plugin_name,
             success=True,
             details={"internal": True},
-        )
-
-        load_time_ms = (datetime.now(timezone.utc) - start_time).total_seconds() * 1000
-
-        return PluginLoadResult(
-            plugin_name=plugin_name,
-            success=True,
-            plugin_class=plugin_class,
-            manifest=manifest,
-            source=self.get_source_type(),
-            source_path=str(self.plugins_dir),
-            load_time_ms=load_time_ms,
         )
 
     def _generate_manifest_from_class(

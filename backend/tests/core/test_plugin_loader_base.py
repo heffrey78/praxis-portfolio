@@ -1,7 +1,7 @@
 """Tests for plugin loader base architecture."""
 
 import asyncio
-from typing import List
+from typing import List, Type
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -36,35 +36,10 @@ class MockPluginLoader(PluginLoader):
         """Return predefined manifests."""
         return self.manifests
 
-    async def load_plugin(
-        self, plugin_name: str, lazy: bool = False
-    ) -> PluginLoadResult:
-        """Load a mock plugin."""
-        # Find manifest
-        manifest = None
-        for m in self.manifests:
-            if m.metadata.name == plugin_name:
-                manifest = m
-                break
-
-        if not manifest:
-            return PluginLoadResult(
-                plugin_name=plugin_name,
-                success=False,
-                error="Plugin not found",
-                source=self.get_source_type(),
-            )
-
-        # Validate manifest
-        errors = self.validate_manifest(manifest)
-        if errors:
-            return PluginLoadResult(
-                plugin_name=plugin_name,
-                success=False,
-                error="; ".join(errors),
-                source=self.get_source_type(),
-            )
-
+    async def _load_plugin_implementation(
+        self, plugin_name: str, manifest: PluginManifest
+    ) -> tuple[Type, str]:
+        """Create mock plugin implementation."""
         # Create mock plugin class
         mock_plugin_class = type(
             f"Mock{plugin_name}",
@@ -73,20 +48,7 @@ class MockPluginLoader(PluginLoader):
         )
 
         self.mock_plugins[plugin_name] = mock_plugin_class
-
-        # Record the load
-        await self._record_plugin_load(
-            manifest, mock_plugin_class, f"/mock/path/{plugin_name}"
-        )
-
-        return PluginLoadResult(
-            plugin_name=plugin_name,
-            success=True,
-            plugin_class=mock_plugin_class,
-            manifest=manifest,
-            source=self.get_source_type(),
-            source_path=f"/mock/path/{plugin_name}",
-        )
+        return mock_plugin_class, f"/mock/path/{plugin_name}"
 
     def get_source_type(self) -> PluginSource:
         """Return mock source type."""

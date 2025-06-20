@@ -139,11 +139,10 @@ class PluginLoader(ABC):
             List of discovered plugin manifests
         """
 
-    @abstractmethod
     async def load_plugin(
         self, plugin_name: str, lazy: bool = False
     ) -> PluginLoadResult:
-        """Load a specific plugin.
+        """Load a specific plugin using template method pattern.
 
         Args:
             plugin_name: Name of plugin to load
@@ -152,6 +151,154 @@ class PluginLoader(ABC):
         Returns:
             Plugin load result
         """
+        start_time = datetime.now(timezone.utc)
+
+        try:
+            # Step 1: Get manifest (with auto-discovery if needed)
+            manifest = await self._ensure_manifest_discovered(plugin_name)
+            if not manifest:
+                return self._create_plugin_not_found_result(plugin_name)
+
+            # Step 2: Validate manifest
+            validation_errors = self.validate_manifest(manifest)
+            if validation_errors:
+                return self._create_validation_error_result(
+                    plugin_name, manifest, validation_errors
+                )
+
+            # Step 3: Load plugin implementation (delegated to subclass)
+            plugin_class, plugin_path = await self._load_plugin_implementation(
+                plugin_name, manifest
+            )
+
+            # Step 4: Record and finalize load
+            await self._finalize_plugin_load(
+                plugin_name, manifest, plugin_class, plugin_path, lazy
+            )
+
+            # Step 5: Create success result
+            return self._create_success_result(
+                plugin_name, plugin_class, manifest, plugin_path, start_time
+            )
+
+        except PluginLoadError:
+            # Re-raise plugin load errors as-is
+            raise
+        except Exception as e:
+            # Wrap other exceptions
+            return self._handle_unexpected_error(plugin_name, e)
+
+    async def _ensure_manifest_discovered(
+        self, plugin_name: str
+    ) -> Optional[PluginManifest]:
+        """Ensure manifest is discovered for plugin.
+
+        Args:
+            plugin_name: Name of plugin
+
+        Returns:
+            Plugin manifest or None if not found
+        """
+        # Default implementation - can be overridden
+        manifests = await self.discover_plugins()
+        for manifest in manifests:
+            if manifest.metadata.name == plugin_name:
+                return manifest
+        return None
+
+    @abstractmethod
+    async def _load_plugin_implementation(
+        self, plugin_name: str, manifest: PluginManifest
+    ) -> tuple[Type, str]:
+        """Load the actual plugin implementation.
+
+        Args:
+            plugin_name: Name of plugin
+            manifest: Plugin manifest
+
+        Returns:
+            Tuple of (plugin_class, plugin_path)
+
+        Raises:
+            PluginLoadError: If plugin cannot be loaded
+        """
+
+    def _create_plugin_not_found_result(self, plugin_name: str) -> PluginLoadResult:
+        """Create result for plugin not found."""
+        return PluginLoadResult(
+            plugin_name=plugin_name,
+            success=False,
+            error=f"Plugin '{plugin_name}' not found",
+            source=self.get_source_type(),
+        )
+
+    def _create_validation_error_result(
+        self, plugin_name: str, manifest: PluginManifest, errors: List[str]
+    ) -> PluginLoadResult:
+        """Create result for validation errors."""
+        return PluginLoadResult(
+            plugin_name=plugin_name,
+            success=False,
+            error="; ".join(errors),
+            manifest=manifest,
+            source=self.get_source_type(),
+        )
+
+    def _create_success_result(
+        self,
+        plugin_name: str,
+        plugin_class: Type,
+        manifest: PluginManifest,
+        plugin_path: str,
+        start_time: datetime,
+    ) -> PluginLoadResult:
+        """Create success result."""
+        load_time_ms = (datetime.now(timezone.utc) - start_time).total_seconds() * 1000
+
+        return PluginLoadResult(
+            plugin_name=plugin_name,
+            success=True,
+            plugin_class=plugin_class,
+            manifest=manifest,
+            source=self.get_source_type(),
+            source_path=plugin_path,
+            load_time_ms=load_time_ms,
+        )
+
+    async def _finalize_plugin_load(
+        self,
+        plugin_name: str,
+        manifest: PluginManifest,
+        plugin_class: Type,
+        plugin_path: str,
+        lazy: bool,
+    ) -> None:
+        """Record plugin load in tracking structures.
+        
+        Args:
+            plugin_name: Name of the plugin
+            manifest: Plugin manifest
+            plugin_class: Loaded plugin class
+            plugin_path: Path to the plugin
+            lazy: Whether lazy loading was used
+        """
+        await self._record_plugin_load(manifest, plugin_class, plugin_path)
+
+    def _handle_unexpected_error(
+        self, plugin_name: str, error: Exception
+    ) -> PluginLoadResult:
+        """Handle unexpected errors during load."""
+        import traceback
+
+        tb = traceback.format_exc()
+        logger.error(f"Failed to load plugin {plugin_name}: {error}\n{tb}")
+
+        raise PluginLoadError(
+            f"Failed to load plugin '{plugin_name}': {str(error)}",
+            plugin_name,
+            self.get_source_type(),
+            error,
+        ) from error
 
     @abstractmethod
     def get_source_type(self) -> PluginSource:

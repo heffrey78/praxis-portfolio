@@ -1,14 +1,13 @@
 """Tests for plugin manager."""
 
 import asyncio
-from typing import List
+from typing import List, Type
 from unittest.mock import AsyncMock
 
 import pytest
 
 from src.core.plugin_loader_base import (
     PluginLoader,
-    PluginLoadResult,
     PluginLoadState,
     PluginMetadata,
     PluginSource,
@@ -35,35 +34,14 @@ class MockPluginLoader(PluginLoader):
     async def discover_plugins(self) -> List[PluginManifest]:
         return self.manifests
 
-    async def load_plugin(
-        self, plugin_name: str, lazy: bool = False
-    ) -> PluginLoadResult:
-        # Find manifest
-        manifest = next(
-            (m for m in self.manifests if m.metadata.name == plugin_name), None
-        )
-        if not manifest:
-            return PluginLoadResult(
-                plugin_name=plugin_name,
-                success=False,
-                error="Not found",
-                source=self.source,
-            )
-
+    async def _load_plugin_implementation(
+        self, plugin_name: str, manifest: PluginManifest
+    ) -> tuple[Type, str]:
+        """Create mock plugin implementation."""
         # Create mock plugin
         mock_class = type(f"Mock{plugin_name}", (PluginBase,), {"run": AsyncMock()})
         self.loaded_plugins[plugin_name] = mock_class
-
-        # Record load
-        await self._record_plugin_load(manifest, mock_class)
-
-        return PluginLoadResult(
-            plugin_name=plugin_name,
-            success=True,
-            plugin_class=mock_class,
-            manifest=manifest,
-            source=self.source,
-        )
+        return mock_class, f"/mock/{plugin_name}"
 
     def get_source_type(self) -> PluginSource:
         return self.source
