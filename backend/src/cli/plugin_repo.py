@@ -1,7 +1,7 @@
 """Plugin repository management commands."""
 
 import os
-import subprocess
+import subprocess  # nosec B404 - Required for git operations
 from pathlib import Path
 from typing import Optional
 
@@ -36,7 +36,7 @@ def add(
     base_dir: Optional[Path] = typer.Option(
         None, "--dir", "-d", help="Base directory for plugins"
     ),
-):
+) -> None:
     """Clone a plugin repository.
 
     Examples:
@@ -62,7 +62,8 @@ def add(
     # Clone the repository
     console.print(f"[blue]📥 Cloning {repo_url}...[/blue]")
     try:
-        subprocess.run(
+        # Safe subprocess call - git command with validated inputs
+        subprocess.run(  # nosec B603, B607
             ["git", "clone", repo_url, str(target_dir)],
             check=True,
             capture_output=True,
@@ -89,7 +90,7 @@ def update(
     base_dir: Optional[Path] = typer.Option(
         None, "--dir", "-d", help="Base directory for plugins"
     ),
-):
+) -> None:
     """Update plugin repositories.
 
     Examples:
@@ -125,7 +126,7 @@ def list(
     base_dir: Optional[Path] = typer.Option(
         None, "--dir", "-d", help="Base directory for plugins"
     ),
-):
+) -> None:
     """List all plugin repositories."""
     if base_dir is None:
         base_dir = get_plugin_base_dir()
@@ -143,7 +144,8 @@ def list(
 
             # Get git status
             try:
-                result = subprocess.run(
+                # Safe subprocess call - git command with controlled inputs
+                result = subprocess.run(  # nosec B603, B607
                     ["git", "-C", str(repo_dir), "status", "--porcelain"],
                     capture_output=True,
                     text=True,
@@ -168,7 +170,7 @@ def remove(
         None, "--dir", "-d", help="Base directory for plugins"
     ),
     force: bool = typer.Option(False, "--force", "-f", help="Skip confirmation"),
-):
+) -> None:
     """Remove a plugin repository."""
     if base_dir is None:
         base_dir = get_plugin_base_dir()
@@ -198,7 +200,7 @@ def verify(
     base_dir: Optional[Path] = typer.Option(
         None, "--dir", "-d", help="Base directory for plugins"
     ),
-):
+) -> None:
     """Verify all plugins in repositories are valid."""
     if base_dir is None:
         base_dir = get_plugin_base_dir()
@@ -224,12 +226,13 @@ def verify(
 # Helper functions
 
 
-def update_repo(repo_dir: Path):
+def update_repo(repo_dir: Path) -> None:
     """Update a git repository."""
     console.print(f"[blue]🔄 Updating {repo_dir.name}...[/blue]")
     try:
         # Get current branch
-        result = subprocess.run(
+        # Safe subprocess call - git command with controlled inputs
+        result = subprocess.run(  # nosec B603, B607
             ["git", "-C", str(repo_dir), "branch", "--show-current"],
             capture_output=True,
             text=True,
@@ -237,7 +240,8 @@ def update_repo(repo_dir: Path):
         branch = result.stdout.strip()
 
         # Pull latest changes
-        result = subprocess.run(
+        # Safe subprocess call - git command with controlled inputs
+        result = subprocess.run(  # nosec B603, B607
             ["git", "-C", str(repo_dir), "pull", "--ff-only"],
             capture_output=True,
             text=True,
@@ -264,7 +268,7 @@ def count_plugins(repo_dir: Path) -> int:
     return count
 
 
-def check_plugins_in_repo(repo_dir: Path):
+def check_plugins_in_repo(repo_dir: Path) -> None:
     """Check and list plugins found in repository."""
     plugins_dir = repo_dir / "plugins"
     if not plugins_dir.exists():
@@ -276,7 +280,7 @@ def check_plugins_in_repo(repo_dir: Path):
         if (
             item.is_dir()
             and not item.name.startswith(".")
-            and list((item / "src").rglob("plugin.py"))
+            and any((item / "src").rglob("plugin.py"))
         ):
             plugins.append(item.name)
 
@@ -314,15 +318,15 @@ def verify_plugin(plugin_dir: Path) -> bool:
     if not plugin_src_dir.exists():
         issues.append("Missing src directory")
     else:
-        plugin_files = list(plugin_src_dir.rglob("plugin.py"))
+        plugin_files = [p for p in plugin_src_dir.rglob("plugin.py")]
         if not plugin_files:
             issues.append("Missing plugin.py")
 
-        manifest_files = list(plugin_src_dir.rglob("praxis_plugin.yaml"))
+        manifest_files = [p for p in plugin_src_dir.rglob("praxis_plugin.yaml")]
         if not manifest_files:
             issues.append("Missing praxis_plugin.yaml")
 
-        model_files = list(plugin_src_dir.rglob("models.py"))
+        model_files = [p for p in plugin_src_dir.rglob("models.py")]
         if not model_files:
             issues.append("Missing models.py (recommended)")
 
@@ -336,7 +340,7 @@ def verify_plugin(plugin_dir: Path) -> bool:
     return True
 
 
-def update_env_file(base_dir: Path):
+def update_env_file(base_dir: Path) -> None:
     """Update .env file with plugin paths if needed."""
     # Unused variable, but kept for potential future use
     # env_file = Path(".env")
