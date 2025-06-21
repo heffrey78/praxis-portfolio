@@ -8,14 +8,16 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import (
     Any,
+    AsyncGenerator,
     Dict,
     List,
-    Protocol,
     TypedDict,
     Union,
+    cast,
 )
 
 import mlflow
+from agents import Agent, Runner, RunResult, TResponseInputItem
 
 from .history.base import ConversationHistoryManager
 from .mcp.mcp_server_manager import MCPServerManager
@@ -31,65 +33,28 @@ class MessageItem(TypedDict, total=False):
     content: str
 
 
-# Define Agent protocol for internal use
-class AgentProtocol(Protocol):
-    """Protocol defining the Agent interface we need."""
-
-    name: str
-    model: Union[str, Any, None]  # Real agent can have Model object or None
-    tools: List[Any]  # More flexible type for tools
-
-
-# Define Response protocol
-class ResponseProtocol(Protocol):
-    """Protocol for response objects."""
-
-    final_output: str
-    last_agent: AgentProtocol
-
-    def to_input_list(self) -> List[Dict[str, Any]]:
-        """Convert to input list."""
-        ...
+def extract_content_from_response_item(
+    item: TResponseInputItem,
+) -> Union[str, List[Any], None]:
+    """Extract content from a TResponseInputItem, handling various types."""
+    # Check if it's a dict-like object with 'content' attribute
+    if hasattr(item, "content"):
+        return getattr(item, "content", None)  # type: ignore[union-attr]
+    # Check if it's a dict with 'content' key
+    if isinstance(item, dict) and "content" in item:  # type: ignore[misc]
+        return item["content"]  # type: ignore[misc,typeddict-item,return-value]
+    return None
 
 
-# Stub implementations
-class _AgentStub:
-    """Stub Agent implementation."""
-
-    def __init__(self, name: str = "stub-agent", **kwargs: Any) -> None:
-        self.name = name
-        self.model = kwargs.get("model", "gpt-4")
-        self.tools = kwargs.get("tools", [])
-
-
-class _MockResponse:
-    """Mock response for testing."""
-
-    def __init__(self, agent: AgentProtocol) -> None:
-        self.final_output = "Mock response"
-        self.last_agent = agent
-
-    def to_input_list(self) -> List[Dict[str, Any]]:
-        return [{"role": "assistant", "content": self.final_output}]
-
-
-class _RunnerStub:
-    """Stub Runner implementation."""
-
-    @staticmethod
-    async def run(agent: Any, input_items: Any, **kwargs: Any) -> ResponseProtocol:
-        """Stub run method."""
-        # Unused arguments are part of the interface
-        _ = input_items
-        _ = kwargs
-        return _MockResponse(agent)
-
-
-# Define our implementations
-Agent = _AgentStub
-Runner = _RunnerStub
-TResponseInputItem = Dict[str, Any]
-_agents_available = False
+def get_role_from_response_item(item: TResponseInputItem) -> Union[str, None]:
+    """Extract role from a TResponseInputItem, handling various types."""
+    # Check if it's a dict-like object with 'role' attribute
+    if hasattr(item, "role"):
+        return getattr(item, "role", None)  # type: ignore[union-attr]
+    # Check if it's a dict with 'role' key
+    if isinstance(item, dict) and "role" in item:  # type: ignore[misc]
+        return item["role"]  # type: ignore[misc,typeddict-item]
+    return None
 
 
 class ConversationRunner:
@@ -127,10 +92,10 @@ class ConversationRunner:
         self,
         session_id: str,
         user_message: str,
-        agent_map: Dict[str, AgentProtocol],
+        agent_map: Dict[str, Agent],
         default_agent_name: str,
         stream: bool = False,
-    ) -> Union[str, Any]:  # Returns string or async generator
+    ) -> Union[str, AsyncGenerator[str, None]]:
         """
         Run a conversation turn.
 
@@ -169,8 +134,18 @@ class ConversationRunner:
 
         # Prepare conversation input
         filtered_input_items = self._filter_history(full_history_items)
-        current_input_items = list(filtered_input_items)
-        current_input_items.append({"role": "user", "content": user_message})
+        current_input_items: List[TResponseInputItem] = []
+
+        # Convert filtered items to TResponseInputItem format
+        for item in filtered_input_items:
+            if item.get("role") and item.get("content"):
+                # Create a simple message item that conforms to EasyInputMessageParam
+                current_input_items.append(cast(TResponseInputItem, item))
+
+        # Add the user message
+        current_input_items.append(
+            cast(TResponseInputItem, {"role": "user", "content": user_message})
+        )
 
         # Create run kwargs with context
         run_kwargs = {"context": context_obj}
@@ -184,22 +159,54 @@ class ConversationRunner:
             # Save updated history
             updated_history_items = response.to_input_list()
             final_agent_name = response.last_agent.name
+
+            # Convert TResponseInputItem list to Dict[str, Any] list for history manager
+            history_items: List[Dict[str, Any]] = []
+            for item in updated_history_items:  # type: ignore[assignment]
+                # Convert each item to a simple dict
+                role = get_role_from_response_item(item)  # type: ignore[arg-type]
+                content = extract_content_from_response_item(item)  # type: ignore[arg-type]
+                if role and content is not None:
+                    history_items.append({"role": role, "content": content})
+
             await self.history_manager.save_history(
-                session_id, updated_history_items, final_agent_name, context_obj
+                session_id, history_items, final_agent_name, context_obj
             )
 
             logger.info(
                 f"Saved history ({len(updated_history_items)} items) for session {session_id}"
             )
 
+            # Extract the final output from the response
+            # The last assistant message in the list is the response
+            final_output = ""
+            for item in reversed(updated_history_items):  # type: ignore[assignment]
+                role = get_role_from_response_item(item)  # type: ignore[arg-type]
+                content = extract_content_from_response_item(item)  # type: ignore[arg-type]
+
+                if role == "assistant" and content:
+                    # Handle structured content format from OpenAI agents
+                    if isinstance(content, list):
+                        # Extract text from structured content
+                        text_parts: List[str] = []
+                        for content_item in content:
+                            if (
+                                isinstance(content_item, dict)
+                                and content_item.get("type") == "output_text"
+                            ):
+                                text_parts.append(str(content_item.get("text", "")))
+                        final_output = "".join(text_parts)
+                    else:
+                        # Simple string content
+                        final_output = str(content)
+                    break
+
             # Return response
             if stream:
-
-                async def stream_generator() -> Any:
-                    yield response.final_output
-
-                return stream_generator()
-            return response.final_output
+                # For streaming, return the final output directly
+                # The CLI will handle it as a non-streaming response
+                return final_output
+            return final_output
 
         except Exception as e:
             logger.info(f"Error during conversation: {e}")
@@ -224,14 +231,13 @@ class ConversationRunner:
 
     async def _execute_with_mlflow(
         self,
-        agent: AgentProtocol,
-        input_items: List[Dict[str, Any]],
+        agent: Agent,
+        input_items: List[TResponseInputItem],
         session_id: str,
         run_kwargs: Dict[str, Any],
-    ) -> ResponseProtocol:
+    ) -> RunResult:
         """Execute agent run with MLflow tracking."""
         if not self.enable_mlflow:
-            # Runner.run returns ResponseProtocol
             return await Runner.run(agent, input_items, **run_kwargs)
 
         # Create MLflow run
@@ -255,13 +261,41 @@ class ConversationRunner:
 
             # Log metrics
             mlflow.log_metric("execution_time_seconds", execution_time)
-            mlflow.log_metric("response_length", len(response.final_output))
+
+            # Get final output for metrics
+            final_output = ""
+            for item in reversed(response.to_input_list()):
+                role = get_role_from_response_item(item)
+                content = extract_content_from_response_item(item)
+
+                if role == "assistant" and content:
+                    # Handle structured content format from OpenAI agents
+                    if isinstance(content, list):
+                        # Extract text from structured content
+                        text_parts: List[str] = []
+                        for content_item in content:
+                            if (
+                                isinstance(content_item, dict)
+                                and content_item.get("type") == "output_text"
+                            ):
+                                text_parts.append(str(content_item.get("text", "")))
+                        final_output = "".join(text_parts)
+                    else:
+                        # Simple string content
+                        final_output = str(content)
+                    break
+            mlflow.log_metric("response_length", len(final_output))
 
             # Log conversation history as artifact
             with tempfile.NamedTemporaryFile(
                 mode="w", delete=False, suffix=".json"
             ) as f:
-                json.dump(response.to_input_list(), f, indent=2)
+                # Convert response items to serializable format
+                serializable_history = []
+                for item in response.to_input_list():
+                    if isinstance(item, dict):
+                        serializable_history.append(item)
+                json.dump(serializable_history, f, indent=2)
                 history_path = f.name
 
             mlflow.log_artifact(history_path, "conversation_history")

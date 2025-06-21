@@ -6,7 +6,7 @@ import httpx
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response, status
 from slack_sdk.web.async_client import AsyncWebClient
 
-from src.cli.chat import run_agnostic_agent_for_slack
+from src.api.webhooks.slack_agent import run_agent_for_slack
 from src.config import settings
 from src.core.dependency_container import DependencyContainer
 from src.utils.slack_utils import verify_slack_request
@@ -411,10 +411,10 @@ async def handle_slack_interactivity(
                     except Exception as e_ack:
                         logger.error(f"Failed to send agent ack to Slack: {e_ack}")
 
-                agent_response, error_message = await run_agnostic_agent_for_slack(
+                agent_response, error_message = await run_agent_for_slack(
                     prompt=user_prompt,
                     mcp_url=settings.MCP_URL,
-                    mcp_transport_arg=settings.MCP_TRANSPORT,
+                    mcp_transport=settings.MCP_TRANSPORT,
                 )
                 final_message_text = ""
                 if error_message:

@@ -63,10 +63,18 @@ def create_server(**settings: Any) -> FastMCP:
     Returns:
         FastMCP: The configured server instance.
     """
+    # Add CORS configuration for MCP Inspector
+    cors_config = {
+        "allow_origins": ["http://localhost:6274", "https://inspector.mcpapi.dev"],
+        "allow_methods": ["GET", "POST", "OPTIONS"],
+        "allow_headers": ["*"],
+        "allow_credentials": True,
+    }
+
     container = DependencyContainer()
 
     @asynccontextmanager
-    async def lifespan():
+    async def lifespan(server):  # noqa: ARG001
         logger.info("Praxis MCP Server Lifespan: Startup")
 
         # Access host, port, and sse_path from the 'settings' dictionary
@@ -142,7 +150,7 @@ def create_server(**settings: Any) -> FastMCP:
         logger.info("Praxis MCP Server Lifespan: Shutdown")
 
     # Combine lifespan with other settings passed
-    combined_settings = {"lifespan": lifespan, **settings}
+    combined_settings = {"lifespan": lifespan, "cors": cors_config, **settings}
 
     server = FastMCP(
         name="PraxisMCPServer",

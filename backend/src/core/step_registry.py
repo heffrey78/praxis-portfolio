@@ -1,3 +1,4 @@
+import contextlib
 import copy
 import json
 import logging
@@ -61,8 +62,12 @@ class StepRegistry:
                     # We're in an async context, create a task
                     asyncio.create_task(self._register_external_plugins_async())
                 except RuntimeError:
-                    # No event loop, use sync version
+                    # No event loop, run sync then create new default loop to keep asyncio happy
                     asyncio.run(self._register_external_plugins_async())
+                    # asyncio.run() closes the loop and leaves the policy marked as set;
+                    # create a fresh event loop so later code expecting one (pytest-asyncio, etc.) works.
+                    with contextlib.suppress(Exception):
+                        asyncio.set_event_loop(asyncio.new_event_loop())
             except Exception as e:
                 logger.warning(f"Failed to register external plugins: {e}")
                 # Continue without external plugins rather than failing

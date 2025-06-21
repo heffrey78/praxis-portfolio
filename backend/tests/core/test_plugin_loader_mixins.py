@@ -26,9 +26,9 @@ class MockPluginClass(PluginBase):
     """Mock plugin class for testing."""
 
 
-# Test loader implementations using mixins
-class TestFilesystemLoader(FilesystemDiscoveryMixin, PluginLoader):
-    """Test loader using FilesystemDiscoveryMixin."""
+# Mock loader implementations using mixins
+class MockFilesystemLoader(FilesystemDiscoveryMixin, PluginLoader):
+    """Mock loader using FilesystemDiscoveryMixin."""
 
     def __init__(self):
         PluginLoader.__init__(self)
@@ -47,8 +47,8 @@ class TestFilesystemLoader(FilesystemDiscoveryMixin, PluginLoader):
         return MockPluginClass, "/test/path"
 
 
-class TestAuditLoader(AuditLoggingMixin, PluginLoader):
-    """Test loader using AuditLoggingMixin."""
+class MockAuditLoader(AuditLoggingMixin, PluginLoader):
+    """Mock loader using AuditLoggingMixin."""
 
     def __init__(self):
         PluginLoader.__init__(self)
@@ -83,15 +83,15 @@ class TestAuditLoader(AuditLoggingMixin, PluginLoader):
         )
 
 
-class TestModuleLoader(ModuleLoadingMixin):
-    """Test loader using ModuleLoadingMixin."""
+class MockModuleLoader(ModuleLoadingMixin):
+    """Mock loader using ModuleLoadingMixin."""
 
     def __init__(self):
         ModuleLoadingMixin.__init__(self)
 
 
-class TestManifestCachingLoader(ManifestCachingMixin):
-    """Test loader using ManifestCachingMixin."""
+class MockManifestCachingLoader(ManifestCachingMixin):
+    """Mock loader using ManifestCachingMixin."""
 
     def __init__(self):
         ManifestCachingMixin.__init__(self)
@@ -104,7 +104,7 @@ class TestFilesystemDiscoveryMixin:
     @pytest.mark.asyncio()
     async def test_ensure_manifest_discovered_filesystem(self):
         """Test manifest discovery with filesystem cache."""
-        loader = TestFilesystemLoader()
+        loader = MockFilesystemLoader()
 
         # Create test manifest
         manifest = PluginManifest(
@@ -137,7 +137,7 @@ class TestFilesystemDiscoveryMixin:
     @pytest.mark.asyncio()
     async def test_cache_discovered_manifest(self):
         """Test manifest caching."""
-        loader = TestFilesystemLoader()
+        loader = MockFilesystemLoader()
 
         # Create test manifest
         manifest = PluginManifest(
@@ -171,7 +171,7 @@ class TestAuditLoggingMixin:
     @pytest.mark.asyncio()
     async def test_finalize_plugin_load_with_audit(self):
         """Test finalize with audit logging."""
-        loader = TestAuditLoader()
+        loader = MockAuditLoader()
 
         # Create test manifest
         manifest = PluginManifest(
@@ -213,7 +213,7 @@ class TestAuditLoggingMixin:
     @pytest.mark.asyncio()
     async def test_finalize_plugin_load_with_audit_minimal(self):
         """Test finalize with minimal audit details."""
-        loader = TestAuditLoader()
+        loader = MockAuditLoader()
 
         # Create test manifest
         manifest = PluginManifest(
@@ -254,7 +254,7 @@ class TestModuleLoadingMixin:
 
     def test_get_cached_module(self):
         """Test module cache retrieval."""
-        loader = TestModuleLoader()
+        loader = MockModuleLoader()
 
         # Cache a module
         loader._cache_module("test-plugin", MockPluginClass)
@@ -273,7 +273,7 @@ class TestModuleLoadingMixin:
 
     def test_cache_module(self):
         """Test module caching."""
-        loader = TestModuleLoader()
+        loader = MockModuleLoader()
 
         # Cache module
         loader._cache_module("cached-plugin", MockPluginClass)
@@ -284,7 +284,7 @@ class TestModuleLoadingMixin:
 
     def test_generate_module_name(self):
         """Test module name generation."""
-        loader = TestModuleLoader()
+        loader = MockModuleLoader()
 
         # Test with default prefix
         name = loader._generate_module_name("test-plugin")
@@ -305,7 +305,7 @@ class TestManifestCachingMixin:
 
     def test_cache_manifest(self):
         """Test manifest caching."""
-        loader = TestManifestCachingLoader()
+        loader = MockManifestCachingLoader()
 
         # Create test manifest
         manifest = PluginManifest(
@@ -336,7 +336,7 @@ class TestManifestCachingMixin:
 
     def test_get_cached_manifest(self):
         """Test manifest retrieval from cache."""
-        loader = TestManifestCachingLoader()
+        loader = MockManifestCachingLoader()
 
         # Should return None for uncached plugin
         result = loader._get_cached_manifest("unknown-plugin")
@@ -367,7 +367,7 @@ class TestManifestCachingMixin:
 
     def test_clear_manifest_cache(self):
         """Test clearing manifest cache."""
-        loader = TestManifestCachingLoader()
+        loader = MockManifestCachingLoader()
 
         # Create and cache manifests
         manifest1 = PluginManifest(

@@ -1,7 +1,8 @@
 """Tests for plugin developer CLI commands."""
 
+import inspect
 import json
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
 import pytest
 import yaml
@@ -346,7 +347,18 @@ class TestPluginDev:
         """Test basic development mode."""
         # Mock plugin execution
         mock_plugin_executor = Mock()
+        mock_plugin_executor.execute_plugin = AsyncMock(
+            return_value={"status": "success"}
+        )
         mock_executor.return_value = mock_plugin_executor
+
+        # Mock asyncio.run to properly consume the coroutine
+        def mock_async_run(coro):
+            if inspect.iscoroutine(coro):
+                coro.close()  # Properly close the coroutine
+            return
+
+        mock_asyncio.side_effect = mock_async_run  # Just consume without running
 
         with patch("pathlib.Path.exists", return_value=True):
             result = runner.invoke(app, ["dev", "test_plugin", "--no-watch"])
@@ -365,6 +377,21 @@ class TestPluginDev:
         # Mock components
         mock_observer_instance = Mock()
         mock_observer.return_value = mock_observer_instance
+
+        # Mock plugin executor
+        mock_plugin_executor = Mock()
+        mock_plugin_executor.execute_plugin = AsyncMock(
+            return_value={"status": "success"}
+        )
+        mock_executor.return_value = mock_plugin_executor
+
+        # Mock asyncio.run to properly consume the coroutine
+        def mock_async_run(coro):
+            if inspect.iscoroutine(coro):
+                coro.close()  # Properly close the coroutine
+            return
+
+        mock_asyncio.side_effect = mock_async_run
 
         with (
             patch("pathlib.Path.exists", return_value=True),
@@ -389,6 +416,21 @@ class TestPluginDev:
     def test_dev_mode_with_config(self, mock_asyncio, mock_executor, runner):
         """Test dev mode with custom configuration."""
         config = {"verbose": True, "mode": "debug"}
+
+        # Mock plugin executor
+        mock_plugin_executor = Mock()
+        mock_plugin_executor.execute_plugin = AsyncMock(
+            return_value={"status": "success"}
+        )
+        mock_executor.return_value = mock_plugin_executor
+
+        # Mock asyncio.run to properly consume the coroutine
+        def mock_async_run(coro):
+            if inspect.iscoroutine(coro):
+                coro.close()  # Properly close the coroutine
+            return
+
+        mock_asyncio.side_effect = mock_async_run
 
         with patch("pathlib.Path.exists", return_value=True):
             result = runner.invoke(

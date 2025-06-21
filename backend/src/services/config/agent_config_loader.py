@@ -1,5 +1,7 @@
 """Agent configuration loader."""
 
+import os
+import re
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -17,6 +19,36 @@ class AgentConfigLoader:
             agents_base_path: Base path to agents directory
         """
         self.agents_base_path = Path(agents_base_path)
+
+    def _expand_env_vars(self, value: Any) -> Any:
+        """
+        Recursively expand environment variables in configuration values.
+
+        Supports ${VAR_NAME:-default_value} syntax.
+
+        Args:
+            value: Configuration value (can be str, dict, list, etc.)
+
+        Returns:
+            Value with environment variables expanded
+        """
+        if isinstance(value, str):
+            # Pattern to match ${VAR:-default} or ${VAR}
+            pattern = r"\$\{([^}]+)\}"
+
+            def replacer(match):
+                var_expr = match.group(1)
+                if ":-" in var_expr:
+                    var_name, default_value = var_expr.split(":-", 1)
+                    return os.environ.get(var_name, default_value)
+                return os.environ.get(var_expr, match.group(0))
+
+            return re.sub(pattern, replacer, value)
+        if isinstance(value, dict):
+            return {k: self._expand_env_vars(v) for k, v in value.items()}
+        if isinstance(value, list):
+            return [self._expand_env_vars(item) for item in value]
+        return value
 
     def load_agent_config(self, agent_name: str) -> Dict[str, Any]:
         """
@@ -43,6 +75,9 @@ class AgentConfigLoader:
 
         if not isinstance(config, dict):
             raise ValueError(f"Invalid config structure in {config_file}")
+
+        # Expand environment variables in the configuration
+        config = self._expand_env_vars(config)
 
         # Store the agent directory for prompt loading
         config["_agent_dir"] = agent_dir

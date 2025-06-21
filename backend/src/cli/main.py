@@ -1,5 +1,5 @@
 import asyncio
-from typing import Optional
+from typing import Literal, Optional, cast
 
 import typer
 from rich.console import Console
@@ -10,12 +10,12 @@ from src import config  # noqa: F401
 # Local subcommands that don't require heavy optional dependencies
 from src.cli import agent, pipeline, plugin, plugin_dev, task_history
 
-# Chat module pulls in *agno* and the full OpenAI SDK.  Import it lazily so that
+# Chat module now uses the OpenAI agents framework. Import it lazily so that
 # the CLI can still be used for pipeline and plugin management when those
 # packages are not available (as is the case in the CI test environment).
 
 try:
-    from src.cli.chat import interactive_chat, one_shot_chat  # noqa: WPS433
+    from src.cli.chat_agent import interactive_chat, one_shot_chat  # noqa: WPS433
 
 except Exception:  # noqa: BLE001 – broad but contained  # pragma: no cover
     interactive_chat = None  # type: ignore[assignment]
@@ -108,14 +108,17 @@ def main(
             )
             raise typer.Exit(1)
 
+        # Cast transport to proper type
+        transport = cast(
+            Literal["stdio", "sse", "streamable-http"], mcp_transport or "sse"
+        )
+
         if prompt:
             asyncio.run(
-                one_shot_chat(prompt, provider, model, actual_mcp_url, mcp_transport)
+                one_shot_chat(prompt, provider, model, actual_mcp_url, transport)
             )
         else:
-            asyncio.run(
-                interactive_chat(provider, model, actual_mcp_url, mcp_transport)
-            )
+            asyncio.run(interactive_chat(provider, model, actual_mcp_url, transport))
     except KeyboardInterrupt:
         console.print("\n[yellow]Goodbye![/yellow]")
     except Exception as e:

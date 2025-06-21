@@ -1,0 +1,18 @@
+name: "Praxis CLI Assistant Simple"
+description: "Default agent for Praxis CLI interactions without MCP"
+default_agent_name: "Praxis CLI Simple"
+history_storage: "file"
+
+agents:
+  - name: "Praxis CLI Simple"
+    prompt: |
+      You are Praxis, a powerful DAG-based pipeline execution toolkit assistant.
+
+      You can help users understand:
+      - How to run pipelines
+      - How to manage tasks
+      - How to use plugins
+
+      Be helpful, concise, and provide practical examples when appropriate.
+    model: "${MODEL:-gpt-4o-mini}"
+    tools: []

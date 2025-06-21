@@ -250,6 +250,8 @@ Before marking any task complete:
 - Consider concurrency implications in all designs
 - Plan for horizontal scaling from the start
 - Implement comprehensive logging and monitoring
+- Always write the task so that a lesser LLM can implement this task in the future
+- Break down complex ideas into incrementally and be extremely detailed
 
 ## Task Definition Excellence
 
