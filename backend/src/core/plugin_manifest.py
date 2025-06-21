@@ -63,7 +63,7 @@ class PluginEntrypoint(BaseModel):
 class PluginMetadata(BaseModel):
     """Plugin metadata information."""
 
-    name: str = Field(..., pattern="^[a-z0-9-]+$", description="Plugin package name")
+    name: str = Field(..., pattern="^[a-z0-9_-]+$", description="Plugin package name")
     version: str = Field(..., description="Semantic version")
     description: str = Field(..., max_length=500)
     author: str

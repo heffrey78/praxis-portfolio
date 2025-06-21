@@ -137,7 +137,7 @@ class ShellCommandResumeData(BaseModel):
    - Validate input before injection
 
 ## Parent/Sub Tasks
-- Parent Task: TASK-20250121-14-shell-command-plugin
+- Parent Task: TASK-20250121-14-shell_command-plugin
 - Dependencies: 
   - TASK-20250121-XX-suspend-resume-implementation (MUST be completed first)
 

@@ -9,6 +9,23 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - ❌ `python script.py` → ✅ `pdm run python script.py`
 - ❌ `mypy` → ✅ `pdm run mypy`
 
+## 📋 CODING STANDARDS
+
+**MANDATORY: Read and follow `docs/CODING_STANDARDS.md` for:**
+- Type annotation requirements (all functions must be typed)
+- Linting rules (Ruff configuration)
+- Import organization standards
+- Banned patterns (no `# type: ignore`, no print statements, etc.)
+- Testing patterns and naming conventions
+
+Run these checks before any commit:
+```bash
+pdm run ruff check src tests --fix
+pdm run ruff format src tests
+pdm run mypy src
+pdm run pyright
+```
+
 ## Commands
 
 ### (Python)

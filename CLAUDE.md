@@ -2,6 +2,24 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+## 📋 CRITICAL: CODING STANDARDS
+
+**You MUST read and follow `backend/docs/CODING_STANDARDS.md` for:**
+- ✅ All functions must have type annotations
+- ✅ Ruff linting rules (import organization, code simplification)  
+- ✅ No `# type: ignore` comments allowed
+- ✅ No accessing protected members (e.g., `obj._private`)
+- ✅ No print statements in core code
+- ✅ Testing patterns and naming conventions
+
+**Run these checks before ANY code changes:**
+```bash
+cd backend && pdm run ruff check src tests --fix
+cd backend && pdm run ruff format src tests
+cd backend && pdm run mypy src
+cd backend && pdm run pyright
+```
+
 ## Commands
 
 ### Backend (Python)
@@ -186,6 +204,7 @@ praxis dynamic --interactive
 ### Important Files
 
 - `.cursorrules` - Global coding standards emphasizing simplicity
+- `backend/docs/CODING_STANDARDS.md` - **MANDATORY: Type checking, linting rules, and code quality standards**
 - `backend/docs/hierarchical-breakdown.md` - Comprehensive system architecture
 - `backend/docs/development.md` - Backend development guide
 - `backend/docs/testing.md` - Testing best practices

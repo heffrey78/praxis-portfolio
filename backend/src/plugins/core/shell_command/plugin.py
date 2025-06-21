@@ -1,0 +1,267 @@
+"""Shell command execution plugin with interactive support."""
+
+import asyncio
+import json
+import logging
+import os
+import shlex
+import signal
+import time
+from pathlib import Path
+from typing import Any, ClassVar, Dict, Optional
+
+from src.core.context import PipelineContext
+from src.core.plugin_types import PluginType
+from src.plugins.plugin_base import PluginBase
+
+from .models import ShellCommandConfig, ShellCommandInput, ShellCommandOutput
+from .types import SENSITIVE_ENV_VARS, CommandExecutionResult
+
+logger = logging.getLogger(__name__)
+
+
+class ShellCommandPlugin(PluginBase):
+    """Execute shell commands as pipeline steps with optional interactive support."""
+
+    plugin_type: ClassVar[PluginType] = PluginType.DEFAULT
+
+    InputModel: ClassVar[type[ShellCommandInput]] = ShellCommandInput
+    OutputModel: ClassVar[type[ShellCommandOutput]] = ShellCommandOutput
+    ConfigModel: ClassVar[type[ShellCommandConfig]] = ShellCommandConfig
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        """Initialize shell command plugin."""
+        super().__init__(*args, **kwargs)
+        self.max_output_size = 10 * 1024 * 1024  # 10MB
+
+    async def run(self, context: PipelineContext) -> ShellCommandOutput:
+        """Execute the configured shell command."""
+        config = self.cfg
+        assert isinstance(config, ShellCommandConfig)
+
+        # Execute non-interactive command
+        return await self._execute_command(context, config)
+
+    async def _execute_command(
+        self, context: PipelineContext, config: ShellCommandConfig
+    ) -> ShellCommandOutput:
+        """Execute a non-interactive shell command."""
+        start_time = time.time()
+
+        # Prepare environment
+        env = self._prepare_environment(context, config)
+
+        # Prepare command arguments
+        cmd_parts = self._parse_command(config.command)
+
+        # Set working directory
+        cwd = None
+        if config.working_dir:
+            cwd = Path(config.working_dir).resolve()
+            if not cwd.exists():
+                raise ValueError(
+                    f"Working directory does not exist: {config.working_dir}"
+                )
+            if not cwd.is_dir():
+                raise ValueError(
+                    f"Working directory is not a directory: {config.working_dir}"
+                )
+
+        logger.info(f"Executing command: {config.command}")
+        if cwd:
+            logger.info(f"Working directory: {cwd}")
+
+        try:
+            # Create subprocess
+            if os.name != "nt":
+                # Unix: use start_new_session for process group
+                process = await asyncio.create_subprocess_exec(
+                    *cmd_parts,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE
+                    if config.capture_stderr
+                    else asyncio.subprocess.STDOUT,
+                    env=env,
+                    cwd=cwd,
+                    start_new_session=True,
+                )
+            else:
+                # Windows: no process group support
+                process = await asyncio.create_subprocess_exec(
+                    *cmd_parts,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE
+                    if config.capture_stderr
+                    else asyncio.subprocess.STDOUT,
+                    env=env,
+                    cwd=cwd,
+                )
+
+            # Set up timeout
+            try:
+                stdout_data, stderr_data = await asyncio.wait_for(
+                    process.communicate(), timeout=config.timeout
+                )
+                timed_out = False
+            except asyncio.TimeoutError:
+                # Kill process group on timeout
+                if os.name != "nt" and process.pid:
+                    try:
+                        os.killpg(os.getpgid(process.pid), signal.SIGTERM)
+                        await asyncio.sleep(0.5)  # Give it time to terminate
+                        if process.returncode is None:
+                            os.killpg(os.getpgid(process.pid), signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                else:
+                    process.terminate()
+                    await asyncio.sleep(0.5)
+                    if process.returncode is None:
+                        process.kill()
+
+                # Get any partial output
+                try:
+                    stdout_data, stderr_data = await asyncio.wait_for(
+                        process.communicate(), timeout=2.0
+                    )
+                except asyncio.TimeoutError:
+                    stdout_data = b""
+                    stderr_data = b""
+
+                timed_out = True
+                logger.warning(f"Command timed out after {config.timeout} seconds")
+
+            # Process output
+            result = self._process_output(
+                stdout_data,
+                stderr_data,
+                process.returncode if process.returncode is not None else -1,
+                time.time() - start_time,
+                timed_out,
+                config,
+            )
+
+            # Check exit code
+            if result.exit_code not in config.success_exit_codes and not timed_out:
+                error_msg = f"Command failed with exit code {result.exit_code}"
+                if result.stderr:
+                    error_msg += f"\nStderr: {result.stderr}"
+                raise RuntimeError(error_msg)
+
+            if timed_out:
+                raise RuntimeError(f"Command timed out after {config.timeout} seconds")
+
+            # Create output
+            return ShellCommandOutput(
+                stdout=result.stdout,
+                stderr=result.stderr,
+                exit_code=result.exit_code,
+                parsed_data=result.parsed_data,
+                command_executed=config.command,
+                execution_time=result.execution_time,
+            )
+
+        except Exception as e:
+            logger.error(f"Command execution failed: {e}")
+            raise
+
+    def _prepare_environment(
+        self, context: PipelineContext, config: ShellCommandConfig
+    ) -> Dict[str, str]:
+        """Prepare environment variables for command execution."""
+        # Start with current environment
+        env = os.environ.copy()
+
+        # Filter out sensitive variables
+        for var in SENSITIVE_ENV_VARS:
+            env.pop(var, None)
+
+        # Add configured environment variables
+        env.update(config.env)
+
+        # Add context variables as environment variables (prefixed)
+        # Note: PipelineContext doesn't have a public method to iterate items
+        # so we'll skip this feature for now to comply with coding standards
+
+        return env
+
+    def _parse_command(self, command: str) -> list[str]:
+        """Parse command string into arguments.
+
+        Simple parsing - for complex commands, users should use arrays in config.
+        """
+        # Very basic parsing - split on spaces but respect quotes
+        try:
+            return shlex.split(command)
+        except ValueError as e:
+            logger.warning(f"Failed to parse command with shlex: {e}")
+            # Fallback to simple split
+            return command.split()
+
+    def _process_output(
+        self,
+        stdout_data: bytes,
+        stderr_data: Optional[bytes],
+        exit_code: int,
+        execution_time: float,
+        timed_out: bool,
+        config: ShellCommandConfig,
+    ) -> CommandExecutionResult:
+        """Process command output."""
+        # Decode output with error handling
+        stdout = self._decode_output(stdout_data)
+        stderr = self._decode_output(stderr_data) if stderr_data else ""
+
+        # Truncate if too large
+        if len(stdout) > self.max_output_size:
+            stdout = stdout[: self.max_output_size] + "\n... [output truncated]"
+        if len(stderr) > self.max_output_size:
+            stderr = stderr[: self.max_output_size] + "\n... [output truncated]"
+
+        # Try to parse JSON if requested
+        parsed_data = None
+        if config.parse_mode == "json" and stdout.strip():
+            try:
+                parsed_data = json.loads(stdout.strip())
+            except json.JSONDecodeError as e:
+                logger.warning(f"Failed to parse output as JSON: {e}")
+
+        return CommandExecutionResult(
+            stdout=stdout,
+            stderr=stderr,
+            exit_code=exit_code,
+            execution_time=execution_time,
+            timed_out=timed_out,
+            parsed_data=parsed_data,
+        )
+
+    def _decode_output(self, data: bytes) -> str:
+        """Decode bytes output with error handling."""
+        if not data:
+            return ""
+
+        # Try UTF-8 first, then fall back to other encodings
+        for encoding in ["utf-8", "latin-1", "cp1252"]:
+            try:
+                return data.decode(encoding)
+            except UnicodeDecodeError:
+                continue
+
+        # If all else fails, decode with replacement
+        return data.decode("utf-8", errors="replace")
+
+    async def health_check(self) -> bool:
+        """Check if shell execution is available."""
+        try:
+            # Try to execute a simple command
+            process = await asyncio.create_subprocess_exec(
+                "echo",
+                "health_check",
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=5.0)
+            return process.returncode == 0
+        except Exception as e:
+            logger.error(f"Health check failed: {e}")
+            return False

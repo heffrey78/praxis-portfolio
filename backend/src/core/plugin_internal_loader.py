@@ -65,14 +65,12 @@ class InternalPluginLoader(AuditLoggingMixin, FilesystemDiscoveryMixin, PluginLo
         manifests = []
 
         for plugin_name, plugin_class in raw_plugins.items():
-            # Normalize plugin name (convert underscores to hyphens)
-            normalized_name = plugin_name.replace("_", "-")
-
-            # Store with normalized name
-            self._discovered_plugins[normalized_name] = plugin_class
+            # Keep original plugin name (no normalization)
+            # This ensures consistency with folder names
+            self._discovered_plugins[plugin_name] = plugin_class
 
             # Generate manifest from plugin class
-            manifest = self._generate_manifest_from_class(normalized_name, plugin_class)
+            manifest = self._generate_manifest_from_class(plugin_name, plugin_class)
             self._cache_discovered_manifest(manifest)
             manifests.append(manifest)
 
@@ -165,9 +163,9 @@ class InternalPluginLoader(AuditLoggingMixin, FilesystemDiscoveryMixin, PluginLo
         if description:
             description = description.strip().split("\n")[0]
 
-        # Create metadata (convert underscores to hyphens for naming convention)
+        # Create metadata (keep original plugin name)
         metadata = PluginMetadata(
-            name=plugin_name.replace("_", "-"),
+            name=plugin_name,
             version=version,
             description=description,
             author="Praxis Team",
