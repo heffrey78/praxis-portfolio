@@ -1,9 +1,10 @@
 # TASK-20250121-12 - Consolidate to OpenAI Agents Framework
-Status: ACTIVE
+Status: COMPLETE
 Priority: HIGH
 Assignee: LLM
 Created: 2025-01-21
 Updated: 2025-01-21
+Completed: 2025-01-21
 
 ## User Story
 As a developer and future users of Praxis
