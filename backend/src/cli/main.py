@@ -4,6 +4,9 @@ from typing import Optional
 import typer
 from rich.console import Console
 
+# Import config to ensure .env is loaded
+from src import config  # noqa: F401
+
 # Local subcommands that don't require heavy optional dependencies
 from src.cli import agent, pipeline, plugin, plugin_dev, task_history
 

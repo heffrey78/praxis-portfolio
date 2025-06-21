@@ -205,3 +205,5 @@ workbench/playwright-report
 backend/service-account-key.json
 backend/metrics/*
 backend/agent_configs/hello-world/history/*
+backend/tmp
+backend/external-plugins

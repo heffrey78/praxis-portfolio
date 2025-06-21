@@ -12,6 +12,7 @@ from rich.prompt import Confirm, Prompt
 from rich.table import Table
 from rich.text import Text
 
+from src.cli import plugin_repo
 from src.cli.utils import add_debug_option
 from src.core.logging import setup_logging
 from src.core.plugin_executor import PluginExecutor
@@ -20,6 +21,9 @@ app = typer.Typer(help="Manage and execute individual plugins", no_args_is_help=
 console = Console()
 
 add_debug_option(app)
+
+# Add plugin repository management subcommands
+app.add_typer(plugin_repo.app, name="repo", help="Manage plugin repositories")
 
 
 @app.callback(invoke_without_command=True)
