@@ -45,7 +45,7 @@ class SandboxedPluginExecutor:
         # Set default resource limits if not provided
         # Baseline sensible defaults
         baseline_limits = {
-            "max_memory_mb": 100,
+            "max_memory_mb": 500,
             "max_cpu_seconds": 30.0,
             "max_wall_time_seconds": 60.0,
         }

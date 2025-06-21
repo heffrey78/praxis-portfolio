@@ -307,16 +307,18 @@ class PluginService:
 
         # Extract input types
         input_types = []
-        if hasattr(plugin_class, "input") and plugin_class.input is not None:
-            # Modern pattern
+        input_model = None  # default
+        if getattr(plugin_class, "InputModel", None) is not None:
+            input_model = plugin_class.InputModel
+        elif getattr(plugin_class, "input", None) is not None:
             input_model = plugin_class.input
+        if input_model is not None:
             try:
                 # Get field types from model
                 field_types = {}
                 if hasattr(input_model, "__annotations__"):
                     field_types = input_model.__annotations__
                 elif hasattr(input_model, "model_fields"):
-                    # Pydantic v2
                     model_fields = get_model_fields(input_model)
                     for field_name, field in model_fields.items():
                         field_types[field_name] = field.annotation
@@ -337,7 +339,6 @@ class PluginService:
                             )
                         )
                 else:
-                    # Examine fields directly
                     fields = get_model_fields(input_model)
                     for field_name, field in fields.items():
                         description = get_field_description(field) or ""
@@ -358,16 +359,18 @@ class PluginService:
 
         # Extract output types
         output_types = []
-        if hasattr(plugin_class, "output") and plugin_class.output is not None:
-            # Modern pattern
+        output_model = None
+        if getattr(plugin_class, "OutputModel", None) is not None:
+            output_model = plugin_class.OutputModel
+        elif getattr(plugin_class, "output", None) is not None:
             output_model = plugin_class.output
+        if output_model is not None:
             try:
                 # Get field types from model
                 field_types = {}
                 if hasattr(output_model, "__annotations__"):
                     field_types = output_model.__annotations__
                 elif hasattr(output_model, "model_fields"):
-                    # Pydantic v2
                     model_fields = get_model_fields(output_model)
                     for field_name, field in model_fields.items():
                         field_types[field_name] = field.annotation
@@ -388,7 +391,6 @@ class PluginService:
                             )
                         )
                 else:
-                    # Examine fields directly
                     fields = get_model_fields(output_model)
                     for field_name, field in fields.items():
                         description = get_field_description(field) or ""

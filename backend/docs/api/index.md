@@ -178,28 +178,6 @@ steps:
 4. **Keep Conditions Simple** - Complex logic should be in plugins
 5. **Document Intent** - Use descriptive names and descriptions
 
-## Migration Guide
-
-### From Legacy Patterns
-
-**Old (Deprecated):**
-```yaml
-- name: condition
-  plugin: condition_plugin
-- name: true_branch
-  depends_on: [condition.true]
-```
-
-**New (Recommended):**
-```yaml
-- name: check
-  plugin: checker
-- name: process
-  depends_on:
-    - step: check
-      when: "result == true"
-```
-
 ## Troubleshooting
 
 ### Common Issues

@@ -618,51 +618,6 @@ when: "score > threshold and (retries < max_retries or force_retry)"
 
 ---
 
-## Migration Guide
-
-### From Legacy .true/.false Pattern
-
-**Old:**
-```yaml
-- name: condition_check
-  plugin: condition_plugin
-- name: true_branch
-  depends_on: [condition_check.true]
-```
-
-**New:**
-```yaml
-- name: check_data
-  plugin: validator
-- name: process_valid
-  depends_on:
-    - step: check_data
-      when: "is_valid == true"
-```
-
-### From Manual Loops
-
-**Old:**
-```yaml
-- name: loop_controller
-  plugin: manual_loop
-  config:
-    items: "${items}"
-```
-
-**New:**
-```yaml
-- name: process_items
-  plugin: pipeline_loop
-  loop_config:
-    collection: items
-    body:
-      - name: process
-        plugin: processor
-```
-
----
-
 ## Detailed API Documentation
 
 For more detailed documentation of individual APIs, see:

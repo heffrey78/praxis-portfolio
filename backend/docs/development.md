@@ -379,7 +379,6 @@ Praxis supports enhanced control flow features that make pipelines more dynamic 
 
 2. **ConditionalDependency** (`src/core/step_config.py`)
    - Represents dependencies with inline conditions
-   - Replaces legacy `.true`/`.false` suffix pattern
    - Evaluated at runtime by DAGState
 
 3. **LoopConfig** (`src/core/step_config.py`)

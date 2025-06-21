@@ -1,8 +1,7 @@
 """
 Pipeline builder API for constructing pipelines programmatically.
 
-This module provides a fluent API for building pipelines with enhanced control flow,
-avoiding legacy patterns and using modern conditional dependencies and loop configs.
+This module provides a fluent API for building pipelines with enhanced control flow using modern conditional dependencies and loop configs.
 """
 
 import uuid
@@ -139,8 +138,7 @@ class PipelineBuilder:
     ) -> "PipelineBuilder":
         """Add conditional branching using enhanced control flow.
 
-        This creates branches using ConditionalDependency with inline conditions,
-        not the legacy condition_if plugin approach.
+        This creates branches using ConditionalDependency with inline conditions.
 
         Args:
             branches: Tuples of (condition_expression, branch_builder_function)
@@ -203,8 +201,7 @@ class PipelineBuilder:
     ) -> "PipelineBuilder":
         """Add a while loop using enhanced control flow.
 
-        This creates a step with loop_config using the built-in loop execution,
-        not the legacy loop_controller plugin.
+        This creates a step with loop_config using the built-in loop execution.
 
         Args:
             condition: Condition expression to evaluate for continuing the loop

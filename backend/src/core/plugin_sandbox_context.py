@@ -649,6 +649,11 @@ class PluginSandboxContext:
             def __len__(proxy_self) -> int:  # type: ignore[override]
                 return len(proxy_self._env)
 
+            def copy(proxy_self):
+                """Return a shallow copy of the environment (capability-checked)."""
+                self_outer._check_capability("environment.read", "os.environ.copy()")
+                return dict(proxy_self._env)
+
         # Patch os.environ with the proxy
         patches.append(PatchContext(os, "environ", EnvironProxy(original_environ)))
 

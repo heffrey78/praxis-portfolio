@@ -3,8 +3,7 @@
 Demo of PipelineBuilder with enhanced control flow.
 
 This example shows how to build pipelines programmatically using the new
-enhanced control flow features (inline conditions and loop configs) without
-relying on legacy plugins like condition_if or loop_controller.
+enhanced control flow features (inline conditions and loop configs)
 """
 
 from src.core.pipeline_builder import PipelineBuilder

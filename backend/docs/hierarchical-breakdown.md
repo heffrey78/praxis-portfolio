@@ -105,7 +105,6 @@
    - **ConditionParser** (`src/core/condition_parser.py`): Safely evaluates condition expressions
    - **Native Loops**: Support for for-each, count-based, and while loops via `LoopConfig`
    - **PipelineBuilder** (`src/core/pipeline_builder.py`): Fluent API for programmatic pipeline construction
-   - Replaces legacy `.true`/`.false` suffix patterns with modern inline conditions
 
 6. **Pipeline Generation**
    - The `PipelineBuilder` in `src/core/pipeline_builder.py` can programmatically construct pipelines with enhanced control flow features.

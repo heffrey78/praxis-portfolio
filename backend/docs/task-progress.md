@@ -3192,3 +3192,15 @@ Created comprehensive task breakdown for implementing a secure, modular external
   - Comprehensive code review checklist distilled from tasks, development, and testing guides
   - Focus on correctness, architecture, security, and maintainability for LLM-generated changes
   - Includes prohibited patterns, severity levels, and quick-reference checklist
+
+## 2025-06-21: External Video Download Plugin Migration
+- Created new external plugin package `praxis-plugin-video-download` under `external-plugins/` using CLI `plugin-dev create-package` command.
+- Added runtime dependency `yt-dlp` to `pyproject.toml` for video downloading.
+- Implemented Pydantic `Input`, `Config`, and `Output` models in `video_download/models.py`.
+- Ported legacy `video_download.py` logic into modern plugin implementation with:
+  - Mock mode for network-less tests.
+  - Async, pure helper functions for format inspection and download via `yt-dlp`.
+  - Robust metadata capture and artifact persistence.
+- Authored compliant `praxis_plugin.yaml` manifest with correct module path, declared capabilities (`network.http`, `filesystem.write`), and dependency specification.
+- Ensured plugin metadata (`NAME`, `VERSION`, `DESCRIPTION`) matches new conventions.
+- Updated task-progress log accordingly.  Next step: run full test suite to validate.

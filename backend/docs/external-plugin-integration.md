@@ -1,4 +1,4 @@
-# External Plugin Integration - Complete
+# External Plugin Integration
 
 ## Summary
 

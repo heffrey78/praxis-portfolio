@@ -443,23 +443,7 @@ def create_pipeline(config):
 2. **Optimize loop bodies**: Keep loop iterations lightweight
 3. **Use fail_fast**: Stop processing on first error when appropriate
 
-## Migration from Legacy Patterns
-
-If you're migrating from the old `.true`/`.false` suffix pattern:
-
-**Old pattern:**
-```yaml
-- name: condition_check
-  plugin: condition_if
-  
-- name: true_branch
-  depends_on: [condition_check.true]
-  
-- name: false_branch
-  depends_on: [condition_check.false]
-```
-
-**New pattern:**
+**pattern:**
 ```yaml
 - name: check_data
   plugin: data_checker
