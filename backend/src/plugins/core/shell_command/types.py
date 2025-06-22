@@ -2,7 +2,7 @@
 
 import re
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Callable, Dict, List, Literal, Optional, Set
 
 
 @dataclass(frozen=True)
@@ -24,6 +24,19 @@ class CommandExecutionResult:
     execution_time: float
     timed_out: bool = False
     parsed_data: Optional[Dict[str, Any]] = None
+
+
+@dataclass
+class StreamChunk:
+    """A chunk of streaming output."""
+
+    data: str
+    stream_type: Literal["stdout", "stderr"]
+    timestamp: float
+
+
+# Type alias for stream callback
+StreamCallback = Callable[[StreamChunk], None]
 
 
 @dataclass(frozen=True)

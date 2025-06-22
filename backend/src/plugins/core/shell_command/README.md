@@ -1,6 +1,6 @@
 # Shell Command Plugin
 
-> Execute shell commands safely within your Praxis pipelines with built-in security, timeout control, and output parsing.
+> Execute shell commands safely within your Praxis pipelines with built-in security, timeout control, output parsing, and full shell features.
 
 ## 🚀 Quick Start
 
@@ -11,6 +11,10 @@
 pdm run praxis plugin run shell_command \
   --config '{"command": "echo Hello World"}'
 
+# Use pipes and shell features
+pdm run praxis plugin run shell_command \
+  --config '{"command": "echo hello | tr a-z A-Z"}'
+
 # Get system info with custom timeout
 pdm run praxis plugin run shell_command \
   --config '{"command": "uname -a", "timeout": 10}'
@@ -20,14 +24,14 @@ pdm run praxis plugin run shell_command \
   --config '{"command": "cat package.json", "parse_mode": "json", "working_dir": "./frontend"}'
 
 # Using a config file (recommended for complex commands)
-echo '{"command": "ls -la", "working_dir": "/tmp"}' > shell-config.json
+echo '{"command": "ls -la | grep -E \"\\.py$\""}' > shell-config.json
 pdm run praxis plugin run shell_command --config shell-config.json
 
-# Advanced CLI Examples with Escaping
+# Advanced CLI Examples
 
-# Using jq (escape quotes with backslashes)
+# Using jq to process JSON
 pdm run praxis plugin run shell_command \
-  --config '{"command": "echo \"{\\\"name\\\": \\\"test\\\"}\" | jq .name"}'
+  --config '{"command": "curl -s https://api.github.com/users/github | jq .public_repos"}'
 
 # Alternative: Use a config file for complex commands
 cat > jq-example.json << 'EOF'
@@ -41,16 +45,21 @@ pdm run praxis plugin run shell_command --config jq-example.json
 # Using environment variables
 pdm run praxis plugin run shell_command \
   --config '{"command": "echo Current user: $USER", "env": {"CUSTOM": "value"}}'
+
+# kubectl example
+pdm run praxis plugin run shell_command \
+  --config '{"command": "kubectl get pods -n production -o json", "parse_mode": "json"}'
 ```
 
 ### In a Pipeline
+
 ```yaml
 name: quick-example
 steps:
   - name: greet
     plugin: shell_command  # Note: use underscore in pipelines
     config:
-      command: "echo 'Hello from pipeline!'"
+      command: "echo 'Hello from pipeline!' | cowsay"
 ```
 
 ## 🎯 What Can You Do With It?
@@ -67,6 +76,70 @@ The shell command plugin is perfect for:
 - **JSON Processing** - Use jq for complex JSON transformations
 - **Text Processing** - awk, sed, grep for log analysis
 - **DevOps Tasks** - Kubernetes operations, cloud CLI commands
+
+## 💪 Key Features
+
+### Shell Mode (Default)
+
+Commands run through a shell by default, giving you access to:
+- **Pipes**: `ls | grep test | wc -l`
+- **Redirects**: `echo "data" > output.txt`
+- **Wildcards**: `rm *.tmp`
+- **Environment variables**: `echo $HOME`
+- **Multiple commands**: `cd /app && npm test`
+
+```yaml
+# All shell features work out of the box
+- name: process_logs
+  plugin: shell_command
+  config:
+    command: 'find . -name "*.log" -mtime +7 | xargs gzip'
+    working_dir: "/var/log"
+```
+
+### Direct Execution Mode
+
+For simple commands that don't need shell features, disable shell mode for slightly better performance:
+
+```yaml
+- name: simple_echo
+  plugin: shell_command
+  config:
+    command: "echo Hello"
+    shell_mode: false  # Direct execution
+```
+
+### Platform-Specific Shells
+
+```yaml
+# Windows PowerShell
+- name: windows_task
+  plugin: shell_command
+  config:
+    command: "Get-Process | Where-Object {$_.CPU -gt 100}"
+    shell: "powershell"  # Explicit shell selection
+
+# Unix shell with specific arguments
+- name: debug_script
+  plugin: shell_command
+  config:
+    command: "./deploy.sh"
+    shell: "bash"
+    shell_args: ["-x", "-e"]  # Debug mode, exit on error
+```
+
+### Streaming Output
+
+For long-running commands, enable streaming to read output in chunks:
+
+```yaml
+- name: build_project
+  plugin: shell_command
+  config:
+    command: "npm run build"
+    stream_output: true
+    buffer_size: 16384  # 16KB chunks
+```
 
 ## 💪 Common Use Cases
 
@@ -307,7 +380,7 @@ steps:
       command: "echo '{{analyze.parsed_data | json}}' > results.json"
 ```
 
-### Example 5: Advanced Command Examples with jq and Escaping
+### Example 5: Advanced Shell Examples
 
 Save as `advanced-processing.yaml`:
 ```yaml
@@ -315,14 +388,14 @@ name: advanced-shell-examples
 description: Advanced shell command usage with jq, escaping, and complex processing
 
 steps:
-  # Example 1: Using jq to process JSON
+  # Using jq to process JSON
   - name: extract_with_jq
     plugin: shell_command
     config:
       command: 'echo ''{"users": [{"name": "Alice", "age": 30}, {"name": "Bob", "age": 25}]}'' | jq ".users[] | select(.age > 26)"'
       parse_mode: "json"
 
-  # Example 2: Complex escaping with quotes
+  # Complex escaping with quotes
   - name: escaped_quotes
     plugin: shell_command
     config:
@@ -330,47 +403,47 @@ steps:
       command: 'echo ''{"message": "Hello \"World\"", "path": "/home/user"}'''
       parse_mode: "json"
 
-  # Example 3: Using awk for text processing
+  # Using awk for text processing
   - name: process_csv
     plugin: shell_command
     config:
-      command: "echo -e 'name,score\\nAlice,95\\nBob,87\\nCarol,92' | awk -F',' 'NR>1 {sum+=$2; count++} END {print sum/count}'"
+      command: "echo -e 'name,score\nAlice,95\nBob,87\nCarol,92' | awk -F',' 'NR>1 {sum+=$2; count++} END {print sum/count}'"
 
-  # Example 4: Chaining commands with intermediate files
+  # Chaining commands with intermediate files
   - name: download_and_process
     plugin: shell_command
     config:
       command: "curl -s https://api.github.com/users/github | tee github-user.json | jq '.public_repos'"
       working_dir: "/tmp"
 
-  # Example 5: Using sed for text transformation
+  # Using sed for text transformation
   - name: transform_text
     plugin: shell_command
     config:
       command: 'echo "Hello, World! This is a TEST." | sed -e "s/World/Universe/g" -e "s/TEST/demo/g"'
 
-  # Example 6: Base64 encoding/decoding
+  # Base64 encoding/decoding
   - name: encode_secret
     plugin: shell_command
     config:
       command: 'echo -n "my-secret-value" | base64'
 
-  # Example 7: Finding and counting files
+  # Finding and counting files
   - name: count_python_files
     plugin: shell_command
     config:
       command: "find . -name '*.py' -type f | wc -l"
       working_dir: "./src"
 
-  # Example 8: Using grep with regex
+  # Using grep with regex
   - name: find_todos
     plugin: shell_command
     config:
-      command: 'grep -n "TODO\\|FIXME" *.py | head -10'
+      command: 'grep -n "TODO\|FIXME" *.py | head -10'
       working_dir: "./src/plugins"
       success_exit_codes: [0, 1]  # grep returns 1 if no matches
 
-  # Example 9: Environment variable expansion
+  # Environment variable expansion
   - name: show_env
     plugin: shell_command
     config:
@@ -378,7 +451,7 @@ steps:
       env:
         MY_VAR: "custom-value"
 
-  # Example 10: JSON manipulation with jq filters
+  # JSON manipulation with jq filters
   - name: complex_jq
     plugin: shell_command
     config:
@@ -409,6 +482,11 @@ steps:
 | `parse_mode` | string | "text" | How to parse output: "text" or "json" | `"json"` |
 | `success_exit_codes` | list | [0] | Which exit codes indicate success | `[0, 1]` |
 | `capture_stderr` | bool | true | Capture stderr separately | `false` |
+| `shell_mode` | bool | true | Execute through shell (enables pipes, redirects) | `false` |
+| `shell` | string | auto | Shell to use (bash, sh, powershell, cmd) | `"bash"` |
+| `shell_args` | list | [] | Additional shell arguments | `["-x"]` |
+| `stream_output` | bool | false | Stream output in chunks | `true` |
+| `buffer_size` | int | 8192 | Buffer size for streaming (bytes) | `16384` |
 
 ### Output Fields
 
@@ -420,6 +498,8 @@ steps:
 | `command_executed` | string | ✅ | Actual command that ran |
 | `execution_time` | float | ✅ | Execution time in seconds |
 | `parsed_data` | dict/null | ❌ | Parsed JSON (if parse_mode="json") |
+| `shell_used` | string/null | ❌ | Shell used (if shell_mode=true) |
+| `was_streamed` | bool | ✅ | Whether output was streamed |
 
 **Aliases for backward compatibility:**
 - `text` → `stdout`
@@ -440,6 +520,21 @@ dd if=/dev/zero of=/dev/sda
 mkfs.ext4 /dev/sda
 :(){ :|:& };:  # Fork bomb
 chmod -R 777 /
+```
+
+### Shell-Specific Security
+
+Additional patterns are blocked based on the shell:
+
+```python
+# PowerShell dangerous patterns:
+"Invoke-Expression"  # Arbitrary code execution
+"iex "              # Invoke-Expression alias
+"-EncodedCommand"   # Obfuscated commands
+
+# CMD dangerous patterns:
+"del /s /q C:\\"    # Recursive deletion
+"format "           # Disk formatting
 ```
 
 ### Path Traversal Protection
@@ -530,41 +625,57 @@ These sensitive variables are automatically filtered:
 
 ### 5. Use Working Directory for Context
 ```yaml
-# Bad: Using cd in commands
-- name: build
-  plugin: shell_command
-  config:
-    command: "cd /app && npm run build"  # Won't work - no shell
-
-# Good: Use working_dir
+# Option 1: Use working_dir
 - name: build
   plugin: shell_command
   config:
     command: "npm run build"
     working_dir: "/app"
+
+# Option 2: Use shell commands (since shell mode is default)
+- name: build_with_cd
+  plugin: shell_command
+  config:
+    command: "cd /app && npm run build"
+```
+
+### 6. Choose the Right Shell
+```yaml
+# For cross-platform scripts, be explicit
+- name: unix_only
+  plugin: shell_command
+  config:
+    command: "source ~/.bashrc && mycommand"
+    shell: "bash"  # Won't work on Windows
+
+# For Windows-specific tasks
+- name: windows_only
+  plugin: shell_command
+  config:
+    command: "Get-WmiObject Win32_LogicalDisk"
+    shell: "powershell"
 ```
 
 ## ⚠️ Limitations
 
-1. **No Shell Features** - Commands run directly without a shell, so these won't work:
-   - Pipes: `ls | grep txt`
-   - Redirects: `echo test > file.txt`
-   - Wildcards: `rm *.tmp`
-   - Multiple commands: `cd dir && ls`
+1. **No Interactive Commands** - Commands requiring user input aren't supported yet
+   - This requires the suspend/resume infrastructure (coming in future update)
 
-2. **No Interactive Commands** - Commands requiring user input won't work (coming in v2)
+2. **Output Size Limits** - Very large outputs may be truncated to prevent memory issues
+   - Default limit: 10MB
 
-3. **Output Size Limits** - Very large outputs may be truncated to prevent memory issues
+3. **Platform Differences** - Some commands work differently on Windows vs Unix
+   - Use appropriate shell settings for your platform
 
-4. **Platform Differences** - Some commands work differently on Windows vs Unix
+4. **Streaming Callbacks** - Real-time streaming callbacks are not yet implemented
+   - Currently, streaming mode reads output in chunks but still returns buffered data
 
-## 🔜 Coming in Version 2
+## 🔜 Coming Soon
 
-- **Interactive command support** with suspend/resume
-- **Shell mode** for pipes, redirects, and wildcards
-- **Streaming output** for real-time monitoring
-- **Better Windows support** with PowerShell integration
+- **Interactive command support** with suspend/resume capabilities
+- **Real-time streaming callbacks** for progress monitoring
 - **Command templates** for common operations
+- **PTY support** for full terminal emulation
 
 ## 🤝 Contributing
 

@@ -334,15 +334,17 @@ class TestShellCommandConfig:
 
     def test_working_dir_validation(self) -> None:
         """Test working directory validation."""
-        # Test that .. is not allowed
-        with pytest.raises(ValidationError) as exc_info:
-            ShellCommandConfig(command="echo test", working_dir="../parent")
-
-        assert "cannot contain '..'" in str(exc_info.value)
+        # Test that .. is now allowed (we've changed this for flexibility)
+        config = ShellCommandConfig(command="echo test", working_dir="../parent")
+        assert config.working_dir == "../parent"
 
         # Test that absolute paths are OK
         config = ShellCommandConfig(command="echo test", working_dir="/tmp")
         assert config.working_dir == "/tmp"
+
+        # Test that relative paths are OK
+        config = ShellCommandConfig(command="echo test", working_dir="./subdir")
+        assert config.working_dir == "./subdir"
 
     def test_timeout_validation(self) -> None:
         """Test timeout value validation."""
