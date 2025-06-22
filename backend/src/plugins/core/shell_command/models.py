@@ -153,7 +153,7 @@ class ShellCommandOutput(BaseModel):
         ..., description="Time taken to execute command in seconds"
     )
 
-    # V2 Features
+    # Shell Mode Features
     shell_used: Optional[str] = Field(
         default=None, description="The shell that was used to execute the command"
     )

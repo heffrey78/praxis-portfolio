@@ -1,4 +1,4 @@
-"""Tests for shell command plugin v2 features."""
+"""Tests for shell command plugin advanced features."""
 
 import os
 import platform
@@ -86,8 +86,8 @@ class TestShellDetection:
         assert cmd_parts == ["bash", "-x", "ls -la"]
 
 
-class TestShellCommandV2Plugin:
-    """Test v2 features of shell command plugin."""
+class TestShellCommandAdvancedFeatures:
+    """Test advanced features of shell command plugin."""
 
     @pytest.fixture()
     def mock_artifact_manager(self) -> Mock:
@@ -285,11 +285,11 @@ class TestShellCommandV2Plugin:
         assert output.shell_used is not None  # Shell was auto-detected
 
     @pytest.mark.unit()
-    async def test_v2_backward_compatibility(
+    async def test_simple_command_with_defaults(
         self, mock_artifact_manager: Mock, context: PipelineContext
     ) -> None:
-        """Test v1 commands still work with v2 plugin."""
-        # Simple v1 command
+        """Test simple commands work with default configuration."""
+        # Simple command with defaults
         plugin = self.create_plugin(mock_artifact_manager, {"command": "echo hello"})
 
         output = await plugin.run(context)
