@@ -21,32 +21,38 @@ class TestShellDetection:
     @pytest.mark.unit()
     def test_detect_shell_windows(self) -> None:
         """Test shell detection on Windows."""
-        with patch("platform.system", return_value="Windows"), patch("shutil.which") as mock_which:
-                # Test PowerShell Core available
-                mock_which.side_effect = lambda cmd: cmd == "pwsh"
-                assert detect_shell() == "pwsh"
+        with (
+            patch("platform.system", return_value="Windows"),
+            patch("shutil.which") as mock_which,
+        ):
+            # Test PowerShell Core available
+            mock_which.side_effect = lambda cmd: cmd == "pwsh"
+            assert detect_shell() == "pwsh"
 
-                # Test Windows PowerShell available
-                mock_which.side_effect = lambda cmd: cmd == "powershell"
-                assert detect_shell() == "powershell"
+            # Test Windows PowerShell available
+            mock_which.side_effect = lambda cmd: cmd == "powershell"
+            assert detect_shell() == "powershell"
 
-                # Test fallback to cmd
-                mock_which.side_effect = lambda cmd: False
-                assert detect_shell() == "cmd"
+            # Test fallback to cmd
+            mock_which.side_effect = lambda cmd: False
+            assert detect_shell() == "cmd"
 
     @pytest.mark.unit()
     def test_detect_shell_unix(self) -> None:
         """Test shell detection on Unix-like systems."""
         with patch("platform.system", return_value="Linux"):
-            with patch("os.environ", {"SHELL": "/bin/zsh"}), patch("shutil.which") as mock_which:
-                    # Test user's shell is available
-                    mock_which.side_effect = lambda cmd: cmd == "zsh"
-                    assert detect_shell() == "zsh"
+            with (
+                patch("os.environ", {"SHELL": "/bin/zsh"}),
+                patch("shutil.which") as mock_which,
+            ):
+                # Test user's shell is available
+                mock_which.side_effect = lambda cmd: cmd == "zsh"
+                assert detect_shell() == "zsh"
 
             # Test fallback to bash
             with patch("os.environ", {}), patch("shutil.which") as mock_which:
-                    mock_which.side_effect = lambda cmd: cmd == "bash"
-                    assert detect_shell() == "bash"
+                mock_which.side_effect = lambda cmd: cmd == "bash"
+                assert detect_shell() == "bash"
 
     @pytest.mark.unit()
     def test_get_shell_command(self) -> None:
