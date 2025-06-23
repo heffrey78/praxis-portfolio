@@ -51,6 +51,34 @@ class LoopConfig:
             f")"
         )
 
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert LoopConfig to dictionary for serialization."""
+        return {
+            "body": [
+                {
+                    "name": step.name,
+                    "plugin": step.plugin,
+                    "depends_on": step.depends_on,
+                    "config": step.config,
+                    "connections": step.connections,
+                    "loop_config": step.loop_config,
+                    "fail_on_error": step.fail_on_error,
+                }
+                for step in self.body
+            ]
+            if self.body
+            else [],
+            "collection": self.collection,
+            "item_name": self.item_name,
+            "index_name": self.index_name,
+            "result_name": self.result_name,
+            "count": self.count,
+            "delay": self.delay,
+            "fail_fast": self.fail_fast,
+            "max_iterations": self.max_iterations,
+            "condition": self.condition,
+        }
+
 
 @dataclass
 class ConnectionInput:

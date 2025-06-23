@@ -795,6 +795,7 @@ class TaskManager:
                 non_critical_failures: List[str] = []
                 running_steps: List[str] = []
                 completed_steps: List[str] = []
+                suspended_steps: List[str] = []
 
                 # Also collect all artifacts across steps
                 all_artifacts: Dict[str, Any] = {}
@@ -816,6 +817,8 @@ class TaskManager:
                         running_steps.append(step_name)
                     elif step_status == "completed":
                         completed_steps.append(step_name)
+                    elif step_status == "suspended":
+                        suspended_steps.append(step_name)
 
                     step_statuses.append(step_status)
 
@@ -834,6 +837,10 @@ class TaskManager:
                     tasks[task_to_update_id]["error"] = (
                         f"Critical step(s) failed: {', '.join(critical_failures)}"
                     )
+                elif suspended_steps:
+                    # If any step is suspended, the task is suspended
+                    tasks[task_to_update_id]["status"] = "suspended"
+                    tasks[task_to_update_id]["suspended_steps"] = suspended_steps
                 elif not running_steps and len(completed_steps) == len(
                     pipeline_def.steps
                 ):

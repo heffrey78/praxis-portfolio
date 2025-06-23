@@ -1,7 +1,7 @@
 # TASK-20250121-16 - Checkpoint Manager Infrastructure
-Status: BACKLOG
+Status: ACTIVE
 Priority: HIGH
-Assignee: TBD
+Assignee: Claude
 Created: 2025-01-21
 Updated: 2025-01-21
 

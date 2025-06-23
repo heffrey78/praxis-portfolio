@@ -1,9 +1,9 @@
 # TASK-20250121-17 - DAG Executor Suspend/Resume Support
-Status: BACKLOG
+Status: ACTIVE
 Priority: HIGH
-Assignee: TBD
+Assignee: Claude
 Created: 2025-01-21
-Updated: 2025-01-21
+Updated: 2025-01-23
 
 ## User Story
 As a pipeline developer

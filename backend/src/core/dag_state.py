@@ -14,7 +14,7 @@ class StepState:
     """State of a single step in the DAG execution."""
 
     name: str
-    status: str = "pending"  # pending, running, completed, failed, skipped
+    status: str = "pending"  # pending, running, completed, failed, skipped, suspended
     start_time: Optional[float] = None
     end_time: Optional[float] = None
     error: Optional[Exception] = None
@@ -45,6 +45,7 @@ class DAGState:
         self.failed_steps: Set[str] = set()
         self.running_steps: Set[str] = set()
         self.skipped_steps: Set[str] = set()
+        self.suspended_steps: Set[str] = set()
 
         self.start_time: Optional[float] = None
         self.end_time: Optional[float] = None
@@ -137,6 +138,43 @@ class DAGState:
 
         self.skipped_steps.add(step_name)
 
+    def mark_step_suspended(self, step_name: str) -> None:
+        """
+        Mark a step as suspended.
+
+        Args:
+            step_name: Name of the step to mark as suspended
+        """
+        if step_name not in self.step_states:
+            raise ValueError(f"Unknown step: {step_name}")
+
+        state = self.step_states[step_name]
+        state.status = "suspended"
+        # Keep start_time to track how long it ran before suspension
+
+        self.suspended_steps.add(step_name)
+        self.running_steps.discard(step_name)
+
+    def mark_step_resumed(self, step_name: str) -> None:
+        """
+        Mark a suspended step as resumed (running again).
+
+        Args:
+            step_name: Name of the step to mark as resumed
+        """
+        if step_name not in self.step_states:
+            raise ValueError(f"Unknown step: {step_name}")
+
+        if step_name not in self.suspended_steps:
+            raise ValueError(f"Step {step_name} is not suspended")
+
+        state = self.step_states[step_name]
+        state.status = "running"
+        # Don't reset start_time to maintain overall execution time
+
+        self.suspended_steps.discard(step_name)
+        self.running_steps.add(step_name)
+
     def has_step(self, step_name: str) -> bool:
         """
         Check if a step exists in the DAG state.
@@ -177,6 +215,7 @@ class DAGState:
             or step_name in self.failed_steps
             or step_name in self.running_steps
             or step_name in self.skipped_steps
+            or step_name in self.suspended_steps
         ):
             return False
 
@@ -274,6 +313,7 @@ class DAGState:
             | self.failed_steps
             | self.running_steps
             | self.skipped_steps
+            | self.suspended_steps
         )
         return all_steps - processed_steps
 
@@ -287,3 +327,104 @@ class DAGState:
             True if execution is complete, False otherwise
         """
         return len(self.get_remaining_steps()) == 0
+
+    def to_dict(self) -> dict[str, Any]:
+        """
+        Serialize DAG state to dictionary for checkpointing.
+
+        Returns:
+            Dictionary representation of DAG state
+        """
+        return {
+            "steps": [
+                {
+                    "name": step.name,
+                    "plugin": step.plugin,
+                    "depends_on": step.depends_on,
+                    "config": step.config,
+                    "connections": step.connections,
+                    "loop_config": step.loop_config.to_dict()
+                    if step.loop_config and hasattr(step.loop_config, "to_dict")
+                    else None,
+                    "fail_on_error": step.fail_on_error,
+                }
+                for step in self.steps
+            ],
+            "step_states": {
+                name: {
+                    "name": state.name,
+                    "status": state.status,
+                    "start_time": state.start_time,
+                    "end_time": state.end_time,
+                    "error": str(state.error) if state.error else None,
+                    "artifacts": state.artifacts,
+                }
+                for name, state in self.step_states.items()
+            },
+            "completed_steps": list(self.completed_steps),
+            "failed_steps": list(self.failed_steps),
+            "running_steps": list(self.running_steps),
+            "skipped_steps": list(self.skipped_steps),
+            "suspended_steps": list(self.suspended_steps),
+            "start_time": self.start_time,
+            "end_time": self.end_time,
+            "total_steps": self.total_steps,
+            "step_numbers": self.step_numbers,
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "DAGState":
+        """
+        Deserialize DAG state from dictionary.
+
+        Args:
+            data: Dictionary representation of DAG state
+
+        Returns:
+            Restored DAGState instance
+        """
+        from src.core.step_config import LoopConfig, StepConfig
+
+        # Reconstruct steps
+        steps = []
+        for step_data in data["steps"]:
+            loop_config = None
+            if step_data.get("loop_config"):
+                loop_config = LoopConfig(**step_data["loop_config"])
+
+            step = StepConfig(
+                name=step_data["name"],
+                plugin=step_data["plugin"],
+                depends_on=step_data.get("depends_on", []),
+                config=step_data.get("config", {}),
+                connections=step_data.get("connections"),
+                loop_config=loop_config,
+                fail_on_error=step_data.get("fail_on_error", True),
+            )
+            steps.append(step)
+
+        # Create DAGState instance
+        dag_state = cls(steps)
+
+        # Restore state
+        dag_state.completed_steps = set(data["completed_steps"])
+        dag_state.failed_steps = set(data["failed_steps"])
+        dag_state.running_steps = set(data["running_steps"])
+        dag_state.skipped_steps = set(data["skipped_steps"])
+        dag_state.suspended_steps = set(data.get("suspended_steps", []))
+        dag_state.start_time = data["start_time"]
+        dag_state.end_time = data["end_time"]
+        dag_state.total_steps = data["total_steps"]
+        dag_state.step_numbers = data["step_numbers"]
+
+        # Restore step states
+        for name, state_data in data["step_states"].items():
+            state = dag_state.step_states[name]
+            state.status = state_data["status"]
+            state.start_time = state_data["start_time"]
+            state.end_time = state_data["end_time"]
+            state.artifacts = state_data["artifacts"]
+            if state_data["error"]:
+                state.error = Exception(state_data["error"])
+
+        return dag_state

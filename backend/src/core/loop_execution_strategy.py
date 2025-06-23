@@ -3,6 +3,7 @@ import logging
 from typing import TYPE_CHECKING, Any, Callable, List, Optional, Union
 
 from src.core.context import PipelineContext
+from src.core.errors import PipelineSuspendedException
 from src.core.step_config import LoopConfig, StepConfig
 
 # from src.core.dag_executor import DAGExecutor # Moved to TYPE_CHECKING
@@ -29,11 +30,13 @@ class LoopExecutionStrategy:
         parent_executor_max_workers: int,
         parent_executor_use_connections: bool,
         progress_callback: Optional[Callable[[Any], None]] = None,
+        checkpoint_manager: Optional[Any] = None,
     ):
         self.parent_executor_container = parent_executor_container
         self.parent_executor_max_workers = parent_executor_max_workers
         self.parent_executor_use_connections = parent_executor_use_connections
         self.progress_callback = progress_callback
+        self.checkpoint_manager = checkpoint_manager
 
     def _create_synthetic_body(self, step: StepConfig) -> List[StepConfig]:
         """Create a synthetic loop body from the step's own configuration."""
@@ -169,6 +172,12 @@ class LoopExecutionStrategy:
                 # Single execution path for all loop patterns
                 await self._run_loop_body(iteration_context, effective_body)
                 logger.info(f"Completed loop iteration {i + 1} of {step.name}")
+            except PipelineSuspendedException:
+                # Allow suspension to propagate up
+                logger.info(
+                    f"Loop iteration {i + 1} for {step.name} requested suspension"
+                )
+                raise  # Re-raise to propagate suspension
             except Exception as e:
                 logger.error(
                     f"Error in loop iteration {i + 1} for {step.name}: {str(e)}",
@@ -264,6 +273,12 @@ class LoopExecutionStrategy:
                 logger.info(
                     f"Completed condition-based loop iteration {loop_counter + 1} of {step.name}"
                 )
+            except PipelineSuspendedException:
+                # Allow suspension to propagate up
+                logger.info(
+                    f"Condition-based loop iteration {loop_counter + 1} for {step.name} requested suspension"
+                )
+                raise  # Re-raise to propagate suspension
             except Exception as e:
                 logger.error(
                     f"Error in condition-based loop iteration {loop_counter + 1} for {step.name}: {str(e)}",
@@ -330,6 +345,7 @@ class LoopExecutionStrategy:
             container=self.parent_executor_container,
             max_workers=self.parent_executor_max_workers,
             use_connections=self.parent_executor_use_connections,
+            checkpoint_manager=self.checkpoint_manager,
         )
         if self.progress_callback:
             body_executor.set_progress_callback(self.progress_callback)

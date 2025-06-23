@@ -24,6 +24,13 @@ from src.core.dag_state import DAGState  # Import new DAGState
 from src.core.dag_validator import (
     DAGValidator,
 )  # Import ParsedDependency from dag_validator
+from src.core.errors import (
+    PipelineSuspendedException,
+    PluginError,
+    PluginInputError,
+    PluginSuspendedException,
+    RetryablePluginError,
+)
 from src.core.loop_execution_strategy import (
     LoopExecutionStrategy,
 )  # Import new LoopExecutionStrategy
@@ -37,6 +44,7 @@ from src.core.plugin_invoker import PluginInvoker  # New import
 from src.core.plugin_output_handler import PluginOutputHandler
 from src.core.step_config import StepConfig
 from src.core.step_registry import StepRegistry
+from src.core.suspend_context import SuspendContext
 
 if TYPE_CHECKING:
     from src.core.context import PipelineContext  # noqa: F401 (typing-only)
@@ -56,6 +64,7 @@ class StepStatus(str, Enum):
     COMPLETED = "completed"
     FAILED = "failed"
     SKIPPED = "skipped"
+    SUSPENDED = "suspended"
 
 
 @dataclass
@@ -115,6 +124,7 @@ class DAGExecutor:
         container: Union[ContainerLike, StepRegistry],
         max_workers: Optional[int] = None,
         use_connections: bool = True,
+        checkpoint_manager: Optional[Any] = None,
     ) -> None:
         """Initialize the DAG executor."""
         logger.info(
@@ -151,6 +161,7 @@ class DAGExecutor:
             parent_executor_max_workers=self.max_workers,
             parent_executor_use_connections=use_connections,
             progress_callback=self._progress_callback,  # Will be updated if set_progress_callback is called
+            checkpoint_manager=checkpoint_manager,
         )
 
         # Setup other attributes
@@ -172,6 +183,10 @@ class DAGExecutor:
         # for static analysis.  This placeholder is replaced with the real state in
         # executeDAG.
         self._state: DAGState = DAGState([])
+
+        # Checkpoint manager for suspend/resume support
+        self._checkpoint_manager = checkpoint_manager
+        self._suspend_context: Optional[Any] = None
 
     @property
     def max_concurrent_steps(self) -> int:
@@ -235,6 +250,10 @@ class DAGExecutor:
                 None,
                 [],
             )  # Match signature for _run_with_retries, indicating no direct output/artifacts from the loop step itself
+        except PipelineSuspendedException:
+            # Allow suspension to propagate - will be handled by executeDAG
+            logger.info(f"DAGExecutor: Loop step '{step.name}' requested suspension")
+            raise
         except Exception as e:
             logger.error(
                 f"DAGExecutor: Loop step '{step.name}' failed during execution via LoopExecutionStrategy: {e}",
@@ -546,6 +565,36 @@ class DAGExecutor:
 
             return plugin_output, saved_artifacts
 
+        except PluginSuspendedException as e:
+            logger.info(f"Step {step.name} requested suspension: {str(e)}")
+
+            # IMPORTANT: Propagate context changes before suspension
+            # This ensures plugin state updates are preserved in checkpoints
+            if isinstance(self._current_context, EnhancedContext) and hasattr(
+                context_for_plugin_run_final, "get_data"
+            ):
+                plugin_context_data = context_for_plugin_run_final.get_data()
+                for key, value in plugin_context_data.items():
+                    self._current_context[key] = value
+                    logger.debug(
+                        f"Propagated '{key}' from plugin context to main context before suspension for step {step.name}"
+                    )
+
+            self._state.mark_step_suspended(step.name)
+            self._report_progress(step.name, StepStatus.SUSPENDED, error=e)
+
+            # Initialize suspend context if needed
+            if self._suspend_context is None:
+                self._suspend_context = SuspendContext()
+
+            # Record suspension details
+            self._suspend_context.request_suspend(
+                step_name=step.name, reason=str(e), data=e.suspend_info
+            )
+
+            # Re-raise to be handled by executeDAG
+            raise
+
         except PluginInputError as e:
             logger.error(f"Input error in step {step.name}: {e}", exc_info=True)
             self._state.mark_step_failed(step.name, e)
@@ -769,36 +818,16 @@ class DAGExecutor:
 
                 # Start new tasks for ready steps
                 for step in ready_steps:
-                    try:
-                        # Get step-specific configuration
-                        step_config_params = step.config or {}
-
-                        # Use the registry's get_plugin method
-                        plugin_instance = self._step_registry.get_plugin(
-                            name=step.plugin, config=step_config_params
-                        )
-
-                    except Exception as init_error:
-                        logger.error(
-                            f"Failed to get or initialize plugin '{step.plugin}' for step '{step.name}': {init_error}",
-                            exc_info=True,
-                        )
-                        self._state.mark_step_failed(step.name, init_error)
-                        self._report_progress(step.name, "failed", init_error)
-                        if step.fail_on_error:
-                            raise DAGExecutionError(
-                                step.name, init_error
-                            ) from init_error
-                        continue  # Skip this step if initialization fails
-
                     # Mark step as running in state
                     self._state.mark_step_running(step.name)
 
-                    # Handle loop steps
+                    # Check if this is a loop step
                     is_loop_step = (
                         hasattr(step, "loop_config") and step.loop_config is not None
                     )
+
                     if is_loop_step:
+                        # Loop steps don't need a plugin instance
                         logger.info(
                             f"Step '{step.name}' is a loop step. Executing with _execute_loop."
                         )
@@ -808,6 +837,28 @@ class DAGExecutor:
                         )
                     else:
                         # Regular plugin execution
+                        try:
+                            # Get step-specific configuration
+                            step_config_params = step.config or {}
+
+                            # Use the registry's get_plugin method
+                            plugin_instance = self._step_registry.get_plugin(
+                                name=step.plugin, config=step_config_params
+                            )
+
+                        except Exception as init_error:
+                            logger.error(
+                                f"Failed to get or initialize plugin '{step.plugin}' for step '{step.name}': {init_error}",
+                                exc_info=True,
+                            )
+                            self._state.mark_step_failed(step.name, init_error)
+                            self._report_progress(step.name, "failed", init_error)
+                            if step.fail_on_error:
+                                raise DAGExecutionError(
+                                    step.name, init_error
+                                ) from init_error
+                            continue  # Skip this step if initialization fails
+
                         logger.info(
                             f"Step '{step.name}' is a regular step. Executing with _run_with_retries."
                         )
@@ -848,6 +899,18 @@ class DAGExecutor:
                                 f"Step '{step_name}' not found in DAG state, likely a sub-step from composite plugin"
                             )
 
+                    except PluginSuspendedException as suspend_error:
+                        logger.info(f"Step '{step_name}' suspended: {suspend_error}")
+                        # State and suspend context already updated in _run_with_retries
+                        # Continue processing other tasks
+
+                    except PipelineSuspendedException as pipeline_suspend:
+                        logger.info(
+                            f"Pipeline suspended during step '{step_name}': {pipeline_suspend}"
+                        )
+                        # Re-raise to trigger checkpoint creation in finally block
+                        raise
+
                     except DAGExecutionError as dag_error:
                         logger.error(
                             f"DAG execution error in step '{step_name}': {dag_error.error}"
@@ -883,6 +946,10 @@ class DAGExecutor:
             # Mark execution as complete
             self._state.finish_execution()
 
+            # Check if we need to create a checkpoint for suspended steps
+            if self._suspend_context and self._suspend_context.suspended_steps:
+                await self._create_suspension_checkpoint()
+
             # Validate connections were properly used
             if isinstance(context, EnhancedContext):
                 warnings = context.validate_all_connections_used()
@@ -916,6 +983,126 @@ class DAGExecutor:
                         )
 
             logger.info("Finished DAG execution.")
+
+    async def _create_suspension_checkpoint(self) -> None:
+        """Create checkpoint when all parallel steps have completed or suspended."""
+        if not self._checkpoint_manager or not self._suspend_context:
+            logger.warning(
+                "Cannot create checkpoint: checkpoint manager or suspend context not available"
+            )
+            return
+
+        # Check if all running steps are done (completed/failed/suspended)
+        if self._state.running_steps:
+            logger.info(
+                f"Not creating checkpoint yet, still have running steps: {self._state.running_steps}"
+            )
+            return
+
+        logger.info("Creating suspension checkpoint")
+
+        try:
+            task_id = getattr(self._current_context, "task_id", None)
+            if not task_id:
+                logger.error("Cannot create checkpoint: no task_id in context")
+                return
+
+            checkpoint_id = await self._checkpoint_manager.create_checkpoint(
+                task_id=task_id,
+                pipeline_id=getattr(self._current_context, "pipeline_id", "unknown"),
+                dag_state=self._state,
+                context=self._current_context,
+                suspended_at_steps=self._suspend_context.suspended_steps,
+                suspend_data=self._suspend_context.suspend_data,
+                suspend_reasons=self._suspend_context.suspend_reasons,
+            )
+
+            logger.info(f"Created checkpoint: {checkpoint_id}")
+
+            # Update task status to suspended
+            if self._container:
+                try:
+                    task_manager = self._container.get_task_manager()
+                    task_manager.update_task_status(task_id, "suspended")
+                except Exception as e:
+                    logger.warning(f"Failed to update task status to suspended: {e}")
+
+            # Raise PipelineSuspendedException to signal suspension
+            raise PipelineSuspendedException(
+                message=f"Pipeline suspended at steps: {', '.join(self._suspend_context.suspended_steps)}",
+                checkpoint_id=checkpoint_id,
+                suspended_steps=self._suspend_context.suspended_steps,
+            )
+
+        except PipelineSuspendedException:
+            # Re-raise pipeline suspension - this is expected
+            raise
+        except Exception as e:
+            logger.error(f"Failed to create checkpoint: {e}", exc_info=True)
+            raise
+
+    async def resume_from_checkpoint(
+        self,
+        context: PipelineContext,
+        steps: List[StepConfig],
+        checkpoint_id: Optional[str] = None,
+    ) -> None:
+        """Resume pipeline execution from a checkpoint.
+
+        Args:
+            context: Pipeline context (will be populated from checkpoint)
+            steps: Pipeline steps configuration
+            checkpoint_id: Specific checkpoint to resume from (latest if None)
+        """
+        if not self._checkpoint_manager:
+            raise ValueError("Checkpoint manager not configured")
+
+        logger.info(f"Resuming from checkpoint: {checkpoint_id or 'latest'}")
+
+        # Load checkpoint
+        checkpoint = await self._checkpoint_manager.load_checkpoint(
+            task_id=context.task_id, checkpoint_id=checkpoint_id
+        )
+
+        if not checkpoint:
+            raise ValueError(f"Checkpoint not found: {checkpoint_id}")
+
+        # Start resume process
+        if not await self._checkpoint_manager.start_resume(checkpoint.checkpoint_id):
+            raise RuntimeError("Another resume is already in progress")
+
+        # Update task status to running
+        if self._container and hasattr(context, "task_id"):
+            try:
+                task_manager = self._container.get_task_manager()
+                task_manager.update_task_status(context.task_id, "running")
+            except Exception as e:
+                logger.warning(f"Failed to update task status to running: {e}")
+
+        try:
+            # Restore DAG state
+            self._state = await self._checkpoint_manager.restore_dag_state(checkpoint)
+
+            # Restore context
+            await self._checkpoint_manager.restore_context(checkpoint, context)
+
+            # Inject resume data for suspended steps
+            for step_name in checkpoint.suspended_at_steps:
+                resume_data_key = f"{step_name}_resume_data"
+                if resume_data_key in context:
+                    logger.info(f"Found resume data for step {step_name}")
+                    # Mark step as resumed (back to running)
+                    self._state.mark_step_resumed(step_name)
+
+            # Continue execution
+            await self.executeDAG(context, steps)
+
+            # Complete checkpoint on successful resume
+            await self._checkpoint_manager.complete_resume(checkpoint.checkpoint_id)
+
+        except Exception as e:
+            logger.error(f"Resume failed: {e}", exc_info=True)
+            raise
 
     def _report_summary_progress(self) -> None:
         """Helper to send the final summary via progress callback."""
@@ -1014,26 +1201,6 @@ class DAGExecutor:
 # ---------------------------------------------------------------------------
 # Local helper protocols / error types
 # ---------------------------------------------------------------------------
-
-
-class PluginError(Exception):
-    """Base class for all plugin errors."""
-
-    def __init__(self, message: str):
-        self.is_retryable = False  # Default is not retryable
-        super().__init__(message)
-
-
-class PluginInputError(PluginError):
-    """Error raised when plugin input validation fails."""
-
-
-class RetryablePluginError(PluginError):
-    """Error raised by plugins that can be retried."""
-
-    def __init__(self, message: str):
-        super().__init__(message)
-        self.is_retryable = True
 
 
 # Define container protocol for type safety

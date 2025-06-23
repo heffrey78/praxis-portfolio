@@ -1,0 +1,20 @@
+default_agent_name: Hello World Agent
+
+# History storage configuration
+history_storage: sqlite  # "file" or "sqlite"
+
+# Configure Praxis MCP server
+mcp_servers: []
+
+agents:
+
+  - name: PII QA Agent
+    prompt: "Your job is to ask the user two questions. 1. what is your name, 2. what is your address."
+
+    model: gpt-4.1-nano
+    model_settings:
+      tool_choice: auto
+    tools: []
+    mcp_server_names: []
+    handoff_names: []
+    output_guardrails: []

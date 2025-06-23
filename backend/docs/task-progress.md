@@ -1,12 +1,149 @@
 # Task Progress
 
+## Last Updated: 2025-01-22
+
+## Recently Completed Tasks
+
+### Checkpoint Manager Infrastructure (TASK-20250121-16)
+- ✅ Created CheckpointManager class with save/load/cleanup methods
+- ✅ Implemented PipelineCheckpoint model with all required fields
+- ✅ Added file-based storage with JSON serialization
+- ✅ Created comprehensive unit tests
+- ✅ Integrated with DAGExecutor for checkpoint creation
+
+### DAG Executor Suspend/Resume (TASK-20250121-17)
+- ✅ Added PluginSuspendedException for plugin suspension
+- ✅ Modified DAGExecutor to handle suspension and create checkpoints
+- ✅ Implemented resume functionality with data injection
+- ✅ Added DAGState enhancements for suspend/resume
+- ✅ Created integration tests for suspend/resume flow
+
+## Current Sprint Tasks
+
+### Suspend/Resume MVP Implementation
+
+The following tasks have been created to implement a complete suspend/resume MVP:
+
+1. **TASK-20250122-01 - Minimal Agent Plugin** (HIGH Priority)
+   - Simple Q&A agent that can suspend for user input
+   - No streaming or MCP initially - just suspend/resume mechanics
+   - Saves conversation state and dialogue artifacts
+   - Foundation for interactive pipeline steps
+
+2. **TASK-20250122-02 - CLI Resume Command** (HIGH Priority)
+   - `praxis pipeline resume` command implementation
+   - Interactive and file-based resume data input
+   - Checkpoint info display
+   - Progress updates for SUSPENDED status
+
+3. **TASK-20250122-03 - Data Extraction Plugin** (MEDIUM Priority)
+   - Reads dialogue artifacts from agent plugin
+   - Extracts structured data based on Q&A mapping
+   - Supports multiple output formats
+   - Enables processing of collected information
+
+4. **TASK-20250122-04 - Example PII Collection Pipeline** (LOW Priority)
+   - Complete example demonstrating full flow
+   - Agent asks for name and address
+   - Data extraction processes dialogue
+   - Shell command displays results
+
+5. **TASK-20250122-05 - API Suspend/Resume Endpoints** (MEDIUM Priority)
+   - REST and GraphQL endpoints for web UI
+   - WebSocket support for suspension events
+   - Checkpoint queries and resume mutations
+   - Foundation for web-based interaction
+
+## Implementation Order
+
+For the MVP happy path:
+
+1. **First**: Implement TASK-20250122-01 (Minimal Agent Plugin)
+   - This is the core plugin that demonstrates suspension
+   - Can be tested manually with existing infrastructure
+
+2. **Second**: Implement TASK-20250122-02 (CLI Resume Command)
+   - Enables actually resuming suspended pipelines
+   - Critical for testing the full flow
+
+3. **Third**: Implement TASK-20250122-03 (Data Extraction Plugin)
+   - Processes the agent output
+   - Completes the data flow
+
+4. **Fourth**: Create TASK-20250122-04 (Example Pipeline)
+   - Ties everything together
+   - Provides documentation and testing
+
+5. **Later**: Implement TASK-20250122-05 (API Endpoints)
+   - Enables web UI integration
+   - Can be done in parallel once CLI works
+
+## Testing Strategy
+
+### Unit Tests
+- Each component tested in isolation
+- Mock suspend/resume mechanics
+- Verify data flow and transformations
+
+### Integration Tests
+- Full pipeline execution with suspension
+- Multiple suspend/resume cycles
+- Artifact persistence and loading
+- Error handling and recovery
+
+### E2E Tests
+- Complete PII collection example
+- CLI interaction flow
+- API endpoint testing
+- Performance under load
+
+## Next Steps After MVP
+
+1. **Enhanced Agent Plugin** (from TASK-20250121-18)
+   - Real AgentService integration
+   - MCP tool support
+   - Streaming responses
+   - Agent handoffs
+
+2. **MCP Resume Tool** (TASK-20250121-19)
+   - Special tool for agents to resume pipelines
+   - Enables agent-driven continuation
+
+3. **Interactive CLI Mode** (TASK-20250121-20)
+   - Better UX for interactive pipelines
+   - Progress monitoring
+   - Multi-step interactions
+
+## Known Issues to Address
+
+1. **Checkpoint Expiration**: Need to handle expired checkpoints gracefully
+2. **Concurrent Resume**: Ensure only one resume can happen at a time
+3. **Large Payloads**: Consider limits on resume data size
+4. **State Corruption**: Add recovery mechanisms for corrupted checkpoints
+
+## Documentation Needed
+
+1. Suspend/Resume Architecture Guide
+2. Plugin Developer Guide for Suspension
+3. API Reference for Checkpoint/Resume
+4. Example Pipelines and Use Cases
+5. Troubleshooting Guide
+
+## Success Criteria
+
+The MVP is complete when:
+- ✅ Agent plugin can suspend and request user input
+- ✅ CLI can resume suspended pipelines with data
+- ✅ Data flows correctly through the pipeline
+- ✅ Example pipeline works end-to-end
+- ✅ All tests pass
+- ✅ Documentation is complete
+
 ## Active Tasks
 - **Plugin Externalization MVP** - 75% Complete
   - Security sandbox enforcement needed
   - Pipeline integration incomplete
   - Plugin run command missing
-
-## Recently Completed Tasks
 
 ### Plugin Externalization Progress (2025-01-19)
 - **TASK-20250119-01: Plugin Manifest Models** ✅ Complete
