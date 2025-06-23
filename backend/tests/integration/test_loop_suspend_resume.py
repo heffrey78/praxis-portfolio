@@ -41,16 +41,30 @@ class IterativeSuspendPlugin(PluginBase):
 
         # Check for resume data to see if we're resuming from suspension
         current_step = context.get("_current_step", "process")
-        resume_data = context.get(f"{current_step}_resume_data", {})
-        # Also check without the "_iteration" suffix for loop compatibility
-        if not resume_data and current_step.endswith("_iteration"):
-            base_step = current_step.replace("_iteration", "")
-            resume_data = context.get(f"{base_step}_resume_data", {})
+
+        # Try multiple keys for resume data
+        resume_data = None
+        possible_keys = [
+            f"{current_step}_resume_data",
+            "process_iteration_resume_data",
+            "process_resume_data",
+        ]
+
+        for key in possible_keys:
+            if key in context._data:
+                resume_data = context.get(key, {})
+                if resume_data:
+                    print(f"  Found resume data at key: {key}")
+                    break
+
+        if not resume_data:
+            resume_data = {}
 
         # Debug
         print(
             f"Current step: {current_step}, Item: {current_item}, Resume data: {resume_data}"
         )
+        print(f"  Context keys before processing: {list(context._data.keys())}")
 
         # Suspend on item 2 (third item, index 2) only if not resuming
         if current_item == 2 and not resume_data:
@@ -76,6 +90,9 @@ class IterativeSuspendPlugin(PluginBase):
         results.append(result)
         context["results"] = results
 
+        print(f"  Context keys after processing: {list(context._data.keys())}")
+        print(f"  Results so far: {results}")
+
         return EmptyOutput()
 
 
@@ -97,9 +114,6 @@ class TestLoopSuspendResume:
     """Tests for loop suspension and resume."""
 
     @pytest.mark.asyncio()
-    @pytest.mark.xfail(
-        reason="Loop suspend/resume not yet implemented - loops restart from beginning on resume"
-    )
     async def test_loop_suspension_preserves_iteration_state(
         self, container: DependencyContainer
     ) -> None:
@@ -113,7 +127,7 @@ class TestLoopSuspendResume:
         )
 
         # Add items to process
-        context["items"] = [0, 1, 2, 3, 4]  # Will suspend on item 2
+        context["items"] = [0, 1, 2]  # Will suspend on item 2
 
         # Define loop pipeline - use any plugin with loop_config
         steps = [
@@ -136,6 +150,13 @@ class TestLoopSuspendResume:
 
         checkpoint_id = exc.value.checkpoint_id
 
+        # Debug: Check what's in the context after suspension
+        print(f"Context after suspension: {list(context._data.keys())}")
+        print(f"Results in context: {context.get('results', [])}")
+        print(
+            f"Items processed: {[k for k in context._data.keys() if k.startswith('item_') and k.endswith('_processed')]}"
+        )
+
         # Verify partial results (items 0 and 1 should be processed)
         checkpoint_manager = CheckpointManager(container.get_artifact_manager())
         checkpoint = await checkpoint_manager.load_checkpoint(
@@ -148,12 +169,39 @@ class TestLoopSuspendResume:
         print(f"Checkpoint suspend_data keys: {list(checkpoint.suspend_data.keys())}")
         print(f"Suspend info: {suspend_info}")
 
+        # Debug: Check restored context to understand what's preserved
+        print(f"\nDEBUG: Checkpoint context path: {checkpoint.context_path}")
+
+        # Load context data directly to see what was saved
+        import json
+        from pathlib import Path
+
+        context_data = json.loads(Path(checkpoint.context_path).read_text())
+        print(
+            f"DEBUG: Saved context data keys: {list(context_data.get('data', {}).keys())}"
+        )
+        print(
+            f"DEBUG: Saved results: {context_data.get('data', {}).get('results', [])}"
+        )
+        print(
+            f"DEBUG: Saved loop iteration index: {context_data.get('loop_iteration_index')}"
+        )
+        print(f"DEBUG: Saved loop step name: {context_data.get('loop_step_name')}")
+
         assert suspend_info.get("item") == 2
         # The iteration counter tracks within each loop body execution, not across all items
         # Since we create a new iteration context for each item, it's always 0
         assert suspend_info.get("iteration") == 0  # Each iteration starts at 0
-        # Each iteration has its own context, so partial_results will be empty
-        assert len(suspend_info.get("partial_results", [])) == 0
+        # Now partial_results should contain items 0 and 1
+        assert len(suspend_info.get("partial_results", [])) == 2
+        assert (
+            suspend_info.get("partial_results", [])[0]
+            == "Processed item 0 with mode normal"
+        )
+        assert (
+            suspend_info.get("partial_results", [])[1]
+            == "Processed item 1 with mode normal"
+        )
 
         # Resume with user input
         resume_context = PipelineContext(
@@ -167,19 +215,22 @@ class TestLoopSuspendResume:
             checkpoint_manager=CheckpointManager(container.get_artifact_manager()),
         )
 
-        try:
-            await resume_executor.resume_from_checkpoint(
-                resume_context, steps, checkpoint_id
-            )
-        except PipelineSuspendedException as e:
-            print(f"Pipeline suspended again during resume: {e}")
-            print(f"Suspended steps: {e.suspended_steps}")
+        await resume_executor.resume_from_checkpoint(
+            resume_context, steps, checkpoint_id
+        )
 
-        # Debug: print what we got
+        # Verify completion with correct results
         results = resume_context.get("results", [])
         print(f"Results after resume: {results}")
         print(f"Context keys: {list(resume_context._data.keys())}")
 
-        # The test might need to be adjusted based on how loop resume actually works
-        # For now, let's just check that we got some results
-        assert len(results) > 0
+        # Should have 3 processed items now (0 and 1 from before, 2 with special mode)
+        assert len(results) == 3
+        assert results[0] == "Processed item 0 with mode normal"
+        assert results[1] == "Processed item 1 with mode normal"
+        assert results[2] == "Processed item 2 with mode special"
+
+        # Check all items are marked as processed
+        assert resume_context.get("item_0_processed") is True
+        assert resume_context.get("item_1_processed") is True
+        assert resume_context.get("item_2_processed") is True

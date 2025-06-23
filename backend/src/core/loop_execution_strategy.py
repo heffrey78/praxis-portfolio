@@ -102,6 +102,18 @@ class LoopExecutionStrategy:
             else:
                 parent_context.update(loop_context._data)
 
+        except PipelineSuspendedException:
+            # IMPORTANT: Merge loop context back to parent before propagating suspension
+            # This ensures partial loop results are preserved in the checkpoint
+            logger.info(
+                f"Loop '{step.name}' suspended - merging partial loop state to parent context"
+            )
+            if hasattr(loop_context, "get_data"):
+                parent_context.update(loop_context.get_data())
+            else:
+                parent_context.update(loop_context._data)
+            # Re-raise to propagate suspension
+            raise
         except Exception as e:
             logger.error(
                 f"Error executing loop step {step.name}: {str(e)}", exc_info=True
@@ -149,7 +161,36 @@ class LoopExecutionStrategy:
             logger.warning(f"Loop step {step.name} has no executable body")
             return False
 
+        # Check if we're resuming and should skip already-processed items
+        start_index = 0
+        if (
+            hasattr(loop_context, "_loop_iteration_index")
+            and loop_context._loop_iteration_index is not None
+        ):
+            # We're resuming - check which items have been processed
+            processed_items = []
+            for idx in range(len(items)):
+                # Check if this item was already processed
+                # This assumes plugins mark items as processed with a pattern like "item_{idx}_processed"
+                if loop_context.get(f"item_{items[idx]}_processed", False):
+                    processed_items.append(idx)
+
+            if processed_items:
+                # Start from the next unprocessed item
+                start_index = len(processed_items)
+                logger.info(
+                    f"Loop {step.name} resuming: Skipping {len(processed_items)} already-processed items. "
+                    f"Starting from index {start_index}"
+                )
+
         for i, item_data in enumerate(items):
+            # Skip already-processed items
+            if i < start_index:
+                logger.debug(
+                    f"Skipping already-processed item at index {i} for loop {step.name}"
+                )
+                continue
+
             logger.info(
                 f"Starting loop iteration {i + 1}/{len(items)} for step {step.name}"
             )
@@ -172,11 +213,27 @@ class LoopExecutionStrategy:
                 # Single execution path for all loop patterns
                 await self._run_loop_body(iteration_context, effective_body)
                 logger.info(f"Completed loop iteration {i + 1} of {step.name}")
-            except PipelineSuspendedException:
-                # Allow suspension to propagate up
-                logger.info(
-                    f"Loop iteration {i + 1} for {step.name} requested suspension"
+
+                # IMPORTANT: Merge iteration context back to loop context
+                # This preserves accumulated state across iterations
+                if hasattr(iteration_context, "get_data"):
+                    loop_context.update(iteration_context.get_data())
+                else:
+                    loop_context.update(iteration_context._data)
+                logger.debug(
+                    f"Merged iteration {i + 1} results back to loop context for {step.name}"
                 )
+            except PipelineSuspendedException:
+                # IMPORTANT: Even on suspension, merge context changes
+                # This ensures partial results are preserved
+                if hasattr(iteration_context, "get_data"):
+                    loop_context.update(iteration_context.get_data())
+                else:
+                    loop_context.update(iteration_context._data)
+                logger.info(
+                    f"Loop iteration {i + 1} for {step.name} requested suspension - merged partial results"
+                )
+                # Allow suspension to propagate up
                 raise  # Re-raise to propagate suspension
             except Exception as e:
                 logger.error(
