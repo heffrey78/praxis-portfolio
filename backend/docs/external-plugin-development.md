@@ -46,6 +46,12 @@ praxis-plugin-my-awesome-plugin/
 └── setup.cfg                  # Additional package settings
 ```
 
+## Plugin Design Principles
+
+Before diving into implementation, it's important to understand the distinction between **parameters** and **configuration** in Praxis plugins. This ensures consistency across all plugins and makes them predictable for users.
+
+See the **[Plugin Parameter vs Configuration Guide](plugin-parameter-config-guide.md)** for detailed guidelines.
+
 ## Plugin Package Structure
 
 ### 1. Package Configuration (pyproject.toml)

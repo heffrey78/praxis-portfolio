@@ -340,6 +340,10 @@ class PluginExecutor:
         except Exception as e:
             logger.warning(f"Failed to configure AI provider: {e}")
 
+        # Add dependency container if available
+        if hasattr(self, "container") and self.container:
+            context._container = self.container
+
         return context
 
     async def _load_file_content(self, file_path: str) -> str:

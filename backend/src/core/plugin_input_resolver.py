@@ -35,14 +35,28 @@ class PluginInputResolver:
             An instance of the plugin's InputModel if it has one.
             Returns None if the plugin has no InputModel or if validation fails.
         """
-        # This was previously done in DAGExecutor._run_with_retries
-        # The context passed here is expected to be an EnhancedContext instance
-        # which has the connection_map for the current scope.
-        resolved_kwargs = context.get_step_input(step_config.name)
+        # Get resolved inputs from context
+        # With ExecutionContext, resolved inputs are already in the context
+        resolved_kwargs = {}
+
+        # Check if this step has specific inputs in the context
+        if step_config.name in context:
+            step_data = context[step_config.name]
+            if isinstance(step_data, dict):
+                resolved_kwargs = step_data
+
+        # Also check for any fields that match the plugin's expected inputs
+        # This handles cases where inputs are stored directly in context
+        if hasattr(plugin_instance, "InputModel"):
+            input_model = getattr(plugin_instance.__class__, "InputModel", None)
+            if input_model and hasattr(input_model, "__fields__"):
+                for field_name in input_model.__fields__:
+                    if field_name in context and field_name not in resolved_kwargs:
+                        resolved_kwargs[field_name] = context[field_name]
 
         logger.debug(
             f"PluginInputResolver for {plugin_instance.__class__.__name__} (step: {step_config.name}): "
-            f"Received resolved_kwargs from context.get_step_input: {list(resolved_kwargs.keys())}"
+            f"Resolved inputs: {list(resolved_kwargs.keys())}"
         )
 
         # The rest of the logic is adapted from PluginBase._prepare_input_data

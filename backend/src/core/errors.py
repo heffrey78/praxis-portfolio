@@ -62,7 +62,11 @@ class PipelineSuspendedException(PipelineError):
     """Raised when entire pipeline suspends execution."""
 
     def __init__(
-        self, message: str, checkpoint_id: str, suspended_steps: list[str]
+        self,
+        message: str,
+        checkpoint_id: str,
+        suspended_steps: list[str],
+        suspend_info: dict[str, Any] | None = None,
     ) -> None:
         """Initialize pipeline suspension exception.
 
@@ -70,7 +74,9 @@ class PipelineSuspendedException(PipelineError):
             message: Human-readable suspension reason
             checkpoint_id: ID of checkpoint for resumption
             suspended_steps: List of step names that were suspended
+            suspend_info: Optional suspension info from plugins (e.g., executor details)
         """
         super().__init__(message)
         self.checkpoint_id = checkpoint_id
         self.suspended_steps = suspended_steps
+        self.suspend_info = suspend_info or {}

@@ -80,6 +80,34 @@ class AgentFactory:
         # Connect MCP servers first
         await self.mcp_manager.connect_all()
 
+        # Store pipeline tools for later use (they may be FunctionTool objects)
+        self._pipeline_tools = config.get("_pipeline_tools", {})
+        print(
+            f"[DEBUG] AgentFactory._pipeline_tools: {list(self._pipeline_tools.keys())}"
+        )
+
+        # Debug: Print stack trace to see where this is being called from
+        import traceback
+
+        print("[DEBUG] AgentFactory.create_agents called from:")
+        for line in traceback.format_stack()[-4:-1]:
+            print(f"  {line.strip()}")
+
+        # IMPORTANT: Store the config so we can preserve pipeline tools
+        self._stored_config = config
+
+        if self._pipeline_tools:
+            logger.info(
+                f"AgentFactory: Found {len(self._pipeline_tools)} pipeline tools: {list(self._pipeline_tools.keys())}"
+            )
+            for tool_name, tool in self._pipeline_tools.items():
+                logger.info(f"  - {tool_name}: {type(tool).__name__}")
+        else:
+            logger.warning("AgentFactory: No pipeline tools found in config")
+
+        # Store completion config if present
+        self._completion_config = config.get("_completion_config", {})
+
         # Two-pass approach for handling handoffs
         temp_agents_data = self._prepare_agents_data(agents_config, agent_dir)
         agent_map = self._create_agents_with_handoffs(temp_agents_data)
@@ -96,6 +124,9 @@ class AgentFactory:
         idx: int
         agent_config: AgentConfig
         for idx, agent_config in enumerate(agents_config):
+            print(
+                f"[DEBUG] Processing agent #{idx}: keys={list(agent_config.keys())}, tools={agent_config.get('tools', 'NOT FOUND')}"
+            )
             name = cast(Optional[str], agent_config.get("name"))
             if not name:
                 logger.warning(
@@ -108,9 +139,15 @@ class AgentFactory:
             instructions: str = ""  # Initialize with explicit type
             if prompt_value:
                 try:
-                    prompt_text = self.config_loader.load_prompt(
-                        agent_dir, prompt_value
-                    )
+                    # Handle inline prompts when config_loader is None
+                    if self.config_loader is None:
+                        # For lightweight mode, treat prompt as inline text
+                        prompt_text = prompt_value.strip()
+                    else:
+                        # Use config loader for file-based prompts
+                        prompt_text = self.config_loader.load_prompt(
+                            agent_dir, prompt_value
+                        )
                     # Use the imported constant
                     prefix = RECOMMENDED_PROMPT_PREFIX
                     instructions = f"{prefix}\n{prompt_text}".strip()
@@ -129,29 +166,69 @@ class AgentFactory:
 
             # After validation, we know it's a list, so cast it
             tool_names_list: List[Any] = cast(List[Any], tool_names_raw)
+
+            # IMPORTANT BUSINESS LOGIC: Automatic Pipeline Tool Injection
+            # When agents run within a pipeline context, certain tools are REQUIRED
+            # for proper pipeline operation, regardless of the agent's configuration.
+            #
+            # The 'resume_pipeline' tool is automatically added if:
+            # 1. We have pipeline tools available (meaning we're in a pipeline context)
+            # 2. The tool isn't already explicitly requested
+            #
+            # This ensures that agents can always signal pipeline completion, even if
+            # the agent config doesn't explicitly request the tool. This is a critical
+            # infrastructure requirement, not an optional feature.
+            if (
+                hasattr(self, "_pipeline_tools")
+                and self._pipeline_tools
+                and "resume_pipeline" in self._pipeline_tools
+                and "resume_pipeline" not in tool_names_list
+            ):
+                logger.info(
+                    f"Automatically adding 'resume_pipeline' tool to agent '{name}' (required for pipeline execution)"
+                )
+                tool_names_list.append("resume_pipeline")
+
+            print(f"[DEBUG] Agent '{name}' final tools list: {tool_names_list}")
             tool_name: Any
             for tool_name in tool_names_list:
                 if isinstance(tool_name, str):
-                    # First check if it's a regular tool
-                    tool_func: Optional[Callable[..., Any]] = self.tool_registry.get(
-                        tool_name
-                    )
-                    if tool_func is not None:
-                        resolved_tools.append(cast(ToolType, tool_func))
-                    else:
-                        # Try to create it as a plugin tool
-                        plugin_tool = self.plugin_tool_adapter.create_tool_from_plugin(
-                            tool_name
+                    # First check if it's a pipeline tool (FunctionTool object)
+                    if (
+                        hasattr(self, "_pipeline_tools")
+                        and tool_name in self._pipeline_tools
+                    ):
+                        tool = self._pipeline_tools[tool_name]
+                        resolved_tools.append(tool)
+                        print(
+                            f"[DEBUG] ✅ Found pipeline tool '{tool_name}' for agent '{name}'"
                         )
-                        if plugin_tool:
-                            resolved_tools.append(plugin_tool)
-                            logger.warning(
-                                f"Registered plugin '{tool_name}' as tool for agent '{name}'"
-                            )
+                        logger.info(
+                            f"✅ Using pipeline tool '{tool_name}' for agent '{name}' - Type: {type(tool).__name__}"
+                        )
+                    else:
+                        # Check if it's a regular tool
+                        tool_func: Optional[Callable[..., Any]] = (
+                            self.tool_registry.get(tool_name)
+                        )
+                        if tool_func is not None:
+                            resolved_tools.append(cast(ToolType, tool_func))
                         else:
-                            logger.warning(
-                                f"Warning: Tool '{tool_name}' for agent '{name}' not found"
+                            # Try to create it as a plugin tool
+                            plugin_tool = (
+                                self.plugin_tool_adapter.create_tool_from_plugin(
+                                    tool_name
+                                )
                             )
+                            if plugin_tool:
+                                resolved_tools.append(plugin_tool)
+                                logger.warning(
+                                    f"Registered plugin '{tool_name}' as tool for agent '{name}'"
+                                )
+                            else:
+                                logger.warning(
+                                    f"Warning: Tool '{tool_name}' for agent '{name}' not found"
+                                )
                 else:
                     logger.warning(
                         f"Warning: Tool item for agent '{name}' is not a string: {type(tool_name).__name__}"
@@ -184,6 +261,14 @@ class AgentFactory:
         for name, data in temp_agents_data.items():
             try:
                 # Create agent instance
+                logger.info(
+                    f"Creating agent '{data['name']}' with {len(data['tools'])} tools"
+                )
+                for idx, tool in enumerate(data["tools"]):
+                    logger.info(
+                        f"  Tool {idx}: {type(tool).__name__} - {getattr(tool, 'name', 'unnamed')}"
+                    )
+
                 agent = Agent(
                     name=data["name"],
                     instructions=data["instructions"],
@@ -192,6 +277,11 @@ class AgentFactory:
                     handoff_description=data["handoff_description"],
                 )
                 temp_agents[name] = agent
+
+                # Verify tools were set on agent
+                logger.info(
+                    f"Agent '{name}' created with {len(getattr(agent, 'tools', []))} tools after creation"
+                )
             except Exception as e:
                 logger.warning(f"Error creating base agent '{name}': {e}")
 
@@ -247,6 +337,9 @@ class AgentFactory:
 
             # Create final agent
             try:
+                logger.info(
+                    f"Creating final agent '{name}' with base agent tools: {len(base_agent.tools)}"
+                )
                 final_agent = Agent(
                     name=base_agent.name,
                     instructions=base_agent.instructions,
@@ -259,6 +352,9 @@ class AgentFactory:
                     handoff_description=base_agent.handoff_description,
                 )
                 agent_map[name] = final_agent
+                logger.info(
+                    f"Final agent '{name}' has {len(getattr(final_agent, 'tools', []))} tools"
+                )
             except Exception as e:
                 logger.warning(f"Error creating final agent '{name}': {e}")
 

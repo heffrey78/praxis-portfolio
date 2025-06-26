@@ -32,6 +32,7 @@ mlruns/
 .pytest_cache/
 .coverage
 htmlcov/
+MagicMock/
 
 # Service account keys (sensitive)
 service-account-key.json

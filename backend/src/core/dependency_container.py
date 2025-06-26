@@ -9,6 +9,7 @@ from typing_extensions import override
 
 from src.core.artifact_manager import ArtifactManager
 from src.core.async_utils import AsyncFileOps
+from src.core.checkpoint_manager import CheckpointManager
 from src.core.container_base import ContainerBase
 from src.core.orchestrator import PipelineOrchestrator
 from src.core.pipeline_definition import ParamDefinition, PipelineDefinition
@@ -66,6 +67,11 @@ class DependencyContainer(ContainerBase):
         artifacts_dir = Path(self._config["artifacts_dir"])
         self._instances[ArtifactManager] = ArtifactManager(str(artifacts_dir))
         self._instances[TaskManager] = TaskManager(str(artifacts_dir), self)
+
+        # Initialize CheckpointManager for suspend/resume support
+        self._instances[CheckpointManager] = CheckpointManager(
+            self._instances[ArtifactManager]
+        )
 
         # Initialize TypeRegistry for field compatibility resolution
         self._instances[TypeRegistry] = create_type_registry()
@@ -388,6 +394,10 @@ class DependencyContainer(ContainerBase):
         """Get the step registry instance."""
         return self._instances[StepRegistry]
 
+    def get_plugin_registry(self) -> StepRegistry:
+        """Get the plugin registry (alias for step registry)."""
+        return self.get_step_registry()
+
     def get_pipeline_registry(self) -> PipelineRegistry:
         """Get the pipeline registry instance."""
         return self._instances[PipelineRegistry]
@@ -525,6 +535,10 @@ class DependencyContainer(ContainerBase):
     def get_pipeline_plugin_factory(self) -> PipelinePluginFactory:
         """Get the pipeline plugin factory instance."""
         return self._instances[PipelinePluginFactory]
+
+    def get_checkpoint_manager(self) -> CheckpointManager:
+        """Get the checkpoint manager instance."""
+        return self._instances[CheckpointManager]
 
     def _register_pipelines_as_plugins(self) -> None:
         """Register all pipeline definitions as plugins in the step registry."""

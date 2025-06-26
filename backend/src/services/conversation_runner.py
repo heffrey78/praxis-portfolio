@@ -24,6 +24,14 @@ from .mcp.mcp_server_manager import MCPServerManager
 
 logger = logging.getLogger(__name__)
 
+# Import the exception only if running in pipeline context
+try:
+    from src.plugins.core.agent.pipeline_tools import PipelineResumeException
+except ImportError:
+    # Define a dummy exception for when not running in pipeline context
+    class PipelineResumeException(Exception):  # type: ignore[no-redef]
+        """Dummy exception when not in pipeline context."""
+
 
 # Type definitions for message items
 class MessageItem(TypedDict, total=False):
@@ -131,6 +139,33 @@ class ConversationRunner:
             return "Error: Agent not found"
 
         logger.info(f"Starting with agent: {current_agent.name}")
+        logger.info(f"Agent has {len(getattr(current_agent, 'tools', []))} tools")
+
+        # CRITICAL FIX: Check for pipeline context and inject tools if needed
+        if hasattr(context_obj, "_pipeline_tools"):
+            pipeline_tools = context_obj._pipeline_tools
+            logger.info(f"Found {len(pipeline_tools)} pipeline tools in context")
+
+            # Check if agent is missing resume_pipeline tool
+            has_resume_tool = any(
+                getattr(tool, "name", "") == "resume_pipeline"
+                for tool in getattr(current_agent, "tools", [])
+            )
+
+            if not has_resume_tool and "resume_pipeline" in pipeline_tools:
+                logger.warning(
+                    f"Agent '{current_agent.name}' missing resume_pipeline tool - injecting now"
+                )
+                if not hasattr(current_agent, "tools"):
+                    current_agent.tools = []
+                current_agent.tools.append(pipeline_tools["resume_pipeline"])
+                logger.info(
+                    f"✅ Injected resume_pipeline tool - agent now has {len(current_agent.tools)} tools"
+                )
+
+        if hasattr(current_agent, "tools"):
+            for tool in current_agent.tools:
+                logger.info(f"  - Tool: {getattr(tool, 'name', 'unnamed')}")
 
         # Prepare conversation input
         filtered_input_items = self._filter_history(full_history_items)
@@ -159,6 +194,17 @@ class ConversationRunner:
             # Save updated history
             updated_history_items = response.to_input_list()
             final_agent_name = response.last_agent.name
+
+            # Log tool calls for debugging
+            logger.info(f"Response items count: {len(updated_history_items)}")
+            for idx, item in enumerate(updated_history_items):
+                if isinstance(item, dict):
+                    role = item.get("role", "unknown")
+                    item_type = item.get("type", "unknown")
+                    if item_type == "function_call" or role == "tool_call":
+                        logger.info(f"🔧 TOOL CALL DETECTED at index {idx}: {item}")
+                    elif item_type == "function_call_output" or role == "tool_output":
+                        logger.info(f"📤 TOOL OUTPUT at index {idx}: {item}")
 
             # Convert TResponseInputItem list to Dict[str, Any] list for history manager
             history_items: List[Dict[str, Any]] = []
@@ -208,6 +254,9 @@ class ConversationRunner:
                 return final_output
             return final_output
 
+        except PipelineResumeException:
+            # Re-raise PipelineResumeException so it can be caught by the agent plugin
+            raise
         except Exception as e:
             logger.info(f"Error during conversation: {e}")
             import traceback
@@ -256,7 +305,12 @@ class ConversationRunner:
 
             # Execute
             start_time = time.time()
-            response = await Runner.run(agent, input_items, **run_kwargs)
+            try:
+                response = await Runner.run(agent, input_items, **run_kwargs)
+            except PipelineResumeException:
+                # Re-raise PipelineResumeException so it can be caught by the agent plugin
+                raise
+
             execution_time = time.time() - start_time
 
             # Log metrics

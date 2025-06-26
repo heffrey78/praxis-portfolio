@@ -54,16 +54,30 @@ class PluginOutputHandler:
 
         if output_for_context is not None:
             logger.info(f"Merging output from step '{step.name}' into context.")
-            # Store the complete output under the step name
-            context.update({step.name: output_for_context})
 
-            # Also store individual output fields for connections to work
-            if isinstance(output_for_context, dict):
-                for field_name, field_value in output_for_context.items():
-                    context.update({field_name: field_value})
-                    logger.debug(
-                        f"Stored output field '{field_name}' from step '{step.name}' in context"
-                    )
+            # Handle different context types
+            if hasattr(context, "update"):
+                # PipelineContext has update method
+                context.update({step.name: output_for_context})
+
+                # Also store individual output fields for connections to work
+                if isinstance(output_for_context, dict):
+                    for field_name, field_value in output_for_context.items():
+                        context.update({field_name: field_value})
+                        logger.debug(
+                            f"Stored output field '{field_name}' from step '{step.name}' in context"
+                        )
+            else:
+                # ExecutionContext uses dict-like interface
+                context[step.name] = output_for_context
+
+                # Also store individual output fields for connections to work
+                if isinstance(output_for_context, dict):
+                    for field_name, field_value in output_for_context.items():
+                        context[field_name] = field_value
+                        logger.debug(
+                            f"Stored output field '{field_name}' from step '{step.name}' in context"
+                        )
 
             logger.debug(
                 f"Output of step {step.name} ({type(output_for_context)}) merged into context. Keys: {list(context.get_data().keys()) if hasattr(context, 'get_data') else 'N/A'}"

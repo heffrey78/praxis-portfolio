@@ -492,6 +492,15 @@ pipeline = (
 
 ## Plugin Development Guidelines
 
+### Parameter vs Configuration Distinction
+
+When developing plugins, it's crucial to understand the difference between parameters and configuration:
+
+- **Parameters**: The actual data to be processed (text, URLs, files)
+- **Configuration**: Settings that control HOW the processing happens (modes, options, limits)
+
+See the **[Plugin Parameter vs Configuration Guide](plugin-parameter-config-guide.md)** for detailed guidelines and examples.
+
 ### Plugin Constructor Pattern
 
 Always use a consistent constructor signature, especially for advanced plugins:

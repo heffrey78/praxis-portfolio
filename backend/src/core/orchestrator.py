@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING, Any, Callable, Dict, Optional, Set
 
 import yaml
 
+from src.core.checkpoint_manager import CheckpointManager
 from src.core.context import PipelineContext
 from src.core.dag_executor import (
     DAGExecutionError,
@@ -11,7 +12,9 @@ from src.core.dag_executor import (
     StepProgress,
     StepStatus,
 )
+from src.core.execution_context import create_execution_context
 from src.core.pipeline_definition import ParamDefinition, PipelineDefinition, StepConfig
+from src.models.checkpoint import PipelineCheckpoint
 from src.plugins.plugin_base import PluginBase
 
 if TYPE_CHECKING:
@@ -26,7 +29,11 @@ class PipelineOrchestrator:
     ) -> None:
         """Initialize the orchestrator with a dependency container."""
         self._container = container
-        self._dag_executor = DAGExecutor(container, max_workers)
+        # Create checkpoint manager for suspend/resume support
+        self._checkpoint_manager = CheckpointManager(container.get_artifact_manager())
+        self._dag_executor = DAGExecutor(
+            container, max_workers, checkpoint_manager=self._checkpoint_manager
+        )
         self._progress_callback: Optional[Callable[[str, StepProgress], None]] = None
         self._current_pipeline_id: Optional[str] = None
         self.pipeline_definitions: Dict[str, Any] = {}
@@ -251,6 +258,8 @@ class PipelineOrchestrator:
         # Execute DAG
         try:
             self._current_pipeline_id = pipeline_id
+            # Set pipeline_id in context so DAG executor can access it
+            context["pipeline_id"] = pipeline_id
             self.logger.info(
                 f"Executing DAG for pipeline {pipeline_id} with {len(pipeline.steps)} steps"
             )
@@ -277,3 +286,57 @@ class PipelineOrchestrator:
         self.logger.info("Orchestrator initiating provider cleanup.")
         await PluginBase.cleanup_all_providers()
         self.logger.info("Orchestrator provider cleanup complete.")
+
+    async def resume_from_checkpoint(
+        self, checkpoint: PipelineCheckpoint, resume_data: Dict[str, Any]
+    ) -> None:
+        """Resume pipeline execution from a checkpoint.
+
+        Args:
+            checkpoint: Checkpoint to resume from
+            resume_data: Data to resume with
+        """
+        self.logger.info("=== Orchestrator.resume_from_checkpoint called ===")
+        self.logger.info(f"Resume data: {resume_data}")
+        # Get the pipeline definition
+        pipeline = self.get_pipeline(checkpoint.pipeline_id)
+        if not pipeline:
+            # Try to get pipeline from task info
+            task_manager = self._container.get_task_manager()
+            task_info = task_manager.get_task_details(checkpoint.task_id)
+            if task_info and "pipeline_id" in task_info:
+                pipeline_id = task_info["pipeline_id"]
+                pipeline = self.get_pipeline(pipeline_id)
+
+            if not pipeline:
+                raise ValueError(f"Pipeline {checkpoint.pipeline_id} not found")
+
+        # Create execution context for resume
+        context = create_execution_context(
+            task_id=checkpoint.task_id,
+            container=self._container,
+            resume_data=resume_data,
+            is_resume=True,
+            checkpoint_id=checkpoint.checkpoint_id,
+        )
+
+        # Resume execution
+        self._current_pipeline_id = pipeline.id
+
+        # Set progress callback if provided
+        if self._progress_callback:
+            self._dag_executor.set_progress_callback(
+                lambda progress: self._progress_callback(pipeline.id, progress)
+                if self._progress_callback
+                else None
+            )
+
+        try:
+            # Resume from checkpoint
+            await self._dag_executor.resume_from_checkpoint(
+                context, pipeline.steps, checkpoint.checkpoint_id
+            )
+            self.logger.info(f"Pipeline {pipeline.id} resumed successfully")
+        except Exception as e:
+            self.logger.error(f"Pipeline resume failed: {str(e)}", exc_info=True)
+            raise

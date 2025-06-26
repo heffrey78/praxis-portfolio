@@ -184,3 +184,4 @@ You MUST inform the user how to view your work using `git checkout <branch_name>
 - Avoid Code Smells at all costs.
 - Always make sure to run `pdm run pre-commit run --hook-stage manual --all-files` after changes to make sure you haven't introduced any new linting, type checking, or ruff errors.
 - Always run `pdm run pytest -vv -s` after changes to make sure you haven't introduced any new test failures.
+- Make sure to document your progress along the way after each set of changes in @task-progress.md.

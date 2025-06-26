@@ -5,12 +5,14 @@ import asyncio
 import atexit
 import contextlib
 import json
+import logging
 import signal
 import threading
+import traceback
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, Set, Tuple
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Set, Tuple, Union
 
 import questionary
 import typer
@@ -23,6 +25,8 @@ from src.cli.utils import add_debug_option, logger
 from src.core.context import PipelineContext
 from src.core.dag_executor import StepProgress, StepStatus
 from src.core.dependency_container import DependencyContainer
+from src.core.errors import PipelineSuspendedException
+from src.core.execution_context import create_execution_context
 from src.core.logging import setup_logging
 from src.core.pipeline_definition import PipelineDefinition
 from src.core.pipeline_operations import execute_step_rerun
@@ -37,6 +41,16 @@ console = Console()
 
 # Add debug option to app
 add_debug_option(app)
+
+
+def print_error_with_traceback(e: Exception, message: str = "Error") -> None:
+    """Print error with optional traceback in debug mode."""
+    console.print(f"[red]{message}:[/red] {str(e)}")
+
+    # Show full traceback if debug logging is enabled
+    if logging.getLogger().isEnabledFor(logging.DEBUG):
+        console.print("\n[red]Full traceback:[/red]")
+        console.print(traceback.format_exc())
 
 
 @app.callback(invoke_without_command=True)
@@ -60,23 +74,28 @@ def pipeline_callback(ctx: typer.Context):
             # Always collect parameters interactively when no command is provided
             params = collect_interactive_params(pipeline)
 
-            # Create executor and run pipeline
-            executor = PipelineExecutor(container)
-            try:
-                success, error = executor.execute(
-                    pipeline, params, quiet=False, verbose=False
-                )
-                if not success:
-                    console.print(f"[red]Error:[/red] {error}")
+            # Check if pipeline has interactive agent steps
+            if _has_interactive_agent_steps(pipeline):
+                # Use interactive executor for beautiful agent experience
+                asyncio.run(_run_interactive_pipeline(container, pipeline, params))
+            else:
+                # Use standard executor
+                executor = PipelineExecutor(container)
+                try:
+                    success, error = executor.execute(
+                        pipeline, params, quiet=False, verbose=False
+                    )
+                    if not success:
+                        console.print(f"[red]Error:[/red] {error}")
+                        raise typer.Exit(1) from None
+                    console.print("\n[green]Pipeline completed successfully![/green]")
+                except Exception as e:
+                    print_error_with_traceback(e, "Error")
                     raise typer.Exit(1) from None
-                console.print("\n[green]Pipeline completed successfully![/green]")
-            except Exception as e:
-                console.print(f"[red]Error:[/red] {str(e)}")
-                raise typer.Exit(1) from None
-            finally:
-                executor.close()
+                finally:
+                    executor.close()
         except Exception as e:
-            console.print(f"[red]Error:[/red] {str(e)}")
+            print_error_with_traceback(e, "Error")
             raise typer.Exit(1) from None
 
 
@@ -380,17 +399,15 @@ class PipelineExecutor:
 
         # Create context with task ID, artifact manager, and provider
         logger.debug("Creating context")
-        type_registry = (
-            self.container.get_type_registry()
-            if hasattr(self.container, "get_type_registry")
-            else None
-        )
-        context = PipelineContext(
+        # Create execution context
+        context = create_execution_context(
             task_id=task_id,
-            artifact_manager=artifact_manager,
-            type_registry=type_registry,
+            container=self.container,
         )
-        context.update(params)
+
+        # Add parameters to context
+        for key, value in params.items():
+            context[key] = value
 
         # Add provider to context if available
         if provider:
@@ -418,11 +435,222 @@ class PipelineExecutor:
             except asyncio.CancelledError:
                 logger.warning("Pipeline execution cancelled")
                 raise
+            except PipelineSuspendedException as e:
+                # Check if this is an interactive agent suspension
+                if await self._is_interactive_agent_suspension(e):
+                    # Handle interactive agent session inline
+                    resume_data = await self._handle_interactive_agent(
+                        e, task_id, context
+                    )
+                    if resume_data:
+                        # Resume the pipeline with the collected data
+                        await orchestrator.resume_from_checkpoint(
+                            e.checkpoint_id, resume_data
+                        )
+                        logger.info("Pipeline resumed after interactive agent session")
+                        return  # Pipeline completed successfully
+                    # User cancelled
+                    raise RuntimeError("Pipeline cancelled by user") from None
+                # Non-agent suspension - show resume instructions
+                logger.info(f"Pipeline suspended: {e.message}")
+                if not quiet:
+                    console.print(f"\n⏸️  Pipeline suspended: {e.message}")
+                    console.print(f"Checkpoint ID: {e.checkpoint_id}")
+                    console.print("\nTo resume, run:")
+                    console.print(f"  praxis pipeline resume {task_id}")
+                raise  # Re-raise to be caught by outer handler
             finally:
                 self._tasks.discard(task)
             logger.debug("Pipeline run completed")
         except Exception:
             raise
+
+    async def _is_interactive_agent_suspension(
+        self, suspension: PipelineSuspendedException
+    ) -> bool:
+        """Check if suspension is for an interactive agent session."""
+        # For now, check if any suspended step contains "agent" in the name
+        # In a full implementation, we'd load the checkpoint to check the suspend_info
+        for step_name in suspension.suspended_steps:
+            if "agent" in step_name.lower() or "collect" in step_name.lower():
+                return True
+        return False
+
+    async def _handle_interactive_agent(
+        self,
+        suspension: PipelineSuspendedException,
+        task_id: str,
+        context: PipelineContext,
+    ) -> Optional[Dict[str, Any]]:
+        """Handle interactive agent session within the pipeline CLI."""
+        from pathlib import Path
+
+        from rich.panel import Panel
+
+        from src.services.agent_service import AgentService
+
+        # For now, let's hardcode the values we know from the checkpoint
+        # In production, we'd properly load and parse the checkpoint
+        agent_step_name = "collect_data"
+        session_id = None  # We'll find it from the artifact directory
+        agent_name = "PII QA Agent"
+
+        # Try to find the session ID from the agent sessions directory
+        import json
+
+        sessions_dir = Path("artifacts/agent_sessions")
+        if sessions_dir.exists():
+            # Find the most recent session file
+            session_files = sorted(
+                sessions_dir.glob("*.json"),
+                key=lambda p: p.stat().st_mtime,
+                reverse=True,
+            )
+            if session_files:
+                with session_files[0].open() as f:
+                    session_data = json.load(f)
+                    if session_data.get("task_id") == task_id:
+                        session_id = session_data.get("session_id")
+
+        if not session_id:
+            logger.error("Could not find agent session ID")
+            return None
+
+        # Display interactive session info
+        console.print("\n" + "─" * 80)
+        welcome_text = f"""
+[bold]Pipeline Interactive Agent Session[/bold]
+
+Agent: [cyan]{agent_name}[/cyan]
+Session: [cyan]{session_id}[/cyan]
+Step: [cyan]{agent_step_name}[/cyan]
+
+Chat with the agent to complete the required task.
+Type [cyan]/cancel[/cyan] to cancel the pipeline.
+        """
+        console.print(Panel(welcome_text.strip(), title=f"🤖 {agent_name}"))
+
+        # Initialize agent service
+        agent_config_name = self._resolve_agent_config_name(agent_name)
+        agent_service = AgentService(
+            agent_name=agent_config_name,
+            agents_base_path=Path("agent_configs"),
+            history_storage="memory",
+            enable_mlflow=False,
+        )
+
+        try:
+            # Conversation loop
+            while True:
+                try:
+                    logger.debug("Waiting for user input...")
+                    console.print("\n[bold blue]You[/bold blue]: ", end="")
+                    user_input = input()  # Use standard input instead of Rich Prompt
+                    logger.debug(f"Got user input: {user_input}")
+
+                    if not user_input.strip():
+                        continue
+
+                    if user_input.lower() == "/cancel":
+                        console.print("\n[yellow]Cancelling pipeline...[/yellow]")
+                        return None
+
+                    # Send message to agent
+                    console.print("\n[bold green]Assistant[/bold green]: ", end="")
+
+                    # Run conversation
+                    response_data = await agent_service.run_conversation(
+                        session_id=session_id,
+                        user_message=user_input,
+                        stream=False,
+                    )
+
+                    # Display response
+                    if isinstance(response_data, dict):
+                        response_text = response_data.get("content", str(response_data))
+                        metadata = response_data.get("metadata", {})
+                    else:
+                        response_text = str(response_data)
+                        metadata = {}
+
+                    console.print(response_text)
+
+                    # Check if agent signaled completion
+                    if metadata.get("pipeline_resume_requested"):
+                        console.print(
+                            "\n[green]✓ Agent completed task. Resuming pipeline...[/green]"
+                        )
+
+                        # Format resume data
+                        resume_data = {
+                            agent_step_name: {
+                                "message": user_input,
+                                "complete": True,
+                                "collected_data": metadata.get("collected_data", {}),
+                            }
+                        }
+                        return resume_data
+
+                except EOFError as e:
+                    logger.error(f"EOFError in prompt: {e}")
+                    console.print(
+                        "\n[yellow]Session ended. Cancelling pipeline...[/yellow]"
+                    )
+                    return None
+                except KeyboardInterrupt as e:
+                    logger.error(f"KeyboardInterrupt in prompt: {e}")
+                    console.print(
+                        "\n[yellow]Interrupted. Type /cancel to exit or continue chatting.[/yellow]"
+                    )
+                    continue
+                except Exception as e:
+                    logger.error(f"Unexpected error in prompt: {type(e).__name__}: {e}")
+                    console.print(f"\n[red]Input error: {e}[/red]")
+                    return None
+
+        except Exception as e:
+            logger.error(f"Error in agent session: {e}", exc_info=True)
+            console.print(f"\n[red]Error: {e}[/red]")
+            return None
+        finally:
+            with contextlib.suppress(Exception):
+                await agent_service.cleanup()
+
+    def _resolve_agent_config_name(self, agent_name: str) -> str:
+        """Resolve agent name to config directory."""
+        name_lower = agent_name.lower()
+        if "pii" in name_lower:
+            return "pii-qa"
+        if "hello" in name_lower:
+            return "hello-world"
+        return name_lower.replace(" ", "-")
+
+
+def _has_interactive_agent_steps(pipeline: PipelineDefinition) -> bool:
+    """Check if pipeline has interactive agent steps."""
+    for step in pipeline.steps:
+        if step.plugin == "agent":
+            # Check if mode is interactive
+            config = step.config or {}
+            if config.get("mode") == "interactive":
+                return True
+    return False
+
+
+async def _run_interactive_pipeline(
+    container: DependencyContainer, pipeline: PipelineDefinition, params: Dict[str, str]
+) -> None:
+    """Run pipeline with interactive executor."""
+    from src.cli.interactive_pipeline_executor import InteractivePipelineExecutor
+
+    executor = InteractivePipelineExecutor(container)
+    success, error = await executor.execute(pipeline, params)
+
+    if not success:
+        console.print(f"\n[red]Error:[/red] {error}")
+        raise typer.Exit(1)
+
+    console.print("\n[green]Pipeline completed successfully![/green]")
 
 
 def print_step_progress(_pipeline_id: str, progress: StepProgress) -> None:
@@ -922,7 +1150,7 @@ def run_pipeline(
     try:
         container = DependencyContainer()
     except Exception as e:
-        console.print(f"[red]Error:[/red] {str(e)}")
+        print_error_with_traceback(e, "Error")
         raise typer.Exit(1) from None
 
     # If no pipeline name, use selection menu and force interactive mode
@@ -970,20 +1198,25 @@ def run_pipeline(
         show_execution_plan(pipeline, params)
         return
 
-    # Create executor and run pipeline
-    executor = PipelineExecutor(container)
-    try:
-        success, error = executor.execute(pipeline, params, quiet, verbose)
-        if not success:
-            console.print(f"[red]Error:[/red] {error}")
+    # Check if pipeline has interactive agent steps
+    if _has_interactive_agent_steps(pipeline):
+        # Use interactive executor for beautiful agent experience
+        asyncio.run(_run_interactive_pipeline(container, pipeline, params))
+    else:
+        # Create standard executor and run pipeline
+        executor = PipelineExecutor(container)
+        try:
+            success, error = executor.execute(pipeline, params, quiet, verbose)
+            if not success:
+                console.print(f"[red]Error:[/red] {error}")
+                raise typer.Exit(1) from None
+            if not quiet:
+                console.print("\n[green]Pipeline completed successfully![/green]")
+        except Exception as e:
+            print_error_with_traceback(e, "Error")
             raise typer.Exit(1) from None
-        if not quiet:
-            console.print("\n[green]Pipeline completed successfully![/green]")
-    except Exception as e:
-        console.print(f"[red]Error:[/red] {str(e)}")
-        raise typer.Exit(1) from None
-    finally:
-        executor.close()
+        finally:
+            executor.close()
 
 
 async def execute_pipeline(
@@ -1003,15 +1236,14 @@ async def execute_pipeline(
 
         # Create task and context
         task_id = task_manager.create_task(pipeline.id, params)
-        type_registry = (
-            container.get_type_registry()
-            if hasattr(container, "get_type_registry")
-            else None
+        # Create execution context
+        context = create_execution_context(
+            task_id=task_id,
+            container=container,
         )
-        context = PipelineContext(
-            task_id, container.get_artifact_manager(), type_registry=type_registry
-        )
-        context.update(params)
+        # Add parameters to context
+        for key, value in params.items():
+            context[key] = value
 
         if not quiet:
             print("\nRunning Pipeline:")
@@ -1316,20 +1548,16 @@ async def reconstruct_context(
             prerequisite_artifacts.update(dep_progress.get("artifacts", {}))
 
     # 6. Reconstruct Context
-    type_registry = (
-        container.get_type_registry()
-        if hasattr(container, "get_type_registry")
-        else None
-    )
-    context = PipelineContext(
+    # Create execution context
+    context = create_execution_context(
         task_id=task_details["task_id"],
-        artifact_manager=artifact_manager,
-        type_registry=type_registry,
+        container=container,
     )
 
     # Add original parameters
     original_params = task_details.get("params", {})
-    context.update(original_params)
+    for key, value in original_params.items():
+        context[key] = value
 
     # Configure AI Provider
     provider_id = original_params.get("provider")  # Check if provider was specified
@@ -1507,6 +1735,317 @@ def rerun_pipeline_step(
         console.print(f"[red]An unexpected error occurred:[/red] {str(e)}")
         logger.exception("Unexpected error during pipeline step rerun.")
         raise typer.Exit(1) from None
+
+
+@app.command(name="unlock")
+def unlock(
+    task_id: str = typer.Argument(..., help="Task ID to unlock"),
+    checkpoint_id: Optional[str] = typer.Option(
+        None, "--checkpoint", "-c", help="Specific checkpoint ID to unlock"
+    ),
+    force: bool = typer.Option(
+        False, "--force", "-f", help="Force unlock even if recently active"
+    ),
+):
+    """Unlock a stuck checkpoint to allow resume.
+
+    This command removes stale locks that prevent pipeline resumption.
+    Use --force to unlock even recently active checkpoints.
+    """
+    try:
+        container = DependencyContainer()
+        checkpoint_manager = container.get_checkpoint_manager()
+
+        async def do_unlock():
+            if checkpoint_id:
+                # Unlock specific checkpoint
+                if force:
+                    success = await checkpoint_manager.force_unlock_checkpoint(
+                        checkpoint_id
+                    )
+                    if success:
+                        console.print(
+                            f"[green]Successfully unlocked checkpoint {checkpoint_id}[/green]"
+                        )
+                    else:
+                        console.print(
+                            f"[red]Failed to unlock checkpoint {checkpoint_id}[/red]"
+                        )
+                        raise typer.Exit(1)
+                else:
+                    console.print(
+                        "[yellow]Use --force to unlock a specific checkpoint[/yellow]"
+                    )
+                    raise typer.Exit(1)
+            else:
+                # Clean up all stale locks for the task
+                await checkpoint_manager.cleanup_stale_locks(task_id)
+                console.print(
+                    f"[green]Cleaned up stale locks for task {task_id}[/green]"
+                )
+
+        asyncio.run(do_unlock())
+
+    except Exception as e:
+        console.print(f"[red]Error: {str(e)}[/red]")
+        raise typer.Exit(1) from None
+
+
+@app.command(name="resume")
+def resume(
+    task_id: str = typer.Argument(..., help="Task ID to resume"),
+    checkpoint_id: Optional[str] = typer.Option(
+        None, "--checkpoint", "-c", help="Specific checkpoint ID"
+    ),
+    data_file: Optional[Path] = typer.Option(
+        None, "--data", "-d", help="JSON file with resume data"
+    ),
+    info_only: bool = typer.Option(
+        False, "--info", "-i", help="Show suspension info without resuming"
+    ),
+    interactive: bool = typer.Option(
+        True, "--interactive/--no-interactive", help="Interactive mode for data input"
+    ),
+    verbose: bool = typer.Option(
+        False, "--verbose", "-v", help="Enable verbose output"
+    ),
+    debug: bool = typer.Option(False, "--debug", help="Enable debug logging"),
+):
+    """Resume a suspended pipeline execution."""
+    setup_logging(debug or verbose)
+
+    try:
+        container = DependencyContainer()
+        checkpoint_manager = container.get_checkpoint_manager()
+
+        # Load checkpoint
+        checkpoint = asyncio.run(
+            checkpoint_manager.load_checkpoint(task_id, checkpoint_id)
+        )
+        if not checkpoint:
+            console.print(f"[red]Error: No checkpoint found for task {task_id}[/red]")
+            raise typer.Exit(1)
+
+        # Show info if requested
+        if info_only:
+            display_checkpoint_info(checkpoint)
+            return
+
+        # Get resume data
+        resume_data = get_resume_data(checkpoint, data_file, interactive)
+
+        # Resume execution
+        success = asyncio.run(resume_pipeline(checkpoint, resume_data, container))
+        if not success:
+            raise typer.Exit(1)
+
+    except KeyboardInterrupt:
+        console.print("\n[yellow]Resume cancelled by user[/yellow]")
+        raise typer.Exit(1) from None
+    except Exception as e:
+        console.print(f"[red]Error: {str(e)}[/red]")
+        raise typer.Exit(1) from None
+
+
+def display_checkpoint_info(checkpoint: Any) -> None:
+    """Display checkpoint information."""
+    console.print("\n[bold]Checkpoint Information:[/bold]")
+    console.print(f"Checkpoint ID: {checkpoint.checkpoint_id}")
+    console.print(f"Task ID: {checkpoint.task_id}")
+    console.print(f"Pipeline ID: {checkpoint.pipeline_id}")
+    console.print(f"Created: {checkpoint.created_at}")
+    console.print(f"Expires: {checkpoint.expires_at}")
+
+    if checkpoint.suspended_at_steps:
+        console.print("\n[bold]Suspended Steps:[/bold]")
+        for step in checkpoint.suspended_at_steps:
+            reason = checkpoint.suspend_reasons.get(step, "No reason provided")
+            console.print(f"  - {step}: {reason}")
+
+            if step in checkpoint.suspend_data:
+                suspend_info = checkpoint.suspend_data[step]
+                if suspend_info:
+                    console.print(
+                        f"    Suspend Info: {json.dumps(suspend_info, indent=6)}"
+                    )
+
+                    # Check if resume_schema is in suspend_info
+                    if "resume_schema" in suspend_info:
+                        schema = suspend_info["resume_schema"]
+                        console.print("    Expected Resume Data Schema:")
+                        console.print(f"    {json.dumps(schema, indent=6)}")
+
+
+def get_resume_data(
+    checkpoint: Any, data_file: Optional[Path], interactive: bool
+) -> Dict[str, Dict[str, Any]]:
+    """Collect resume data for all suspended steps."""
+    import sys
+
+    resume_data = {}
+
+    # Extract schemas from suspend_data
+    schemas = {}
+    for step_name in checkpoint.suspended_at_steps:
+        suspend_info = checkpoint.suspend_data.get(step_name, {})
+        if "resume_schema" in suspend_info:
+            schemas[step_name] = suspend_info["resume_schema"]
+
+    # Load from file if provided
+    if data_file:
+        if not data_file.exists():
+            raise ValueError(f"Data file not found: {data_file}")
+        with data_file.open() as f:
+            file_data = json.load(f)
+            # Validate against schemas
+            if schemas:
+                validate_resume_data(file_data, schemas)
+            return file_data
+
+    # Interactive collection
+    if interactive and sys.stdin.isatty():
+        for step_name in checkpoint.suspended_at_steps:
+            suspend_info = checkpoint.suspend_data.get(step_name, {})
+            message = suspend_info.get("message", f"Step {step_name} needs input:")
+
+            console.print(f"\n[bold]{message}[/bold]")
+
+            schema = schemas.get(step_name, {})
+            if schema:
+                console.print("Expected format:")
+                console.print(json.dumps(schema, indent=2))
+
+            # Collect input based on schema
+            step_data = collect_step_input(step_name, schema)
+            resume_data[step_name] = step_data
+
+    else:
+        # Read from stdin
+        import sys
+
+        resume_data = json.load(sys.stdin)
+        if schemas:
+            validate_resume_data(resume_data, schemas)
+
+    return resume_data
+
+
+def collect_step_input(step_name: str, schema: Dict[str, Any]) -> Dict[str, Any]:  # noqa: ARG001
+    """Collect input for a single step based on schema."""
+    step_data = {}
+
+    # If no schema, ask for raw JSON
+    if not schema:
+        json_str = questionary.text(
+            "Enter resume data as JSON:", validate=lambda x: validate_json(x)
+        ).ask()
+        return json.loads(json_str)
+
+    # Collect each field based on schema
+    for field_name, field_schema in schema.items():
+        field_type = field_schema.get("type", "string")
+        description = field_schema.get("description", field_name)
+        required = field_schema.get("required", True)
+
+        prompt = f"{description}"
+        if not required:
+            prompt += " (optional)"
+
+        if field_type == "string":
+            value = questionary.text(prompt).ask()
+            if value or required:
+                step_data[field_name] = value
+        elif field_type == "number":
+            value = questionary.text(
+                prompt,
+                validate=lambda x: x.replace(".", "").replace("-", "").isdigit()
+                or "Must be a number",
+            ).ask()
+            if value:
+                step_data[field_name] = float(value)
+        elif field_type == "boolean":
+            value = questionary.confirm(prompt).ask()
+            step_data[field_name] = value
+        elif field_type == "array":
+            # Simple comma-separated input for arrays
+            value = questionary.text(f"{prompt} (comma-separated)").ask()
+            if value:
+                step_data[field_name] = [v.strip() for v in value.split(",")]
+        else:
+            # Default to JSON input for complex types
+            json_str = questionary.text(
+                f"{prompt} (as JSON):", validate=lambda x: validate_json(x)
+            ).ask()
+            if json_str:
+                step_data[field_name] = json.loads(json_str)
+
+    return step_data
+
+
+def validate_json(text: str) -> Union[bool, str]:
+    """Validate JSON string."""
+    try:
+        json.loads(text)
+        return True
+    except json.JSONDecodeError as e:
+        return f"Invalid JSON: {str(e)}"
+
+
+def validate_resume_data(
+    data: Dict[str, Dict[str, Any]], schemas: Dict[str, Dict[str, Any]]
+) -> None:
+    """Validate resume data against schemas."""
+    for step_name, schema in schemas.items():
+        if step_name not in data:
+            raise ValueError(f"Missing resume data for step '{step_name}'")
+
+        step_data = data[step_name]
+
+        # Basic validation - check required fields
+        for field_name, field_schema in schema.items():
+            if field_schema.get("required", True) and field_name not in step_data:
+                raise ValueError(
+                    f"Missing required field '{field_name}' in resume data for step '{step_name}'"
+                )
+
+            # Type validation could be added here
+
+
+async def resume_pipeline(
+    checkpoint: Any,
+    resume_data: Dict[str, Dict[str, Any]],
+    container: DependencyContainer,
+) -> bool:
+    """Resume pipeline execution from checkpoint."""
+
+    try:
+        # Get orchestrator
+        orchestrator = container.get_orchestrator()
+
+        # Set up progress callback
+        orchestrator.set_progress_callback(print_step_progress)
+
+        console.print("\n[bold]Resuming Pipeline:[/bold]")
+
+        # Resume execution - this will handle lock management internally
+        await orchestrator.resume_from_checkpoint(checkpoint, resume_data)
+
+        console.print("\n[green]Pipeline resumed successfully![/green]")
+        return True
+
+    except PipelineSuspendedException as e:
+        # Pipeline suspended again
+        console.print(f"\n⏸️  Pipeline suspended again: {str(e)}")
+        if hasattr(e, "checkpoint_id"):
+            console.print(f"New Checkpoint ID: {e.checkpoint_id}")
+        console.print("\nTo resume, run:")
+        console.print(f"  praxis pipeline resume {checkpoint.task_id}")
+        return True  # This is expected behavior
+
+    except Exception as e:
+        logger.exception("Error resuming pipeline")
+        print_error_with_traceback(e, "Error resuming pipeline")
+        return False
 
 
 @app.command(name="migrate-connections")

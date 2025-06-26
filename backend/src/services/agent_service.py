@@ -147,6 +147,16 @@ class AgentService:
     def _register_mcp_servers(self) -> None:
         """Register MCP servers from configuration."""
         mcp_servers = self.config.get("mcp_servers", {})
+
+        # Handle both list (empty) and dict formats
+        if isinstance(mcp_servers, list):
+            # Empty list means no servers to register
+            if mcp_servers:
+                logger.warning(
+                    "MCP servers configured as non-empty list, expected dict or empty list"
+                )
+            return
+
         for name, server_config in mcp_servers.items():
             self.mcp_manager.register_server_config(name, server_config)
             logger.info(f"Registered MCP server: {name}")
@@ -154,8 +164,35 @@ class AgentService:
     async def _ensure_initialized(self) -> None:
         """Ensure agents are initialized."""
         if not self._initialized:
+            logger.info("Initializing agents with agent factory")
+            logger.info(
+                f"Config has _pipeline_tools: {len(self.config.get('_pipeline_tools', {}))}"
+            )
             self.agent_map = await self.agent_factory.create_agents(self.config)
+            logger.info(f"Created {len(self.agent_map)} agents")
+            for name, agent in self.agent_map.items():
+                logger.info(
+                    f"  Agent '{name}' has {len(getattr(agent, 'tools', []))} tools"
+                )
             self._initialized = True
+        else:
+            # CRITICAL: Check if we already have agents with tools (pipeline context)
+            # If so, DO NOT reinitialize!
+            has_pipeline_tools = False
+            for name, agent in self.agent_map.items():
+                tools = getattr(agent, "tools", [])
+                if tools and any(
+                    hasattr(t, "name") and t.name == "resume_pipeline" for t in tools
+                ):
+                    has_pipeline_tools = True
+                    logger.info(
+                        f"Agent '{name}' already has resume_pipeline tool - skipping reinitialization"
+                    )
+                    break
+
+            if has_pipeline_tools:
+                logger.info("Preserving existing agents with pipeline tools")
+                return
 
     async def run_conversation(
         self, session_id: str, user_message: str, stream: bool = False
@@ -172,6 +209,13 @@ class AgentService:
             Agent response
         """
         await self._ensure_initialized()
+        logger.info(
+            f"AgentService.run_conversation: Passing {len(self.agent_map)} agents to conversation runner"
+        )
+        for name, agent in self.agent_map.items():
+            logger.info(
+                f"  Agent '{name}' has {len(getattr(agent, 'tools', []))} tools"
+            )
         return await self.conversation_runner.run_conversation(
             session_id, user_message, self.agent_map, self.default_agent_name, stream
         )

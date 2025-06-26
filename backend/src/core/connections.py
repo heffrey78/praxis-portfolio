@@ -735,10 +735,17 @@ class EnhancedContext(PipelineContext):
         # Check if the step output data has the characteristic structure of a pipeline plugin
         # Pipeline plugins typically have a single key with the pattern "{plugin_name}_result"
         # and contain extracted individual fields
-        if step_name not in self._data:
-            return False
 
-        step_output = self._data[step_name]
+        # Handle both PipelineContext (_data) and dict-like contexts
+        if hasattr(self, "_data"):
+            if step_name not in self._data:
+                return False
+            step_output = self._data[step_name]
+        else:
+            # For contexts without _data, use dict-like access
+            if step_name not in self:
+                return False
+            step_output = self[step_name]
         if not isinstance(step_output, dict):
             return False
 
@@ -797,8 +804,15 @@ class EnhancedContext(PipelineContext):
         logger.debug(
             f"DIAGNOSTIC (EnhancedContext.get_step_input for {step_name}): initial step_input = {step_input}"
         )
+        # Handle both PipelineContext (_data) and dict-like contexts
+        if hasattr(self, "_data"):
+            data_keys = list(self._data.keys())
+        else:
+            # For ExecutionContext or other dict-like contexts
+            data_keys = list(self.keys()) if hasattr(self, "keys") else []
+
         logger.debug(
-            f"DIAGNOSTIC (EnhancedContext.get_step_input for {step_name}): self._data.keys() = {list(self._data.keys())}"
+            f"DIAGNOSTIC (EnhancedContext.get_step_input for {step_name}): data keys = {data_keys}"
         )
         # DIAGNOSTIC LOGGING END
 
@@ -982,6 +996,13 @@ class EnhancedContext(PipelineContext):
 
         # Ensure it has a clean _saved_artifacts list
         plugin_run_ctx._saved_artifacts = []
+
+        # Copy container if present
+        if hasattr(self, "_container"):
+            plugin_run_ctx._container = self._container
+            logger.debug(
+                f"DIAGNOSTIC (EnhancedContext.prepare_context_for_plugin for {step_name}): Copied _container = {self._container}"
+            )
 
         # Copy loop context if present
         if hasattr(self, "_loop_iteration_index"):

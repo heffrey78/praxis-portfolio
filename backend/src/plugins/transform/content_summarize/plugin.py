@@ -1,5 +1,6 @@
 import logging
 import time
+from pathlib import Path
 
 from src.core.context import PipelineContext
 from src.plugins.plugin_base import PluginBase
@@ -63,9 +64,21 @@ class ContentSummarizePlugin(PluginBase):
             model = self.get_config("model")
             mock_mode = self.get_config("mock_mode", False)
 
+            # Get artifacts directory - handle both context types
+            if hasattr(context, "artifacts_dir"):
+                # PipelineContext has artifacts_dir
+                output_dir = str(context.artifacts_dir)
+            elif hasattr(context, "artifact_manager"):
+                # ExecutionContext has artifact_manager
+                task_dir = context.artifact_manager.get_task_dir(context.task_id)
+                output_dir = str(task_dir)
+            else:
+                # Fallback
+                output_dir = str(Path.cwd() / "artifacts" / context.task_id)
+
             config = SummarizeConfig(
                 text=input_text,
-                output_dir=str(context.artifacts_dir),
+                output_dir=output_dir,
                 temperature=temperature,
                 max_themes=max_themes,
                 model=model,
@@ -84,10 +97,24 @@ class ContentSummarizePlugin(PluginBase):
             )
 
             # Update context with results
-            context.update(update_context(result))
+            result_data = update_context(result)
 
-            # Save artifacts
-            await save_artifacts(context, result)
+            # Handle different context types
+            if hasattr(context, "update"):
+                # PipelineContext has update method
+                context.update(result_data)
+            else:
+                # ExecutionContext uses dict-like interface
+                for key, value in result_data.items():
+                    context[key] = value
+
+            # Save artifacts - only if context supports it
+            if hasattr(context, "save_artifact"):
+                await save_artifacts(context, result)
+            else:
+                # For ExecutionContext, we'd need to use artifact_manager directly
+                # Skip for now as the output is already in the context
+                logger.debug("Skipping artifact saving for ExecutionContext")
 
             logger.info(
                 f"Content summarization completed in {processing_time:.2f} seconds"

@@ -1,0 +1,25 @@
+id: hello-world-agent
+name: hello-world-agent
+description: Interactive agent example using hello-world agent
+
+steps:
+  - name: chat_session
+    plugin: agent
+    config:
+      agent_name: hello-world
+      mode: interactive
+      initial_message: "Hello! I'd like to have a conversation with you."
+      max_turns: 10
+      # system_prompt_postfix is optional - the plugin will automatically add resume instructions
+
+  - name: process_results
+    plugin: shell_command
+    depends_on: [chat_session]
+    config:
+      command: |
+        echo "Agent conversation completed!"
+        echo "Session ID: {{ chat_session.session_id }}"
+        echo "Number of turns: {{ chat_session.conversation_history | length }}"
+        echo ""
+        echo "Collected data:"
+        echo "{{ chat_session.metadata.collected_data | tojson(indent=2) }}"

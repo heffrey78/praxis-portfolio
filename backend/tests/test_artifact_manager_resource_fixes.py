@@ -9,7 +9,9 @@ Tests follow the AAA (Arrange-Act-Assert) pattern with Given/When/Then comments.
 """
 
 import asyncio
+import contextlib
 import gc
+import shutil
 import time
 from pathlib import Path
 from unittest.mock import patch
@@ -20,17 +22,25 @@ from src.core.artifact_manager import ArtifactManager
 
 
 @pytest.fixture()
-def test_artifacts_dir(tmp_path):
+async def test_artifacts_dir(tmp_path):
     """Create an isolated temporary directory for artifacts during tests."""
     artifacts_dir = tmp_path / "artifacts"
     artifacts_dir.mkdir(exist_ok=True)
-    return artifacts_dir
+    yield artifacts_dir
+    # Cleanup: Ensure all async operations complete before pytest cleanup
+    await asyncio.sleep(0.2)  # Give more time for file operations to complete
+    gc.collect()  # Force garbage collection
 
 
 @pytest.fixture()
-def artifact_manager(test_artifacts_dir):
+async def artifact_manager(test_artifacts_dir):
     """Create an ArtifactManager instance with a dedicated test directory."""
-    return ArtifactManager(test_artifacts_dir)
+    manager = ArtifactManager(test_artifacts_dir)
+    yield manager
+    # Cleanup: Give time for async operations to complete
+    await asyncio.sleep(0.1)
+    # Force garbage collection to release any file handles
+    gc.collect()
 
 
 class TestMemoryLeakFixes:
@@ -189,15 +199,22 @@ class TestAsyncFileOperations:
                 await asyncio.sleep(0)  # Yield to event loop
             return count
 
-        results = await asyncio.gather(
-            artifact_manager._async_makedirs(test_dir), concurrent_counter()
-        )
+        try:
+            results = await asyncio.gather(
+                artifact_manager._async_makedirs(test_dir), concurrent_counter()
+            )
 
-        # Then: Concurrent task should have run many iterations
-        assert test_dir.exists()
-        assert (
-            results[1] > 10
-        ), f"Concurrent task only ran {results[1]} times, event loop may be blocked"
+            # Then: Concurrent task should have run many iterations
+            assert test_dir.exists()
+            assert (
+                results[1] > 10
+            ), f"Concurrent task only ran {results[1]} times, event loop may be blocked"
+        finally:
+            # Cleanup: Ensure directory is removed and no handles are left open
+            await asyncio.sleep(0.1)  # Give OS time to release handles
+            if test_dir.exists():
+                with contextlib.suppress(Exception):
+                    shutil.rmtree(test_dir)
 
     @pytest.mark.asyncio()
     async def test_read_artifact_async_non_blocking(self, artifact_manager):
@@ -229,6 +246,9 @@ class TestAsyncFileOperations:
         assert results[0] == content
         assert results[1] == "concurrent_completed"
         assert elapsed < 0.05, "Read operation appears to be blocking"
+
+        # Cleanup: Allow file handles to close
+        await asyncio.sleep(0.05)
 
     @pytest.mark.asyncio()
     async def test_list_artifacts_async_non_blocking(self, artifact_manager):

@@ -41,7 +41,11 @@ def plugin_default_command_callback(
             console.print("[red]No plugin selected. Exiting.[/red]")
             raise typer.Exit(code=1) from None
 
+        from src.core.dependency_container import DependencyContainer
+
+        container = DependencyContainer()
         executor = PluginExecutor()
+        executor.container = container  # Add container to executor
         try:
 
             async def get_info():
@@ -417,7 +421,11 @@ def run_plugin(
     artifacts_dir.mkdir(parents=True, exist_ok=True)
 
     # Execute plugin
+    from src.core.dependency_container import DependencyContainer
+
+    container = DependencyContainer()
     executor = PluginExecutor()
+    executor.container = container  # Add container to executor
     try:
         # IMPORTANT: We use asyncio.run() here because Typer's CLI commands
         # must be synchronous. The test runner (CliRunner) does not support
@@ -443,5 +451,25 @@ def run_plugin(
         console.print(f"\nArtifacts saved to: {artifacts_dir}")
 
     except Exception as e:
+        # Check if this is a suspension from the agent plugin
+        if "PluginSuspendedException" in str(type(e)):
+            # Extract session information from the exception
+            import re
+
+            session_match = re.search(
+                r"session_id['\"]:\s*['\"]([^'\"]+)['\"]|session_id:\s*(\S+)", str(e)
+            )
+
+            if session_match and plugin_name == "agent":
+                session_id = session_match.group(1) or session_match.group(2)
+                console.print("\n[yellow]Agent session created and suspended.[/yellow]")
+                console.print(f"Session ID: [cyan]{session_id}[/cyan]")
+                console.print("\nTo continue the conversation, run:")
+                console.print(f"  [green]praxis agent resume {session_id}[/green]")
+                console.print("\nOr list all sessions:")
+                console.print("  [green]praxis agent list-sessions[/green]")
+                return
+
+        # For other exceptions, show the error
         console.print(f"[red]Error executing plugin:[/red] {e}")
         raise typer.Exit(1) from None

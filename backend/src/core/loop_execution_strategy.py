@@ -6,6 +6,11 @@ from src.core.context import PipelineContext
 from src.core.errors import PipelineSuspendedException
 from src.core.step_config import LoopConfig, StepConfig
 
+try:
+    from src.core.execution_context import ExecutionContext
+except ImportError:
+    ExecutionContext = None  # type: ignore
+
 # from src.core.dag_executor import DAGExecutor # Moved to TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -65,7 +70,7 @@ class LoopExecutionStrategy:
         return [synthetic_step]
 
     async def execute_loop(
-        self, parent_context: PipelineContext, step: StepConfig
+        self, parent_context: Union[PipelineContext, ExecutionContext], step: StepConfig
     ) -> None:
         """Main entry point to execute a loop step."""
         if not hasattr(step, "loop_config") or step.loop_config is None:

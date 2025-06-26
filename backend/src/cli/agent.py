@@ -1,6 +1,7 @@
 """Agent management commands."""
 
 import asyncio
+import contextlib
 import uuid
 from pathlib import Path
 from typing import List, Optional
@@ -13,6 +14,9 @@ from rich.prompt import Prompt
 from rich.table import Table
 
 from src.cli.utils import add_debug_option, logger
+from src.core.agent_plugin_executor import AgentPluginExecutor
+from src.core.agent_session import AgentSessionManager
+from src.core.task_manager import TaskManager
 from src.services.agent_service import AgentService
 
 app = typer.Typer(help="Agent management commands")
@@ -20,6 +24,24 @@ console = Console()
 
 # Add debug option to app
 add_debug_option(app)
+
+
+def get_session_manager() -> AgentSessionManager:
+    """Get session manager instance."""
+    storage_dir = Path("./artifacts")
+    task_manager = TaskManager("./artifacts")
+    return AgentSessionManager(storage_dir, task_manager)
+
+
+def get_agent_executor() -> AgentPluginExecutor:
+    """Get agent executor instance."""
+    session_manager = get_session_manager()
+    agent_service = AgentService(
+        agent_name="default",
+        agents_base_path=Path("agent_configs"),
+        history_storage="memory",
+    )
+    return AgentPluginExecutor(session_manager, agent_service)
 
 
 @app.callback(invoke_without_command=True)
@@ -427,3 +449,8 @@ async def _show_agent_async(agent_name: str):
                 await agent_service.cleanup()
         except Exception as cleanup_error:
             logger.error(f"Error during cleanup: {cleanup_error}")
+
+
+# Import session management commands
+with contextlib.suppress(ImportError):
+    from src.cli import agent_extensions  # noqa: F401

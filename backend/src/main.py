@@ -44,6 +44,7 @@ def _safe_import(path: str):  # noqa: D401
 # Optional API sub-modules ---------------------------------------------------
 
 agent = _safe_import("src.api.agent")
+agent_sessions = _safe_import("src.api.agent_sessions")
 chat = _safe_import("src.api.chat")
 chat_models = _safe_import("src.api.chat_models")
 evaluation = _safe_import("src.api.evaluation")
@@ -142,6 +143,8 @@ if plugin and hasattr(plugin, "router"):
     app.include_router(plugin.router, prefix="/api/v1", tags=["Plugins"])
 if agent and hasattr(agent, "router"):
     app.include_router(agent.router, prefix="/api/v1", tags=["Agents"])
+if agent_sessions and hasattr(agent_sessions, "router"):
+    app.include_router(agent_sessions.router, prefix="/api/v1", tags=["Agent Sessions"])
 if evaluation and hasattr(evaluation, "router"):
     app.include_router(evaluation.router, prefix="/api", tags=["Evaluation"])
 if webhook_router is not None:

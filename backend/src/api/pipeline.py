@@ -262,6 +262,8 @@ async def _run_pipeline_in_background(
             type_registry=type_registry,
         )
         context.update(pipeline_params)  # Update with validated params
+        # Set the container in the context for plugins that need it
+        context._container = container
 
         # Add provider/model if present in params (passed through validation)
         provider_id = pipeline_params.get("provider")

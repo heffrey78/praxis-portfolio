@@ -328,6 +328,36 @@ class DAGState:
         """
         return len(self.get_remaining_steps()) == 0
 
+    def _serialize_connections(self, connections: Any) -> Any:
+        """
+        Serialize connections to a format that can be properly deserialized.
+
+        Args:
+            connections: StepConnections object or None
+
+        Returns:
+            Serialized connections dictionary or None
+        """
+        if not connections:
+            return None
+
+        from src.core.step_config import ConnectionInput, StepConnections
+
+        if isinstance(connections, StepConnections):
+            result = {"inputs": {}}
+            for target_field, connection in connections.inputs.items():
+                if isinstance(connection, ConnectionInput):
+                    # Convert to string format ${step.field}
+                    result["inputs"][target_field] = (
+                        f"${{{connection.source_step}.{connection.source_field}}}"
+                    )
+                else:
+                    # Already in string format or other format
+                    result["inputs"][target_field] = connection
+            return result
+        # Return as-is if not a StepConnections object
+        return connections
+
     def to_dict(self) -> dict[str, Any]:
         """
         Serialize DAG state to dictionary for checkpointing.
@@ -342,7 +372,7 @@ class DAGState:
                     "plugin": step.plugin,
                     "depends_on": step.depends_on,
                     "config": step.config,
-                    "connections": step.connections,
+                    "connections": self._serialize_connections(step.connections),
                     "loop_config": step.loop_config.to_dict()
                     if step.loop_config and hasattr(step.loop_config, "to_dict")
                     else None,
@@ -419,6 +449,16 @@ class DAGState:
 
         # Restore step states
         for name, state_data in data["step_states"].items():
+            # Handle case where step exists in checkpoint but not in current pipeline
+            if name not in dag_state.step_states:
+                logger.warning(
+                    f"Step '{name}' found in checkpoint but not in current pipeline steps, creating it"
+                )
+                dag_state.step_states[name] = StepState(name=name)
+                # Also add to step_numbers if not present
+                if name not in dag_state.step_numbers:
+                    dag_state.step_numbers[name] = len(dag_state.step_numbers) + 1
+
             state = dag_state.step_states[name]
             state.status = state_data["status"]
             state.start_time = state_data["start_time"]
