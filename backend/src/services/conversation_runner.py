@@ -45,13 +45,45 @@ def extract_content_from_response_item(
     item: TResponseInputItem,
 ) -> Union[str, List[Any], None]:
     """Extract content from a TResponseInputItem, handling various types."""
+    content = None
+
     # Check if it's a dict-like object with 'content' attribute
     if hasattr(item, "content"):
-        return getattr(item, "content", None)  # type: ignore[union-attr]
+        content = getattr(item, "content", None)  # type: ignore[union-attr]
     # Check if it's a dict with 'content' key
-    if isinstance(item, dict) and "content" in item:  # type: ignore[misc]
-        return item["content"]  # type: ignore[misc,typeddict-item,return-value]
-    return None
+    elif isinstance(item, dict) and "content" in item:  # type: ignore[misc]
+        content = item["content"]  # type: ignore[misc,typeddict-item]
+
+    # If content is a structured format with 'type' and 'text', extract the text
+    if isinstance(content, dict) and content.get("type") == "output_text":
+        return content.get("text", "")
+
+    # If content is a list, check each item for structured format
+    if isinstance(content, list):
+        text_parts = []
+        for content_item in content:
+            if isinstance(content_item, dict):
+                if (
+                    content_item.get("type") == "output_text"
+                    or content_item.get("type") == "text"
+                ):
+                    text_parts.append(str(content_item.get("text", "")))
+                elif "text" in content_item and len(content_item) == 1:
+                    # Handle simple {"text": "..."} format
+                    text_parts.append(str(content_item["text"]))
+                else:
+                    # For other dict formats, append as-is if it's the only item
+                    if len(content) == 1:
+                        return content
+            else:
+                # Non-dict items in list
+                text_parts.append(str(content_item))
+
+        # If we extracted text parts, join them
+        if text_parts:
+            return " ".join(text_parts)
+
+    return content
 
 
 def get_role_from_response_item(item: TResponseInputItem) -> Union[str, None]:
@@ -197,10 +229,11 @@ class ConversationRunner:
 
             # Log tool calls for debugging
             logger.info(f"Response items count: {len(updated_history_items)}")
-            for idx, item in enumerate(updated_history_items):
+            for idx, item in enumerate(updated_history_items):  # type: ignore[assignment]
                 if isinstance(item, dict):
-                    role = item.get("role", "unknown")
-                    item_type = item.get("type", "unknown")
+                    item_dict = cast(Dict[str, Any], item)
+                    role = item_dict.get("role", "unknown")
+                    item_type = item_dict.get("type", "unknown")
                     if item_type == "function_call" or role == "tool_call":
                         logger.info(f"🔧 TOOL CALL DETECTED at index {idx}: {item}")
                     elif item_type == "function_call_output" or role == "tool_output":

@@ -203,6 +203,7 @@ def _create_plugin_table(
         header_style="bold magenta",
         expand=True,
         title_justify="left",
+        show_lines=True,  # Add visible lines between rows
     )
 
     table.add_column("Plugin", style="cyan", no_wrap=True)
@@ -236,22 +237,26 @@ def _create_plugin_table(
 
 
 def _categorize_plugins(
-    plugins: Dict[str, Dict[str, Any]],
+    plugins: Dict[str, Dict[str, Any]], executor: PluginExecutor
 ) -> Dict[str, Dict[str, Dict[str, Any]]]:
-    """Categorize plugins based on their location in the plugins directory."""
+    """Categorize plugins based on their type and source."""
     categories: Dict[str, Dict[str, Dict[str, Any]]] = {
         "Source": {},
         "Transform": {},
-        "Other": {},
+        "Core": {},  # Renamed from "Other" to "Core"
+        "External": {},  # New category for external plugins
     }
 
     for name, info in plugins.items():
-        if name.startswith(("pdf_", "web_")):
+        # Check if it's an external plugin first
+        if executor._is_external_plugin(name):
+            categories["External"][name] = info
+        elif name.startswith(("pdf_", "web_")):
             categories["Source"][name] = info
         elif name.startswith(("content_", "text_")):
             categories["Transform"][name] = info
         else:
-            categories["Other"][name] = info
+            categories["Core"][name] = info
 
     return categories
 
@@ -301,7 +306,7 @@ def list_plugins():
     plugins_info = asyncio.run(get_all_info())
 
     # Categorize plugins
-    categorized = _categorize_plugins(plugins_info)
+    categorized = _categorize_plugins(plugins_info, executor)
 
     # Print header
     console.print("\n[bold]Available Plugins[/bold]\n", justify="center")

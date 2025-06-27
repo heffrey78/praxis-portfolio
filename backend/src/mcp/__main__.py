@@ -3,6 +3,9 @@
 import argparse
 import sys
 
+# Import config to ensure .env file is loaded
+import src.config  # noqa: F401
+
 from .server import create_server
 
 
