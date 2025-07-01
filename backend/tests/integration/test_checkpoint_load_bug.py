@@ -23,10 +23,6 @@ async def test_checkpoint_load_with_task_id():
     mock_checkpoint_manager.load_checkpoint = AsyncMock(return_value=mock_checkpoint)
     container.get_checkpoint_manager = MagicMock(return_value=mock_checkpoint_manager)
 
-    # Mock orchestrator
-    mock_orchestrator = MagicMock()
-    mock_orchestrator.resume_from_checkpoint = AsyncMock()
-
     # Create suspension with checkpoint ID
     task_id = "test-task-123"
     checkpoint_id = "test-checkpoint-456"
@@ -42,6 +38,11 @@ async def test_checkpoint_load_with_task_id():
             "agent_name": "Test Agent",
         },
     )
+
+    # Mock orchestrator - raise suspension on first call, succeed on second
+    mock_orchestrator = MagicMock()
+    mock_orchestrator.run_pipeline = AsyncMock(side_effect=[suspension, None])
+    mock_orchestrator.resume_from_checkpoint = AsyncMock()
 
     # Create mock executor
     mock_unified_executor = MagicMock()
@@ -64,15 +65,7 @@ async def test_checkpoint_load_with_task_id():
     executor.cli_handler = mock_cli
 
     try:
-        # Handle the suspension
-        resume_data = await executor._handle_agent_suspension(
-            suspension, task_id, MagicMock(), "test-pipeline"
-        )
-
-        # Verify resume data was returned
-        assert resume_data is not None
-
-        # Now simulate the resume flow
+        # Simulate the full suspension and resume flow
         await executor._run_with_suspension_handling(
             mock_orchestrator,
             MagicMock(id="test-pipeline"),

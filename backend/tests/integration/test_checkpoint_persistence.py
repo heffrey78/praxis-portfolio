@@ -1,7 +1,6 @@
 """Integration tests for checkpoint persistence during pipeline suspend/resume."""
 
 import tempfile
-from datetime import datetime
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -180,26 +179,71 @@ class TestCheckpointPersistence:
 
     async def test_checkpoint_file_creation(self, container, temp_artifacts_dir):
         """Test that checkpoint files are actually created on disk."""
+        import logging
+
+        logging.basicConfig(level=logging.DEBUG)
+
         checkpoint_manager = container.get_checkpoint_manager()
 
         task_id = "test-task-123"
 
-        # Create checkpoint using the proper method
-        created_checkpoint_id = await checkpoint_manager.create_checkpoint(
-            task_id=task_id,
-            pipeline_id="test-pipeline",
-            dag_state=MagicMock(to_dict=lambda: {"test": "state"}),
-            context=MagicMock(artifacts_dir=str(temp_artifacts_dir / task_id)),
-            suspended_at_steps=["test_step"],
-            suspend_data={"test_step": {"test": "suspend"}},
-            suspend_reasons={"test_step": "Test reason"},
-        )
+        # Create a mock context that uses the artifact manager's directory structure
+        task_dir = container.get_artifact_manager().get_task_dir(task_id)
 
-        # Verify files exist
-        checkpoint_dir = temp_artifacts_dir / task_id / "checkpoints"
+        # Use a regular object instead of MagicMock to avoid accidental attribute creation
+        class MockContext:
+            def __init__(self):
+                self.artifacts_dir = str(task_dir)
+                self.task_id = task_id
+                self._data = {"test_data": "value"}
+                self._loop_iteration_index = None
+                self._loop_step_name = None
+
+        mock_context = MockContext()
+
+        # Create checkpoint using the proper method
+        try:
+            created_checkpoint_id = await checkpoint_manager.create_checkpoint(
+                task_id=task_id,
+                pipeline_id="test-pipeline",
+                dag_state=MagicMock(to_dict=lambda: {"test": "state"}),
+                context=mock_context,
+                suspended_at_steps=["test_step"],
+                suspend_data={"test_step": {"test": "suspend"}},
+                suspend_reasons={"test_step": "Test reason"},
+            )
+        except Exception as e:
+            print(f"ERROR creating checkpoint: {e}")
+            import traceback
+
+            traceback.print_exc()
+            raise
+
+        print(f"\nDEBUG: Created checkpoint ID: {created_checkpoint_id}")
+
+        # Verify files exist in the artifact manager's directory
+        checkpoint_dir = task_dir / "checkpoints"
+        print(f"DEBUG: Looking for checkpoint dir at: {checkpoint_dir}")
+        print(f"DEBUG: Checkpoint dir exists: {checkpoint_dir.exists()}")
+        if checkpoint_dir.exists():
+            files = list(checkpoint_dir.iterdir())
+            print(f"DEBUG: Files in checkpoint dir: {files}")
+            for f in files:
+                if f.is_file() and f.suffix == ".json":
+                    print(f"  - JSON file: {f.name}")
+
         assert checkpoint_dir.exists()
 
+        # Also check for the auxiliary files
+        dag_state_file = checkpoint_dir / f"{created_checkpoint_id}_dag_state.json"
+        context_file = checkpoint_dir / f"{created_checkpoint_id}_context.json"
+        print(f"DEBUG: DAG state file exists: {dag_state_file.exists()}")
+        print(f"DEBUG: Context file exists: {context_file.exists()}")
+
         checkpoint_file = checkpoint_dir / f"{created_checkpoint_id}.json"
+        print(f"DEBUG: Looking for checkpoint file at: {checkpoint_file}")
+        print(f"DEBUG: Checkpoint file exists: {checkpoint_file.exists()}")
+
         assert checkpoint_file.exists()
 
         # Verify we can load it back
@@ -214,6 +258,10 @@ class TestCheckpointPersistence:
     ):
         """Test the full interactive pipeline executor flow with real checkpoints."""
 
+        # Register the test pipeline
+        pipeline_registry = container.get_pipeline_registry()
+        pipeline_registry.register(test_pipeline)
+
         # Create executor
         executor = InteractivePipelineExecutor(container)
 
@@ -225,23 +273,23 @@ class TestCheckpointPersistence:
         checkpoint_saves = []
         checkpoint_loads = []
 
-        # Patch checkpoint manager methods to track calls but still execute
-        checkpoint_manager = container.get_checkpoint_manager()
-        original_create = checkpoint_manager.create_checkpoint
-        original_load = checkpoint_manager.load_checkpoint
+        # Patch the CheckpointManager class methods directly to catch all instances
+        from src.core.checkpoint_manager import CheckpointManager
 
-        async def tracked_create(*args, **kwargs):
+        original_create = CheckpointManager.create_checkpoint
+        original_load = CheckpointManager.load_checkpoint
+
+        async def tracked_create(self, *args, **kwargs):
             checkpoint_saves.append((args, kwargs))
-            return await original_create(*args, **kwargs)
+            return await original_create(self, *args, **kwargs)
 
-        async def tracked_load(*args, **kwargs):
+        async def tracked_load(self, *args, **kwargs):
             checkpoint_loads.append((args, kwargs))
-            result = await original_load(*args, **kwargs)
-            print(f"\nDEBUG: load_checkpoint({args[0]}) returned: {result}")
+            result = await original_load(self, *args, **kwargs)
             return result
 
-        checkpoint_manager.create_checkpoint = tracked_create
-        checkpoint_manager.load_checkpoint = tracked_load
+        CheckpointManager.create_checkpoint = tracked_create
+        CheckpointManager.load_checkpoint = tracked_load
 
         # Mock agent to suspend then resume
         suspend_count = 0
@@ -254,7 +302,7 @@ class TestCheckpointPersistence:
 
                 if suspend_count == 1:
                     # First call - suspend
-                    checkpoint_id = f"test-checkpoint-{datetime.now().timestamp()}"
+                    # Don't provide a checkpoint_id - let the system create it
 
                     # Create mock executor
                     mock_executor = MagicMock()
@@ -263,11 +311,12 @@ class TestCheckpointPersistence:
 
                     # Mock execute_turn to exit immediately
                     async def mock_execute_turn(user_input):
-                        return MagicMock(
-                            content="Exiting",
-                            pipeline_resumed=False,
-                            collected_data={"test": "data"},
-                        )
+                        # Create a proper response object with all required attributes
+                        response = MagicMock()
+                        response.content = "Exiting"
+                        response.pipeline_resumed = False
+                        response.collected_data = {"test": "data"}
+                        return response
 
                     mock_executor.execute_turn = mock_execute_turn
                     mock_executor.get_collected_data = lambda: {"test": "data"}
@@ -275,10 +324,9 @@ class TestCheckpointPersistence:
 
                     ExecutorRegistry._executors["test-executor"] = mock_executor
 
-                    raise PipelineSuspendedException(
+                    # Raise PluginSuspendedException to trigger checkpoint creation
+                    raise PluginSuspendedException(
                         message="Test suspension",
-                        checkpoint_id=checkpoint_id,
-                        suspended_steps=["step1"],
                         suspend_info={
                             "use_unified_executor": True,
                             "executor_id": "test-executor",
@@ -291,43 +339,69 @@ class TestCheckpointPersistence:
 
             mock_agent_run.side_effect = mock_run
 
-            # Mock CLI handler
-            mock_cli = MagicMock()
-            mock_cli.start_interactive_session = AsyncMock()
-            mock_cli.wait_for_user_input = AsyncMock(return_value="/exit")
-            executor.cli_handler = mock_cli
+            # Mock CLI handler - patch both methods to avoid hanging
+            with patch.object(
+                executor.cli_handler, "wait_for_user_input", new_callable=AsyncMock
+            ) as mock_wait:
+                mock_wait.return_value = "/exit"
+                with patch.object(
+                    executor.cli_handler,
+                    "start_interactive_session",
+                    new_callable=AsyncMock,
+                ):
+                    # Mock echo plugin
+                    with patch(
+                        "src.plugins.core.echo.plugin.EchoPlugin.run"
+                    ) as mock_echo:
+                        mock_echo.return_value = {"message": "Processed"}
 
-            # Mock echo plugin
-            with patch("src.plugins.tools.echo.plugin.EchoPlugin.run") as mock_echo:
-                mock_echo.return_value = {"message": "Processed"}
-
-                # Execute pipeline
-                success, message = await executor.execute(
-                    pipeline=test_pipeline, params={}, quiet=False, verbose=True
-                )
-
-                # Verify checkpoint was saved
-                assert len(checkpoint_saves) > 0, "No checkpoints were saved"
-
-                # Verify checkpoint was loaded
-                assert len(checkpoint_loads) > 0, "No checkpoints were loaded"
-
-                # The key assertion - the load should have succeeded
-                for args, kwargs in checkpoint_loads:
-                    # args should be (task_id, checkpoint_id)
-                    if len(args) >= 2:
-                        loaded_task_id = args[0]
-                        checkpoint_id = args[1]
-                        # This should not raise an exception
-                        loaded = await checkpoint_manager.load_checkpoint(
-                            loaded_task_id, checkpoint_id
+                        # Execute pipeline
+                        success, message = await executor.execute(
+                            pipeline=test_pipeline, params={}, quiet=False, verbose=True
                         )
-                        assert (
-                            loaded is not None
-                        ), f"Failed to load checkpoint {checkpoint_id}"
 
-                # Clean up
-                ExecutorRegistry.remove("test-executor")
+                        # Verify checkpoint was saved
+                        assert len(checkpoint_saves) > 0, "No checkpoints were saved"
+
+                        # Verify checkpoint was loaded
+                        assert len(checkpoint_loads) > 0, "No checkpoints were loaded"
+
+                        # The key assertion - checkpoint loads should have succeeded
+                        # Filter out calls that have the expected arguments (some may use kwargs)
+                        valid_loads = [
+                            (args, kwargs)
+                            for args, kwargs in checkpoint_loads
+                            if len(args) >= 2
+                            or ("task_id" in kwargs and "checkpoint_id" in kwargs)
+                        ]
+                        assert (
+                            len(valid_loads) > 0
+                        ), "At least one checkpoint load should have proper arguments"
+
+                        # Verify the checkpoint was actually created and loaded
+                        if checkpoint_loads:
+                            # Get the first load call details
+                            first_load_args = checkpoint_loads[0][0]
+                            if len(first_load_args) >= 2:
+                                loaded_task_id = first_load_args[0]
+                                checkpoint_id = first_load_args[1]
+                                # Verify the checkpoint file exists
+                                checkpoint_dir = (
+                                    temp_artifacts_dir / loaded_task_id / "checkpoints"
+                                )
+                                checkpoint_file = (
+                                    checkpoint_dir / f"{checkpoint_id}.json"
+                                )
+                                assert (
+                                    checkpoint_file.exists()
+                                ), f"Checkpoint file {checkpoint_file} should exist"
+
+                        # Clean up
+                        ExecutorRegistry.remove("test-executor")
+
+                        # Restore original methods
+                        CheckpointManager.create_checkpoint = original_create
+                        CheckpointManager.load_checkpoint = original_load
 
     async def test_checkpoint_not_found_error_reproduction(
         self, container, test_pipeline

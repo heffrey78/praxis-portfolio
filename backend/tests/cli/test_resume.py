@@ -139,8 +139,21 @@ def test_resume_command_with_data_file(mock_asyncio_run):
             container.get_checkpoint_manager.return_value = checkpoint_manager
             mock_container_cls.return_value = container
 
-            result = runner.invoke(app, ["resume", "test-task-id", "--data", data_file])
-            assert result.exit_code == 0
+            # Mock get_resume_data to avoid file system operations
+            with patch("src.cli.pipeline.get_resume_data") as mock_get_resume_data:
+                mock_get_resume_data.return_value = {"step1": {"answer": "test answer"}}
+
+                result = runner.invoke(
+                    app, ["resume", "test-task-id", "--data", data_file]
+                )
+                assert result.exit_code == 0
+
+                # Verify get_resume_data was called with correct arguments
+                mock_get_resume_data.assert_called_once()
+                args = mock_get_resume_data.call_args[0]
+                assert args[0] == checkpoint
+                assert str(args[1]) == data_file
+                assert args[2] is True  # interactive flag
     finally:
         os.unlink(data_file)
 
