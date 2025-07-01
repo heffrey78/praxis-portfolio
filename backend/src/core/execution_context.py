@@ -1,71 +1,98 @@
 """Execution context for pipeline execution.
 
 This module provides a formal execution context that carries all cross-cutting
-concerns through the pipeline execution stack, replacing the ad-hoc attribute
-injection pattern.
+concerns through the pipeline execution stack. ExecutionContext wraps and
+delegates to PipelineContext to maintain backward compatibility while adding
+execution-specific features like suspend/resume support.
+
+ARCHITECTURAL DECISIONS:
+1. ExecutionContext delegates to PipelineContext for all shared functionality
+   - Avoids duplicating state management logic
+   - Ensures consistent behavior between context types
+   - Simplifies maintenance by having single source of truth
+
+2. Uses __getattr__ delegation pattern instead of inheritance
+   - Allows selective method override when needed
+   - Maintains clear separation of concerns
+   - Enables future refactoring without breaking changes
+
+3. ExecutionContext adds execution-specific features not in PipelineContext
+   - Suspend/resume support with checkpoint tracking
+   - Formal execution state management
+   - Loop iteration tracking for proper context isolation
+
+This design follows the Decorator/Wrapper pattern where ExecutionContext
+enhances PipelineContext functionality without modifying its interface.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, TypeVar, Union
+import logging
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any, Dict, Optional, TypeVar
 
 if TYPE_CHECKING:
     from src.core.agent_spec import AgentSpec
     from src.core.artifact_manager import ArtifactManager
     from src.core.checkpoint_manager import CheckpointManager
+    from src.core.context import PipelineContext
     from src.core.dependency_container import DependencyContainer
-    from src.core.providers import ChatProvider
-    from src.core.tool_registry import ToolRegistry
-    from src.core.type_registry import TypeRegistry
 
 T = TypeVar("T")
+logger = logging.getLogger(__name__)
 
 
 @dataclass
 class ExecutionContext:
-    """Formal execution context for pipeline execution.
+    """Formal execution context that wraps and delegates to PipelineContext.
 
-    This context carries all runtime data needed during pipeline execution,
-    eliminating the need for manual attribute copying and providing type safety.
+    This context provides execution-specific features (suspend/resume, checkpointing)
+    while delegating all standard pipeline operations to the wrapped PipelineContext.
+    This ensures consistency and avoids state synchronization issues.
 
-    The context supports dict-like access for backward compatibility with code
-    that expects PipelineContext behavior.
+    DESIGN RATIONALE:
+    - PipelineContext handles all pipeline-specific state and operations
+    - ExecutionContext adds execution flow control and lifecycle management
+    - Delegation pattern ensures single source of truth for shared state
+
+    Attributes:
+        _pipeline_context: The wrapped PipelineContext instance
+        checkpoint_id: ID of checkpoint for resume scenarios
+        resume_data: Data provided when resuming from suspension
+        is_resume: Flag indicating if this is a resume execution
+        checkpoint_manager: Manager for checkpoint operations
+        loop_iteration: Current loop iteration for nested contexts
+        step_name: Current step being executed
+        pipeline_tools: Tools available to the pipeline
+        pipeline_config: Pipeline-specific configuration
+        agent_spec: Agent specification if in agent context
+        session_id: Session identifier for tracking
     """
 
-    # Core execution data
-    task_id: str
-    artifact_manager: "ArtifactManager"
-    container: "DependencyContainer"
+    # The wrapped context that handles pipeline operations
+    _pipeline_context: "PipelineContext"
 
-    # Optional execution data
-    type_registry: Optional["TypeRegistry"] = None
-    checkpoint_manager: Optional["CheckpointManager"] = None
-    tool_registry: Optional["ToolRegistry"] = None
-    loop_iteration: Optional[int] = None
-    step_name: Optional[str] = None
-
-    # Suspension/resume data
+    # Execution-specific data not in PipelineContext
     checkpoint_id: Optional[str] = None
     resume_data: Optional[Dict[str, Any]] = None
     is_resume: bool = False
+    checkpoint_manager: Optional["CheckpointManager"] = None
 
-    # Pipeline-specific data
+    # Additional execution context
+    loop_iteration: Optional[int] = None
+    step_name: Optional[str] = None
     pipeline_tools: Optional[Dict[str, Any]] = None
     pipeline_config: Optional[Dict[str, Any]] = None
-
-    # Agent-specific data
     agent_spec: Optional["AgentSpec"] = None
-
-    # Session data
     session_id: Optional[str] = None
 
-    # Provider data for AI interactions
-    _provider: Optional["ChatProvider"] = None
-    _model: Optional[str] = None
-
-    # Extensibility
+    # Extra attributes for extensibility
     extras: Dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        """Validate that we have a pipeline context to wrap."""
+        if self._pipeline_context is None:
+            raise ValueError("ExecutionContext requires a PipelineContext to wrap")
 
     def spawn_child(self, **overrides: Any) -> "ExecutionContext":
         """Create a child context with selective overrides.
@@ -79,18 +106,160 @@ class ExecutionContext:
         Returns:
             A new ExecutionContext with the specified overrides applied
         """
-        return replace(self, **overrides)
+        # Create a new instance with same pipeline context but different execution params
+        # Get current values, applying overrides
+        return ExecutionContext(
+            _pipeline_context=overrides.get(
+                "_pipeline_context", self._pipeline_context
+            ),
+            checkpoint_id=overrides.get("checkpoint_id", self.checkpoint_id),
+            resume_data=overrides.get("resume_data", self.resume_data),
+            is_resume=overrides.get("is_resume", self.is_resume),
+            checkpoint_manager=overrides.get(
+                "checkpoint_manager", self.checkpoint_manager
+            ),
+            loop_iteration=overrides.get("loop_iteration", self.loop_iteration),
+            step_name=overrides.get("step_name", self.step_name),
+            pipeline_tools=overrides.get("pipeline_tools", self.pipeline_tools),
+            pipeline_config=overrides.get("pipeline_config", self.pipeline_config),
+            agent_spec=overrides.get("agent_spec", self.agent_spec),
+            session_id=overrides.get("session_id", self.session_id),
+            extras=overrides.get("extras", self.extras.copy()),
+        )
 
-    def get_artifact_path(self, *parts: str) -> str:
-        """Get a path within the task's artifact directory.
+    def __getattr__(self, name: str) -> Any:
+        """Delegate attribute access to wrapped PipelineContext.
+
+        This is the core of the delegation pattern. Any attribute or method
+        not explicitly defined on ExecutionContext is forwarded to the
+        wrapped PipelineContext instance.
+
+        DESIGN NOTE:
+        We use __getattr__ instead of inheritance to:
+        1. Maintain clear separation between execution and pipeline concerns
+        2. Allow selective method override without complex MRO issues
+        3. Enable future refactoring of either context independently
 
         Args:
-            *parts: Path components to join
+            name: Attribute or method name to access
 
         Returns:
-            Full path within the artifact directory
+            The attribute or method from the wrapped context
+
+        Raises:
+            AttributeError: If attribute not found on either context
         """
-        return str(self.artifact_manager.get_artifact_path(self.task_id, *parts))
+        # First check if it's in extras (for backward compatibility)
+        if name in self.extras:
+            return self.extras[name]
+
+        # Then delegate to wrapped pipeline context
+        if hasattr(self._pipeline_context, name):
+            attr = getattr(self._pipeline_context, name)
+            # If it's a method, we return it directly since bound methods
+            # already have the correct 'self' reference
+            return attr
+
+        # If not found anywhere, raise AttributeError
+        raise AttributeError(
+            f"'{type(self).__name__}' object has no attribute '{name}'"
+        )
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        """Support attribute assignment for both defined fields and extras.
+
+        ExecutionContext fields are set directly, while undefined attributes
+        are stored in extras for backward compatibility.
+        """
+        # Check if it's a defined dataclass field
+        if name in self.__dataclass_fields__:
+            object.__setattr__(self, name, value)
+        else:
+            # Store in extras for dynamic attributes
+            if "extras" in self.__dict__:
+                self.extras[name] = value
+            else:
+                # During initialization before extras exists
+                object.__setattr__(self, name, value)
+
+    # Properties that need special handling (can't be delegated via __getattr__)
+    @property
+    def task_id(self) -> str:
+        """Get task ID from wrapped context."""
+        return self._pipeline_context.task_id
+
+    @property
+    def artifact_manager(self) -> "ArtifactManager":
+        """Get artifact manager from wrapped context."""
+        return self._pipeline_context.artifact_manager
+
+    @property
+    def artifacts_dir(self) -> Any:
+        """Get artifacts directory from wrapped context."""
+        return self._pipeline_context.artifacts_dir
+
+    @property
+    def has_provider(self) -> bool:
+        """Check if a provider is configured in wrapped context."""
+        return self._pipeline_context.has_provider
+
+    # Dict-like interface for backward compatibility
+    # These must be defined explicitly since __getattr__ doesn't handle special methods
+    def __getitem__(self, key: str) -> Any:
+        """Support dict-like access, delegating to pipeline context."""
+        # First check execution-specific attributes
+        if hasattr(self, key) and key in self.__dataclass_fields__:
+            return getattr(self, key)
+        # Then check extras
+        if key in self.extras:
+            return self.extras[key]
+        # Finally delegate to pipeline context
+        return self._pipeline_context[key]
+
+    def __setitem__(self, key: str, value: Any) -> None:
+        """Support dict-like assignment."""
+        # Check if it's an execution-specific field
+        if hasattr(self, key) and key in self.__dataclass_fields__:
+            setattr(self, key, value)
+        else:
+            # Delegate to pipeline context for storage
+            self._pipeline_context[key] = value
+
+    def __contains__(self, key: str) -> bool:
+        """Support 'in' operator."""
+        # Check execution-specific fields first
+        if hasattr(self, key) and key in self.__dataclass_fields__:
+            return True
+        # Check extras
+        if key in self.extras:
+            return True
+        # Delegate to pipeline context
+        return key in self._pipeline_context
+
+    def get(self, key: str, default: Any = None) -> Any:
+        """Support dict-like get method with optimized delegation."""
+        # Optimize for the common case - delegate directly to pipeline context
+        # This avoids the overhead of going through __getitem__ and exception handling
+
+        # Check execution-specific fields first (fast path)
+        if key in self.__dataclass_fields__ and hasattr(self, key):
+            return getattr(self, key)
+
+        # Check extras (fast path)
+        if key in self.extras:
+            return self.extras[key]
+
+        # Delegate to pipeline context (most common case)
+        return self._pipeline_context.get(key, default)
+
+    # Execution-specific methods (not delegated)
+    def get_resume_data(self) -> Dict[str, Any]:
+        """Get resume data for suspension handling.
+
+        Returns:
+            Resume data dictionary or empty dict if none
+        """
+        return self.resume_data or {}
 
     def get_checkpoint_dir(self) -> str:
         """Get the checkpoint directory for this task.
@@ -105,130 +274,83 @@ class ExecutionContext:
         checkpoint_dir.mkdir(parents=True, exist_ok=True)
         return str(checkpoint_dir)
 
-    async def save_artifact(
-        self,
-        filename: str,
-        content: Union[str, bytes, Dict[str, Any], List[Any]],
-        subdir: Optional[str] = None,
-        metadata: Optional[Dict[str, Any]] = None,
-    ) -> None:
-        """Save an artifact through the artifact manager.
+    def get_container(self) -> Optional["DependencyContainer"]:
+        """Get the dependency container.
 
-        Args:
-            filename: Name of the artifact file
-            content: Content to save (string, bytes, dict, or list)
-            subdir: Optional subdirectory within task directory
-            metadata: Optional metadata to store with artifact
+        This is stored in the pipeline context but we provide a convenience method.
 
-        Raises:
-            RuntimeError: If saving fails
+        Returns:
+            The dependency container if available
         """
-        await self.artifact_manager.save_artifact(
-            task_id=self.task_id,
-            filename=filename,
-            content=content,
-            subdir=subdir,
-            metadata=metadata,
-        )
-
-    # Dict-like interface for backward compatibility
-    def __getitem__(self, key: str) -> Any:
-        """Support dict-like access for backward compatibility."""
-        if hasattr(self, key):
-            return getattr(self, key)
-        return self.extras.get(key)
-
-    def __setitem__(self, key: str, value: Any) -> None:
-        """Support dict-like assignment for backward compatibility."""
-        if hasattr(self, key):
-            setattr(self, key, value)
-        else:
-            self.extras[key] = value
-
-    def __contains__(self, key: str) -> bool:
-        """Support 'in' operator for backward compatibility."""
-        return hasattr(self, key) or key in self.extras
-
-    def get(self, key: str, default: Any = None) -> Any:
-        """Support dict-like get for backward compatibility."""
-        if hasattr(self, key):
-            return getattr(self, key)
-        return self.extras.get(key, default)
-
-    def __getattr__(self, name: str) -> Any:
-        """Support attribute access to extras for backward compatibility."""
-        if name in self.extras:
-            return self.extras[name]
-        raise AttributeError(
-            f"'{type(self).__name__}' object has no attribute '{name}'"
-        )
-
-    def __setattr__(self, name: str, value: Any) -> None:
-        """Support attribute assignment for backward compatibility."""
-        # Check if it's a defined field
-        if name in self.__dataclass_fields__:
-            object.__setattr__(self, name, value)
-        else:
-            # Store in extras for dynamic attributes
-            if "extras" in self.__dict__:
-                self.extras[name] = value
-            else:
-                object.__setattr__(self, name, value)
-
-    # Provider methods for plugin compatibility
-    def get_provider(self) -> Optional["ChatProvider"]:
-        """Get the current AI provider."""
-        return self._provider
-
-    def set_provider(
-        self, provider: "ChatProvider", model: Optional[str] = None
-    ) -> None:
-        """Set the AI provider and optional model for this context.
-
-        Args:
-            provider: ChatProvider instance to use
-            model: Optional model identifier. If not provided, uses provider's default
-        """
-        self._provider = provider
-        self._model = model
-
-    def get_model(self) -> Optional[str]:
-        """Get the current model identifier."""
-        return self._model
-
-    @property
-    def has_provider(self) -> bool:
-        """Check if a provider is configured."""
-        return self._provider is not None
+        # Access the private attribute of pipeline context
+        # This is one of the few cases where we need to access internals
+        return getattr(self._pipeline_context, "_container", None)
 
 
 def create_execution_context(
-    task_id: str, container: "DependencyContainer", **kwargs: Any
+    task_id: str,
+    container: "DependencyContainer",
+    pipeline_context: Optional["PipelineContext"] = None,
+    **kwargs: Any,
 ) -> ExecutionContext:
     """Factory function to create an ExecutionContext.
 
-    This is the primary way to create a new execution context, ensuring
-    all required dependencies are properly initialized.
+    This factory ensures proper initialization of the execution context
+    with all required dependencies. It creates or reuses a PipelineContext
+    and wraps it with execution-specific features.
+
+    DESIGN NOTE:
+    This factory is the recommended way to create ExecutionContext instances
+    as it ensures proper initialization of the delegation relationship.
 
     Args:
         task_id: Unique identifier for the task
         container: Dependency injection container
-        **kwargs: Additional optional parameters
+        pipeline_context: Optional existing PipelineContext to wrap
+        **kwargs: Additional execution-specific parameters like:
+            - resume_data: Data for resuming from suspension
+            - is_resume: Boolean flag for resume scenarios
+            - checkpoint_id: ID of checkpoint being resumed
+            - loop_iteration: Current loop iteration
+            - step_name: Current step being executed
 
     Returns:
-        Configured ExecutionContext instance
+        Configured ExecutionContext instance wrapping a PipelineContext
     """
-    # Extract core services from container
-    artifact_manager = container.get_artifact_manager()
-    type_registry = container.get_type_registry()
-    checkpoint_manager = container.get_checkpoint_manager()
+    # If no pipeline context provided, create one
+    if pipeline_context is None:
+        from src.core.context import PipelineContext
 
-    # Create context with all services
-    return ExecutionContext(
-        task_id=task_id,
-        artifact_manager=artifact_manager,
-        container=container,
-        type_registry=type_registry,
-        checkpoint_manager=checkpoint_manager,
-        **kwargs,
-    )
+        artifact_manager = container.get_artifact_manager()
+        type_registry = container.get_type_registry()
+
+        pipeline_context = PipelineContext(
+            task_id=task_id,
+            artifact_manager=artifact_manager,
+            type_registry=type_registry,
+        )
+        # Set the container reference in pipeline context
+        pipeline_context.set_container(container)
+
+    # Extract execution-specific params from kwargs
+    execution_params = {
+        "_pipeline_context": pipeline_context,
+        "checkpoint_id": kwargs.pop("checkpoint_id", None),
+        "resume_data": kwargs.pop("resume_data", None),
+        "is_resume": kwargs.pop("is_resume", False),
+        "checkpoint_manager": kwargs.pop("checkpoint_manager", None)
+        or container.get_checkpoint_manager(),
+        "loop_iteration": kwargs.pop("loop_iteration", None),
+        "step_name": kwargs.pop("step_name", None),
+        "pipeline_tools": kwargs.pop("pipeline_tools", None),
+        "pipeline_config": kwargs.pop("pipeline_config", None),
+        "agent_spec": kwargs.pop("agent_spec", None),
+        "session_id": kwargs.pop("session_id", None),
+    }
+
+    # Any remaining kwargs go into extras
+    if kwargs:
+        execution_params["extras"] = kwargs
+
+    # Create and return the execution context
+    return ExecutionContext(**execution_params)

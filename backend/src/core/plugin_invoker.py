@@ -57,6 +57,14 @@ class PluginInvoker:
             context.set_current_step(step_name)
             logger.debug(f"Set current step in context to: {step_name}")
 
+        # Store the input instance on the plugin if it has a field for it
+        if inputs and hasattr(plugin, "_input_instance"):
+            plugin._input_instance = inputs
+            logger.debug(
+                f"Step {step_name}: Stored input instance on plugin. "
+                f"Input type: {type(inputs).__name__}"
+            )
+
         # All plugins follow the standard signature: run(self, context)
         # Inputs are made available in the context by the PluginInputResolver
         output: Any

@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import uuid
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import MagicMock, Mock, patch
 
@@ -27,9 +27,18 @@ def artifact_manager(tmp_path: Path) -> ArtifactManager:
 
     manager = MagicMock(spec=ArtifactManager)
     manager.artifacts_dir = str(artifacts_dir)
+    manager.base_dir = str(artifacts_dir)  # Add base_dir attribute
     manager.get_artifacts_dir = Mock(
         side_effect=lambda task_id: str(artifacts_dir / task_id)
     )
+
+    # Add get_task_dir method that returns a Path object
+    def get_task_dir_impl(task_id: str) -> Path:
+        task_dir = artifacts_dir / task_id
+        task_dir.mkdir(parents=True, exist_ok=True)
+        return task_dir
+
+    manager.get_task_dir = Mock(side_effect=get_task_dir_impl)
     return manager
 
 
@@ -450,9 +459,9 @@ class TestCheckpointManager:
         assert step1.artifacts == ["output1.txt", "data1.json"]
 
         step3 = restored_state.step_states["step3"]
-        assert (
-            step3.error == "Test error"
-        )  # Error is stored as string after serialization
+        # Error objects are preserved during serialization/deserialization
+        assert isinstance(step3.error, Exception)
+        assert str(step3.error) == "Test error"
 
     async def test_restore_context(
         self,
@@ -514,9 +523,9 @@ class TestCheckpointManager:
         assert serialized["failed_steps"] == ["step3"]
         assert serialized["skipped_steps"] == []
 
-        # Check datetime serialization
+        # Check datetime serialization - timestamps are stored as floats
         assert serialized["start_time"] is not None
-        assert isinstance(serialized["start_time"], str)
+        assert isinstance(serialized["start_time"], (float, int))
 
     async def test_serialize_context_with_pickle_fallback(
         self, checkpoint_manager: CheckpointManager, sample_context: PipelineContext
@@ -609,7 +618,7 @@ class TestCheckpointManager:
         assert not checkpoint.is_expired()
 
         # Check expiration time is set correctly
-        expected_expiry = datetime.utcnow() + timedelta(hours=24)
+        expected_expiry = datetime.now(timezone.utc) + timedelta(hours=24)
         actual_expiry = checkpoint.expires_at
 
         # Allow 1 minute tolerance for test execution time

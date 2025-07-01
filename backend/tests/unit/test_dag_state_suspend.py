@@ -60,8 +60,12 @@ class TestDAGStateSuspension:
         dag_state.mark_step_resumed("step2")
 
         assert "step2" not in dag_state.suspended_steps
-        assert "step2" in dag_state.running_steps
-        assert dag_state.step_states["step2"].status == "running"
+        assert (
+            "step2" not in dag_state.running_steps
+        )  # Should not be in running_steps yet
+        assert (
+            dag_state.step_states["step2"].status == "pending"
+        )  # Should be pending, ready to run
         # Start time should be preserved
         assert dag_state.step_states["step2"].start_time == start_time
 

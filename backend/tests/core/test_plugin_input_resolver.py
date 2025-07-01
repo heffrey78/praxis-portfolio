@@ -113,32 +113,30 @@ def create_enhanced_context(
 # --- Tests for Plugin Input Resolution ---
 
 
-@pytest.mark.asyncio()
-async def test_plugin_input_from_resolved_kwargs(
+def test_plugin_input_from_resolved_kwargs(
     resolver, mock_artifact_manager, mock_step_config
 ):
     plugin = PluginBasic(artifact_manager=mock_artifact_manager)
     context = create_enhanced_context("task1", mock_artifact_manager)
-    mock_resolved_kwargs = {"text": "hello", "number": 123}  # Keys are field names
-    context.get_step_input = MagicMock(return_value=mock_resolved_kwargs)
+
+    # Store inputs under the step name as the resolver expects
+    context[mock_step_config.name] = {"text": "hello", "number": 123}
 
     payload = resolver.resolve_inputs(plugin, mock_step_config, context)
 
     assert isinstance(payload, PluginInputBasic)
     assert payload.text == "hello"
     assert payload.number == 123
-    context.get_step_input.assert_called_once_with(mock_step_config.name)
 
 
-@pytest.mark.asyncio()
-async def test_plugin_input_from_resolved_kwargs_alias(
+def test_plugin_input_from_resolved_kwargs_alias(
     resolver, mock_artifact_manager, mock_step_config
 ):
     plugin = PluginWithAlias(artifact_manager=mock_artifact_manager)
     context = create_enhanced_context("task1", mock_artifact_manager)
-    # resolved_kwargs uses the alias
-    mock_resolved_kwargs = {"alias_name": "via alias", "regular_field": 456}
-    context.get_step_input = MagicMock(return_value=mock_resolved_kwargs)
+
+    # Store inputs under the step name, using the alias
+    context[mock_step_config.name] = {"alias_name": "via alias", "regular_field": 456}
 
     payload = resolver.resolve_inputs(plugin, mock_step_config, context)
 
@@ -167,8 +165,7 @@ async def test_plugin_input_from_context_fallback(
     assert payload.number == 789
 
 
-@pytest.mark.asyncio()
-async def test_plugin_input_kwargs_precedence_over_context(
+def test_plugin_input_kwargs_precedence_over_context(
     resolver, mock_artifact_manager, mock_step_config
 ):
     plugin = PluginBasic(artifact_manager=mock_artifact_manager)
@@ -177,8 +174,8 @@ async def test_plugin_input_kwargs_precedence_over_context(
         mock_artifact_manager,
         initial_data={"text": "context text", "number": 111},
     )
-    mock_resolved_kwargs = {"text": "kwargs text", "number": 222}  # Field names
-    context.get_step_input = MagicMock(return_value=mock_resolved_kwargs)
+    # Step-specific inputs should take precedence
+    context[mock_step_config.name] = {"text": "kwargs text", "number": 222}
 
     payload = resolver.resolve_inputs(plugin, mock_step_config, context)
 
@@ -214,12 +211,14 @@ async def test_plugin_validation_failure_wrong_type(
 
 
 @pytest.mark.asyncio()
-async def test_plugin_optional_field_not_provided(
+def test_plugin_optional_field_not_provided(
     resolver, mock_artifact_manager, mock_step_config
 ):
     plugin = PluginOptional(artifact_manager=mock_artifact_manager)
     context = create_enhanced_context("task1", mock_artifact_manager)
-    context.get_step_input = MagicMock(return_value={"required_field": "req val"})
+
+    # Only provide the required field
+    context[mock_step_config.name] = {"required_field": "req val"}
 
     payload = resolver.resolve_inputs(plugin, mock_step_config, context)
     assert isinstance(payload, PluginInputOptional)

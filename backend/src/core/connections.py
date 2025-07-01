@@ -123,6 +123,36 @@ class ConnectionResolver:
                 if isinstance(inputs_dict, dict):
                     explicit_connections = inputs_dict
 
+            # Check if the input model supports extra fields
+            model_config = getattr(input_model, "model_config", None)
+            supports_extra = False
+            if model_config:
+                if hasattr(model_config, "extra"):
+                    # Pydantic v2
+                    supports_extra = model_config.extra == "allow"
+                elif isinstance(model_config, dict):
+                    # ConfigDict
+                    supports_extra = model_config.get("extra") == "allow"
+
+            # If model supports extra fields, process ALL explicit connections
+            # even if they're not in the required fields
+            if supports_extra and explicit_connections:
+                logger.debug(
+                    f"Step '{step.name}' supports extra fields. Processing all explicit connections: {list(explicit_connections.keys())}"
+                )
+                for conn_field_name, conn_value in explicit_connections.items():
+                    if conn_field_name not in required_fields:
+                        # Create a dummy field info for the connection
+                        dummy_field = FieldInfo(default=None)
+                        self._resolve_field_connection(
+                            connection_map,
+                            step,
+                            conn_field_name,
+                            dummy_field,
+                            explicit_connections,
+                            pipeline_definition,
+                        )
+
             # Resolve connections for each required field
             for field_name, field in required_fields.items():
                 self._resolve_field_connection(

@@ -54,6 +54,14 @@ class PluginInputResolver:
                     if field_name in context and field_name not in resolved_kwargs:
                         resolved_kwargs[field_name] = context[field_name]
 
+        # For ExecutionContext, check extras for resolved connection inputs
+        # DAG executor stores these in extras when creating child contexts
+        if hasattr(context, "extras") and isinstance(context.extras, dict):
+            for key, value in context.extras.items():
+                if key not in resolved_kwargs:
+                    resolved_kwargs[key] = value
+                    logger.debug(f"Found connection input in context.extras: {key}")
+
         logger.debug(
             f"PluginInputResolver for {plugin_instance.__class__.__name__} (step: {step_config.name}): "
             f"Resolved inputs: {list(resolved_kwargs.keys())}"
@@ -131,6 +139,67 @@ class PluginInputResolver:
 
             if value_found:
                 gathered_inputs_for_model[key_for_gathered_model] = value_to_store
+
+        # For models with extra="allow", also include any additional fields from context
+        # that were resolved by connections but aren't in the model fields
+        model_config = getattr(actual_input_model_cls, "model_config", None)
+        supports_extra = False
+        if model_config:
+            if hasattr(model_config, "extra"):
+                # Pydantic v2
+                supports_extra = model_config.extra == "allow"
+            elif isinstance(model_config, dict):
+                # ConfigDict
+                supports_extra = model_config.get("extra") == "allow"
+
+        if supports_extra:
+            # Add any fields from resolved_kwargs that aren't already in gathered_inputs
+            for key, value in resolved_kwargs.items():
+                if key not in gathered_inputs_for_model:
+                    gathered_inputs_for_model[key] = value
+                    logger.debug(
+                        f"Plugin {plugin_class.__name__}: Added extra field '{key}' from resolved_kwargs"
+                    )
+
+            # Also check context for any fields that might be connection inputs
+            # This is necessary because DAG executor stores resolved inputs directly in context
+            # For now, we'll check for specific patterns that indicate connection inputs
+            # These are fields that were resolved by ConnectionResolver and stored by DAG executor
+            connection_prefixes = ["prev_", "previous_", "input_", "source_"]
+
+            # Get all context data
+            context_keys = []
+            if hasattr(context, "keys"):
+                context_keys = list(context.keys())
+            elif hasattr(context, "get_data"):
+                context_data = context.get_data()
+                if isinstance(context_data, dict):
+                    context_keys = list(context_data.keys())
+
+            logger.debug(
+                f"Plugin {plugin_class.__name__}: Checking context for connection inputs. "
+                f"Available keys: {context_keys[:20]}..."  # Show first 20 keys
+            )
+
+            # Look for potential connection inputs
+            for key in context_keys:
+                # Skip if already in gathered inputs
+                if key in gathered_inputs_for_model:
+                    continue
+
+                # Check if this looks like a connection input
+                is_connection_input = any(
+                    key.startswith(prefix) for prefix in connection_prefixes
+                )
+
+                # Also check if it's a field that was explicitly connected in the pipeline
+                # (we don't have access to connection map, so we use heuristics)
+                if is_connection_input and key in context:
+                    value = context[key]
+                    gathered_inputs_for_model[key] = value
+                    logger.debug(
+                        f"Plugin {plugin_class.__name__}: Added connection input '{key}' from context"
+                    )
 
         logger.debug(
             f"Plugin {plugin_class.__name__}: Attempting to instantiate {actual_input_model_cls} with gathered_inputs: {gathered_inputs_for_model}"

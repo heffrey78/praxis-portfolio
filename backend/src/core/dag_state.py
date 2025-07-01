@@ -157,7 +157,7 @@ class DAGState:
 
     def mark_step_resumed(self, step_name: str) -> None:
         """
-        Mark a suspended step as resumed (running again).
+        Mark a suspended step as resumed (ready to run again).
 
         Args:
             step_name: Name of the step to mark as resumed
@@ -169,11 +169,11 @@ class DAGState:
             raise ValueError(f"Step {step_name} is not suspended")
 
         state = self.step_states[step_name]
-        state.status = "running"
+        state.status = "pending"  # Set to pending so it can be picked up as ready
         # Don't reset start_time to maintain overall execution time
 
         self.suspended_steps.discard(step_name)
-        self.running_steps.add(step_name)
+        # Don't add to running_steps - let the executor do that when it actually starts
 
     def has_step(self, step_name: str) -> bool:
         """
@@ -468,3 +468,42 @@ class DAGState:
                 state.error = Exception(state_data["error"])
 
         return dag_state
+
+    def mark_step_completed_from_suspension(
+        self, step_name: str, clear_error: bool = True
+    ) -> None:
+        """Mark a suspended step as completed, optionally clearing error state.
+
+        This method is used when resuming from a checkpoint and a suspended step
+        was completed while the pipeline was suspended (e.g., by an agent).
+
+        Args:
+            step_name: Name of the step to mark as completed
+            clear_error: Whether to clear any error state (default: True)
+
+        Raises:
+            ValueError: If step doesn't exist
+        """
+        if step_name not in self.step_states:
+            raise ValueError(f"Unknown step: {step_name}")
+
+        self.suspended_steps.discard(step_name)
+        self.completed_steps.add(step_name)
+
+        state = self.step_states[step_name]
+        state.status = "completed"
+        if clear_error:
+            state.error = None
+        state.end_time = time.time()
+
+    def clear_step_error(self, step_name: str) -> None:
+        """Clear error state for a step.
+
+        This is useful when retrying a failed step or when resuming
+        from suspension where the error is no longer relevant.
+
+        Args:
+            step_name: Name of the step to clear error for
+        """
+        if step_name in self.step_states:
+            self.step_states[step_name].error = None

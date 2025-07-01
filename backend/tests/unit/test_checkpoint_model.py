@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from src.models.checkpoint import PipelineCheckpoint
 
@@ -12,7 +12,7 @@ class TestPipelineCheckpoint:
 
     def test_checkpoint_creation(self) -> None:
         """Test basic checkpoint creation."""
-        now = datetime.utcnow()
+        now = datetime.now(timezone.utc)
         expires = now + timedelta(hours=168)
 
         checkpoint = PipelineCheckpoint(
@@ -40,8 +40,8 @@ class TestPipelineCheckpoint:
             checkpoint_id="test-123",
             task_id="task-456",
             pipeline_id="my-pipeline",
-            created_at=datetime.utcnow(),
-            expires_at=datetime.utcnow() + timedelta(days=7),
+            created_at=datetime.now(timezone.utc),
+            expires_at=datetime.now(timezone.utc) + timedelta(days=7),
             dag_state_path="/path/dag.json",
             context_path="/path/ctx.json",
             suspended_at_steps=["process", "validate"],
@@ -67,8 +67,8 @@ class TestPipelineCheckpoint:
             checkpoint_id="expired",
             task_id="task",
             pipeline_id="pipeline",
-            created_at=datetime.utcnow() - timedelta(days=8),
-            expires_at=datetime.utcnow() - timedelta(days=1),
+            created_at=datetime.now(timezone.utc) - timedelta(days=8),
+            expires_at=datetime.now(timezone.utc) - timedelta(days=1),
             dag_state_path="/path/dag.json",
             context_path="/path/ctx.json",
         )
@@ -80,8 +80,8 @@ class TestPipelineCheckpoint:
             checkpoint_id="valid",
             task_id="task",
             pipeline_id="pipeline",
-            created_at=datetime.utcnow(),
-            expires_at=datetime.utcnow() + timedelta(days=7),
+            created_at=datetime.now(timezone.utc),
+            expires_at=datetime.now(timezone.utc) + timedelta(days=7),
             dag_state_path="/path/dag.json",
             context_path="/path/ctx.json",
         )
@@ -94,8 +94,8 @@ class TestPipelineCheckpoint:
             checkpoint_id="test",
             task_id="task",
             pipeline_id="pipeline",
-            created_at=datetime.utcnow(),
-            expires_at=datetime.utcnow() + timedelta(days=7),
+            created_at=datetime.now(timezone.utc),
+            expires_at=datetime.now(timezone.utc) + timedelta(days=7),
             dag_state_path="/path/dag.json",
             context_path="/path/ctx.json",
         )
@@ -105,12 +105,12 @@ class TestPipelineCheckpoint:
 
         # Start resume
         checkpoint.resume_started = True
-        checkpoint.resume_started_at = datetime.utcnow()
+        checkpoint.resume_started_at = datetime.now(timezone.utc)
         assert checkpoint.is_resuming() is True
 
         # Complete resume
         checkpoint.resume_completed = True
-        checkpoint.resume_completed_at = datetime.utcnow()
+        checkpoint.resume_completed_at = datetime.now(timezone.utc)
         assert checkpoint.is_resuming() is False
 
     def test_large_objects_tracking(self) -> None:
@@ -119,8 +119,8 @@ class TestPipelineCheckpoint:
             checkpoint_id="test",
             task_id="task",
             pipeline_id="pipeline",
-            created_at=datetime.utcnow(),
-            expires_at=datetime.utcnow() + timedelta(days=7),
+            created_at=datetime.now(timezone.utc),
+            expires_at=datetime.now(timezone.utc) + timedelta(days=7),
             dag_state_path="/path/dag.json",
             context_path="/path/ctx.json",
             large_objects={
@@ -144,8 +144,8 @@ class TestPipelineCheckpoint:
             checkpoint_id="test",
             task_id="task",
             pipeline_id="pipeline",
-            created_at=datetime.utcnow(),
-            expires_at=datetime.utcnow() + timedelta(days=7),
+            created_at=datetime.now(timezone.utc),
+            expires_at=datetime.now(timezone.utc) + timedelta(days=7),
             dag_state_path="/path/dag.json",
             context_path="/path/ctx.json",
             metadata=metadata,
@@ -160,8 +160,8 @@ class TestPipelineCheckpoint:
             checkpoint_id="test",
             task_id="task",
             pipeline_id="pipeline",
-            created_at=datetime.utcnow(),
-            expires_at=datetime.utcnow() + timedelta(days=7),
+            created_at=datetime.now(timezone.utc),
+            expires_at=datetime.now(timezone.utc) + timedelta(days=7),
             dag_state_path="/path/dag.json",
             context_path="/path/ctx.json",
             suspended_at_steps=["step1"],

@@ -14,7 +14,6 @@ from src.core.container_base import ContainerBase
 from src.core.orchestrator import PipelineOrchestrator
 from src.core.pipeline_definition import ParamDefinition, PipelineDefinition
 from src.core.pipeline_plugin_factory import PipelinePluginFactory
-from src.core.plugin_discovery import PluginDiscovery
 from src.core.plugin_loader_base import SecurityContext
 from src.core.plugin_local_folder_loader import LocalFolderPluginLoader
 from src.core.plugin_manager import PluginManager
@@ -408,8 +407,16 @@ class DependencyContainer(ContainerBase):
         from src.services.plugin_service import PluginService
 
         if PluginService not in self._instances:
-            plugin_discovery = PluginDiscovery(self._get_plugins_dir())
-            self._instances[PluginService] = PluginService(plugin_discovery)
+            # Get all plugins from StepRegistry which includes both internal and external
+            step_registry = self.get_step_registry()
+
+            # Create a PluginService instance with unified plugin access
+            service = PluginService(plugin_discovery=None)
+
+            # Override the get_all_plugins method to use StepRegistry
+            service._plugins_cache = step_registry.get_all_plugins()
+
+            self._instances[PluginService] = service
         return self._instances[PluginService]
 
     def get_agent_info_service(self):

@@ -45,6 +45,7 @@ from src.core.plugin_output_handler import PluginOutputHandler
 from src.core.step_config import StepConfig
 from src.core.step_registry import StepRegistry
 from src.core.suspend_context import SuspendContext
+from src.core.template_processor import TemplateProcessor
 
 # Import ExecutionContext for runtime checks
 try:
@@ -159,6 +160,7 @@ class DAGExecutor:
         self._plugin_input_resolver = PluginInputResolver()
         self._plugin_invoker = PluginInvoker()
         self.output_handler = PluginOutputHandler()
+        self._template_processor = TemplateProcessor()
         # Initialize LoopExecutionStrategy, passing necessary parts of DAGExecutor's config/state
         self._loop_executor_strategy = LoopExecutionStrategy(
             parent_executor_container=self._container
@@ -446,20 +448,33 @@ class DAGExecutor:
             if self._use_connections and step.name in self._connection_map:
                 # Resolve connections for this step
                 resolved_inputs = {}
+                logger.debug(
+                    f"Step {step.name} has connections: {self._connection_map[step.name]}"
+                )
+
                 for target_field, (source_step, source_field) in self._connection_map[
                     step.name
                 ].items():
                     # Get value from source step output
                     if source_step in context_for_plugin_run_final:
                         source_output = context_for_plugin_run_final[source_step]
+                        logger.debug(
+                            f"Found source step {source_step} output: {source_output}"
+                        )
                         if (
                             isinstance(source_output, dict)
                             and source_field in source_output
                         ):
                             resolved_inputs[target_field] = source_output[source_field]
+                            logger.debug(
+                                f"Resolved {target_field} = {source_output[source_field]} from {source_step}.{source_field}"
+                            )
                         else:
                             # Try direct access
                             resolved_inputs[target_field] = source_output
+                            logger.debug(
+                                f"Resolved {target_field} = {source_output} (direct access)"
+                            )
                     elif (
                         f"{source_step}.{source_field}" in context_for_plugin_run_final
                     ):
@@ -467,6 +482,11 @@ class DAGExecutor:
                         resolved_inputs[target_field] = context_for_plugin_run_final[
                             f"{source_step}.{source_field}"
                         ]
+                        logger.debug(f"Resolved {target_field} from dotted notation")
+                    else:
+                        logger.warning(
+                            f"Could not resolve connection for {target_field}: source {source_step}.{source_field} not found in context"
+                        )
 
                 # Create child context with resolved inputs
                 if isinstance(context_for_plugin_run_final, ExecutionContext):
@@ -478,9 +498,13 @@ class DAGExecutor:
                             }
                         )
                     )
+                else:
+                    # For PipelineContext, store resolved inputs directly
+                    for field, value in resolved_inputs.items():
+                        context_for_plugin_run_final[field] = value
 
                 logger.debug(
-                    f"Step {step.name}: Resolved {len(resolved_inputs)} input connections"
+                    f"Step {step.name}: Resolved {len(resolved_inputs)} input connections: {list(resolved_inputs.keys())}"
                 )
 
             # For ExecutionContext, ensure we have a child context with step-specific data
@@ -734,6 +758,7 @@ class DAGExecutor:
                 logger.info(
                     f"Resolved connections for {len(self._connection_map)} steps"
                 )
+                logger.debug(f"Connection map: {self._connection_map}")
 
             except Exception as e:
                 logger.error(f"Connection resolution failed: {e}", exc_info=True)
@@ -822,6 +847,63 @@ class DAGExecutor:
                         try:
                             # Get step-specific configuration
                             step_config_params = step.config or {}
+
+                            # Process Jinja2 templates in config
+                            # Build template context from current execution context
+                            template_context = {}
+
+                            # Add all parameters and context data
+                            if isinstance(self._current_context, dict):
+                                template_context.update(self._current_context)
+                            else:
+                                # For ExecutionContext, get the wrapped PipelineContext data
+                                if hasattr(self._current_context, "_pipeline_context"):
+                                    # ExecutionContext wraps a PipelineContext
+                                    wrapped = self._current_context._pipeline_context
+                                    if hasattr(wrapped, "_data") and isinstance(
+                                        wrapped._data, dict
+                                    ):
+                                        logger.debug(
+                                            f"Extracting template context from wrapped._data: {list(wrapped._data.keys())}"
+                                        )
+                                        # Also log if initial_context is present
+                                        if "initial_context" in wrapped._data:
+                                            logger.debug(
+                                                f"Found initial_context in wrapped._data: {wrapped._data['initial_context']}"
+                                            )
+                                        template_context.update(wrapped._data)
+                                elif hasattr(self._current_context, "get_all"):
+                                    # Some contexts might have a get_all method
+                                    template_context.update(
+                                        self._current_context.get_all()
+                                    )
+                                elif hasattr(self._current_context, "get_data"):
+                                    # Try get_data method
+                                    template_context.update(
+                                        self._current_context.get_data()
+                                    )
+
+                                # Add task_id if available
+                                if hasattr(self._current_context, "task_id"):
+                                    template_context["task_id"] = (
+                                        self._current_context.task_id
+                                    )
+
+                            # Debug log the template context
+                            logger.debug(
+                                f"Template context for step {step.name}: {list(template_context.keys())}"
+                            )
+                            if "initial_context" in template_context:
+                                logger.info(
+                                    f"Found initial_context in template context: {template_context['initial_context']}"
+                                )
+
+                            # Process templates in config
+                            step_config_params = (
+                                self._template_processor.process_config(
+                                    step_config_params, template_context
+                                )
+                            )
 
                             # Use the registry's get_plugin method
                             plugin_instance = self._step_registry.get_plugin(
@@ -1152,10 +1234,10 @@ class DAGExecutor:
                                 f"Context now has '{step_name}' with transcript: {'transcript' in step_output}"
                             )
 
-                        # Mark step as completed instead of resumed
-                        self._state.suspended_steps.discard(step_name)
-                        self._state.completed_steps.add(step_name)
-                        self._state.step_states[step_name].status = "completed"
+                        # Mark step as completed and clear any error state
+                        self._state.mark_step_completed_from_suspension(
+                            step_name, clear_error=True
+                        )
 
                         # Also remove from suspend context to prevent re-suspension
                         if (
@@ -1166,11 +1248,19 @@ class DAGExecutor:
                             logger.info(f"Removed {step_name} from suspend context")
 
                         logger.info(
-                            f"Marked step {step_name} as completed with output set"
+                            f"Marked step {step_name} as completed with output set and error cleared"
                         )
 
                     else:
                         # Step didn't complete, mark as resumed (back to running)
+                        # Clear any previous error for retry
+                        if self._state.step_states[step_name].error:
+                            logger.info(
+                                f"Clearing error for step {step_name} before retry: "
+                                f"{self._state.step_states[step_name].error}"
+                            )
+                            self._state.clear_step_error(step_name)
+
                         self._state.mark_step_resumed(step_name)
 
             # Continue execution

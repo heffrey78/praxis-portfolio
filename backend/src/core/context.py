@@ -26,12 +26,47 @@ class ArtifactInfo:
 class PipelineContext:
     """Context object for sharing data between pipeline steps.
 
-    The context provides access to:
-    - Task-specific data and parameters
-    - Artifact storage and retrieval
-    - AI provider configuration
+    PipelineContext is the foundational context for all pipeline operations,
+    providing core functionality for data sharing, artifact management, and
+    provider configuration. It serves as the primary interface for plugins
+    to interact with the pipeline execution environment.
+
+    ARCHITECTURAL RELATIONSHIP WITH ExecutionContext:
+
+    PipelineContext handles:
+    - Data storage and retrieval between steps
+    - Artifact management and persistence
+    - Provider (AI model) configuration
+    - Type compatibility resolution
     - Progress reporting
-    - Transparent field type resolution
+
+    ExecutionContext wraps PipelineContext and adds:
+    - Suspend/resume lifecycle management
+    - Checkpoint tracking for recovery
+    - Execution-specific metadata (loop iteration, step name)
+    - Formal execution state management
+
+    WHY TWO CONTEXTS?
+
+    1. Separation of Concerns:
+       - PipelineContext: Plugin-facing API, stable interface
+       - ExecutionContext: Execution flow control, can evolve independently
+
+    2. Backward Compatibility:
+       - Existing plugins expect PipelineContext interface
+       - New execution features added without breaking changes
+
+    3. Migration Path:
+       - Allows gradual transition to more formal execution model
+       - Can eventually merge once all plugins modernized
+
+    In practice:
+    - Regular pipeline runs use PipelineContext directly
+    - Advanced features (suspend/resume) use ExecutionContext wrapping PipelineContext
+    - ExecutionContext delegates all pipeline operations to wrapped PipelineContext
+
+    This design ensures single source of truth for pipeline state while
+    enabling advanced execution control features.
     """
 
     def __init__(
