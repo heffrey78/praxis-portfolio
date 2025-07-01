@@ -111,11 +111,13 @@ steps:
 
                 try:
                     # Load pipeline
+                    from pathlib import Path
+
                     import yaml
 
                     from src.core.pipeline_definition import PipelineDefinition
 
-                    with open(test_pipeline_yaml) as f:
+                    with Path(test_pipeline_yaml).open() as f:
                         pipeline_dict = yaml.safe_load(f)
 
                     # Convert params to ParamDefinition objects

@@ -100,7 +100,7 @@ class PipelineAgentRunner:
         if not config_file.exists():
             raise FileNotFoundError(f"Agent config not found: {config_file}")
 
-        with open(config_file) as f:
+        with Path(config_file).open() as f:
             config = yaml.safe_load(f)
 
         # Get the default agent

@@ -90,7 +90,9 @@ def sample_dag_state() -> DAGState:
     dag_state.step_states["step3"] = step3
     dag_state.failed_steps.add("step3")
 
-    dag_state.start_time = (datetime.now(timezone.utc) - timedelta(minutes=5)).timestamp()
+    dag_state.start_time = (
+        datetime.now(timezone.utc) - timedelta(minutes=5)
+    ).timestamp()
 
     return dag_state
 
@@ -231,19 +233,22 @@ class TestCheckpointManager:
         async def mock_save_json(path: Path, data: dict) -> None:
             raise IOError("Persistent write failure")
 
-        with patch.object(checkpoint_manager, "_save_json_with_lock", mock_save_json), pytest.raises(
-            RuntimeError, match="Failed to create checkpoint after 3 attempts"
+        with (
+            patch.object(checkpoint_manager, "_save_json_with_lock", mock_save_json),
+            pytest.raises(
+                RuntimeError, match="Failed to create checkpoint after 3 attempts"
+            ),
         ):
-                await checkpoint_manager.create_checkpoint(
-                    task_id=sample_context.task_id,
-                    pipeline_id="test-pipeline",
-                    dag_state=sample_dag_state,
-                    context=sample_context,
-                    suspended_at_steps=["step2"],
-                    suspend_data={},
-                    suspend_reasons={"step2": "Test"},
-                    retry_count=3,
-                )
+            await checkpoint_manager.create_checkpoint(
+                task_id=sample_context.task_id,
+                pipeline_id="test-pipeline",
+                dag_state=sample_dag_state,
+                context=sample_context,
+                suspended_at_steps=["step2"],
+                suspend_data={},
+                suspend_reasons={"step2": "Test"},
+                retry_count=3,
+            )
 
     async def test_load_checkpoint_by_id(
         self,

@@ -3,7 +3,7 @@
 import json
 import logging
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
@@ -52,7 +52,7 @@ class ConversationState:
 
     def get_state_summary(self) -> str:
         """Get a summary of the current conversation state."""
-        duration = (datetime.now() - self.start_time).total_seconds()
+        duration = (datetime.now(timezone.utc) - self.start_time).total_seconds()
         return (
             f"[Turn {self.turn_count} | "
             f"Duration: {duration:.1f}s | "

@@ -1,9 +1,11 @@
 """GraphQL resolvers for agent session management."""
 
 import logging
-from datetime import datetime
+from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Any, AsyncIterator, Dict, List, Optional
 
+import strawberry
 from strawberry import field
 from strawberry.types import Info
 
@@ -17,6 +19,8 @@ logger = logging.getLogger(__name__)
 
 # GraphQL Type definitions would normally be in a separate file
 # but including here for completeness
+@strawberry.type
+@dataclass
 class AgentSessionType:
     """GraphQL type for agent sessions."""
 
@@ -49,7 +53,7 @@ class AgentSessionType:
 class AgentSessionResolver:
     """Resolvers for agent session operations."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         """Initialize resolver."""
         self.session_manager: Optional[AgentSessionManager] = None
         self.executor: Optional[AgentPluginExecutor] = None
@@ -121,7 +125,7 @@ class AgentSessionResolver:
             except ValueError:
                 raise ValueError(
                     f"Invalid state: {state}. Valid states: {[s.value for s in SessionState]}"
-                )
+                ) from None
 
         # Get all matching sessions
         all_sessions = await session_manager.list_sessions(
@@ -311,7 +315,7 @@ class AgentSessionResolver:
                 "type": event.type,
                 "sessionId": session_id,
                 "data": event.data,
-                "timestamp": datetime.utcnow().isoformat(),
+                "timestamp": datetime.now(timezone.utc).isoformat(),
             }
 
 

@@ -6,14 +6,16 @@ architecture with the existing agent plugin code.
 
 import logging
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 from agents import Agent
-from agents.tool import FunctionTool
 
 from src.core.agent_spec import AgentSpec
 from src.core.execution_context import ExecutionContext
 from src.core.tool_registry import ToolRegistry
+
+if TYPE_CHECKING:
+    from agents.tool import FunctionTool
 
 logger = logging.getLogger(__name__)
 
@@ -98,7 +100,7 @@ class AgentSpecAdapter:
 
     @staticmethod
     def load_or_create_spec(
-        config: Dict[str, Any], context: ExecutionContext
+        config: Dict[str, Any], _context: ExecutionContext
     ) -> AgentSpec:
         """Load AgentSpec from config or create from legacy format.
 
@@ -171,7 +173,7 @@ def migrate_agent_config_to_spec(
 
     if output_path:
         output_path.parent.mkdir(parents=True, exist_ok=True)
-        with open(output_path, "w") as f:
+        with Path(output_path).open("w") as f:
             f.write(spec.to_yaml())
         logger.info(f"Migrated agent config to: {output_path}")
 

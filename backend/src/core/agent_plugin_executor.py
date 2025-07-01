@@ -62,14 +62,13 @@ class AgentPluginExecutor:
             session, state = await self.session_manager.resume_session(
                 session_id, interface
             )
-            history = state.get("history", [])
+            state.get("history", [])
             agent_name = session.agent_name
             logger.info(f"Resumed session {session_id} for agent {agent_name}")
         else:
             session = await self.session_manager.create_session(
                 agent_name, interface, initial_message
             )
-            history = []
             logger.info(f"Created session {session.session_id} for agent {agent_name}")
 
         yield AgentEvent(

@@ -3,7 +3,7 @@
 import asyncio
 import logging
 import traceback
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 from src.cli.pipeline_event_handler import CLIPipelineEventHandler
@@ -60,7 +60,7 @@ class InteractivePipelineExecutor:
         """Execute pipeline with interactive support."""
         orchestrator = self.container.get_orchestrator()
         task_manager = self.container.get_task_manager()
-        artifact_manager = self.container.get_artifact_manager()
+        self.container.get_artifact_manager()
 
         # Create task
         task_id = task_manager.create_task(pipeline.id, params)
@@ -83,7 +83,7 @@ class InteractivePipelineExecutor:
                 type=EventType.PIPELINE_STARTED,
                 pipeline_id=pipeline.id,
                 task_id=task_id,
-                timestamp=datetime.now().timestamp(),
+                timestamp=datetime.now(timezone.utc).timestamp(),
                 data={"pipeline_name": pipeline.name},
             )
         )
@@ -100,7 +100,7 @@ class InteractivePipelineExecutor:
                     type=EventType.PIPELINE_COMPLETED,
                     pipeline_id=pipeline.id,
                     task_id=task_id,
-                    timestamp=datetime.now().timestamp(),
+                    timestamp=datetime.now(timezone.utc).timestamp(),
                     data={"artifacts": []},  # TODO: collect artifacts
                 )
             )
@@ -122,7 +122,7 @@ class InteractivePipelineExecutor:
                     type=EventType.PIPELINE_FAILED,
                     pipeline_id=pipeline.id,
                     task_id=task_id,
-                    timestamp=datetime.now().timestamp(),
+                    timestamp=datetime.now(timezone.utc).timestamp(),
                     data=error_data,
                 )
             )
@@ -167,7 +167,7 @@ class InteractivePipelineExecutor:
                         if not checkpoint:
                             raise RuntimeError(
                                 f"Checkpoint {e.checkpoint_id} not found"
-                            )
+                            ) from e
                         logger.info("Checkpoint loaded successfully")
 
                         # Resume pipeline with checkpoint object
@@ -178,7 +178,7 @@ class InteractivePipelineExecutor:
                         logger.info("Resume from checkpoint completed")
                         continue  # Pipeline continues
                     # User cancelled
-                    raise RuntimeError("Pipeline cancelled by user")
+                    raise RuntimeError("Pipeline cancelled by user") from e
                 # Non-interactive suspension
                 raise
 
@@ -387,7 +387,7 @@ class InteractivePipelineExecutor:
                 type=EventType.STEP_SUSPENDED,
                 pipeline_id=pipeline_id,
                 task_id=task_id,
-                timestamp=datetime.now().timestamp(),
+                timestamp=datetime.now(timezone.utc).timestamp(),
                 session_id=session_id,
                 agent_name=agent_name,
                 step_name=step_name,
@@ -398,14 +398,13 @@ class InteractivePipelineExecutor:
             await self.cli_handler.start_interactive_session(event, None)
 
             # Conversation loop - collect messages to send back to plugin
-            messages = []
             try:
                 while True:
                     input_event = AgentInteractionEvent(
                         type=EventType.USER_INPUT_REQUIRED,
                         pipeline_id=pipeline_id,
                         task_id=task_id,
-                        timestamp=datetime.now().timestamp(),
+                        timestamp=datetime.now(timezone.utc).timestamp(),
                         session_id=session_id,
                         agent_name=agent_name,
                         step_name=step_name,
@@ -509,7 +508,7 @@ class InteractivePipelineExecutor:
             type=EventType.STEP_SUSPENDED,
             pipeline_id=pipeline_id,
             task_id=task_id,
-            timestamp=datetime.now().timestamp(),
+            timestamp=datetime.now(timezone.utc).timestamp(),
             session_id=session_id,
             agent_name=agent_name,
             step_name=step_name,
@@ -527,7 +526,7 @@ class InteractivePipelineExecutor:
                     type=EventType.USER_INPUT_REQUIRED,
                     pipeline_id=pipeline_id,
                     task_id=task_id,
-                    timestamp=datetime.now().timestamp(),
+                    timestamp=datetime.now(timezone.utc).timestamp(),
                     session_id=session_id,
                     agent_name=agent_name,
                     step_name=step_name,
@@ -550,7 +549,7 @@ class InteractivePipelineExecutor:
                         type=EventType.STEP_COMPLETED,
                         pipeline_id=pipeline_id,
                         task_id=task_id,
-                        timestamp=datetime.now().timestamp(),
+                        timestamp=datetime.now(timezone.utc).timestamp(),
                         data={
                             "message": "User exited interactive session - resuming pipeline",
                             "step_name": step_name,
@@ -588,7 +587,7 @@ class InteractivePipelineExecutor:
                             type=EventType.STEP_COMPLETED,
                             pipeline_id=pipeline_id,
                             task_id=task_id,
-                            timestamp=datetime.now().timestamp(),
+                            timestamp=datetime.now(timezone.utc).timestamp(),
                             data={
                                 "message": "Agent completed task and resumed pipeline",
                                 "step_name": step_name,
@@ -624,7 +623,7 @@ class InteractivePipelineExecutor:
                     type=EventType.AGENT_MESSAGE,
                     pipeline_id=pipeline_id,
                     task_id=task_id,
-                    timestamp=datetime.now().timestamp(),
+                    timestamp=datetime.now(timezone.utc).timestamp(),
                     session_id=session_id,
                     agent_name=agent_name,
                     step_name=step_name,
@@ -657,7 +656,7 @@ class InteractivePipelineExecutor:
                         type=EventType.STEP_COMPLETED,
                         pipeline_id=pipeline_id,
                         task_id=task_id,
-                        timestamp=datetime.now().timestamp(),
+                        timestamp=datetime.now(timezone.utc).timestamp(),
                         data={
                             "message": f"Conversation completed: {reason}",
                             "step_name": step_name,
@@ -717,7 +716,7 @@ class InteractivePipelineExecutor:
             type=EventType.STEP_SUSPENDED,
             pipeline_id=pipeline_id,
             task_id=task_id,
-            timestamp=datetime.now().timestamp(),
+            timestamp=datetime.now(timezone.utc).timestamp(),
             session_id=session_id,
             agent_name=agent_name,
             step_name=step_name,
@@ -737,7 +736,7 @@ class InteractivePipelineExecutor:
                     type=EventType.USER_INPUT_REQUIRED,
                     pipeline_id=pipeline_id,
                     task_id=task_id,
-                    timestamp=datetime.now().timestamp(),
+                    timestamp=datetime.now(timezone.utc).timestamp(),
                     session_id=session_id,
                     agent_name=agent_name,
                     step_name=step_name,
@@ -764,7 +763,7 @@ class InteractivePipelineExecutor:
                         type=EventType.STEP_COMPLETED,
                         pipeline_id=pipeline_id,
                         task_id=task_id,
-                        timestamp=datetime.now().timestamp(),
+                        timestamp=datetime.now(timezone.utc).timestamp(),
                         data={
                             "message": "User exited interactive session - resuming pipeline",
                             "step_name": step_name,
@@ -811,7 +810,7 @@ class InteractivePipelineExecutor:
                         type=EventType.AGENT_MESSAGE,
                         pipeline_id=pipeline_id,
                         task_id=task_id,
-                        timestamp=datetime.now().timestamp(),
+                        timestamp=datetime.now(timezone.utc).timestamp(),
                         session_id=session_id,
                         agent_name=agent_name,
                         step_name=step_name,
@@ -832,7 +831,7 @@ class InteractivePipelineExecutor:
                             type=EventType.STEP_COMPLETED,
                             pipeline_id=pipeline_id,
                             task_id=task_id,
-                            timestamp=datetime.now().timestamp(),
+                            timestamp=datetime.now(timezone.utc).timestamp(),
                             data={
                                 "message": "Agent completed task and resumed pipeline",
                                 "step_name": step_name,

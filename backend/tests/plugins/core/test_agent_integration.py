@@ -113,13 +113,15 @@ class TestAgentPlugin:
         messages.data = [message]
         mock_openai_client.beta.threads.messages.list = AsyncMock(return_value=messages)
 
-        with patch(
-            "src.core.agent_builder.AsyncOpenAI", return_value=mock_openai_client
-        ):
-            with patch(
+        with (
+            patch(
+                "src.core.agent_builder.AsyncOpenAI", return_value=mock_openai_client
+            ),
+            patch(
                 "src.core.agent_executor.AsyncOpenAI", return_value=mock_openai_client
-            ):
-                output = await plugin.run(mock_context)
+            ),
+        ):
+            output = await plugin.run(mock_context)
 
         assert isinstance(output, AgentOutput)
         assert output.response == "2+2 equals 4"
@@ -138,11 +140,13 @@ class TestAgentPlugin:
             }
         )
 
-        with patch(
-            "src.core.agent_builder.AsyncOpenAI", return_value=mock_openai_client
+        with (
+            patch(
+                "src.core.agent_builder.AsyncOpenAI", return_value=mock_openai_client
+            ),
+            pytest.raises(PluginSuspendedException) as exc_info,
         ):
-            with pytest.raises(PluginSuspendedException) as exc_info:
-                await plugin.run(mock_context)
+            await plugin.run(mock_context)
 
         # Verify suspension details
         assert "Interactive agent session" in str(exc_info.value)
@@ -208,11 +212,13 @@ class TestAgentPlugin:
 
         mock_openai_client.beta.assistants.create = capture_tools
 
-        with patch(
-            "src.core.agent_builder.AsyncOpenAI", return_value=mock_openai_client
+        with (
+            patch(
+                "src.core.agent_builder.AsyncOpenAI", return_value=mock_openai_client
+            ),
+            pytest.raises(PluginSuspendedException),
         ):
-            with pytest.raises(PluginSuspendedException):
-                await plugin.run(mock_context)
+            await plugin.run(mock_context)
 
         # Should have resume_pipeline tool
         assert len(created_tools) == 1
@@ -248,9 +254,11 @@ class TestAgentPlugin:
         thread.id = "thread_test123"
         custom_client.beta.threads.create = AsyncMock(return_value=thread)
 
-        with patch("src.core.agent_builder.AsyncOpenAI", return_value=custom_client):
-            with pytest.raises(PluginSuspendedException) as exc_info:
-                await plugin.run(mock_context)
+        with (
+            patch("src.core.agent_builder.AsyncOpenAI", return_value=custom_client),
+            pytest.raises(PluginSuspendedException) as exc_info,
+        ):
+            await plugin.run(mock_context)
 
         # Check executor was stored
         executor_id = exc_info.value.suspend_info["executor_id"]
@@ -303,11 +311,13 @@ class TestAgentPlugin:
         # Mock empty inputs
         mock_context.get.return_value = {}
 
-        with patch(
-            "src.core.agent_builder.AsyncOpenAI", return_value=mock_openai_client
+        with (
+            patch(
+                "src.core.agent_builder.AsyncOpenAI", return_value=mock_openai_client
+            ),
+            pytest.raises(PluginError, match="No message provided"),
         ):
-            with pytest.raises(PluginError, match="No message provided"):
-                await plugin.run(mock_context)
+            await plugin.run(mock_context)
 
     async def test_pipeline_resume_handling(self, mock_context, mock_openai_client):
         """Test handling of pipeline resume via tool call."""
@@ -335,13 +345,15 @@ class TestAgentPlugin:
         mock_openai_client.beta.threads.runs.create = AsyncMock(return_value=run)
         mock_openai_client.beta.threads.runs.retrieve = AsyncMock(return_value=run)
 
-        with patch(
-            "src.core.agent_builder.AsyncOpenAI", return_value=mock_openai_client
-        ):
-            with patch(
+        with (
+            patch(
+                "src.core.agent_builder.AsyncOpenAI", return_value=mock_openai_client
+            ),
+            patch(
                 "src.core.agent_executor.AsyncOpenAI", return_value=mock_openai_client
-            ):
-                output = await plugin.run(mock_context)
+            ),
+        ):
+            output = await plugin.run(mock_context)
 
         assert isinstance(output, AgentOutput)
         assert output.metadata["pipeline_resumed"] is True

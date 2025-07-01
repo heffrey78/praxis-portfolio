@@ -157,7 +157,7 @@ class TestLoopSuspendResume:
         print(f"Context after suspension: {list(context._data.keys())}")
         print(f"Results in context: {context.get('results', [])}")
         print(
-            f"Items processed: {[k for k in context._data.keys() if k.startswith('item_') and k.endswith('_processed')]}"
+            f"Items processed: {[k for k in context._data if k.startswith('item_') and k.endswith('_processed')]}"
         )
 
         # Verify partial results (items 0 and 1 should be processed)

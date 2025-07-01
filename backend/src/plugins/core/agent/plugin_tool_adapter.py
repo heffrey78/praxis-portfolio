@@ -295,7 +295,7 @@ class PipelineResumeToolAdapter:
 
         # Create resume tool wrapper that matches FunctionTool signature
         async def resume_pipeline_wrapper(
-            ctx: RunContextWrapper[Any], params_json: str
+            _ctx: RunContextWrapper[Any], params_json: str
         ) -> Any:
             """Wrapper that calls resume_pipeline with parsed parameters."""
             logger.info(f"🚀 RESUME PIPELINE TOOL INVOKED with params: {params_json}")
@@ -306,7 +306,7 @@ class PipelineResumeToolAdapter:
                 params = {}
 
             collected_data = params.get("collected_data", {})
-            message = params.get("message", "Pipeline resuming with collected data")
+            params.get("message", "Pipeline resuming with collected data")
 
             # Import here to avoid circular imports
             from src.plugins.core.agent.pipeline_tools import PipelineResumeException

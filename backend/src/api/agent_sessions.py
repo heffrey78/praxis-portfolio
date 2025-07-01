@@ -132,7 +132,7 @@ async def create_session(
 
     except Exception as e:
         logger.error(f"Error creating session: {str(e)}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=str(e)) from e
 
 
 @router.get("/{session_id}", response_model=SessionResponse)
@@ -173,7 +173,7 @@ async def list_sessions(
             raise HTTPException(
                 status_code=400,
                 detail=f"Invalid state: {request.state}. Valid states: {[s.value for s in SessionState]}",
-            )
+            ) from None
 
     sessions = await session_manager.list_sessions(
         state=state_enum,
@@ -248,7 +248,7 @@ async def send_message(
 
     except Exception as e:
         logger.error(f"Error sending message to session {session_id}: {str(e)}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=str(e)) from e
 
 
 @router.post("/{session_id}/suspend", response_model=SuspendResponse)
@@ -290,7 +290,7 @@ async def suspend_session(
         raise
     except Exception as e:
         logger.error(f"Error suspending session {session_id}: {str(e)}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=str(e)) from e
 
 
 @router.post("/{session_id}/resume", response_model=SessionResponse)
@@ -315,10 +315,10 @@ async def resume_session(
         )
 
     except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail=str(e)) from e
     except Exception as e:
         logger.error(f"Error resuming session {session_id}: {str(e)}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=str(e)) from e
 
 
 @router.post("/{session_id}/complete")
@@ -332,10 +332,10 @@ async def complete_session(
         return {"status": "completed", "session_id": session_id}
 
     except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail=str(e)) from e
     except Exception as e:
         logger.error(f"Error completing session {session_id}: {str(e)}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=str(e)) from e
 
 
 @router.delete("/{session_id}")
@@ -378,4 +378,4 @@ async def delete_session(
         raise
     except Exception as e:
         logger.error(f"Error deleting session {session_id}: {str(e)}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=str(e)) from e

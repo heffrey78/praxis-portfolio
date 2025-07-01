@@ -1,7 +1,7 @@
 """API event handler for pipeline execution with web interface support."""
 
 import asyncio
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from src.core.pipeline_events import (
@@ -21,7 +21,7 @@ class APIPipelineEventHandler(PipelineEventHandler):
         self._event_history: List[Dict[str, Any]] = []
         self._active_sessions: Dict[str, Dict[str, Any]] = {}
 
-    async def handle_event(self, event: PipelineEvent) -> Optional[Any]:
+    async def handle_event(self, event: PipelineEvent) -> None:
         """Handle pipeline events for API consumption."""
         # Convert event to dict for JSON serialization
         event_dict = {
@@ -34,15 +34,16 @@ class APIPipelineEventHandler(PipelineEventHandler):
 
         # Add agent-specific fields if applicable
         if isinstance(event, AgentInteractionEvent):
-            event_dict.update(
-                {
-                    "session_id": event.session_id,
-                    "agent_name": event.agent_name,
-                    "step_name": event.step_name,
-                    "message": event.message,
-                    "metadata": event.metadata,
-                }
-            )
+            update_dict = {
+                "session_id": event.session_id,
+                "agent_name": event.agent_name,
+                "step_name": event.step_name,
+            }
+            if event.message is not None:
+                update_dict["message"] = event.message
+            if event.metadata is not None:
+                update_dict["metadata"] = event.metadata
+            event_dict.update(update_dict)
 
         # Store in history
         self._event_history.append(event_dict)
@@ -98,7 +99,7 @@ class APIPipelineEventHandler(PipelineEventHandler):
                 type=EventType.USER_INPUT_RECEIVED,
                 pipeline_id=event.pipeline_id,
                 task_id=event.task_id,
-                timestamp=datetime.now().timestamp(),
+                timestamp=datetime.now(timezone.utc).timestamp(),
                 session_id=session_id,
                 agent_name=event.agent_name,
                 step_name=event.step_name,

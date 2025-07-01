@@ -35,7 +35,7 @@ class LightweightAgentRunner:
         if not config_file.exists():
             raise FileNotFoundError(f"Agent config not found: {config_file}")
 
-        with open(config_file) as f:
+        with Path(config_file).open() as f:
             return yaml.safe_load(f)
 
     def create_agent(self) -> Agent:
@@ -71,6 +71,7 @@ class LightweightAgentRunner:
             tools=tools,
         )
 
+        assert self.agent is not None
         logger.info(f"Created agent '{self.agent.name}' with {len(tools)} tools")
         return self.agent
 
@@ -89,6 +90,7 @@ class LightweightAgentRunner:
         if not self.agent:
             self.create_agent()
 
+        assert self.agent is not None
         logger.info(f"Running conversation with {len(messages)} messages")
         logger.info(f"Agent has {len(self.agent.tools)} tools")
 

@@ -40,9 +40,11 @@ async def agent_service(tmp_path):
     }
 
     config_file = agent_dir / "agent_config.yaml"
+    from pathlib import Path
+
     import yaml
 
-    with open(config_file, "w") as f:
+    with Path(config_file).open("w") as f:
         yaml.dump(config, f)
 
     return AgentService(

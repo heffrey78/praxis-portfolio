@@ -550,7 +550,7 @@ class CheckpointManager:
         if hasattr(context, "loop_iteration"):
             # ExecutionContext
             loop_iteration_index = context.loop_iteration
-            loop_step_name = context.step_name
+            loop_step_name = getattr(context, "step_name", None)
         else:
             # PipelineContext
             loop_iteration_index = getattr(context, "_loop_iteration_index", None)
@@ -572,7 +572,7 @@ class CheckpointManager:
             context_items = context._data.items()
         else:
             # ExecutionContext - use extras for dynamic data
-            context_items = context.extras.items()
+            context_items = getattr(context, "extras", {}).items()
 
         for key, value in context_items:
             # Skip non-serializable objects like providers

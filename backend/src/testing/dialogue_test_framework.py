@@ -7,7 +7,7 @@ including tool calling verification, completion detection, and conversation flow
 import json
 import logging
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List
 
@@ -63,7 +63,7 @@ class TestResult:
 class DialogueTestRunner:
     """Runs automated dialogue tests against agents."""
 
-    def __init__(self, agent_service_factory: Callable[[str], Any]):
+    def __init__(self, agent_service_factory: Callable[[Dict[str, Any]], Any]):
         """Initialize test runner.
 
         Args:
@@ -81,10 +81,10 @@ class DialogueTestRunner:
         Returns:
             Test result with details
         """
-        start_time = datetime.now()
+        start_time = datetime.now(timezone.utc)
         errors = []
         tool_calls = []
-        collected_data = {}
+        collected_data: Dict[str, Any] = {}
         transcript_lines = []
 
         try:
@@ -205,7 +205,7 @@ class DialogueTestRunner:
             errors.extend(outcome_errors)
 
             # Calculate duration
-            duration = (datetime.now() - start_time).total_seconds()
+            duration = (datetime.now(timezone.utc) - start_time).total_seconds()
 
             # Create result
             return TestResult(
@@ -231,7 +231,9 @@ class DialogueTestRunner:
             return TestResult(
                 scenario_name=scenario.name,
                 success=False,
-                duration_seconds=(datetime.now() - start_time).total_seconds(),
+                duration_seconds=(
+                    datetime.now(timezone.utc) - start_time
+                ).total_seconds(),
                 actual_turns=0,
                 expected_turns=len(scenario.turns),
                 tool_calls=tool_calls,
@@ -305,13 +307,12 @@ class DialogueTestRunner:
                     errors.append(f"Required field '{field}' not collected")
 
         # Check completion
-        if expected.get("should_complete", False):
-            if not any(
-                t.get("name") == "resume_pipeline" for t in actual.get("tool_calls", [])
-            ):
-                errors.append(
-                    "Expected conversation to complete but resume_pipeline not called"
-                )
+        if expected.get("should_complete", False) and not any(
+            t.get("name") == "resume_pipeline" for t in actual.get("tool_calls", [])
+        ):
+            errors.append(
+                "Expected conversation to complete but resume_pipeline not called"
+            )
 
         return errors
 
@@ -360,7 +361,7 @@ class DialogueTestRunner:
     def save_results(self, filepath: Path) -> None:
         """Save test results to file."""
         results_data = {
-            "timestamp": datetime.now().isoformat(),
+            "timestamp": datetime.now(timezone.utc).isoformat(),
             "results": [
                 {
                     "scenario_name": r.scenario_name,
@@ -378,7 +379,7 @@ class DialogueTestRunner:
             ],
         }
 
-        with open(filepath, "w") as f:
+        with Path(filepath).open("w") as f:
             json.dump(results_data, f, indent=2)
 
         logger.info(f"Test results saved to {filepath}")

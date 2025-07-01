@@ -344,64 +344,61 @@ class TestCheckpointPersistence:
                 executor.cli_handler, "wait_for_user_input", new_callable=AsyncMock
             ) as mock_wait:
                 mock_wait.return_value = "/exit"
-                with patch.object(
-                    executor.cli_handler,
-                    "start_interactive_session",
-                    new_callable=AsyncMock,
+                with (
+                    patch.object(
+                        executor.cli_handler,
+                        "start_interactive_session",
+                        new_callable=AsyncMock,
+                    ),
+                    patch("src.plugins.core.echo.plugin.EchoPlugin.run") as mock_echo,
                 ):
-                    # Mock echo plugin
-                    with patch(
-                        "src.plugins.core.echo.plugin.EchoPlugin.run"
-                    ) as mock_echo:
-                        mock_echo.return_value = {"message": "Processed"}
+                    mock_echo.return_value = {"message": "Processed"}
 
-                        # Execute pipeline
-                        success, message = await executor.execute(
-                            pipeline=test_pipeline, params={}, quiet=False, verbose=True
-                        )
+                    # Execute pipeline
+                    success, message = await executor.execute(
+                        pipeline=test_pipeline, params={}, quiet=False, verbose=True
+                    )
 
-                        # Verify checkpoint was saved
-                        assert len(checkpoint_saves) > 0, "No checkpoints were saved"
+                    # Verify checkpoint was saved
+                    assert len(checkpoint_saves) > 0, "No checkpoints were saved"
 
-                        # Verify checkpoint was loaded
-                        assert len(checkpoint_loads) > 0, "No checkpoints were loaded"
+                    # Verify checkpoint was loaded
+                    assert len(checkpoint_loads) > 0, "No checkpoints were loaded"
 
-                        # The key assertion - checkpoint loads should have succeeded
-                        # Filter out calls that have the expected arguments (some may use kwargs)
-                        valid_loads = [
-                            (args, kwargs)
-                            for args, kwargs in checkpoint_loads
-                            if len(args) >= 2
-                            or ("task_id" in kwargs and "checkpoint_id" in kwargs)
-                        ]
-                        assert (
-                            len(valid_loads) > 0
-                        ), "At least one checkpoint load should have proper arguments"
+                    # The key assertion - checkpoint loads should have succeeded
+                    # Filter out calls that have the expected arguments (some may use kwargs)
+                    valid_loads = [
+                        (args, kwargs)
+                        for args, kwargs in checkpoint_loads
+                        if len(args) >= 2
+                        or ("task_id" in kwargs and "checkpoint_id" in kwargs)
+                    ]
+                    assert (
+                        len(valid_loads) > 0
+                    ), "At least one checkpoint load should have proper arguments"
 
-                        # Verify the checkpoint was actually created and loaded
-                        if checkpoint_loads:
-                            # Get the first load call details
-                            first_load_args = checkpoint_loads[0][0]
-                            if len(first_load_args) >= 2:
-                                loaded_task_id = first_load_args[0]
-                                checkpoint_id = first_load_args[1]
-                                # Verify the checkpoint file exists
-                                checkpoint_dir = (
-                                    temp_artifacts_dir / loaded_task_id / "checkpoints"
-                                )
-                                checkpoint_file = (
-                                    checkpoint_dir / f"{checkpoint_id}.json"
-                                )
-                                assert (
-                                    checkpoint_file.exists()
-                                ), f"Checkpoint file {checkpoint_file} should exist"
+                    # Verify the checkpoint was actually created and loaded
+                    if checkpoint_loads:
+                        # Get the first load call details
+                        first_load_args = checkpoint_loads[0][0]
+                        if len(first_load_args) >= 2:
+                            loaded_task_id = first_load_args[0]
+                            checkpoint_id = first_load_args[1]
+                            # Verify the checkpoint file exists
+                            checkpoint_dir = (
+                                temp_artifacts_dir / loaded_task_id / "checkpoints"
+                            )
+                            checkpoint_file = checkpoint_dir / f"{checkpoint_id}.json"
+                            assert (
+                                checkpoint_file.exists()
+                            ), f"Checkpoint file {checkpoint_file} should exist"
 
-                        # Clean up
-                        ExecutorRegistry.remove("test-executor")
+                    # Clean up
+                    ExecutorRegistry.remove("test-executor")
 
-                        # Restore original methods
-                        CheckpointManager.create_checkpoint = original_create
-                        CheckpointManager.load_checkpoint = original_load
+                    # Restore original methods
+                    CheckpointManager.create_checkpoint = original_create
+                    CheckpointManager.load_checkpoint = original_load
 
     async def test_checkpoint_not_found_error_reproduction(
         self, container, test_pipeline
@@ -429,11 +426,13 @@ class TestCheckpointPersistence:
         orchestrator = container.get_orchestrator()
 
         # This should raise the same error the user sees
+        # Simulate the resume attempt
+        checkpoint_manager = container.get_checkpoint_manager()
+
+        # Load should return None for non-existent checkpoint
+        checkpoint = await checkpoint_manager.load_checkpoint(task_id, checkpoint_id)
+        assert checkpoint is None
+
+        # Test the error that would be raised
         with pytest.raises(RuntimeError, match=f"Checkpoint {checkpoint_id} not found"):
-            # Simulate the resume attempt
-            checkpoint_manager = container.get_checkpoint_manager()
-            checkpoint = await checkpoint_manager.load_checkpoint(
-                task_id, checkpoint_id
-            )
-            if not checkpoint:
-                raise RuntimeError(f"Checkpoint {checkpoint_id} not found")
+            raise RuntimeError(f"Checkpoint {checkpoint_id} not found")

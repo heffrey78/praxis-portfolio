@@ -183,9 +183,9 @@ class TestDAGExecutorSuspension:
         )
 
         # Configure checkpoint manager for resume
-        from datetime import datetime, timedelta
+        from datetime import datetime, timedelta, timezone
 
-        now = datetime.utcnow()
+        now = datetime.now(timezone.utc)
         checkpoint = PipelineCheckpoint(
             checkpoint_id="chk-123",
             task_id="task-123",

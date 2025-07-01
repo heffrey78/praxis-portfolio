@@ -377,17 +377,19 @@ class TestInteractivePipelineExecutor:
             return_value={"content": "test response"}
         )
 
-        with patch(
-            "src.cli.interactive_pipeline_executor.AgentService",
-            return_value=mock_agent_service,
+        with (
+            patch(
+                "src.cli.interactive_pipeline_executor.AgentService",
+                return_value=mock_agent_service,
+            ),
+            patch("src.cli.interactive_pipeline_executor.ConversationManager"),
         ):
-            with patch("src.cli.interactive_pipeline_executor.ConversationManager"):
-                result = await executor._handle_agent_suspension(
-                    suspension=suspension,
-                    task_id="test-task",
-                    context=MagicMock(),
-                    pipeline_id="test-pipeline",
-                )
+            result = await executor._handle_agent_suspension(
+                suspension=suspension,
+                task_id="test-task",
+                context=MagicMock(),
+                pipeline_id="test-pipeline",
+            )
 
         assert result is not None
         assert "collect_data" in result
@@ -397,7 +399,7 @@ class TestInteractivePipelineExecutor:
     @pytest.mark.asyncio()
     async def test_resume_checkpoint_parameter_type(self, executor):
         """Test that resume_from_checkpoint is called with correct parameter types."""
-        from datetime import datetime, timedelta
+        from datetime import datetime, timedelta, timezone
 
         from src.models.checkpoint import PipelineCheckpoint
 
@@ -411,8 +413,8 @@ class TestInteractivePipelineExecutor:
             checkpoint_id="test-checkpoint",
             task_id="test-task",
             pipeline_id="test-pipeline",
-            created_at=datetime.utcnow(),
-            expires_at=datetime.utcnow() + timedelta(days=7),
+            created_at=datetime.now(timezone.utc),
+            expires_at=datetime.now(timezone.utc) + timedelta(days=7),
             dag_state_path="/path/to/dag.json",
             context_path="/path/to/context.json",
         )
@@ -448,38 +450,40 @@ class TestInteractivePipelineExecutor:
         ]
 
         # Mock the suspension handler to return resume data
-        with patch.object(
-            executor, "_is_interactive_agent_suspension", return_value=True
-        ):
-            with patch.object(
+        with (
+            patch.object(
+                executor, "_is_interactive_agent_suspension", return_value=True
+            ),
+            patch.object(
                 executor,
                 "_handle_agent_suspension",
                 return_value={"test_step": {"complete": True}},
-            ):
-                # Create test pipeline
-                from src.core.pipeline_definition import PipelineDefinition
+            ),
+        ):
+            # Create test pipeline
+            from src.core.pipeline_definition import PipelineDefinition
 
-                test_pipeline = PipelineDefinition(
-                    id="test-pipeline",
-                    name="Test Pipeline",
-                    description="Test",
-                    steps=[],
-                    params=[],
-                )
+            test_pipeline = PipelineDefinition(
+                id="test-pipeline",
+                name="Test Pipeline",
+                description="Test",
+                steps=[],
+                params=[],
+            )
 
-                # Run the suspension handling
-                await executor._run_with_suspension_handling(
-                    mock_orchestrator, test_pipeline, MagicMock(), "test-task"
-                )
+            # Run the suspension handling
+            await executor._run_with_suspension_handling(
+                mock_orchestrator, test_pipeline, MagicMock(), "test-task"
+            )
 
-                # Verify resume_from_checkpoint was called with correct types
-                mock_orchestrator.resume_from_checkpoint.assert_called_once()
-                call_args = mock_orchestrator.resume_from_checkpoint.call_args
+            # Verify resume_from_checkpoint was called with correct types
+            mock_orchestrator.resume_from_checkpoint.assert_called_once()
+            call_args = mock_orchestrator.resume_from_checkpoint.call_args
 
-                # First argument should be PipelineCheckpoint object
-                assert isinstance(call_args[0][0], PipelineCheckpoint)
-                assert call_args[0][0].checkpoint_id == "test-checkpoint"
+            # First argument should be PipelineCheckpoint object
+            assert isinstance(call_args[0][0], PipelineCheckpoint)
+            assert call_args[0][0].checkpoint_id == "test-checkpoint"
 
-                # Second argument should be dict
-                assert isinstance(call_args[0][1], dict)
-                assert "test_step" in call_args[0][1]
+            # Second argument should be dict
+            assert isinstance(call_args[0][1], dict)
+            assert "test_step" in call_args[0][1]

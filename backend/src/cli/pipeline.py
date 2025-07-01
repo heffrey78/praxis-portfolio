@@ -54,7 +54,7 @@ def print_error_with_traceback(e: Exception, message: str = "Error") -> None:
 
 
 @app.callback(invoke_without_command=True)
-def pipeline_callback(ctx: typer.Context):
+def pipeline_callback(ctx: typer.Context) -> None:
     """Show interactive selection menu when no command is provided."""
     if ctx.invoked_subcommand is None:
         # Run the pipeline command with no arguments to trigger interactive mode
@@ -131,12 +131,12 @@ class PipelineExecutor:
     _is_shutting_down = False
     _cleanup_registered = False
 
-    def __init__(self, container: DependencyContainer):
+    def __init__(self, container: DependencyContainer) -> None:
         self.container = container
         self._executor = ThreadPoolExecutor(max_workers=1)
         self.service_registry = container.get_service_registry()
         self._tasks: Set[asyncio.Task[None]] = set()
-        self._loop = None
+        self._loop: Optional[asyncio.AbstractEventLoop] = None
 
         # Register this instance
         with PipelineExecutor._cleanup_lock:
@@ -145,7 +145,7 @@ class PipelineExecutor:
                 self._register_cleanup_handlers()
                 PipelineExecutor._cleanup_registered = True
 
-    def _register_cleanup_handlers(self):
+    def _register_cleanup_handlers(self) -> None:
         """Register cleanup handlers for graceful shutdown."""
 
         def cleanup_handler(
@@ -179,7 +179,7 @@ class PipelineExecutor:
         # Register atexit handler
         atexit.register(cleanup_handler)
 
-    def _synchronous_cleanup_on_exit(self):
+    def _synchronous_cleanup_on_exit(self) -> None:
         """Perform only synchronous cleanup tasks suitable for atexit."""
         logger.debug("PipelineExecutor._synchronous_cleanup_on_exit() called")
         # --- Cancel Pending Pipeline Tasks (Synchronous part) ---
@@ -208,7 +208,7 @@ class PipelineExecutor:
 
         logger.debug("PipelineExecutor._synchronous_cleanup_on_exit() finished.")
 
-    def close(self):
+    def close(self) -> None:
         """Close the executor and clean up resources, including provider cleanup."""
         if PluginBase.is_shutting_down():
             logger.debug(
@@ -325,10 +325,11 @@ class PipelineExecutor:
     ) -> Tuple[bool, str]:
         """Execute a pipeline synchronously."""
 
-        def run_async():
+        def run_async() -> Tuple[bool, str]:
             self._loop = get_event_loop()
             try:
                 logger.debug("Starting pipeline execution in run_async")
+                assert self._loop is not None  # Type guard for mypy
                 self._loop.run_until_complete(
                     self._execute_async(pipeline, params, quiet, verbose)
                 )
@@ -432,7 +433,18 @@ class PipelineExecutor:
         logger.debug("Running pipeline")
         try:
             # Create and track the pipeline task
-            task = asyncio.create_task(orchestrator.run_pipeline(pipeline.id, context))
+            # Extract PipelineContext from ExecutionContext
+            if hasattr(context, "_pipeline_context"):
+                pipeline_context = context._pipeline_context
+            else:
+                # context is already a PipelineContext
+                from src.core.context import PipelineContext as PC
+
+                assert isinstance(context, PC)
+                pipeline_context = context
+            task = asyncio.create_task(
+                orchestrator.run_pipeline(pipeline.id, pipeline_context)
+            )
             self._tasks.add(task)
 
             try:
@@ -444,22 +456,36 @@ class PipelineExecutor:
                 # Check if this is an interactive agent suspension
                 if await self._is_interactive_agent_suspension(e):
                     # Handle interactive agent session inline
+                    # Extract PipelineContext from ExecutionContext
+                    if hasattr(context, "_pipeline_context"):
+                        pipeline_context = context._pipeline_context
+                    else:
+                        # context is already a PipelineContext
+                        from src.core.context import PipelineContext as PC
+
+                        assert isinstance(context, PC)
+                        pipeline_context = context
                     resume_data = await self._handle_interactive_agent(
-                        e, task_id, context
+                        e, task_id, pipeline_context
                     )
                     if resume_data:
                         # Resume the pipeline with the collected data
-                        await orchestrator.resume_from_checkpoint(
-                            e.checkpoint_id, resume_data
+                        # Load the checkpoint first
+                        checkpoint = await self.container.get_checkpoint_manager().load_checkpoint(
+                            task_id, e.checkpoint_id
                         )
+                        if checkpoint:
+                            await orchestrator.resume_from_checkpoint(
+                                checkpoint, resume_data
+                            )
                         logger.info("Pipeline resumed after interactive agent session")
                         return  # Pipeline completed successfully
                     # User cancelled
                     raise RuntimeError("Pipeline cancelled by user") from None
                 # Non-agent suspension - show resume instructions
-                logger.info(f"Pipeline suspended: {e.message}")
+                logger.info(f"Pipeline suspended: {str(e)}")
                 if not quiet:
-                    console.print(f"\n⏸️  Pipeline suspended: {e.message}")
+                    console.print(f"\n⏸️  Pipeline suspended: {str(e)}")
                     console.print(f"Checkpoint ID: {e.checkpoint_id}")
                     console.print("\nTo resume, run:")
                     console.print(f"  praxis pipeline resume {task_id}")
@@ -751,7 +777,7 @@ def list_pipelines(
         "-f",
         help="Output format: 'text' for human-readable table, 'json' for machine-readable output",
     ),
-):
+) -> None:
     """List all available pipelines with their descriptions and parameters.
 
     Examples:
@@ -804,7 +830,7 @@ def show_pipeline(
         "-f",
         help="Output format: 'text' for human-readable output, 'json' for machine-readable output",
     ),
-):
+) -> None:
     """Show detailed information about a pipeline, including all parameters and execution steps.
 
     Examples:
@@ -1147,7 +1173,7 @@ def run_pipeline(
     debug: bool = typer.Option(
         False, "--debug", help="Enable debug logging (same as -v)"
     ),
-):
+) -> None:
     """Run a pipeline with the specified parameters."""
     # Configure logging based on debug or verbose flag (they are now equivalent)
     setup_logging(debug or verbose)
@@ -1256,7 +1282,16 @@ async def execute_pipeline(
             print("\nRunning Pipeline:")
 
         # Run pipeline
-        await orchestrator.run_pipeline(pipeline.id, context)
+        # Extract PipelineContext from ExecutionContext
+        if hasattr(context, "_pipeline_context"):
+            pipeline_context = context._pipeline_context
+        else:
+            # context is already a PipelineContext
+            from src.core.context import PipelineContext as PC
+
+            assert isinstance(context, PC)
+            pipeline_context = context
+        await orchestrator.run_pipeline(pipeline.id, pipeline_context)
 
         if not quiet:
             print("\nPipeline completed successfully!")
@@ -1268,7 +1303,7 @@ async def execute_pipeline(
 
 
 @app.command(name="history")
-def list_task_history():
+def list_task_history() -> None:
     """List all tasks from the task history."""
     try:
         container = DependencyContainer()
@@ -1363,7 +1398,7 @@ def export_task(
     compress: bool = typer.Option(
         False, "--zip", "-z", help="Create a zip archive instead of copying directory."
     ),
-):
+) -> None:
     """Export a task's artifact directory to a destination.
 
     If no task ID is provided, shows an interactive selection menu.
@@ -1701,7 +1736,16 @@ async def reconstruct_context(
     except Exception as e:
         return None, None, None, f"Failed to instantiate plugin '{plugin_name}': {e}"
 
-    return context, plugin_instance, target_step_config, ""
+    # Return PipelineContext by extracting from ExecutionContext
+    if hasattr(context, "_pipeline_context"):
+        pipeline_context = context._pipeline_context
+    else:
+        # context is already a PipelineContext
+        from src.core.context import PipelineContext as PC
+
+        assert isinstance(context, PC)
+        pipeline_context = context
+    return pipeline_context, plugin_instance, target_step_config, ""
 
 
 @app.command(name="rerun")
@@ -1713,7 +1757,7 @@ def rerun_pipeline_step(
         ..., "--step", "-s", help="Name of the step to rerun."
     ),
     debug: bool = typer.Option(False, "--debug", help="Enable debug logging."),
-):
+) -> None:
     """Rerun a specific step of a previously executed pipeline."""
     setup_logging(debug)
     logger.info(f"Attempting to rerun step '{step_name}' for task '{task_id}'")
@@ -1753,7 +1797,7 @@ def unlock(
     force: bool = typer.Option(
         False, "--force", "-f", help="Force unlock even if recently active"
     ),
-):
+) -> None:
     """Unlock a stuck checkpoint to allow resume.
 
     This command removes stale locks that prevent pipeline resumption.
@@ -1763,7 +1807,7 @@ def unlock(
         container = DependencyContainer()
         checkpoint_manager = container.get_checkpoint_manager()
 
-        async def do_unlock():
+        async def do_unlock() -> None:
             if checkpoint_id:
                 # Unlock specific checkpoint
                 if force:
@@ -1817,7 +1861,7 @@ def resume(
         False, "--verbose", "-v", help="Enable verbose output"
     ),
     debug: bool = typer.Option(False, "--debug", help="Enable debug logging"),
-):
+) -> None:
     """Resume a suspended pipeline execution."""
     setup_logging(debug or verbose)
 
@@ -2070,7 +2114,7 @@ def migrate_connections(
     force: bool = typer.Option(
         False, "--force", "-f", help="Overwrite existing output file"
     ),
-):
+) -> None:
     """Migrate a pipeline to use explicit connections.
 
     This command analyzes a pipeline and adds explicit connections between steps

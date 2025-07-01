@@ -10,7 +10,7 @@ logger = logging.getLogger(__name__)
 
 class TemplateProcessor:
     """Process Jinja2 templates in pipeline configurations."""
-    
+
     def __init__(self) -> None:
         """Initialize the template processor with a Jinja2 environment."""
         self.env = Environment(
@@ -21,26 +21,28 @@ class TemplateProcessor:
             # This maintains backwards compatibility
             # undefined=lambda x: "",
         )
-    
-    def process_config(self, config: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
+
+    def process_config(
+        self, config: Dict[str, Any], context: Dict[str, Any]
+    ) -> Dict[str, Any]:
         """Process all string values in a config dictionary as Jinja2 templates.
-        
+
         Args:
             config: The configuration dictionary
             context: The context dictionary with variables for template substitution
-            
+
         Returns:
             A new dictionary with all string values processed as templates
         """
         return self._process_value(config, context)
-    
+
     def _process_value(self, value: Any, context: Dict[str, Any]) -> Any:
         """Recursively process a value, handling strings as templates.
-        
+
         Args:
             value: The value to process
             context: The context for template substitution
-            
+
         Returns:
             The processed value
         """

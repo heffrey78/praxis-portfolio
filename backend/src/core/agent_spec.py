@@ -124,7 +124,7 @@ class AgentSpec(BaseModel):
             AgentSpec instance
         """
         path = Path(path)
-        with open(path) as f:
+        with Path(path).open() as f:
             data = yaml.safe_load(f)
 
         # Handle legacy format conversions
@@ -179,13 +179,13 @@ class AgentSpec(BaseModel):
 
         # Save specification
         spec_path = artifacts_dir / f"agent_spec_{self.id}.yaml"
-        with open(spec_path, "w") as f:
+        with Path(spec_path).open("w") as f:
             f.write(self.to_yaml())
 
         # Save conversation state if present
         if self.conversation_state:
             state_path = artifacts_dir / f"agent_state_{self.id}.json"
-            with open(state_path, "w") as f:
+            with Path(state_path).open("w") as f:
                 json.dump(self.conversation_state.to_dict(), f, indent=2)
 
         return spec_path
@@ -213,7 +213,7 @@ class AgentSpec(BaseModel):
         # Load conversation state if present
         state_path = artifacts_dir / f"agent_state_{agent_id}.json"
         if state_path.exists():
-            with open(state_path) as f:
+            with Path(state_path).open() as f:
                 state_data = json.load(f)
                 spec.conversation_state = ConversationState.from_dict(state_data)
 

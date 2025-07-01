@@ -344,7 +344,7 @@ class DAGState:
         from src.core.step_config import ConnectionInput, StepConnections
 
         if isinstance(connections, StepConnections):
-            result = {"inputs": {}}
+            result: Dict[str, Any] = {"inputs": {}}
             for target_field, connection in connections.inputs.items():
                 if isinstance(connection, ConnectionInput):
                     # Convert to string format ${step.field}

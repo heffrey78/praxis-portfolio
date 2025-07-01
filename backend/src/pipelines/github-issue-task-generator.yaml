@@ -14,18 +14,18 @@ steps:
     plugin: agent
     config:
       agent_config_file: "github-issue/agent_config.yaml"
-      mode: single_turn 
+      mode: single_turn
       max_turns: 30
       initial_message: |
-        Hi! I'm here to help ensure we build exactly what you and your users need. 
-        I'll be asking detailed questions - some might seem obvious, but they help prevent expensive misunderstandings later. 
-        Think of me as your advocate who wants to deeply understand your vision. 
-        
+        Hi! I'm here to help ensure we build exactly what you and your users need.
+        I'll be asking detailed questions - some might seem obvious, but they help prevent expensive misunderstandings later.
+        Think of me as your advocate who wants to deeply understand your vision.
+
         Let's start with what brought you here today. What problem are you hoping to solve?
       user_message: "{{initial_context}}"  # Use pipeline parameter
 
   # Step 1.5: Debug inputs
-  - name: debug_inputs  
+  - name: debug_inputs
     plugin: shell_command
     depends_on: [requirements_interview]
     connections:
@@ -38,7 +38,7 @@ steps:
         echo ""
         echo "=== Debug: Agent Metadata ==="
         echo "${agent_metadata}"
-        
+
   # Step 2: Generate task directive from interview transcript
   - name: generate_task_directive
     plugin: shell_command
@@ -46,22 +46,22 @@ steps:
     connections:
       inputs:
         transcript: ${requirements_interview.transcript}
-    config: 
+    config:
       command: |
         echo "Transcript: ${transcript}"
         echo "Task ID: ${task_id}"
     # config:
     #   command: |
-        
+
     #     # Use Claude Code to analyze the interview and generate task directive
     #     # The transcript is now available as an environment variable
-    #     claude -p "You are a task management expert. Please analyze the requirements interview transcript and create a comprehensive task directive following the template in @docs/tasks/tasks-directive.md. 
+    #     claude -p "You are a task management expert. Please analyze the requirements interview transcript and create a comprehensive task directive following the template in @docs/tasks/tasks-directive.md.
 
     #     Interview Transcript:
     #     ---
     #     ${transcript}
     #     ---
-        
+
     #     Please read the interview transcript above and the task directive template at docs/tasks/tasks-directive.md, then generate a new task following the format:
     #     - Use TASK-$(date +%Y%m%d)-XX format for the task ID
     #     - Include all required sections from the template
@@ -69,16 +69,16 @@ steps:
     #     - Define clear acceptance criteria based on what was discussed
     #     - Include Gherkin scenarios where appropriate
     #     - Identify testing requirements and behavioral contracts
-        
+
     #     Save the generated task to: artifacts/${task_id}/generate_task_directive/generated_task.md
-        
+
     #     Make sure to:
     #     1. Read the interview transcript carefully
     #     2. Follow the exact format from docs/tasks/tasks-directive.md
     #     3. Include all sections: User Story, Acceptance Criteria, Testing Steps, etc.
     #     4. Be specific and detailed based on the interview responses
     #     5. Include cross-task validation and interface requirements if mentioned"
-        
+
     #     # Output the path for next step
     #     echo "Task directive generated at: artifacts/${task_id}/generate_task_directive/generated_task.md" --dangerously-skip-permissions
       timeout: 300
@@ -96,15 +96,15 @@ steps:
   #     command: |
   #       # task_id is available as an environment variable
   #       TASK_DIR="artifacts/${task_id}/generate_task_directive"
-        
+
   #       # Log the output from the previous step (if needed for debugging)
   #       echo "Previous step output:"
   #       echo "${prev_stdout}"
   #       echo "---"
-        
+
   #       # Create output directory
   #       mkdir -p "artifacts/${task_id}/create_github_issue"
-        
+
   #       # Check if task directive exists
   #       if [ ! -f "${TASK_DIR}/generated_task.md" ]; then
   #         echo "Error: Generated task not found at ${TASK_DIR}/generated_task.md"
@@ -112,7 +112,7 @@ steps:
   #         ls -la "${TASK_DIR}" || echo "Directory not found"
   #         exit 1
   #       fi
-        
+
   #       # Use Claude Code to create GitHub issue
   #       # Pass the task directive content directly in the prompt
   #       claude -p "You are a GitHub issue creation expert. Please read the generated task directive and create a well-formatted GitHub issue.
@@ -121,7 +121,7 @@ steps:
   #       ---
   #       $(cat "${TASK_DIR}/generated_task.md")
   #       ---
-        
+
   #       Please create a GitHub issue that:
   #       1. Has a clear, concise title extracted from the task
   #       2. Includes relevant labels (enhancement, bug, documentation, etc.)
@@ -129,21 +129,21 @@ steps:
   #       4. Includes key sections: Problem Statement, User Story, Acceptance Criteria
   #       5. Links to any related issues or documentation
   #       6. Adds appropriate assignees and milestones if mentioned
-        
+
   #       Generate the following files:
   #       - artifacts/${task_id}/create_github_issue/issue_title.txt (just the title)
   #       - artifacts/${task_id}/create_github_issue/issue_body.md (full formatted body)
   #       - artifacts/${task_id}/create_github_issue/issue_labels.txt (comma-separated labels)
   #       - artifacts/${task_id}/create_github_issue/create_issue_command.sh (gh CLI command to create the issue)
-        
+
   #       The create_issue_command.sh should contain the full 'gh issue create' command with all parameters.
   #       Make sure to properly escape any special characters in the command."
-        
+
   #       # Make the command script executable
   #       if [ -f "artifacts/${task_id}/create_github_issue/create_issue_command.sh" ]; then
   #         chmod +x "artifacts/${task_id}/create_github_issue/create_issue_command.sh"
   #       fi
-        
+
   #       echo "GitHub issue files generated in: artifacts/${task_id}/create_github_issue/"
   #       echo "To create the issue, run: ./artifacts/${task_id}/create_github_issue/create_issue_command.sh" --dangerously-skip-permissions
   #     timeout: 300

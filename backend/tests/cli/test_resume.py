@@ -1,9 +1,9 @@
 """Tests for the pipeline resume CLI command."""
 
 import json
-import os
 import tempfile
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -155,7 +155,7 @@ def test_resume_command_with_data_file(mock_asyncio_run):
                 assert str(args[1]) == data_file
                 assert args[2] is True  # interactive flag
     finally:
-        os.unlink(data_file)
+        Path(data_file).unlink()
 
 
 @patch("src.cli.pipeline.asyncio.run")
