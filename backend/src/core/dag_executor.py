@@ -112,6 +112,35 @@ class DAGExecutionError(Exception):
         super().__init__(f"Step '{step_name}' failed: {str(error)}")
 
 
+class PipelineExecutionError(Exception):
+    """Aggregate exception that captures both normal and finally phase errors."""
+
+    def __init__(
+        self,
+        normal_error: Optional[Exception] = None,
+        finally_errors: Optional[List[Exception]] = None,
+    ) -> None:
+        self.normal_error = normal_error
+        self.finally_errors = finally_errors or []
+
+        # Build comprehensive error message
+        messages = []
+        if normal_error:
+            messages.append(f"Normal phase failed: {str(normal_error)}")
+        if self.finally_errors:
+            messages.append(f"Finally phase had {len(self.finally_errors)} error(s)")
+            for i, err in enumerate(self.finally_errors, 1):
+                messages.append(f"  Finally error {i}: {str(err)}")
+
+        super().__init__("; ".join(messages))
+
+    def has_normal_error(self) -> bool:
+        return self.normal_error is not None
+
+    def has_finally_errors(self) -> bool:
+        return len(self.finally_errors) > 0
+
+
 # Define constants for retry logic
 RETRY_DELAY = 1.0  # Default retry delay in seconds
 
@@ -423,7 +452,7 @@ class DAGExecutor:
     async def _run_with_retries(
         self,
         plugin_instance: PluginBase,
-        context_arg: PipelineContext,
+        context_arg: Union[PipelineContext, ExecutionContext],
         step: StepConfig,
         attempt: int = 0,
         max_retries: int = 3,
@@ -654,6 +683,311 @@ class DAGExecutor:
                 raise DAGExecutionError(step.name, e) from e
             return None, saved_artifacts  # Return a tuple
 
+    def _create_step_task(
+        self, step: StepConfig
+    ) -> Optional[asyncio.Task[PluginRunResult]]:
+        """Create an asyncio task for executing a step."""
+        # Ensure we have a context
+        assert (
+            self._current_context is not None
+        ), "_current_context must be set before creating tasks"
+
+        try:
+            # Check if this is a loop step
+            is_loop_step = hasattr(step, "loop_config") and step.loop_config is not None
+
+            if is_loop_step:
+                # Loop steps don't need a plugin instance
+                logger.info(
+                    f"Step '{step.name}' is a loop step. Executing with _execute_loop."
+                )
+                task = asyncio.create_task(
+                    self._execute_loop(self._current_context, step), name=step.name
+                )
+            else:
+                # Regular plugin execution
+                # Get step-specific configuration
+                step_config_params = step.config or {}
+
+                # Process Jinja2 templates in config
+                template_context: Dict[str, Any] = {}
+
+                # Add all parameters and context data
+                if isinstance(self._current_context, dict):
+                    template_context.update(self._current_context)
+                else:
+                    # For ExecutionContext, get the wrapped PipelineContext data
+                    if hasattr(self._current_context, "_pipeline_context"):
+                        wrapped = self._current_context._pipeline_context
+                        if hasattr(wrapped, "_data") and isinstance(
+                            wrapped._data, dict
+                        ):
+                            template_context.update(wrapped._data)
+                    elif hasattr(self._current_context, "get_all"):
+                        template_context.update(self._current_context.get_all())
+                    elif hasattr(self._current_context, "get_data"):
+                        template_context.update(self._current_context.get_data())
+
+                    # Add task_id if available
+                    if hasattr(self._current_context, "task_id"):
+                        template_context["task_id"] = self._current_context.task_id
+
+                # Process templates in config
+                step_config_params = self._template_processor.process_config(
+                    step_config_params, template_context
+                )
+
+                # Use the registry's get_plugin method
+                plugin_instance = self._step_registry.get_plugin(
+                    name=step.plugin, config=step_config_params
+                )
+
+                logger.info(
+                    f"Step '{step.name}' is a regular step. Executing with _run_with_retries."
+                )
+                task = asyncio.create_task(
+                    self._run_with_retries(
+                        plugin_instance, self._current_context, step
+                    ),
+                    name=step.name,
+                )
+
+            # Mark step as running in state
+            self._state.mark_step_running(step.name)
+            return task
+
+        except Exception as init_error:
+            logger.error(
+                f"Failed to get or initialize plugin '{step.plugin}' for step '{step.name}': {init_error}",
+                exc_info=True,
+            )
+            self._state.mark_step_failed(step.name, init_error)
+            self._report_progress(step.name, "failed", init_error)
+            if step.fail_on_error:
+                raise DAGExecutionError(step.name, init_error) from init_error
+            return None
+
+    async def _execute_normal_phase(
+        self,
+        step_configs: List[StepConfig],
+        tasks: Dict[str, asyncio.Task[PluginRunResult]],
+    ) -> None:
+        """Execute normal (non-finally) steps."""
+        logger.info("Starting normal execution phase")
+
+        # Ensure we have a context
+        assert (
+            self._current_context is not None
+        ), "_current_context must be set in executeDAG"
+
+        # Filter out finally steps
+        normal_steps = [step for step in step_configs if not step.is_finally]
+
+        while True:
+            # Get ready steps from the DAGState (only normal steps)
+            ready_steps: List[StepConfig] = []
+            for step in normal_steps:
+                # Get context data in a way that works for both context types
+                context_data = None
+                if hasattr(self._current_context, "get_data"):
+                    context_data = self._current_context.get_data()
+                elif hasattr(self._current_context, "extras"):
+                    context_data = self._current_context.extras
+
+                if self._state.is_step_ready(
+                    step.name,
+                    self._parsed_dependencies,
+                    context_data,
+                ):
+                    ready_steps.append(step)
+
+            if not ready_steps and not tasks:
+                # No steps ready and no tasks running
+                remaining = [
+                    s
+                    for s in self._state.get_remaining_steps()
+                    if s in [n.name for n in normal_steps]
+                ]
+                if not remaining:
+                    logger.info("Normal phase execution complete.")
+                    break
+
+                # Check for steps waiting on unmet conditional branches
+                waiting_on_condition: List[str] = []
+                for r_step_name in remaining:
+                    for dep in self._parsed_dependencies.get(r_step_name, []):
+                        if (
+                            dep.is_conditional
+                            and dep.step_name in self._state.completed_steps
+                        ):
+                            waiting_on_condition.append(r_step_name)
+                            break
+
+                if waiting_on_condition:
+                    logger.info(
+                        f"Normal phase complete. Steps waiting on unmet conditions: {waiting_on_condition}"
+                    )
+                    for skip_step in waiting_on_condition:
+                        self._state.mark_step_skipped(skip_step)
+                    break
+
+                logger.error(
+                    f"Pipeline stalled unexpectedly. Remaining steps: {remaining}"
+                )
+                raise ValueError(f"Pipeline stalled. Remaining steps: {remaining}")
+
+            # Start new tasks for ready steps
+            for step in ready_steps:
+                task = self._create_step_task(step)
+                if task:
+                    tasks[step.name] = task
+
+            if not tasks:
+                await asyncio.sleep(0.01)
+                continue
+
+            # Wait for any task to complete
+            done, _ = await asyncio.wait(
+                tasks.values(), return_when=asyncio.FIRST_COMPLETED
+            )
+
+            # Process completed tasks
+            for task in done:
+                await self._process_completed_task(task, step_configs, tasks)
+
+    async def _execute_finally_phase(
+        self,
+        step_configs: List[StepConfig],
+        tasks: Dict[str, asyncio.Task[PluginRunResult]],
+    ) -> List[Exception]:
+        """Execute finally steps (always runs, even if normal phase failed)."""
+        # Filter out normal steps
+        finally_steps = [step for step in step_configs if step.is_finally]
+        if not finally_steps:
+            return []
+
+        logger.info(
+            f"Starting finally execution phase with {len(finally_steps)} finally steps"
+        )
+
+        finally_errors: List[Exception] = []
+
+        while True:
+            # Get ready finally steps - they have different readiness rules
+            ready_steps: List[StepConfig] = []
+            for step in finally_steps:
+                if self._state.is_step_ready_for_finally(
+                    step.name,
+                    self._parsed_dependencies,
+                ):
+                    ready_steps.append(step)
+
+            if not ready_steps and not tasks:
+                # No finally steps ready and no tasks running
+                remaining = [
+                    s
+                    for s in self._state.get_remaining_steps()
+                    if s in [n.name for n in finally_steps]
+                ]
+                if not remaining:
+                    logger.info("Finally phase execution complete.")
+                    break
+
+                logger.error(f"Finally phase stalled. Remaining steps: {remaining}")
+                # Don't raise - just log and break
+                break
+
+            # Start new tasks for ready finally steps
+            for step in ready_steps:
+                try:
+                    task = self._create_step_task(step)
+                    if task:
+                        tasks[step.name] = task
+                except Exception as e:
+                    # Log but don't fail the entire finally phase
+                    logger.error(f"Failed to start finally step '{step.name}': {e}")
+                    finally_errors.append(e)
+
+            if not tasks:
+                await asyncio.sleep(0.01)
+                continue
+
+            # Wait for any task to complete
+            done, _ = await asyncio.wait(
+                tasks.values(), return_when=asyncio.FIRST_COMPLETED
+            )
+
+            # Process completed tasks - capture errors but don't fail
+            for task in done:
+                try:
+                    await self._process_completed_task(task, step_configs, tasks)
+                except Exception as e:
+                    step_name = task.get_name()
+                    logger.error(f"Error in finally step '{step_name}': {e}")
+                    finally_errors.append(e)
+
+        return finally_errors
+
+    async def _process_completed_task(
+        self,
+        task: asyncio.Task[PluginRunResult],
+        step_configs: List[StepConfig],
+        tasks: Dict[str, asyncio.Task[PluginRunResult]],
+    ) -> None:
+        """Process a completed task (used by both normal and finally phases)."""
+        step_name = task.get_name()
+        try:
+            # Unpack result and artifacts
+            _, saved_artifacts = await task
+
+            # Only mark step as completed if it exists in our DAG state
+            if self._state.has_step(step_name):
+                self._state.mark_step_completed(step_name, saved_artifacts)
+                self._report_progress(step_name, "completed", artifacts=saved_artifacts)
+            else:
+                logger.debug(
+                    f"Step '{step_name}' not found in DAG state, likely a sub-step from composite plugin"
+                )
+
+        except PluginSuspendedException as suspend_error:
+            logger.info(f"Step '{step_name}' suspended: {suspend_error}")
+            # State and suspend context already updated in _run_with_retries
+
+        except PipelineSuspendedException as pipeline_suspend:
+            logger.info(
+                f"Pipeline suspended during step '{step_name}': {pipeline_suspend}"
+            )
+            raise
+
+        except DAGExecutionError as dag_error:
+            logger.error(
+                f"DAG execution error in step '{step_name}': {dag_error.error}"
+            )
+            if self._state.has_step(step_name):
+                self._state.mark_step_failed(step_name, dag_error.error)
+                self._report_progress(
+                    step_name, "failed", dag_error.error, artifacts=[]
+                )
+            raise  # Propagate critical failures
+
+        except Exception as e:
+            logger.error(
+                f"Exception processing completed step '{step_name}': {str(e)}",
+                exc_info=True,
+            )
+            if self._state.has_step(step_name):
+                self._state.mark_step_failed(step_name, e)
+                self._report_progress(step_name, "failed", e, artifacts=[])
+
+                # Check fail_on_error for the original step config
+                original_step_config = next(
+                    (s for s in step_configs if s.name == step_name), None
+                )
+                if original_step_config and original_step_config.fail_on_error:
+                    raise DAGExecutionError(step_name, e) from e
+        finally:
+            del tasks[step_name]
+
     def _build_pipeline_definition(self, steps: List[StepConfig]) -> PipelineDefinition:
         """Build a PipelineDefinition object from a list of StepConfig objects."""
         return PipelineDefinition(
@@ -772,240 +1106,32 @@ class DAGExecutor:
         self._step_timings.clear()
 
         tasks: Dict[str, asyncio.Task[PluginRunResult]] = {}
+        normal_phase_error: Optional[Exception] = None
+        finally_errors: List[Exception] = []
 
         try:
-            while True:
-                # Get ready steps from the DAGState
-                ready_steps: List[StepConfig] = []
-                for step in step_configs:
-                    # Get context data in a way that works for both context types
-                    context_data = None
-                    if hasattr(self._current_context, "get_data"):
-                        # PipelineContext has get_data()
-                        context_data = self._current_context.get_data()
-                    elif hasattr(self._current_context, "extras"):
-                        # ExecutionContext stores dynamic data in extras
-                        context_data = self._current_context.extras
+            try:
+                # Phase 1: Execute normal (non-finally) steps
+                await self._execute_normal_phase(step_configs, tasks)
 
-                    if self._state.is_step_ready(
-                        step.name,
-                        self._parsed_dependencies,
-                        context_data,
-                    ):
-                        ready_steps.append(step)
+            except Exception as e:
+                # Capture the error but don't re-raise yet - we need to run finally steps
+                normal_phase_error = e
+                logger.error(f"Normal phase failed: {e}")
 
-                if not ready_steps and not tasks:
-                    # No steps ready and no tasks running
-                    remaining = self._state.get_remaining_steps()
-                    if not remaining:
-                        logger.info("Pipeline execution complete.")
-                        break  # Finished
-                    # Check for steps waiting on unmet conditional branches
-                    waiting_on_condition: List[str] = []
-                    for r_step_name in remaining:
-                        for dep in self._parsed_dependencies.get(r_step_name, []):
-                            if (
-                                dep.is_conditional
-                                and dep.step_name in self._state.completed_steps
-                            ):
-                                waiting_on_condition.append(r_step_name)
-                                break
-                    if waiting_on_condition:
-                        logger.info(
-                            f"Pipeline execution complete. Steps waiting on unmet conditions: {waiting_on_condition}"
-                        )
-                        # Mark these steps as skipped in the state
-                        for skip_step in waiting_on_condition:
-                            self._state.mark_step_skipped(skip_step)
-                        break  # Normal completion, some branches not taken
-                    logger.error(
-                        f"Pipeline stalled unexpectedly. Remaining steps: {remaining}"
-                    )
-                    raise ValueError(f"Pipeline stalled. Remaining steps: {remaining}")
+            try:
+                # Phase 2: Execute finally steps (always runs, even if normal phase failed)
+                finally_errors = await self._execute_finally_phase(step_configs, tasks)
 
-                # Start new tasks for ready steps
-                for step in ready_steps:
-                    # Mark step as running in state
-                    self._state.mark_step_running(step.name)
+            except Exception as e:
+                # This should rarely happen as finally phase is designed to be resilient
+                logger.error(f"Finally phase encountered unexpected error: {e}")
+                finally_errors.append(e)
 
-                    # Check if this is a loop step
-                    is_loop_step = (
-                        hasattr(step, "loop_config") and step.loop_config is not None
-                    )
+            # Now handle any errors from both phases
+            if normal_phase_error or finally_errors:
+                raise PipelineExecutionError(normal_phase_error, finally_errors)
 
-                    if is_loop_step:
-                        # Loop steps don't need a plugin instance
-                        logger.info(
-                            f"Step '{step.name}' is a loop step. Executing with _execute_loop."
-                        )
-                        task = asyncio.create_task(
-                            self._execute_loop(self._current_context, step),
-                            name=step.name,
-                        )
-                    else:
-                        # Regular plugin execution
-                        try:
-                            # Get step-specific configuration
-                            step_config_params = step.config or {}
-
-                            # Process Jinja2 templates in config
-                            # Build template context from current execution context
-                            template_context: Dict[str, Any] = {}
-
-                            # Add all parameters and context data
-                            if isinstance(self._current_context, dict):
-                                template_context.update(self._current_context)
-                            else:
-                                # For ExecutionContext, get the wrapped PipelineContext data
-                                if hasattr(self._current_context, "_pipeline_context"):
-                                    # ExecutionContext wraps a PipelineContext
-                                    wrapped = self._current_context._pipeline_context
-                                    if hasattr(wrapped, "_data") and isinstance(
-                                        wrapped._data, dict
-                                    ):
-                                        logger.debug(
-                                            f"Extracting template context from wrapped._data: {list(wrapped._data.keys())}"
-                                        )
-                                        # Also log if initial_context is present
-                                        if "initial_context" in wrapped._data:
-                                            logger.debug(
-                                                f"Found initial_context in wrapped._data: {wrapped._data['initial_context']}"
-                                            )
-                                        template_context.update(wrapped._data)
-                                elif hasattr(self._current_context, "get_all"):
-                                    # Some contexts might have a get_all method
-                                    template_context.update(
-                                        self._current_context.get_all()
-                                    )
-                                elif hasattr(self._current_context, "get_data"):
-                                    # Try get_data method
-                                    template_context.update(
-                                        self._current_context.get_data()
-                                    )
-
-                                # Add task_id if available
-                                if hasattr(self._current_context, "task_id"):
-                                    template_context["task_id"] = (
-                                        self._current_context.task_id
-                                    )
-
-                            # Debug log the template context
-                            logger.debug(
-                                f"Template context for step {step.name}: {list(template_context.keys())}"
-                            )
-                            if "initial_context" in template_context:
-                                logger.info(
-                                    f"Found initial_context in template context: {template_context['initial_context']}"
-                                )
-
-                            # Process templates in config
-                            step_config_params = (
-                                self._template_processor.process_config(
-                                    step_config_params, template_context
-                                )
-                            )
-
-                            # Use the registry's get_plugin method
-                            plugin_instance = self._step_registry.get_plugin(
-                                name=step.plugin, config=step_config_params
-                            )
-
-                        except Exception as init_error:
-                            logger.error(
-                                f"Failed to get or initialize plugin '{step.plugin}' for step '{step.name}': {init_error}",
-                                exc_info=True,
-                            )
-                            self._state.mark_step_failed(step.name, init_error)
-                            self._report_progress(step.name, "failed", init_error)
-                            if step.fail_on_error:
-                                raise DAGExecutionError(
-                                    step.name, init_error
-                                ) from init_error
-                            continue  # Skip this step if initialization fails
-
-                        logger.info(
-                            f"Step '{step.name}' is a regular step. Executing with _run_with_retries."
-                        )
-                        task = asyncio.create_task(
-                            self._run_with_retries(
-                                plugin_instance, self._current_context, step
-                            ),
-                            name=step.name,
-                        )
-                    tasks[step.name] = task
-
-                if not tasks:
-                    # If no tasks could be created, avoid busy waiting
-                    await asyncio.sleep(0.01)
-                    continue
-
-                # Wait for any task to complete
-                done, _ = await asyncio.wait(
-                    tasks.values(), return_when=asyncio.FIRST_COMPLETED
-                )
-
-                # Process completed tasks
-                for task in done:
-                    step_name = task.get_name()
-                    try:
-                        # Unpack result and artifacts
-                        _, saved_artifacts = await task
-
-                        # Only mark step as completed if it exists in our DAG state
-                        if self._state.has_step(step_name):
-                            self._state.mark_step_completed(step_name, saved_artifacts)
-                            self._report_progress(
-                                step_name, "completed", artifacts=saved_artifacts
-                            )
-                        else:
-                            # This might be a sub-step from a composite plugin, ignore it
-                            logger.debug(
-                                f"Step '{step_name}' not found in DAG state, likely a sub-step from composite plugin"
-                            )
-
-                    except PluginSuspendedException as suspend_error:
-                        logger.info(f"Step '{step_name}' suspended: {suspend_error}")
-                        # State and suspend context already updated in _run_with_retries
-                        # Continue processing other tasks
-
-                    except PipelineSuspendedException as pipeline_suspend:
-                        logger.info(
-                            f"Pipeline suspended during step '{step_name}': {pipeline_suspend}"
-                        )
-                        # Re-raise to trigger checkpoint creation in finally block
-                        raise
-
-                    except DAGExecutionError as dag_error:
-                        logger.error(
-                            f"DAG execution error in step '{step_name}': {dag_error.error}"
-                        )
-                        if self._state.has_step(step_name):
-                            self._state.mark_step_failed(step_name, dag_error.error)
-                            self._report_progress(
-                                step_name, "failed", dag_error.error, artifacts=[]
-                            )
-                        raise  # Propagate critical failures
-                    except Exception as e:
-                        logger.error(
-                            f"Exception processing completed step '{step_name}': {str(e)}",
-                            exc_info=True,
-                        )
-                        if self._state.has_step(step_name):
-                            self._state.mark_step_failed(step_name, e)
-                            self._report_progress(step_name, "failed", e, artifacts=[])
-                            # Check fail_on_error for the original step config
-                            original_step_config = next(
-                                (s for s in step_configs if s.name == step_name), None
-                            )
-                            if (
-                                original_step_config
-                                and original_step_config.fail_on_error
-                            ):
-                                raise DAGExecutionError(
-                                    step_name, e
-                                ) from e  # Reraise if critical
-                    finally:
-                        del tasks[step_name]
         finally:
             # Mark execution as complete
             self._state.finish_execution()

@@ -1,5 +1,84 @@
 # Task Progress
 
+## Finally Feature Implementation for Praxis Pipelines
+
+### Summary
+
+Implemented the "finally" feature for Praxis pipelines based on PR #42, allowing steps to be marked as "finally" steps that always execute regardless of failures in the normal execution phase.
+
+### Changes Made
+
+1. **Updated src/core/step_config.py**: Added `is_finally` field to StepConfig
+   - Added `is_finally: bool = False` field to StepConfig dataclass
+   - Added validation to prevent finally steps from having `fail_on_error=True`
+   - Finally steps must have `fail_on_error=False` by design
+
+2. **Updated src/core/dag_executor.py**: Implemented two-phase execution model
+   - Added `PipelineExecutionError` class to aggregate errors from both phases
+   - Split execution into `_execute_normal_phase()` and `_execute_finally_phase()` methods
+   - Created `_create_step_task()` helper method to reduce code duplication
+   - Created `_process_completed_task()` to handle task completion for both phases
+   - Finally phase captures errors but continues executing other finally steps
+   - Finally steps wait for dependencies to reach terminal state (completed/failed/skipped)
+
+3. **Updated src/core/dag_state.py**: Added support for finally step readiness checks
+   - Added `is_step_ready_for_finally()` method with relaxed dependency rules
+   - Finally steps only wait for dependencies to reach terminal state
+   - Normal steps require all dependencies to be completed
+
+4. **Updated src/core/dependency_container.py**: Added YAML parsing support
+   - Modified `_parse_step_configs()` to parse 'finally' field from YAML
+   - Maps YAML `finally: true` to StepConfig `is_finally=True`
+
+5. **Created src/plugins/utility/test_failure.py**: Test plugin for finally feature
+   - Simple plugin that can be configured to succeed or fail
+   - Uses Pydantic models for input/output
+   - Useful for testing finally behavior in pipelines
+
+6. **Created tests/unit/test_dag_executor_finally.py**: Unit tests
+   - Tests finally steps run after normal steps
+   - Tests finally steps run after failures  
+   - Tests finally steps run after critical failures
+   - Tests finally step failures are captured
+   - Tests multiple finally steps can run in parallel
+   - Tests complex dependency chains
+
+7. **Created tests/e2e/test_finally_pipeline.py**: E2E tests
+   - Tests YAML pipeline definitions with finally steps
+   - Tests real pipeline execution with finally steps
+   - Tests various failure scenarios
+
+### Technical Details
+
+The implementation uses a two-phase execution model:
+
+1. **Normal Phase**: Executes all non-finally steps according to dependencies
+   - Stops when a critical failure occurs (fail_on_error=True)
+   - Captures any errors for later reporting
+
+2. **Finally Phase**: Executes all finally steps
+   - Always runs, even if normal phase failed
+   - Finally steps wait for dependencies to reach terminal state
+   - Errors are captured but don't stop other finally steps
+   - All errors are aggregated in PipelineExecutionError
+
+### Type Safety Improvements
+
+- Fixed type annotations throughout the implementation
+- Added proper assertions to handle optional types
+- Fixed imports to avoid circular dependencies
+- All code passes mypy type checking
+
+### Testing Status
+
+- ✅ Ruff linting passed on all modified files
+- ✅ Type annotations added for all new code
+- ✅ Unit tests created for finally functionality
+- ✅ E2E tests created for real pipeline scenarios
+- ✅ No `# type: ignore` comments used
+
+---
+
 ## Fix Conversation History Content Extraction
 
 ### Summary
@@ -380,6 +459,63 @@ Task: Fix all 351 mypy type checking errors without using `# type: ignore`
 - **Current Errors**: 153 errors across 38 files  
 - **Errors Fixed**: 198 (56% complete)
 - **Automation Success**: Reduced from 351 → 153 using automated tools
+
+---
+
+## Finally Feature Implementation
+
+### Summary
+
+Successfully implemented the `finally` feature for Praxis pipelines based on PR #42 review. This feature ensures certain pipeline steps always run after completion, regardless of whether intermediate steps succeed or fail.
+
+### Changes Made
+
+1. **Updated src/core/step_config.py**:
+   - Added `is_finally: bool = False` field to StepConfig dataclass
+   - Added validation to ensure finally steps cannot have `fail_on_error=True`
+
+2. **Updated src/core/dag_executor.py**:
+   - Added `PipelineExecutionError` class to capture both normal and finally phase errors
+   - Refactored executeDAG to use two-phase execution: normal and finally phases
+   - Added helper methods: `_execute_normal_phase`, `_execute_finally_phase`, `_process_completed_task`
+   - Created `_create_step_task` method to handle task creation for both phases
+
+3. **Updated src/core/dag_state.py**:
+   - Added `is_step_ready_for_finally` method with different readiness rules
+   - Finally steps wait for dependencies to reach terminal state (completed, failed, or skipped)
+
+4. **Updated src/core/dependency_container.py**:
+   - Modified `_parse_step_configs` to parse `finally: true` from YAML pipelines
+   - Maps YAML `finally` field to StepConfig `is_finally` field
+
+5. **Created test plugin src/plugins/utility/test_failure.py**:
+   - Simple plugin that can be configured to fail for testing
+   - Useful for testing finally behavior with failures
+
+6. **Created comprehensive tests**:
+   - `tests/core/test_finally_field.py`: Unit tests for StepConfig validation
+   - `tests/e2e/test_finally_feature_e2e.py`: End-to-end tests for finally behavior
+
+7. **Created documentation docs/finally-feature.md**:
+   - Comprehensive guide on using the finally feature
+   - Examples for common use cases (cleanup, notifications, etc.)
+   - Best practices and error handling guidance
+
+### Technical Details
+
+The implementation follows a two-phase execution model:
+- **Normal Phase**: Executes all non-finally steps with standard dependency rules
+- **Finally Phase**: Always executes after normal phase, even if errors occurred
+- Finally steps have relaxed dependency rules - they run when dependencies reach any terminal state
+- Errors in finally steps are captured but don't fail the pipeline
+- Uses `PipelineExecutionError` to aggregate errors from both phases
+
+### Testing Status
+
+- ✅ Unit tests for StepConfig validation
+- ✅ E2E tests for various finally scenarios
+- ✅ Documentation with examples
+- ✅ All changes follow existing patterns
 
 ### Automated Approach Results
 

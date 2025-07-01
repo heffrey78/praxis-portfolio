@@ -1,10 +1,13 @@
 import logging
 import time
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Set
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Set
 
 from src.core.condition_parser import ConditionParser
 from src.core.step_config import StepConfig
+
+if TYPE_CHECKING:
+    from src.core.dag_validator import ParsedDependency
 
 logger = logging.getLogger(__name__)
 
@@ -260,6 +263,52 @@ class DAGState:
                     return False
 
         # All dependencies satisfied
+        return True
+
+    def is_step_ready_for_finally(
+        self,
+        step_name: str,
+        parsed_dependencies: Dict[str, List["ParsedDependency"]],
+    ) -> bool:
+        """
+        Check if a finally step is ready to execute.
+
+        Finally steps have different readiness rules than normal steps:
+        1. It is not already completed, failed, or running
+        2. All its dependencies have reached a terminal state (completed, failed, or skipped)
+
+        Args:
+            step_name: Name of the finally step to check
+            parsed_dependencies: Dictionary mapping step names to parsed dependencies
+
+        Returns:
+            True if the finally step is ready, False otherwise
+        """
+        # Check if step is already processed or running
+        if (
+            step_name in self.completed_steps
+            or step_name in self.failed_steps
+            or step_name in self.running_steps
+            or step_name in self.suspended_steps
+        ):
+            return False
+
+        # Get dependencies for this step
+        step_deps = parsed_dependencies.get(step_name, [])
+
+        for dep in step_deps:
+            dep_name = dep.step_name
+
+            # For finally steps, we only care that dependencies have reached a terminal state
+            if not (
+                dep_name in self.completed_steps
+                or dep_name in self.failed_steps
+                or dep_name in self.skipped_steps
+            ):
+                # Dependency hasn't reached terminal state yet
+                return False
+
+        # All dependencies have reached terminal state
         return True
 
     def finish_execution(self) -> None:

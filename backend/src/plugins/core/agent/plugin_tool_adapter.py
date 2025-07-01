@@ -95,7 +95,7 @@ class PluginToolAdapter:
                 else:
                     # If no input model, add kwargs directly
                     pipeline_context["inputs"] = kwargs
-                
+
                 # Execute the plugin
                 logger.info(
                     f"Executing plugin '{plugin_name}' as tool with config: {config}"
@@ -180,11 +180,8 @@ class PluginToolAdapter:
         artifact_manager = ArtifactManager(str(temp_dir))
 
         # Create context with actual artifact manager
-        context = PipelineContext(
-            task_id=task_id,
-            artifact_manager=artifact_manager
-        )
-        
+        context = PipelineContext(task_id=task_id, artifact_manager=artifact_manager)
+
         # Ensure artifacts directory exists
         context.artifacts_dir.mkdir(parents=True, exist_ok=True)
 
@@ -221,7 +218,7 @@ class PluginToolAdapter:
                     if schema.get("type") == "object" and "required" not in schema:
                         schema["required"] = list(schema.get("properties", {}).keys())
                     return schema
-                elif hasattr(input_model, "schema"):
+                if hasattr(input_model, "schema"):
                     schema = input_model.schema()
                     # Ensure schema has required field
                     if schema.get("type") == "object" and "required" not in schema:

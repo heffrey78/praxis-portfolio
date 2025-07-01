@@ -155,6 +155,7 @@ class StepConfig:
     )
     critical: bool = True
     fail_on_error: Optional[bool] = None
+    is_finally: bool = False
     loop_config: Optional[Union[LoopConfig, Dict[str, Any]]] = None
     config: Dict[str, Any] = field(default_factory=dict)
     connections: Optional[Union[StepConnections, Dict[str, Any]]] = None
@@ -188,6 +189,12 @@ class StepConfig:
 
         if self.fail_on_error is None:
             self.fail_on_error = self.critical
+
+        # Validate that finally steps cannot be critical
+        if self.is_finally and self.fail_on_error:
+            raise ValueError(
+                f"Finally step '{self.name}' cannot have fail_on_error=true"
+            )
         if self.loop_config is not None:
             if isinstance(self.loop_config, LoopConfig):
                 # Already a LoopConfig, nothing to do

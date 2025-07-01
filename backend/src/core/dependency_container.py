@@ -372,6 +372,7 @@ class DependencyContainer(ContainerBase):
                 plugin=step["plugin"],
                 depends_on=step.get("depends_on", []),
                 fail_on_error=step.get("fail_on_error", True),
+                is_finally=bool(step.get("finally", False)),
                 loop_config=loop_config,
                 config=step.get("config", {}),
                 connections=step.get("connections"),
@@ -401,7 +402,7 @@ class DependencyContainer(ContainerBase):
         """Get the pipeline registry instance."""
         return self._instances[PipelineRegistry]
 
-    def get_plugin_service(self) -> "PluginService":
+    def get_plugin_service(self) -> Any:
         """Get or create the plugin service instance."""
         # Import here to avoid circular imports
         from src.services.plugin_service import PluginService
@@ -419,7 +420,7 @@ class DependencyContainer(ContainerBase):
             self._instances[PluginService] = service
         return self._instances[PluginService]
 
-    def get_agent_info_service(self) -> "AgentInfoService":
+    def get_agent_info_service(self) -> Any:
         """Get or create the agent info service instance."""
         # Import here to avoid circular imports
         from src.services.agent_info_service import AgentInfoService

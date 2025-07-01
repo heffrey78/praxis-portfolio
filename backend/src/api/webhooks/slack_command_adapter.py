@@ -839,7 +839,7 @@ class PraxisCommandAdapter(WebhookAdapter):
                                 content=content_for_upload,
                                 filename=upload_filename,
                                 initial_comment=initial_comment_text,
-                                title=upload_filename
+                                title=upload_filename,
                             )
 
                         elif art_name.lower().endswith(".json"):
@@ -896,7 +896,7 @@ class PraxisCommandAdapter(WebhookAdapter):
                                 content=content_for_upload,
                                 filename=upload_filename,
                                 initial_comment=initial_comment_text,
-                                title=upload_filename
+                                title=upload_filename,
                             )
                         else:  # For other binary types, if any are prioritized
                             if isinstance(content_from_artifact, bytes):
@@ -934,7 +934,7 @@ class PraxisCommandAdapter(WebhookAdapter):
                                 file=binary_content_for_upload,
                                 filename=upload_filename,
                                 initial_comment=initial_comment_text,
-                                title=upload_filename
+                                title=upload_filename,
                             )
 
                         logger.info(
