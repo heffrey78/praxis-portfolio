@@ -99,7 +99,6 @@ class AgentChatSession:
 
         response_content = ""
         if display_prefixes:
-            self.console.print(f"[bold green]You:[/bold green] {message}")
             self.console.print("[bold blue]Assistant:[/bold blue] ", end="")
 
         try:

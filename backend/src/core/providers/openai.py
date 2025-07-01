@@ -149,16 +149,26 @@ class OpenAIChatProvider(ChatProvider):
         # Clear tasks set
         self._tasks.clear()
 
-    def __del__(self):
+    def __del__(self) -> None:
         """Ensure cleanup runs on deletion."""
         if hasattr(self, "_shutdown") and not self._shutdown.is_set():
             try:
                 loop = self._get_loop()
                 if loop.is_running():
                     loop.create_task(self._cleanup())
+                elif not loop.is_closed():
+                    # Only try to run cleanup if the loop is not closed
+                    loop.run_until_complete(self._cleanup())
                 else:
-                    # Use asyncio.run for proper event loop handling
-                    asyncio.run(self._cleanup())
+                    # Loop is closed, mark as shutdown to prevent further operations
+                    self._shutdown.set()
+            except RuntimeError as e:
+                # Event loop is closed or other runtime errors during shutdown
+                if "Event loop is closed" in str(e):
+                    # Expected during interpreter shutdown, don't log as error
+                    logger.debug("Event loop already closed during cleanup")
+                else:
+                    logger.error(f"Runtime error during cleanup: {str(e)}")
             except Exception as e:
                 logger.error(f"Error during cleanup: {str(e)}")
 
@@ -429,16 +439,26 @@ class OpenAIEmbeddingService(EmbeddingService):
         # Clear tasks set
         self._tasks.clear()
 
-    def __del__(self):
+    def __del__(self) -> None:
         """Ensure cleanup runs on deletion."""
         if hasattr(self, "_shutdown") and not self._shutdown.is_set():
             try:
                 loop = self._get_loop()
                 if loop.is_running():
                     loop.create_task(self._cleanup())
+                elif not loop.is_closed():
+                    # Only try to run cleanup if the loop is not closed
+                    loop.run_until_complete(self._cleanup())
                 else:
-                    # Use asyncio.run for proper event loop handling
-                    asyncio.run(self._cleanup())
+                    # Loop is closed, mark as shutdown to prevent further operations
+                    self._shutdown.set()
+            except RuntimeError as e:
+                # Event loop is closed or other runtime errors during shutdown
+                if "Event loop is closed" in str(e):
+                    # Expected during interpreter shutdown, don't log as error
+                    logger.debug("Event loop already closed during cleanup")
+                else:
+                    logger.error(f"Runtime error during cleanup: {str(e)}")
             except Exception as e:
                 logger.error(f"Error during cleanup: {str(e)}")
 

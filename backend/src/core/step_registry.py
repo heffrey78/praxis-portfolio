@@ -168,32 +168,32 @@ class StepRegistry:
         self, name: str, config: Optional[Dict[str, Any]] = None
     ) -> PluginBase:
         """Get an instantiated plugin by name."""
-        # DIAGNOSTIC: Log received config in StepRegistry.get_plugin
-        if name == "data_extractor":
-            logger.debug(
-                f"DIAGNOSTIC (StepRegistry.get_plugin for '{name}'): Received config: {config}"
-            )
-            try:
-                import tempfile
+        # # DIAGNOSTIC: Log received config in StepRegistry.get_plugin
+        # if name == "data_extractor":
+        #     logger.debug(
+        #         f"DIAGNOSTIC (StepRegistry.get_plugin for '{name}'): Received config: {config}"
+        #     )
+        #     try:
+        #         import tempfile
 
-                with tempfile.NamedTemporaryFile(
-                    delete=False,
-                    mode="w",
-                    suffix=".json",
-                    prefix="step_registry_data_extractor_received_config_",
-                ) as tmp_file:
-                    json.dump(config, tmp_file, indent=2)  # Log the config it received
-                    diag_path_rcvd = tmp_file.name
-                logger.debug(
-                    "DIAGNOSTIC (StepRegistry.get_plugin for '%s'): Saved received config to %s",
-                    name,
-                    diag_path_rcvd,
-                )
-            except Exception as e_diag_sr:
-                logger.debug(
-                    f"DIAGNOSTIC (StepRegistry.get_plugin for '{name}'): Error saving received config: {e_diag_sr}"
-                )
-        # END DIAGNOSTIC
+        #         with tempfile.NamedTemporaryFile(
+        #             delete=False,
+        #             mode="w",
+        #             suffix=".json",
+        #             prefix="step_registry_data_extractor_received_config_",
+        #         ) as tmp_file:
+        #             json.dump(config, tmp_file, indent=2)  # Log the config it received
+        #             diag_path_rcvd = tmp_file.name
+        #         logger.debug(
+        #             "DIAGNOSTIC (StepRegistry.get_plugin for '%s'): Saved received config to %s",
+        #             name,
+        #             diag_path_rcvd,
+        #         )
+        #     except Exception as e_diag_sr:
+        #         logger.debug(
+        #             f"DIAGNOSTIC (StepRegistry.get_plugin for '{name}'): Error saving received config: {e_diag_sr}"
+        #         )
+        # # END DIAGNOSTIC
 
         plugin_info = self._plugin_info.get(name)
         if not plugin_info:
@@ -362,3 +362,11 @@ class StepRegistry:
 
         except Exception as e:
             logger.error(f"Error during external plugin registration: {e}")
+
+    def get_all_plugins(self) -> Dict[str, Type[PluginBase]]:
+        """Get all registered plugins (both internal and external).
+
+        Returns:
+            Dictionary mapping plugin names to plugin classes.
+        """
+        return {name: info.plugin_class for name, info in self._plugin_info.items()}

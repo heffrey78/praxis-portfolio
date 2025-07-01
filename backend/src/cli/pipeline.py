@@ -406,8 +406,13 @@ class PipelineExecutor:
         )
 
         # Add parameters to context
+        logger.debug(f"Adding parameters to context: {params}")
         for key, value in params.items():
             context[key] = value
+            logger.debug(f"Added parameter {key}={value} to context")
+
+        # Add system variables to context for template substitution
+        context["task_id"] = task_id
 
         # Add provider to context if available
         if provider:
@@ -1242,8 +1247,10 @@ async def execute_pipeline(
             container=container,
         )
         # Add parameters to context
+        logger.debug(f"Adding parameters to context: {params}")
         for key, value in params.items():
             context[key] = value
+            logger.debug(f"Added parameter {key}={value} to context")
 
         if not quiet:
             print("\nRunning Pipeline:")

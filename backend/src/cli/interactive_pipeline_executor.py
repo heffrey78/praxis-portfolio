@@ -724,7 +724,10 @@ class InteractivePipelineExecutor:
             data={"reason": "Interactive agent session (unified executor)"},
         )
 
-        await self.cli_handler.start_interactive_session(event, None)
+        # Get initial greeting from suspend_info
+        initial_greeting = suspend_info.get("initial_greeting")
+
+        await self.cli_handler.start_interactive_session(event, None, initial_greeting)
 
         # Conversation loop
         try:

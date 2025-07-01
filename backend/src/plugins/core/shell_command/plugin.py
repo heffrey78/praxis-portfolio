@@ -37,6 +37,7 @@ class ShellCommandPlugin(PluginBase):
         """Initialize shell command plugin."""
         super().__init__(*args, **kwargs)
         self.max_output_size = 10 * 1024 * 1024  # 10MB
+        self._input_instance: Optional[ShellCommandInput] = None
 
     async def run(self, context: PipelineContext) -> ShellCommandOutput:
         """Execute the configured shell command."""
@@ -215,6 +216,13 @@ class ShellCommandPlugin(PluginBase):
             if timed_out:
                 raise RuntimeError(f"Command timed out after {config.timeout} seconds")
 
+            # Print output to console if not empty
+            if result.stdout.strip():
+                from rich.console import Console
+
+                console = Console()
+                console.print(result.stdout, end="")
+
             # Create output
             return ShellCommandOutput(
                 stdout=result.stdout,
@@ -245,9 +253,52 @@ class ShellCommandPlugin(PluginBase):
         # Add configured environment variables
         env.update(config.env)
 
-        # Add context variables as environment variables (prefixed)
-        # Note: PipelineContext doesn't have a public method to iterate items
-        # so we'll skip this feature for now to comply with coding standards
+        # Add task_id as it's commonly needed
+        task_id = context.get("task_id")
+        if task_id:
+            env["task_id"] = str(task_id)
+
+        # Add inputs from the InputModel instance (includes connection inputs)
+        if self._input_instance:
+            # The input instance contains all resolved inputs including connections
+            input_data = self._input_instance.model_dump()
+            for key, value in input_data.items():
+                if value is not None and key not in env:
+                    # Only expose simple types as environment variables
+                    if isinstance(value, str):
+                        env[key] = value
+                        logger.debug(
+                            f"Added input to env: {key}={value[:50] if len(value) > 50 else value}..."
+                        )
+                    elif isinstance(value, (int, float, bool)):
+                        env[key] = str(value)
+                        logger.debug(f"Added input to env: {key}={value}")
+                    elif hasattr(value, "__dict__"):
+                        # Handle nested models
+                        for attr_name, attr_value in value.__dict__.items():
+                            if isinstance(attr_value, (str, int, float, bool)):
+                                env_key = f"{key}_{attr_name}"
+                                env[env_key] = str(attr_value)
+                                logger.debug(
+                                    f"Added nested input to env: {env_key}={attr_value}"
+                                )
+
+        # Also add commonly used outputs from previous steps
+        # This maintains backward compatibility for pipelines that don't use connections
+        context_data = context.get_data() if hasattr(context, "get_data") else {}
+
+        # Add all simple context values (including pipeline parameters) to environment
+        for key, value in context_data.items():
+            if key not in env and value is not None:
+                # Only expose simple types as environment variables
+                if isinstance(value, str):
+                    env[key] = value
+                    logger.debug(
+                        f"Added context data to env: {key}={value[:50] if len(value) > 50 else value}..."
+                    )
+                elif isinstance(value, (int, float, bool)):
+                    env[key] = str(value)
+                    logger.debug(f"Added context data to env: {key}={value}")
 
         return env
 
