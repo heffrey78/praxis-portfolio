@@ -10,6 +10,12 @@ Here's a comprehensive approach that combines industry best practices into a dec
    - How many tests are failing? (scope assessment)
    - What's the failure pattern? (all tests, specific module, random)
 
+   Use mcp__RepoPrompt__get_file_tree (if available) to understand overall structure:
+   - Get high-level architecture overview
+   - Identify main components and services
+   - Understand technology stack
+   - Note patterns and conventions
+
 2. **Categorize Failure Type**
    - Assertion failures (expected vs actual mismatch)
    - Runtime errors (exceptions, crashes)

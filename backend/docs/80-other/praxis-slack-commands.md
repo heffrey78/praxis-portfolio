@@ -1,4 +1,4 @@
-# Plan: Slack Slash Commands for Praxis Pipeline & Plugin Execution
+# Slack Slash Commands for Praxis Pipeline & Plugin Execution
 
 ## 1. Goal
 

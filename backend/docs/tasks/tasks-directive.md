@@ -184,6 +184,12 @@ Examples:
    - Use template format
    - Place in appropriate folder
    - Assign priority and initial status
+   
+   Use mcp__RepoPrompt__get_file_tree (if available) to understand overall structure:
+   - Get high-level architecture overview
+   - Identify main components and services
+   - Understand technology stack
+   - Note patterns and conventions
 
 2. **Development**
    - Move to `active/` folder
