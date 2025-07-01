@@ -63,6 +63,7 @@ repos:
         args: [--maxkb=1000]
       - id: check-merge-conflict
       - id: check-toml
+        exclude: templates/python-package/pyproject\.toml
       - id: debug-statements
         exclude: ^tests/
       - id: check-json
