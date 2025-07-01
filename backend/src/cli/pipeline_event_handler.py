@@ -1,13 +1,13 @@
 """CLI event handler for pipeline execution with interactive agent support."""
 
 import asyncio
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
 from rich.console import Console
 from rich.panel import Panel
-from rich.prompt import Prompt
 
+from src.cli.simple_multiline_input import SimpleMultilineInput
 from src.core.pipeline_events import (
     AgentInteractionEvent,
     EventType,
@@ -22,12 +22,13 @@ console = Console()
 class CLIPipelineEventHandler(PipelineEventHandler):
     """CLI handler for pipeline events with beautiful terminal UI."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self._current_spinner = None
         self._live = None
         self._agent_services: Dict[str, AgentService] = {}
         self._input_event = asyncio.Event()
         self._user_input: Optional[str] = None
+        self._multiline_input = SimpleMultilineInput(console)
 
     async def handle_event(self, event: PipelineEvent) -> Optional[Any]:
         """Handle pipeline events with rich terminal output."""
@@ -91,22 +92,22 @@ class CLIPipelineEventHandler(PipelineEventHandler):
                 console.print("\n[red]Full traceback:[/red]")
                 console.print(event.data["traceback"])
 
+        return None
+
     async def wait_for_user_input(self, event: AgentInteractionEvent) -> str:
         """Interactive input collection for agent conversations."""
-        # Show input prompt
-        console.print("")  # New line for spacing
+        # Use simple multiline input handler
+        user_input = self._multiline_input.get_input()
 
-        try:
-            # Use synchronous input directly since we're in the main thread
-            user_input = Prompt.ask("[bold blue]You[/bold blue]")
-            return user_input
-        except (EOFError, KeyboardInterrupt):
-            console.print("\n[yellow]Conversation ended by user[/yellow]")
+        if user_input is None:
+            # User cancelled
             return "/cancel"
+
+        return user_input
 
     def _show_step_progress(
         self, step_name: str, status: str, color: str, duration: Optional[float] = None
-    ):
+    ) -> None:
         """Display step progress with formatting."""
         status_icons = {
             "RUNNING": "⚡",
@@ -123,7 +124,7 @@ class CLIPipelineEventHandler(PipelineEventHandler):
         else:
             console.print(f"{icon} {step_name}: {status_text}")
 
-    async def _handle_agent_message(self, event: AgentInteractionEvent):
+    async def _handle_agent_message(self, event: AgentInteractionEvent) -> None:
         """Handle agent message display."""
         if event.message:
             # Check if it's the initial greeting
@@ -148,36 +149,64 @@ Commands:
                 console.print(
                     Panel(welcome_text.strip(), title=f"🤖 {event.agent_name}")
                 )
-                console.print("\n[bold green]Assistant[/bold green]: ", end="")
+                console.print("\n[bold cyan]Assistant[/bold cyan]:")
                 console.print(event.message)
+                console.print()  # Add extra spacing after assistant message
             else:
-                # Regular agent message
-                console.print("\n[bold green]Assistant[/bold green]: ", end="")
-                console.print(event.message)
+                # Regular agent message with better spacing
+                console.print("\n[bold cyan]Assistant[/bold cyan]:")
+                # Handle multiline assistant messages nicely
+                for line in event.message.split("\n"):
+                    console.print(line)
+                console.print()  # Add extra spacing after assistant message
 
     async def start_interactive_session(
-        self, event: AgentInteractionEvent, agent_service: AgentService
-    ):
+        self,
+        event: AgentInteractionEvent,
+        agent_service: AgentService,
+        initial_greeting: Optional[str] = None,
+    ) -> None:
         """Start an interactive agent session."""
         # Store agent service for this session
         self._agent_services[event.session_id] = agent_service
 
-        # Send greeting event
-        greeting_event = AgentInteractionEvent(
-            type=EventType.AGENT_MESSAGE,
-            pipeline_id=event.pipeline_id,
-            task_id=event.task_id,
-            timestamp=datetime.now().timestamp(),
-            session_id=event.session_id,
-            agent_name=event.agent_name,
-            step_name=event.step_name,
-            message=f"Hello! I'm {event.agent_name}. How can I help you today?",
-            metadata={"is_greeting": True},
-            data={},
-        )
-        await self.handle_event(greeting_event)
+        # Only send greeting if one is provided
+        if initial_greeting:
+            greeting_event = AgentInteractionEvent(
+                type=EventType.AGENT_MESSAGE,
+                pipeline_id=event.pipeline_id,
+                task_id=event.task_id,
+                timestamp=datetime.now(timezone.utc).timestamp(),
+                session_id=event.session_id,
+                agent_name=event.agent_name,
+                step_name=event.step_name,
+                message=initial_greeting,
+                metadata={"is_greeting": True},
+                data={},
+            )
+            await self.handle_event(greeting_event)
+        else:
+            # No greeting - just show the session panel
+            welcome_text = f"""
+[bold]Interactive Agent Session[/bold]
 
-    def cleanup(self):
+Agent: [cyan]{event.agent_name}[/cyan]
+Session: [cyan]{event.session_id}[/cyan]
+Step: [cyan]{event.step_name}[/cyan]
+
+Chat with the agent to complete the required task.
+The agent will signal when ready to continue the pipeline.
+
+Commands:
+• [cyan]/cancel[/cyan] - Cancel the pipeline
+• [cyan]Ctrl+C[/cyan] - Interrupt current input
+• [cyan]Ctrl+D[/cyan] - Exit session
+            """
+            console.print("\n" + "─" * 80)
+            console.print(Panel(welcome_text.strip(), title=f"🤖 {event.agent_name}"))
+            # No assistant message - user input prompt will appear immediately
+
+    def cleanup(self) -> None:
         """Cleanup resources."""
         self._agent_services.clear()
         if self._live:

@@ -84,11 +84,8 @@ async def test_interactive_agent_checkpoint_fix_e2e():
                     },
                 )
 
-            # Second call - after resume, return success
-            async def mock_success(ctx):
-                return {"collected_data": {"name": "Test User"}}
-
-            mock_agent_run.side_effect = [mock_suspend, mock_success]
+            # Agent only needs to suspend once
+            mock_agent_run.side_effect = mock_suspend
 
             # Mock CLI handler
             mock_cli = MagicMock()
@@ -97,7 +94,7 @@ async def test_interactive_agent_checkpoint_fix_e2e():
             executor.cli_handler = mock_cli
 
             # Mock echo plugin
-            with patch("src.plugins.tools.echo.plugin.EchoPlugin.run") as mock_echo:
+            with patch("src.plugins.core.echo.plugin.EchoPlugin.run") as mock_echo:
                 mock_echo.return_value = {"message": "Processed"}
 
                 # Execute pipeline
@@ -109,8 +106,8 @@ async def test_interactive_agent_checkpoint_fix_e2e():
                 assert success is True
                 assert message == ""
 
-                # Verify agent was called twice (suspend then resume)
-                assert mock_agent_run.call_count == 2
+                # Verify agent was called once (it suspends immediately)
+                assert mock_agent_run.call_count == 1
 
                 # Verify echo was called after resume
                 assert mock_echo.call_count == 1

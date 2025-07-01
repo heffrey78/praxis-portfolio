@@ -8,6 +8,8 @@ import logging
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from openai import AsyncOpenAI
+
 # Temporary AgentOutput that matches what the plugin expects
 from pydantic import BaseModel, Field
 
@@ -111,6 +113,7 @@ class AgentPlugin(PluginBase):
         config = self.get_typed_config()
 
         logger.info(f"Agent config: mode={config.mode}, agent_name={config.agent_name}")
+        logger.info(f"Agent config user_message: {config.user_message}")
 
         # Prepare configured tools if any
         configured_tools = await self._prepare_configured_tools(config, context)
@@ -125,6 +128,10 @@ class AgentPlugin(PluginBase):
             ),  # Default agent configs location
         )
 
+        # Update config with actual agent name from built agent
+        if not config.agent_name:
+            config.agent_name = agent.name
+
         logger.info(
             f"Built agent '{agent.name}' with {len(agent_context.tools)} tools: "
             f"{agent_context.get_tool_names()}"
@@ -138,6 +145,9 @@ class AgentPlugin(PluginBase):
             executor_id = ExecutorRegistry.store(executor)
             logger.info(f"Stored executor with ID: {executor_id}")
 
+            # Use configured initial message if provided
+            initial_greeting = config.initial_message
+
             # Suspend pipeline for interactive session
             raise PluginSuspendedException(
                 message=f"Interactive agent session for {config.agent_name}",
@@ -147,16 +157,32 @@ class AgentPlugin(PluginBase):
                     "session_id": agent_context.session_id,
                     "step_name": self.step_name,
                     "use_unified_executor": True,  # Flag for interactive executor
+                    "initial_greeting": initial_greeting,  # Agent's contextual greeting
                 },
             )
         # Single turn execution
         try:
-            # Get message from config or inputs
-            message = config.initial_message or inputs.topic or ""
-            if not message:
-                raise PluginError("No message provided for single turn mode")
+            # Handle initial greeting if provided (as assistant message)
+            if config.initial_message and config.user_message:
+                logger.info(
+                    f"Using new flow: greeting='{config.initial_message[:50]}...', user_message='{config.user_message}'"
+                )
+                # Add the greeting as an assistant message to set context
+                await self._add_assistant_greeting(executor, config.initial_message)
+                # Use the configured user message
+                user_message = config.user_message
+            else:
+                logger.info(
+                    f"Using old flow: initial_message='{config.initial_message[:50] if config.initial_message else 'None'}', topic='{inputs.topic}'"
+                )
+                # Fallback to old behavior: use initial_message OR topic as user message
+                user_message = config.initial_message or inputs.topic or ""
 
-            response = await executor.execute_turn(message)
+            if not user_message:
+                raise PluginError("No user message provided for single turn mode")
+
+            # Execute turn with user's actual message
+            response = await executor.execute_turn(user_message)
 
             # Check if pipeline was resumed
             if response.pipeline_resumed:
@@ -220,6 +246,38 @@ class AgentPlugin(PluginBase):
         finally:
             # Clean up agent in single turn mode
             await AgentBuilder.cleanup_agent(agent.id)
+
+    async def _add_assistant_greeting(
+        self, executor: AgentExecutor, greeting: str
+    ) -> None:
+        """Add an assistant greeting message to the conversation.
+
+        This allows the agent to set context with a greeting before
+        receiving the user's actual input.
+
+        Args:
+            executor: The agent executor
+            greeting: The greeting message to add
+        """
+        # Ensure we have a thread
+        if not executor.context.thread_id:
+            if not executor._client:
+                executor._client = AsyncOpenAI()
+            thread = await executor._client.beta.threads.create()
+            executor.context.thread_id = thread.id
+            logger.info(f"Created thread {executor.context.thread_id}")
+
+        # Add the greeting as an assistant message
+        if not executor._client:
+            executor._client = AsyncOpenAI()
+
+        await executor._client.beta.threads.messages.create(
+            thread_id=executor.context.thread_id, role="assistant", content=greeting
+        )
+
+        # Record in context
+        executor.context.add_message("assistant", greeting)
+        logger.info("Added assistant greeting to conversation")
 
     async def _prepare_configured_tools(
         self, config: AgentConfig, context: ExecutionContext

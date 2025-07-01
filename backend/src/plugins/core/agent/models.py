@@ -46,6 +46,10 @@ class AgentConfig(BaseModel):
         None, description="Initial message to send to agent"
     )
 
+    user_message: Optional[str] = Field(
+        None, description="User's actual message (for single_turn mode with greeting)"
+    )
+
     system_prompt_postfix: Optional[str] = Field(
         None, description="Additional instructions to append to agent prompt"
     )

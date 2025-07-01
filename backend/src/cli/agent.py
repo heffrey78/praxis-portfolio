@@ -10,9 +10,9 @@ import questionary
 import typer
 from rich.console import Console
 from rich.panel import Panel
-from rich.prompt import Prompt
 from rich.table import Table
 
+from src.cli.simple_multiline_input import SimpleMultilineInput
 from src.cli.utils import add_debug_option, logger
 from src.core.agent_plugin_executor import AgentPluginExecutor
 from src.core.agent_session import AgentSessionManager
@@ -168,9 +168,15 @@ Press [cyan]Ctrl+C[/cyan] to interrupt, [cyan]Ctrl+D[/cyan] to exit.
         """
         console.print(Panel(welcome_text.strip(), title=f"Agent: {agent_name}"))
 
+        # Create multiline input handler
+        multiline_input = SimpleMultilineInput(console)
+
         while True:
             try:
-                user_input = Prompt.ask("\n[bold blue]You[/bold blue]")
+                user_input = multiline_input.get_input()
+                if user_input is None:  # User cancelled
+                    console.print("[yellow]Goodbye![/yellow]")
+                    break
                 if not user_input.strip():
                     continue
 
@@ -196,13 +202,18 @@ Press [cyan]Ctrl+C[/cyan] to interrupt, [cyan]Ctrl+D[/cyan] to exit.
                     continue
 
                 # Send message to agent
-                console.print("[bold green]Assistant:[/bold green] ", end="")
                 response = await agent_service.run_conversation(
                     session_id=session_id,
                     user_message=user_input,
                     stream=False,  # For now, keep it simple without streaming
                 )
-                console.print(str(response))
+
+                # Display response with better formatting
+                console.print("\n[bold cyan]Assistant:[/bold cyan]")
+                # Handle multiline responses nicely
+                for line in str(response).split("\n"):
+                    console.print(line)
+                console.print()  # Add extra spacing after assistant message
 
             except KeyboardInterrupt:
                 console.print("\n[yellow]Use /bye or /exit to quit.[/yellow]")
@@ -362,15 +373,19 @@ async def run_agent_oneshot(
         if not session_id:
             session_id = str(uuid.uuid4())
 
-        console.print(f"[bold blue]You:[/bold blue] {message}")
-        console.print("[bold green]Assistant:[/bold green] ", end="")
+        # Show the user's message with > prompt style
+        console.print(f"\n[dim]>[/dim] {message}\n")
 
         # Send message to agent
         response = await agent_service.run_conversation(
             session_id=session_id, user_message=message, stream=False
         )
 
-        console.print(str(response))
+        # Display response with better formatting
+        console.print("[bold cyan]Assistant:[/bold cyan]")
+        # Handle multiline responses nicely
+        for line in str(response).split("\n"):
+            console.print(line)
 
     except Exception as e:
         logger.error(f"Error in one-shot agent run: {e}", exc_info=True)

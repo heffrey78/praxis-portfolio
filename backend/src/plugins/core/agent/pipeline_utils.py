@@ -20,14 +20,11 @@ def inject_resume_instructions(
 
 IMPORTANT: You are running within a pipeline context (Task ID: {task_id}).
 
-When you have collected ALL required information:
-1. USE the data_extractor tool to process the data - do not just describe it
-2. USE the resume_pipeline tool to continue the pipeline - do not just mention it
+When you have collected ALL required information, USE the resume_pipeline tool to continue the pipeline - do not just mention it
 
 You MUST actually invoke these tools using function calling, not just write about them.
 
 Example: After collecting all info, you should:
-- Call data_extractor(text="collected information here")
 - Call resume_pipeline(collected_data=extracted_data)
 
 Do NOT wait for user confirmation. As soon as you have all required data, USE the tools.

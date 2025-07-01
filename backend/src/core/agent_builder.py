@@ -112,13 +112,42 @@ class AgentBuilder:
 
                     logger.info(f"Loaded agent config from {config_path}")
             elif config.agent_config and isinstance(config.agent_config, dict):
-                agent_data = config.agent_config
+                # Handle inline config which has agents array
+                logger.info(
+                    f"Processing inline agent config: {list(config.agent_config.keys())}"
+                )
+                if "agents" in config.agent_config:
+                    agents = config.agent_config.get("agents", [])
+                    default_name = config.agent_config.get("default_agent_name")
+                    logger.info(f"Found {len(agents)} agents, default: {default_name}")
+
+                    if default_name:
+                        for agent in agents:
+                            if agent.get("name") == default_name:
+                                agent_data = agent
+                                logger.info(f"Selected agent: {agent.get('name')}")
+                                break
+                    elif agents:
+                        agent_data = agents[0]
+                        logger.info(f"Selected first agent: {agent_data.get('name')}")
+                else:
+                    # Direct agent data format
+                    agent_data = config.agent_config
+                    logger.info("Using direct agent data format")
 
             # Build instructions from agent data
             instructions = ""
             if agent_data:
+                logger.info(
+                    f"Agent data keys: {list(agent_data.keys()) if isinstance(agent_data, dict) else 'not a dict'}"
+                )
                 instructions = agent_data.get("prompt", "") or agent_data.get(
                     "instructions", ""
+                )
+                logger.info(
+                    f"Instructions found: {instructions[:100]}..."
+                    if instructions
+                    else "No instructions found"
                 )
                 # Also update agent name if not explicitly set
                 if not config.agent_name and agent_data.get("name"):
@@ -126,6 +155,7 @@ class AgentBuilder:
 
             if not instructions:
                 instructions = "You are a helpful assistant."
+                logger.warning("Using default instructions")
 
             # Add pipeline-specific instructions if needed
             if pipeline_context and "resume_pipeline" in tool_names:

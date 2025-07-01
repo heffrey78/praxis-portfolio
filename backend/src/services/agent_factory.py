@@ -82,16 +82,17 @@ class AgentFactory:
 
         # Store pipeline tools for later use (they may be FunctionTool objects)
         self._pipeline_tools = config.get("_pipeline_tools", {})
-        print(
-            f"[DEBUG] AgentFactory._pipeline_tools: {list(self._pipeline_tools.keys())}"
+        logger.debug(
+            f"AgentFactory._pipeline_tools: {list(self._pipeline_tools.keys())}"
         )
 
-        # Debug: Print stack trace to see where this is being called from
-        import traceback
+        # Debug: Log stack trace to see where this is being called from
+        if logger.isEnabledFor(logging.DEBUG):
+            import traceback
 
-        print("[DEBUG] AgentFactory.create_agents called from:")
-        for line in traceback.format_stack()[-4:-1]:
-            print(f"  {line.strip()}")
+            logger.debug("AgentFactory.create_agents called from:")
+            for line in traceback.format_stack()[-4:-1]:
+                logger.debug(f"  {line.strip()}")
 
         # IMPORTANT: Store the config so we can preserve pipeline tools
         self._stored_config = config
@@ -103,7 +104,7 @@ class AgentFactory:
             for tool_name, tool in self._pipeline_tools.items():
                 logger.info(f"  - {tool_name}: {type(tool).__name__}")
         else:
-            logger.warning("AgentFactory: No pipeline tools found in config")
+            logger.debug("AgentFactory: No pipeline tools found in config")
 
         # Store completion config if present
         self._completion_config = config.get("_completion_config", {})
@@ -124,8 +125,8 @@ class AgentFactory:
         idx: int
         agent_config: AgentConfig
         for idx, agent_config in enumerate(agents_config):
-            print(
-                f"[DEBUG] Processing agent #{idx}: keys={list(agent_config.keys())}, tools={agent_config.get('tools', 'NOT FOUND')}"
+            logger.debug(
+                f"Processing agent #{idx}: keys={list(agent_config.keys())}, tools={agent_config.get('tools', 'NOT FOUND')}"
             )
             name = cast(Optional[str], agent_config.get("name"))
             if not name:
@@ -189,7 +190,7 @@ class AgentFactory:
                 )
                 tool_names_list.append("resume_pipeline")
 
-            print(f"[DEBUG] Agent '{name}' final tools list: {tool_names_list}")
+            logger.debug(f"Agent '{name}' final tools list: {tool_names_list}")
             tool_name: Any
             for tool_name in tool_names_list:
                 if isinstance(tool_name, str):
@@ -200,8 +201,8 @@ class AgentFactory:
                     ):
                         tool = self._pipeline_tools[tool_name]
                         resolved_tools.append(tool)
-                        print(
-                            f"[DEBUG] ✅ Found pipeline tool '{tool_name}' for agent '{name}'"
+                        logger.debug(
+                            f"✅ Found pipeline tool '{tool_name}' for agent '{name}'"
                         )
                         logger.info(
                             f"✅ Using pipeline tool '{tool_name}' for agent '{name}' - Type: {type(tool).__name__}"

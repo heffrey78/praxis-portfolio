@@ -3,7 +3,7 @@
 import json
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from enum import Enum
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -108,12 +108,12 @@ class AgentSessionManager:
         # Create or use provided task for tracking
         if not task_id:
             task_id = self.task_manager.create_task(
-                pipeline_name=f"agent:{agent_name}",
+                pipeline_id=f"agent:{agent_name}",
                 params={
                     "interface": interface,
                     "initial_message": initial_message,
+                    "source": interface,
                 },
-                source=interface,
             )
 
         # Create session
@@ -126,8 +126,8 @@ class AgentSessionManager:
             agent_name=agent_name,
             interface=interface,
             state=SessionState.CREATED,
-            created_at=datetime.utcnow(),
-            updated_at=datetime.utcnow(),
+            created_at=datetime.now(timezone.utc),
+            updated_at=datetime.now(timezone.utc),
             metadata=metadata or {},
         )
 
@@ -168,7 +168,7 @@ class AgentSessionManager:
             raise ValueError(f"Session {session_id} not found")
 
         session.state = state
-        session.updated_at = datetime.utcnow()
+        session.updated_at = datetime.now(timezone.utc)
         await self._save_session(session)
 
         # Update task status based on session state
@@ -208,7 +208,7 @@ class AgentSessionManager:
         checkpoint_data = {
             "checkpoint_id": checkpoint_id,
             "session_id": session_id,
-            "created_at": datetime.utcnow().isoformat(),
+            "created_at": datetime.now(timezone.utc).isoformat(),
             "reason": reason,
             "conversation_state": conversation_state,
         }
@@ -219,7 +219,7 @@ class AgentSessionManager:
         # Update session
         session.state = SessionState.SUSPENDED
         session.checkpoint_id = checkpoint_id
-        session.updated_at = datetime.utcnow()
+        session.updated_at = datetime.now(timezone.utc)
         session.metadata["suspend_reason"] = reason
 
         await self._save_session(session)
@@ -260,7 +260,7 @@ class AgentSessionManager:
 
         # Update session
         session.state = SessionState.ACTIVE
-        session.updated_at = datetime.utcnow()
+        session.updated_at = datetime.now(timezone.utc)
         if interface:
             session.interface = interface  # Allow interface switching
 
@@ -283,7 +283,7 @@ class AgentSessionManager:
             raise ValueError(f"Session {session_id} not found")
 
         session.state = SessionState.COMPLETED
-        session.updated_at = datetime.utcnow()
+        session.updated_at = datetime.now(timezone.utc)
         if metadata:
             session.metadata.update(metadata)
 
@@ -305,7 +305,7 @@ class AgentSessionManager:
             raise ValueError(f"Session {session_id} not found")
 
         session.state = SessionState.FAILED
-        session.updated_at = datetime.utcnow()
+        session.updated_at = datetime.now(timezone.utc)
         session.metadata["error"] = error
         if metadata:
             session.metadata.update(metadata)
@@ -389,7 +389,7 @@ class AgentSessionManager:
         Returns:
             Number of sessions cleaned up
         """
-        cutoff = datetime.utcnow() - timedelta(days=days)
+        cutoff = datetime.now(timezone.utc) - timedelta(days=days)
         cleaned = 0
 
         for session_file in self.sessions_dir.glob("*.json"):
