@@ -23,7 +23,7 @@ logger = logging.getLogger(__name__)
 class AgentSpecAdapter:
     """Adapts AgentSpec to work with existing agent infrastructure."""
 
-    def __init__(self, tool_registry: ToolRegistry):
+    def __init__(self, tool_registry: ToolRegistry) -> None:
         """Initialize the adapter.
 
         Args:

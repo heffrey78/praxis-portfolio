@@ -28,7 +28,7 @@ class MiddlewareHandler(Protocol):
 class MiddlewareError(Exception):
     """Base class for middleware errors."""
 
-    def __init__(self, message: str, handler_name: str, command_id: str):
+    def __init__(self, message: str, handler_name: str, command_id: str) -> None:
         self.handler_name = handler_name
         self.command_id = command_id
         super().__init__(f"{handler_name}: {message} (command: {command_id})")
@@ -103,7 +103,7 @@ class ArtifactMiddleware:
     or terminate the chain by returning None.
     """
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.handlers: List[
             Callable[[ArtifactCommand], Awaitable[Optional[ArtifactCommand]]]
         ] = []

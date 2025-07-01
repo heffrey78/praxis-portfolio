@@ -63,7 +63,7 @@ class TestResult:
 class DialogueTestRunner:
     """Runs automated dialogue tests against agents."""
 
-    def __init__(self, agent_service_factory: Callable[[Dict[str, Any]], Any]):
+    def __init__(self, agent_service_factory: Callable[[Dict[str, Any]], Any]) -> None:
         """Initialize test runner.
 
         Args:

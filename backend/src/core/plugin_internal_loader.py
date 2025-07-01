@@ -37,7 +37,7 @@ class InternalPluginLoader(AuditLoggingMixin, FilesystemDiscoveryMixin, PluginLo
         self,
         plugins_dir: Path,
         security_context: Optional[SecurityContext] = None,
-    ):
+    ) -> None:
         """Initialize internal plugin loader.
 
         Args:

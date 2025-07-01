@@ -6,6 +6,7 @@ import logging
 import random
 import time
 from typing import (
+    Any,
     Awaitable,
     Callable,
     Optional,
@@ -144,7 +145,7 @@ class RateLimiter:
         capacity: int,
         initial_tokens: Optional[float] = None,
         time_provider: Optional[TimeProvider] = None,
-    ):
+    ) -> None:
         """Initialize rate limiter.
 
         Args:
@@ -205,10 +206,10 @@ class RateLimiter:
             logger.warning("Rate limiter acquire operation cancelled")
             raise
 
-    async def __aenter__(self):
+    async def __aenter__(self) -> "RateLimiter":
         """Async context manager entry."""
         await self.acquire()
         return self
 
-    async def __aexit__(self, exc_type, exc_val, exc_tb):
+    async def __aexit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
         """Async context manager exit."""

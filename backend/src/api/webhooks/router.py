@@ -378,7 +378,7 @@ async def handle_slack_interactivity(
             user_prompt = user_prompt_for_agent
             if not user_prompt:
 
-                async def send_empty_prompt_message(url_to_respond):
+                async def send_empty_prompt_message(url_to_respond: Any) -> None:
                     try:
                         async with httpx.AsyncClient(timeout=1800.0) as client_http:
                             await client_http.post(
@@ -397,7 +397,7 @@ async def handle_slack_interactivity(
                     background_tasks.add_task(send_empty_prompt_message, response_url)
                 return None  # Empty 200 OK
 
-            async def send_ack_and_run_agent_direct():
+            async def send_ack_and_run_agent_direct() -> None:
                 if response_url:
                     try:
                         async with httpx.AsyncClient(timeout=1800.0) as client_http:
@@ -449,7 +449,9 @@ async def handle_slack_interactivity(
         logger.warning(f"Unhandled direct slash command: {command_to_process}")
         if response_url:
 
-            async def send_unknown_command_message(url_to_respond, cmd_text):
+            async def send_unknown_command_message(
+                url_to_respond: Any, cmd_text: Any
+            ) -> None:
                 try:
                     async with httpx.AsyncClient(timeout=1800.0) as client_http:
                         await client_http.post(
@@ -1219,7 +1221,7 @@ async def handle_slack_interactivity(
                     logger.error(f"Failed to send initial acceptance message: {e}")
 
             # MODIFICATION START: Create a wrapper to call run_pipeline_async then respond
-            async def run_pipeline_and_then_respond():
+            async def run_pipeline_and_then_respond() -> None:
                 logger.info(
                     f"BG Task (Pipeline): Calling run_pipeline_async. Params: {json.dumps(execution_params)}, Meta: {json.dumps(adapter_meta)}"
                 )
@@ -1395,7 +1397,7 @@ async def handle_slack_interactivity(
                     )
 
             # MODIFICATION START: Create a wrapper to call run_pipeline_async (for plugin) then respond
-            async def run_plugin_and_then_respond():
+            async def run_plugin_and_then_respond() -> None:
                 logger.info(
                     f"BG Task (Plugin): Calling run_pipeline_async. Params: {json.dumps(execution_params)}, Meta: {json.dumps(adapter_meta)}"
                 )

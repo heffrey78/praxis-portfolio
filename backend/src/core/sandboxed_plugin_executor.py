@@ -32,7 +32,7 @@ class SandboxedPluginExecutor:
         executor: Any,  # Type is Any to avoid circular import
         default_resource_limits: Optional[Dict[str, Any]] = None,
         audit_log_path: Optional[Path] = None,
-    ):
+    ) -> None:
         """Initialize sandboxed executor.
 
         Args:

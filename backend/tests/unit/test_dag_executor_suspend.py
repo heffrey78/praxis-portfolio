@@ -111,7 +111,7 @@ class TestDAGExecutorSuspension:
         )
 
         # Configure plugin to suspend by mocking get_plugin
-        step_registry.get_plugin = Mock(
+        step_registry.get_plugin = Mock(  # type: ignore[method-assign]
             side_effect=lambda name, config=None: MockSuspendablePlugin(
                 suspend_on_run=True
             )
@@ -145,7 +145,7 @@ class TestDAGExecutorSuspension:
         """Test handling multiple parallel step suspensions."""
         # Configure plugin to suspend by mocking get_plugin
         # Create separate instances for each call to ensure independent execution
-        step_registry.get_plugin = Mock(
+        step_registry.get_plugin = Mock(  # type: ignore[method-assign]
             side_effect=lambda name, config=None: MockSuspendablePlugin(
                 suspend_on_run=True
             )
@@ -208,7 +208,7 @@ class TestDAGExecutorSuspension:
 
         # Configure plugin to not suspend on second run
         plugin = MockSuspendablePlugin(suspend_on_run=False)
-        step_registry.get_plugin = Mock(return_value=plugin)
+        step_registry.get_plugin = Mock(return_value=plugin)  # type: ignore[method-assign]
 
         # Add resume data to context
         context["suspend_step_resume_data"] = {"user_input": "continue"}
@@ -245,7 +245,7 @@ class TestDAGExecutorSuspension:
         executor.set_progress_callback(capture_progress)
 
         # Configure plugin to suspend by mocking get_plugin
-        step_registry.get_plugin = Mock(
+        step_registry.get_plugin = Mock(  # type: ignore[method-assign]
             side_effect=lambda name, config=None: MockSuspendablePlugin(
                 suspend_on_run=True
             )
@@ -278,7 +278,7 @@ class TestDAGExecutorSuspension:
         executor = DAGExecutor(container=step_registry)
 
         # Configure plugin to suspend by mocking get_plugin
-        step_registry.get_plugin = Mock(
+        step_registry.get_plugin = Mock(  # type: ignore[method-assign]
             side_effect=lambda name, config=None: MockSuspendablePlugin(
                 suspend_on_run=True
             )
@@ -307,7 +307,7 @@ class TestDAGExecutorSuspension:
         )
 
         # Configure one plugin to suspend, one to complete
-        step_registry.get_plugin = Mock(
+        step_registry.get_plugin = Mock(  # type: ignore[method-assign]
             side_effect=lambda name, config=None: MockSuspendablePlugin(
                 suspend_on_run=True
             )

@@ -386,7 +386,7 @@ class OpenAIChatProvider(ChatProvider):
 class OpenAIEmbeddingService(EmbeddingService):
     """OpenAI's text embedding service."""
 
-    def __init__(self, config: Optional[Dict[str, Any]] = None):
+    def __init__(self, config: Optional[Dict[str, Any]] = None) -> None:
         super().__init__(config)
         effective_config: Dict[str, Any] = config or {}
         self.client: AsyncOpenAI = AsyncOpenAI(

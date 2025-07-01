@@ -21,7 +21,7 @@ class CapabilityEnforcer:
     capability requirements and check them at runtime.
     """
 
-    def __init__(self, plugin_name: str, granted_capabilities: Set[str]):
+    def __init__(self, plugin_name: str, granted_capabilities: Set[str]) -> None:
         """Initialize capability enforcer.
 
         Args:

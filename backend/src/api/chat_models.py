@@ -16,7 +16,7 @@ chat_model_service = ChatModelService()
 @router.get(
     "/v1/chat/models", dependencies=[Depends(get_api_key)], response_model=ModelList
 )
-async def list_chat_models():
+async def list_chat_models() -> None:
     """
     Retrieve a list of all available chat models (LLMs + agents).
 
@@ -49,7 +49,7 @@ async def list_chat_models():
     dependencies=[Depends(get_api_key)],
     response_model=Model,
 )
-async def get_chat_model(model_id: str):
+async def get_chat_model(model_id: str) -> None:
     """
     Retrieve details of a specific chat model.
 

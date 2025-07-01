@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 class AgentEvent:
     """Event emitted during agent execution."""
 
-    def __init__(self, type: str, data: Dict[str, Any]):
+    def __init__(self, type: str, data: Dict[str, Any]) -> None:
         self.type = type
         self.data = data
 
@@ -27,7 +27,7 @@ class AgentPluginExecutor:
         self,
         session_manager: AgentSessionManager,
         agent_service: AgentService,
-    ):
+    ) -> None:
         """Initialize the executor.
 
         Args:

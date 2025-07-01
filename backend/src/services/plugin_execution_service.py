@@ -26,7 +26,7 @@ class PluginExecutionService:
 
     def __init__(
         self, container: "DependencyContainer"
-    ):  # Use forward reference string
+    ) -> None:  # Use forward reference string
         self._container = container
         self._task_manager = container.get_task_manager()
         self._artifact_manager = container.get_artifact_manager()
@@ -45,7 +45,7 @@ class PluginExecutionService:
         inputs: Dict[str, Any],
         config: Optional[Dict[str, Any]],
         context: PipelineContext,
-    ):
+    ) -> None:
         """The core logic that runs the plugin and handles its lifecycle within a task."""
         try:
             logger.info(f"Task {task_id}: Starting execution for plugin '{plugin_id}'")

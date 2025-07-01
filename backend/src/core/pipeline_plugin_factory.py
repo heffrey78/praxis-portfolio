@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 class PipelinePluginFactory:
     """Factory for creating pipeline plugins from pipeline definitions."""
 
-    def __init__(self, dependency_container: Any):
+    def __init__(self, dependency_container: Any) -> None:
         """Initialize the factory with a dependency container.
 
         Args:
@@ -109,7 +109,7 @@ class PipelinePluginFactory:
                 artifact_manager: Optional[Any] = None,
                 config: Optional[Dict[str, Any]] = None,
                 provider_manager: Optional[Any] = None,
-            ):
+            ) -> None:
                 super().__init__(
                     pipeline_definition=pipeline_definition,
                     artifact_manager=artifact_manager,
@@ -220,7 +220,7 @@ class AgentPlugin(PluginBase):
         artifact_manager: Optional[Any] = None,
         config: Optional[Dict[str, Any]] = None,
         provider_manager: Optional[Any] = None,
-    ):
+    ) -> None:
         super().__init__(artifact_manager, config, provider_manager)
         self.logger = logging.getLogger("praxis.agent_plugin")
 

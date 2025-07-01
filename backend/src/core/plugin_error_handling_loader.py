@@ -42,7 +42,7 @@ class ErrorHandlingPluginLoader(
         security_context: Optional[SecurityContext] = None,
         max_retries: int = 3,
         continue_on_error: bool = True,
-    ):
+    ) -> None:
         """Initialize error handling plugin loader.
 
         Args:

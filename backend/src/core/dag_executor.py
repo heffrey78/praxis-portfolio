@@ -106,7 +106,7 @@ class StepExecutionResult:
 class DAGExecutionError(Exception):
     """Error raised when a critical step fails."""
 
-    def __init__(self, step_name: str, error: Exception):
+    def __init__(self, step_name: str, error: Exception) -> None:
         self.step_name = step_name
         self.error = error
         super().__init__(f"Step '{step_name}' failed: {str(error)}")
@@ -850,7 +850,7 @@ class DAGExecutor:
 
                             # Process Jinja2 templates in config
                             # Build template context from current execution context
-                            template_context = {}
+                            template_context: Dict[str, Any] = {}
 
                             # Add all parameters and context data
                             if isinstance(self._current_context, dict):

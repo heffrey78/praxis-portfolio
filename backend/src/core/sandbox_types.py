@@ -10,7 +10,7 @@ from typing import Any, Dict, Optional
 class CapabilityViolationError(Exception):
     """Raised when a plugin attempts an action without required capability."""
 
-    def __init__(self, capability: str, action: str, plugin_name: str):
+    def __init__(self, capability: str, action: str, plugin_name: str) -> None:
         self.capability = capability
         self.action = action
         self.plugin_name = plugin_name
@@ -22,7 +22,9 @@ class CapabilityViolationError(Exception):
 class ResourceLimitExceededError(Exception):
     """Raised when a plugin exceeds resource limits."""
 
-    def __init__(self, resource_type: str, limit: Any, current: Any, plugin_name: str):
+    def __init__(
+        self, resource_type: str, limit: Any, current: Any, plugin_name: str
+    ) -> None:
         self.resource_type = resource_type
         self.limit = limit
         self.current = current
@@ -43,7 +45,7 @@ class AuditLog:
         capability: Optional[str] = None,
         allowed: bool = True,
         details: Optional[Dict[str, Any]] = None,
-    ):
+    ) -> None:
         self.timestamp = timestamp
         self.plugin_name = plugin_name
         self.action = action
@@ -71,7 +73,7 @@ class ResourceMonitor:
         max_memory_mb: Optional[int] = None,
         max_cpu_seconds: Optional[float] = None,
         max_wall_time_seconds: Optional[float] = None,
-    ):
+    ) -> None:
         self.max_memory_mb = max_memory_mb
         self.max_cpu_seconds = max_cpu_seconds
         self.max_wall_time_seconds = max_wall_time_seconds

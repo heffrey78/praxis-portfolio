@@ -175,7 +175,7 @@ async def generate_chat_completion(
         error_content = f"Error: {str(e)}"
         if request.stream:
 
-            async def stream_error():
+            async def stream_error() -> None:
                 yield create_chat_completion_chunk(
                     request.model, content=error_content, role="assistant"
                 )
@@ -264,7 +264,7 @@ async def generate_chat_completion(
 
             if request.stream:
 
-                async def stream_guardrail_response():
+                async def stream_guardrail_response() -> None:
                     yield create_chat_completion_chunk(
                         request.model, content=content, role="assistant"
                     )
@@ -309,7 +309,7 @@ async def generate_chat_completion(
 
         if request.stream:
             # For streaming, convert agent response format
-            async def stream_agent_response():
+            async def stream_agent_response() -> None:
                 if hasattr(agent_response, "__aiter__"):
                     # If it's already an async iterator
                     async for chunk in agent_response:
@@ -381,7 +381,7 @@ async def generate_chat_completion(
 
         if request.stream:
 
-            async def stream_error():
+            async def stream_error() -> None:
                 yield create_chat_completion_chunk(
                     request.model, content=error_content, role="assistant"
                 )

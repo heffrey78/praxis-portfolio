@@ -15,7 +15,7 @@ logger = get_logger()
 class ChatModelService:
     """Service for managing available chat models (LLMs + agents) for chat completions."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.container = DependencyContainer()
         self.model_service = ModelService()
         self._cache: Optional[List[Model]] = None
@@ -95,7 +95,7 @@ class ChatModelService:
         models = await self.get_all_chat_models()
         return [model for model in models if model.id.startswith(f"{provider}:")]
 
-    def clear_cache(self):
+    def clear_cache(self) -> None:
         """Clear the chat model cache to force a refresh on next request."""
         self._cache = None
         self._cache_time = None

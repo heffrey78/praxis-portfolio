@@ -59,7 +59,7 @@ class LifecycleEvent:
         old_state: Optional[PluginState] = None,
         new_state: Optional[PluginState] = None,
         details: Optional[Dict[str, Any]] = None,
-    ):
+    ) -> None:
         self.plugin_name = plugin_name
         self.event_type = event_type
         self.timestamp = timestamp
@@ -91,7 +91,7 @@ class PluginLifecycleConfig:
         max_restart_attempts: int = 3,
         restart_delay: float = 5.0,
         enable_auto_restart: bool = True,
-    ):
+    ) -> None:
         self.initialization_timeout = initialization_timeout
         self.cleanup_timeout = cleanup_timeout
         self.health_check_interval = health_check_interval
@@ -111,7 +111,7 @@ class PluginInfo:
         manifest: Optional[PluginManifest] = None,
         instance: Optional[PluginBase] = None,
         dependencies: Optional[Set[str]] = None,
-    ):
+    ) -> None:
         self.name = name
         self.plugin_class = plugin_class
         self.manifest = manifest
@@ -152,7 +152,7 @@ class PluginLifecycleManager:
         self,
         config: Optional[PluginLifecycleConfig] = None,
         event_callback: Optional[Callable[[LifecycleEvent], None]] = None,
-    ):
+    ) -> None:
         """Initialize lifecycle manager.
 
         Args:

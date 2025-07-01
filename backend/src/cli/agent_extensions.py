@@ -25,10 +25,10 @@ def list_sessions(
     agent: Optional[str] = typer.Option(None, help="Filter by agent name"),
     interface: Optional[str] = typer.Option(None, help="Filter by interface"),
     limit: int = typer.Option(20, help="Maximum sessions to display"),
-):
+) -> None:
     """List all agent sessions."""
 
-    async def _list():
+    async def _list() -> None:
         session_manager = get_session_manager()
 
         # Parse state if provided
@@ -95,10 +95,10 @@ def show_session(
     show_checkpoint: bool = typer.Option(
         False, "--checkpoint", help="Show checkpoint data"
     ),
-):
+) -> None:
     """Show detailed information about a session."""
 
-    async def _show():
+    async def _show() -> None:
         session_manager = get_session_manager()
         session = await session_manager.get_session(session_id)
 
@@ -156,10 +156,10 @@ def resume_session(
     message: Optional[str] = typer.Option(
         None, "--message", "-m", help="Send a message immediately after resuming"
     ),
-):
+) -> None:
     """Resume a suspended agent session."""
 
-    async def _resume():
+    async def _resume() -> None:
         session_manager = get_session_manager()
 
         # Check if session exists and is suspended

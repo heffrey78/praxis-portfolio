@@ -40,7 +40,7 @@ Do not include any other text, explanations, or markdown formatting outside the 
 class EvaluationService:
     """Service for evaluating quiz answers using an LLM."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         """Initialize the evaluation service with OpenAI client."""
         self.model_id = settings.EVALUATION_MODEL_ID
         self.temperature = settings.EVALUATION_TEMPERATURE

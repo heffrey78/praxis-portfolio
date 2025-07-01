@@ -68,7 +68,7 @@ def register_pipeline_tools(server: FastMCP) -> None:
         task_manager.update_task_status(task_id, "running")
 
         # Run the pipeline in the background
-        async def _run_background():
+        async def _run_background() -> None:
             try:
                 await orchestrator.run_pipeline(pipeline_id, context)
                 task_manager.update_task_status(task_id, "completed")

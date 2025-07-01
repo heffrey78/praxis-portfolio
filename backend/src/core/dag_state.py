@@ -29,7 +29,7 @@ class DAGState:
     to reason about the execution flow and simplify the DAGExecutor.
     """
 
-    def __init__(self, steps: List[StepConfig]):
+    def __init__(self, steps: List[StepConfig]) -> None:
         """
         Initialize the DAG state with a list of steps.
 

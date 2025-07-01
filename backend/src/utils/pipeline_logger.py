@@ -11,7 +11,7 @@ def log_pipeline_status(
     status: str,
     step: Optional[str] = None,
     details: Optional[Dict[str, Any]] = None,
-):
+) -> None:
     """Log pipeline status changes with structured data"""
     log_data = {
         "task_id": task_id,
@@ -23,7 +23,7 @@ def log_pipeline_status(
     logger.info(f"[Pipeline Status] {json.dumps(log_data)}")
 
 
-def log_artifact_creation(task_id: str, artifact_path: str, size: int):
+def log_artifact_creation(task_id: str, artifact_path: str, size: int) -> None:
     """Log when artifacts are created"""
     log_data = {"task_id": task_id, "artifact": artifact_path, "size": size}
     logger.info(f"[Pipeline Artifact] {json.dumps(log_data)}")

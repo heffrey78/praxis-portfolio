@@ -12,7 +12,7 @@ logger = get_logger()
 # Dependency Injection for the service
 # FastAPI will create a single instance of EvaluationService and reuse it for subsequent requests
 # (or create a new one if dependencies change, which they won't here)
-async def get_evaluation_service():
+async def get_evaluation_service() -> None:
     # If service initialization could fail or needs async setup, do it here.
     # For now, simple instantiation works.
     try:

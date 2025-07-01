@@ -23,7 +23,7 @@ from src.services.agent_service import AgentService
 logger = logging.getLogger(__name__)
 
 
-def _configure_interactive_logging():
+def _configure_interactive_logging() -> None:
     """Configure logging for interactive pipeline execution."""
     # Suppress DAG executor warnings and errors
     dag_logger = logging.getLogger("src.core.dag_executor")
@@ -41,7 +41,7 @@ def _configure_interactive_logging():
 class InteractivePipelineExecutor:
     """Pipeline executor with interactive agent support."""
 
-    def __init__(self, container: DependencyContainer):
+    def __init__(self, container: DependencyContainer) -> None:
         self.container = container
         self.event_bus = PipelineEventBus()
         self.cli_handler = CLIPipelineEventHandler()
@@ -134,7 +134,7 @@ class InteractivePipelineExecutor:
         pipeline: PipelineDefinition,
         context: ExecutionContext,
         task_id: str,
-    ):
+    ) -> None:
         """Run pipeline with suspension/resume handling."""
         while True:
             try:

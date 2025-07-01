@@ -15,8 +15,8 @@ from pydantic import BaseModel, Field
 
 from src.core.agent_builder import AgentBuilder
 from src.core.agent_executor import AgentExecutor
+from src.core.context import PipelineContext
 from src.core.errors import PluginError, PluginSuspendedException
-from src.core.execution_context import ExecutionContext
 from src.core.executor_registry import ExecutorRegistry
 from src.plugins.plugin_base import PluginBase
 
@@ -62,7 +62,7 @@ class AgentPlugin(PluginBase):
         self.step_name = kwargs.pop("step_name", "agent")
         super().__init__(**kwargs)
 
-    def get_inputs(self, context: ExecutionContext) -> AgentInput:
+    def get_inputs(self, context: PipelineContext) -> AgentInput:
         """Get typed inputs from context.
 
         Args:
@@ -91,9 +91,22 @@ class AgentPlugin(PluginBase):
         if isinstance(self.config, dict):
             return AgentConfig(**self.config)
         # This shouldn't happen but handle it gracefully
-        return AgentConfig(mode="interactive")
+        # Explicitly provide all fields to help mypy
+        return AgentConfig(
+            mode="interactive",
+            agent_config=None,
+            agent_config_file=None,
+            agent_name=None,
+            initial_message=None,
+            user_message=None,
+            system_prompt_postfix=None,
+            session_id=None,
+            mcp_servers=None,
+            plugin_tools=None,
+            completion=None,
+        )
 
-    async def run(self, context: ExecutionContext) -> AgentOutput:
+    async def run(self, context: PipelineContext) -> AgentOutput:
         """Execute agent with unified model.
 
         Args:
@@ -280,7 +293,7 @@ class AgentPlugin(PluginBase):
         logger.info("Added assistant greeting to conversation")
 
     async def _prepare_configured_tools(
-        self, config: AgentConfig, context: ExecutionContext
+        self, config: AgentConfig, context: PipelineContext
     ) -> Optional[List[Any]]:
         """Prepare any configured tools from the agent config.
 

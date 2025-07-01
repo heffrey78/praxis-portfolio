@@ -10,7 +10,7 @@ from typing import Any, Dict, Optional
 class PluginTestRunner:
     """Run tests for plugins with coverage."""
 
-    def __init__(self, plugin_path: Path):
+    def __init__(self, plugin_path: Path) -> None:
         """Initialize test runner.
 
         Args:

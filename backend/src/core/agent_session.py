@@ -71,7 +71,7 @@ class AgentSession:
 class AgentSessionManager:
     """Centralized session management for all agent interfaces."""
 
-    def __init__(self, storage_dir: Path, task_manager: Any):
+    def __init__(self, storage_dir: Path, task_manager: Any) -> None:
         """Initialize the session manager.
 
         Args:

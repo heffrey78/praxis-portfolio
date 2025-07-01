@@ -7,7 +7,7 @@ import shutil
 import sys
 import time
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Any, Dict, Optional
 
 import questionary
 import typer
@@ -34,13 +34,13 @@ add_debug_option(app)
 class PluginReloadHandler(FileSystemEventHandler):
     """Handles file system events for plugin hot-reload."""
 
-    def __init__(self, plugin_path: Path, reload_callback):
+    def __init__(self, plugin_path: Path, reload_callback: Any) -> None:
         self.plugin_path = plugin_path
         self.reload_callback = reload_callback
         self.last_reload = 0.0
         self.reload_delay = 1.0  # Debounce reloads (float)
 
-    def on_modified(self, event: FileSystemEvent):
+    def on_modified(self, event: FileSystemEvent) -> None:
         if event.is_directory:
             return
 
@@ -559,7 +559,7 @@ def create_plugin(
     interactive: bool = typer.Option(
         True, "--interactive/--no-interactive", "-i/-I", help="Interactive mode"
     ),
-):
+) -> None:
     """Create a new plugin with scaffolding and templates.
 
     Example:
@@ -691,7 +691,7 @@ def validate_plugin(
     strict: bool = typer.Option(
         False, "--strict", "-s", help="Enable strict validation"
     ),
-):
+) -> None:
     """Validate a plugin's manifest and structure.
 
     Example:
@@ -862,7 +862,7 @@ def test_plugin(
     generate_template: bool = typer.Option(
         False, "--generate", "-g", help="Generate test template if tests don't exist"
     ),
-):
+) -> None:
     """Run tests for a plugin with coverage reporting.
 
     Example:
@@ -986,7 +986,7 @@ def dev_mode(
     config: Optional[str] = typer.Option(
         None, "--config", "-c", help="Plugin configuration as JSON"
     ),
-):
+) -> None:
     """Start development mode with hot-reload for a plugin.
 
     Example:
@@ -1020,7 +1020,7 @@ def dev_mode(
             "options": {"dev_mode": True},
         }
 
-    async def run_plugin_async():
+    async def run_plugin_async() -> None:
         """Run the plugin asynchronously."""
         executor = PluginExecutor()
 
@@ -1049,7 +1049,7 @@ def dev_mode(
 
             console.print("[dim]" + traceback.format_exc() + "[/dim]")
 
-    def run_plugin():
+    def run_plugin() -> None:
         """Run the plugin synchronously."""
         asyncio.run(run_plugin_async())
 
@@ -1097,7 +1097,7 @@ def create_package_plugin(
     interactive: bool = typer.Option(
         True, "--interactive/--no-interactive", "-i/-I", help="Interactive mode"
     ),
-):
+) -> None:
     """Create a new plugin as a distributable Python package.
 
     This creates a complete Python package structure that can be:

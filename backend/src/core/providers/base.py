@@ -2,7 +2,7 @@
 
 from abc import ABC, abstractmethod
 from pathlib import Path
-from typing import Any, AsyncGenerator, Dict, List, Optional
+from typing import Any, AsyncGenerator, Dict, List, Match, Optional
 
 import yaml
 
@@ -10,7 +10,7 @@ import yaml
 class ChatProvider(ABC):
     """Abstract base class for chat/completion providers."""
 
-    def __init__(self, config: Optional[Dict] = None):
+    def __init__(self, config: Optional[Dict] = None) -> None:
         self.config = config or {}
 
     @abstractmethod
@@ -66,7 +66,7 @@ class ChatProvider(ABC):
 class EmbeddingService(ABC):
     """Abstract base class for embedding services."""
 
-    def __init__(self, config: Optional[Dict] = None):
+    def __init__(self, config: Optional[Dict] = None) -> None:
         self.config = config or {}
 
     @abstractmethod
@@ -90,14 +90,14 @@ class EmbeddingService(ABC):
 class ServiceRegistry:
     """Registry for AI service providers."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self._chat_providers: Dict[str, ChatProvider] = {}
         self._embedding_services: Dict[str, EmbeddingService] = {}
         self._configs: Dict[str, Dict] = {}
-        self._default_chat_provider = None
-        self._default_embedding = None
+        self._default_chat_provider: Optional[ChatProvider] = None
+        self._default_embedding: Optional[EmbeddingService] = None
 
-    def load_config(self, config_path: Path = Path("config/providers.yaml")):
+    def load_config(self, config_path: Path = Path("config/providers.yaml")) -> None:
         """Load provider configurations.
 
         Args:
@@ -126,13 +126,13 @@ class ServiceRegistry:
         import os
         import re
 
-        def replace_env_var(match):
+        def replace_env_var(match: Match[str]) -> str:
             var_name = match.group(1)
             return os.getenv(var_name, "")
 
         return re.sub(r"\${([^}]+)}", replace_env_var, value)
 
-    def _process_config(self, config: Dict[str, Any]):
+    def _process_config(self, config: Dict[str, Any]) -> None:
         """Process and validate provider configurations.
 
         Args:
@@ -164,7 +164,7 @@ class ServiceRegistry:
             if embed_id in self._embedding_services:
                 self._default_embedding = self._embedding_services[embed_id]
 
-    def register_chat_provider(self, provider_id: str, config: Dict[str, Any]):
+    def register_chat_provider(self, provider_id: str, config: Dict[str, Any]) -> None:
         """Register a chat completion provider.
 
         Args:
@@ -175,7 +175,7 @@ class ServiceRegistry:
         self._chat_providers[provider_id] = provider_class(config)
         self._configs[provider_id] = config
 
-    def register_embedding(self, provider_id: str, config: Dict[str, Any]):
+    def register_embedding(self, provider_id: str, config: Dict[str, Any]) -> None:
         """Register an embedding service.
 
         Args:

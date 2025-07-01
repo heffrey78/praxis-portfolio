@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 class FileHistoryManager(ConversationHistoryManager):
     """Stores conversation history in JSON files."""
 
-    def __init__(self, base_path: Path):
+    def __init__(self, base_path: Path) -> None:
         """
         Initialize file history manager.
 

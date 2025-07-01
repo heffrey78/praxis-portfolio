@@ -6,7 +6,7 @@ from typing import List, Optional
 class AgentConversationSimulator:
     """Simulates user inputs for testing agent conversations."""
 
-    def __init__(self, responses: List[str]):
+    def __init__(self, responses: List[str]) -> None:
         """Initialize with list of responses.
 
         Args:
@@ -31,6 +31,6 @@ class AgentConversationSimulator:
             return response
         return None
 
-    def reset(self):
+    def reset(self) -> None:
         """Reset to beginning of responses."""
         self.current_index = 0

@@ -1,35 +1,38 @@
-# strawberry is optional in many test environments.
-try:
-    from strawberry.fastapi import BaseContext  # type: ignore
-except ModuleNotFoundError:  # pragma: no cover
+from typing import TYPE_CHECKING, Any, Optional
 
-    class BaseContext:  # type: ignore[no-redef]  # noqa: D401
-        """Fallback stub when *strawberry* dependency is absent."""
+if TYPE_CHECKING:
+    from strawberry.fastapi import BaseContext
+else:
+    # strawberry is optional in many test environments.
+    try:
+        from strawberry.fastapi import BaseContext
+    except ModuleNotFoundError:  # pragma: no cover
 
-        async def __aenter__(self):  # noqa: D401
-            return self
+        class BaseContext:  # noqa: D401
+            """Fallback stub when *strawberry* dependency is absent."""
 
-        async def __aexit__(self, exc_type, exc_val, exc_tb):  # noqa: D401
-            return False
+            async def __aenter__(self) -> Any:
+                return self
 
+            async def __aexit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> bool:  # noqa: D401
+                return False
 
-from typing import Optional
 
 from src.core.dependency_container import DependencyContainer
 
 
 class GraphQLContext(BaseContext):
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__()
         self.container: Optional[DependencyContainer] = None
 
-    async def __aenter__(self):
+    async def __aenter__(self) -> "GraphQLContext":
         # Initialize the container here, in the async context
         if self.container is None:
             self.container = DependencyContainer()
         return self
 
-    async def __aexit__(self, exc_type, exc_val, exc_tb) -> bool:  # noqa: D401
+    async def __aexit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> bool:
         return False
 
 

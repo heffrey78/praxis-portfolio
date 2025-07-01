@@ -5,7 +5,7 @@ import json
 import tempfile
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Type
+from typing import Any, Dict, Generator, List, Optional, Type
 from unittest.mock import Mock
 
 import pytest
@@ -21,12 +21,14 @@ class PluginTestCase:
     """Base class for plugin tests with common utilities."""
 
     @pytest.fixture()
-    def container(self):
+    def container(self) -> DependencyContainer:
         """Provide dependency container."""
         return DependencyContainer()
 
     @pytest.fixture()
-    def mock_context(self, container: DependencyContainer):
+    def mock_context(
+        self, container: DependencyContainer
+    ) -> Generator[PipelineContext, None, None]:
         """Provide mock pipeline context."""
         with tempfile.TemporaryDirectory() as tmpdir:
             artifact_manager = ArtifactManager(str(tmpdir))
@@ -152,10 +154,10 @@ class PluginTestFixtures:
         mock = Mock()
         mock.status = status
 
-        async def json_coro():
+        async def json_coro() -> Any:
             return data
 
-        async def text_coro():
+        async def text_coro() -> str:
             return json.dumps(data)
 
         mock.json = json_coro
@@ -166,7 +168,7 @@ class PluginTestFixtures:
 class PluginPerformanceTester:
     """Performance testing for plugins."""
 
-    def __init__(self, plugin: PluginBase):
+    def __init__(self, plugin: PluginBase) -> None:
         """Initialize performance tester.
 
         Args:

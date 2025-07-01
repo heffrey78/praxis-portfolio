@@ -18,7 +18,7 @@ from src.plugins.plugin_base import PluginBase, get_model_fields
 class PluginToolAdapter:
     """Adapts Praxis plugins to work as OpenAI Agent tools."""
 
-    def __init__(self, artifact_manager: Optional[ArtifactManager] = None):
+    def __init__(self, artifact_manager: Optional[ArtifactManager] = None) -> None:
         """Initialize the adapter with optional artifact manager."""
         self.artifact_manager = artifact_manager
         self._plugin_registry: Dict[str, Type[PluginBase]] = {}

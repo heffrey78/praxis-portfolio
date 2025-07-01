@@ -8,7 +8,7 @@ from rich.console import Console
 class SimpleMultilineInput:
     """Handle multiline input with simple, clean formatting."""
 
-    def __init__(self, console: Console):
+    def __init__(self, console: Console) -> None:
         """Initialize multiline input handler.
 
         Args:

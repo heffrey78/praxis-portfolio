@@ -45,7 +45,7 @@ class AgentChatSession:
         mcp_url: str,
         mcp_transport: Literal["stdio", "sse", "streamable-http"],
         session_id: str,
-    ):
+    ) -> None:
         self.console = Console()
         self.provider = provider or "openai"
         self.model = model

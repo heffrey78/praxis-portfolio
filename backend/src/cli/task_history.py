@@ -33,7 +33,7 @@ def clear_history(
     force: bool = typer.Option(
         False, "--force", "-f", help="Clear without confirmation"
     ),
-):
+) -> None:
     """Clear all tasks from the task history and remove their artifact directories."""
     task_manager = get_task_manager()
 
@@ -84,7 +84,7 @@ def clear_history(
 @app.command("list")
 def list_history(
     task_ids: bool = typer.Option(False, "--full-ids", "-f", help="Show full task IDs"),
-):
+) -> None:
     """List all tasks in the history."""
     task_manager = get_task_manager()
 
@@ -143,7 +143,7 @@ def list_history(
 
 
 @app.command("show")
-def show_task(task_id: str):
+def show_task(task_id: str) -> None:
     """Show detailed information about a specific task. Accepts partial task IDs if they uniquely match a task."""
     task_manager = get_task_manager()
 

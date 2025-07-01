@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import importlib
 import types
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, Type
 
 from .base import ChatProvider, EmbeddingService, ServiceRegistry
 from .errors import (
@@ -28,7 +28,7 @@ from .errors import (
 )
 
 
-def _optional_import(rel_mod: str, attr: str):  # noqa: D401
+def _optional_import(rel_mod: str, attr: str) -> Type[Any]:
     """Return the attribute from *name* or create a stub class."""
 
     try:
@@ -37,7 +37,7 @@ def _optional_import(rel_mod: str, attr: str):  # noqa: D401
     except Exception:  # noqa: BLE001  pragma: no cover – optional path
         # Create a minimal stub that raises on instantiation.
         class _Stub:  # type: ignore[misc]
-            def __init__(self, *args, **kwargs):  # noqa: D401
+            def __init__(self, *args: Any, **kwargs: Any) -> None:
                 raise RuntimeError(
                     f"Provider '{attr}' requires extra dependencies. Install the appropriate SDK to use it."
                 )

@@ -11,7 +11,7 @@ import yaml
 class AgentConfigLoader:
     """Loads agent configurations from YAML files."""
 
-    def __init__(self, agents_base_path: Path):
+    def __init__(self, agents_base_path: Path) -> None:
         """
         Initialize config loader.
 

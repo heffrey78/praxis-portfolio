@@ -19,7 +19,6 @@ def mock_context():
     """Create mock pipeline context."""
     context = MagicMock(spec=PipelineContext)
     context.save_artifact = MagicMock(return_value="artifacts/extracted_data.json")
-    context.set = MagicMock()
     return context
 
 
@@ -257,8 +256,10 @@ class TestDataExtractPlugin:
         inputs = DataExtractInput(content="Test")
         await plugin.run(inputs, mock_context)
 
-        # Verify context was updated
-        mock_context.set.assert_called_once_with("extracted_data", {"key": "value"})
+        # Verify context was updated using dictionary-style access
+        mock_context.__setitem__.assert_called_once_with(
+            "extracted_data", {"key": "value"}
+        )
 
     async def test_custom_output_filename(self, mock_context, mock_provider):
         """Test using custom output filename."""

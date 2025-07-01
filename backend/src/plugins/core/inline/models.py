@@ -26,7 +26,7 @@ class InlineConfig(BaseModel):
     )
 
     @model_validator(mode="after")
-    def validate_mode_fields(self):
+    def validate_mode_fields(self) -> "InlineConfig":
         """Validate that the appropriate field is provided for the mode."""
         if self.mode == "expression" and not self.expression:
             raise ValueError("Expression is required when mode is 'expression'")

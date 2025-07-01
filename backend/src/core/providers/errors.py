@@ -6,7 +6,7 @@ from typing import Optional
 class ProviderError(Exception):
     """Base class for provider-related errors."""
 
-    def __init__(self, message: str, provider: Optional[str] = None):
+    def __init__(self, message: str, provider: Optional[str] = None) -> None:
         self.provider = provider
         super().__init__(message)
 
@@ -27,7 +27,7 @@ class RateLimitError(ProviderError):
         message: str,
         provider: Optional[str] = None,
         retry_after: Optional[int] = None,
-    ):
+    ) -> None:
         self.retry_after = retry_after
         super().__init__(message, provider)
 
@@ -37,7 +37,7 @@ class ModelNotFoundError(ProviderError):
 
     def __init__(
         self, message: str, provider: Optional[str] = None, model: Optional[str] = None
-    ):
+    ) -> None:
         self.model = model
         super().__init__(message, provider)
 
@@ -66,6 +66,6 @@ class ContextLengthExceededError(ProviderError):
         message: str,
         provider: Optional[str] = None,
         max_tokens: Optional[int] = None,
-    ):
+    ) -> None:
         self.max_tokens = max_tokens
         super().__init__(message, provider)

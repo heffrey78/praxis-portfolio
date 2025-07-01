@@ -7,6 +7,7 @@ problem once and for all.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from dataclasses import dataclass, field
@@ -87,6 +88,7 @@ class AgentExecutionContext:
 
         # Create thread if needed
         if not self.thread_id:
+            assert self._client is not None  # Type guard for mypy
             thread = await self._client.beta.threads.create()
             self.thread_id = thread.id
             logger.info(
@@ -94,6 +96,7 @@ class AgentExecutionContext:
             )
 
         # Add user message
+        assert self._client is not None  # Type guard for mypy
         await self._client.beta.threads.messages.create(
             thread_id=self.thread_id, role="user", content=user_message
         )
@@ -126,6 +129,7 @@ class AgentExecutionContext:
         """
         while run.status in ["queued", "in_progress", "requires_action"]:
             await asyncio.sleep(0.5)
+            assert self._client is not None  # Type guard for mypy
             run = await self._client.beta.threads.runs.retrieve(
                 thread_id=self.thread_id, run_id=run.id
             )
@@ -136,6 +140,7 @@ class AgentExecutionContext:
 
                 if tool_outputs:
                     # Submit tool outputs
+                    assert self._client is not None  # Type guard for mypy
                     run = await self._client.beta.threads.runs.submit_tool_outputs(
                         thread_id=self.thread_id,
                         run_id=run.id,
@@ -143,6 +148,7 @@ class AgentExecutionContext:
                     )
 
         # Get the response
+        assert self._client is not None  # Type guard for mypy
         messages = await self._client.beta.threads.messages.list(
             thread_id=self.thread_id, order="desc", limit=1
         )
@@ -185,10 +191,7 @@ class AgentExecutionContext:
 
                 # This exception will bubble up and resume the pipeline!
                 raise PipelineResumeException(
-                    collected_data=args.get("collected_data", {}),
-                    message=args.get(
-                        "message", "Pipeline resuming with collected data"
-                    ),
+                    collected_data=args.get("collected_data", {})
                 )
 
             # For other tools, we'd handle them here
@@ -201,10 +204,6 @@ class AgentExecutionContext:
             )
 
         return tool_outputs
-
-
-# Import asyncio at module level
-import asyncio
 
 
 class AgentContextRegistry:

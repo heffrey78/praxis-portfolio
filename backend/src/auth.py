@@ -7,9 +7,15 @@ from src.config import settings
 security = HTTPBearer()
 
 
+# Default security instance
+DEFAULT_SECURITY = security
+
+
 # TODO: This is a placeholder authentication mechanism using a simple API key comparison.
 # A more robust authentication system should be implemented
-async def get_api_key(credentials: HTTPAuthorizationCredentials = Security(security)):  # noqa: B008
+async def get_api_key(
+    credentials: HTTPAuthorizationCredentials = Security(DEFAULT_SECURITY),  # noqa: B008
+) -> None:
     # Allow any API key in development or test environment
     if (
         settings.ENVIRONMENT in ["development", "test"]

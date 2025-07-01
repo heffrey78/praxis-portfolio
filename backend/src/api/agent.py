@@ -176,7 +176,9 @@ def convert_to_api_model(
 
 # Define API endpoints
 @router.get("/", response_model=List[AgentInfo])
-async def get_agents(agent_service: AgentInfoService = Depends(get_agent_info_service)):
+async def get_agents(
+    agent_service: AgentInfoService = Depends(get_agent_info_service),
+) -> None:
     """
     Get information about all available agents.
 

@@ -107,7 +107,7 @@ class PluginLoadError(Exception):
         plugin_name: str,
         source: PluginSource,
         cause: Optional[Exception] = None,
-    ):
+    ) -> None:
         super().__init__(message)
         self.plugin_name = plugin_name
         self.source = source
@@ -120,7 +120,7 @@ class PluginLoader(ABC):
     Provides secure plugin loading with validation, isolation, and lifecycle management.
     """
 
-    def __init__(self, security_context: Optional[SecurityContext] = None):
+    def __init__(self, security_context: Optional[SecurityContext] = None) -> None:
         """Initialize plugin loader.
 
         Args:

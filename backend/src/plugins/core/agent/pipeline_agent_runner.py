@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 class PipelineAgentRunner:
     """Runs agents with pipeline tools without using the agent service."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         """Initialize the runner."""
         self.agents: Dict[str, Agent] = {}
         self.pipeline_tools: Dict[str, FunctionTool] = {}

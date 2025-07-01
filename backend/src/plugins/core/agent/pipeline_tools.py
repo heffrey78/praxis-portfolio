@@ -6,7 +6,7 @@ from typing import Any, Dict
 class PipelineResumeException(Exception):
     """Exception to signal pipeline resumption with collected data."""
 
-    def __init__(self, collected_data: Dict[str, Any], complete: bool = True):
+    def __init__(self, collected_data: Dict[str, Any], complete: bool = True) -> None:
         """Initialize the exception.
 
         Args:

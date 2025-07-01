@@ -30,7 +30,7 @@ class ArtifactManager:
 
     def __init__(
         self, base_dir: str, container: Optional["DependencyContainer"] = None
-    ):
+    ) -> None:
         """Initialize the ArtifactManager.
 
         Args:
@@ -84,7 +84,7 @@ class ArtifactManager:
         """Create directories without blocking event loop."""
         loop = asyncio.get_running_loop()
 
-        def make_dirs():
+        def make_dirs() -> None:
             path.mkdir(parents=True, exist_ok=True)
 
         await loop.run_in_executor(None, make_dirs)
@@ -219,21 +219,21 @@ class ArtifactManager:
 
             if filename.endswith(".json"):
 
-                def read_json():
+                def read_json() -> None:
                     with path.open("r", encoding="utf-8") as f:
                         return json.load(f)
 
                 content = await loop.run_in_executor(None, read_json)
             elif any(filename.endswith(ext) for ext in [".txt", ".md"]):
 
-                def read_text():
+                def read_text() -> None:
                     with path.open("r", encoding="utf-8") as f:
                         return f.read()
 
                 content = await loop.run_in_executor(None, read_text)
             else:
 
-                def read_binary():
+                def read_binary() -> None:
                     with path.open("rb") as f:
                         return f.read()
 
@@ -290,7 +290,7 @@ class ArtifactManager:
 
         loop = asyncio.get_running_loop()
 
-        def _list_files():
+        def _list_files() -> None:
             artifacts: List[ArtifactCommand] = []
             for file_path in task_dir.glob("*"):
                 if file_path.is_file():

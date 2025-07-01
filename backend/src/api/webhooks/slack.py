@@ -1,7 +1,7 @@
 import asyncio
 import logging
 import re  # For parsing Slack links
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, cast
 
 import httpx
 from fastapi import Request  # Removed APIRouter, Form, BackgroundTasks
@@ -47,11 +47,10 @@ class SlackAdapter(WebhookAdapter):
             return self._user_info_cache[user_id]
         try:
             user_info_response = await client.users_info(user=user_id)
-            user_name = (
-                user_info_response.get("user", {}).get("real_name")
-                or user_info_response.get("user", {}).get("name")
-                or user_id
-            )
+            # AsyncSlackResponse behaves like a dict but isn't typed as one
+            response_data = cast(Dict[str, Any], user_info_response)
+            user_data = response_data.get("user", {})
+            user_name = user_data.get("real_name") or user_data.get("name") or user_id
             self._user_info_cache[user_id] = user_name
             return user_name
         except SlackApiError as e_user:
@@ -171,13 +170,16 @@ class SlackAdapter(WebhookAdapter):
                         cursor=cursor,
                         limit=200,
                     )
-                    fetched_messages = replies_response.get("messages", [])
+                    fetched_messages: List[Dict[str, Any]] = cast(
+                        Dict[str, Any], replies_response
+                    ).get("messages", [])
                     if not fetched_messages:
                         break
                     messages_from_link.extend(fetched_messages)
-                    cursor = replies_response.get("response_metadata", {}).get(
-                        "next_cursor"
+                    response_metadata = cast(Dict[str, Any], replies_response).get(
+                        "response_metadata", {}
                     )
+                    cursor = response_metadata.get("next_cursor")
                     if not cursor:
                         break
 
@@ -239,7 +241,9 @@ class SlackAdapter(WebhookAdapter):
                     history_response = await client.conversations_history(
                         channel=payload_channel_id, limit=message_count_to_fetch
                     )
-                    channel_messages = history_response.get("messages", [])
+                    channel_messages: List[Dict[str, Any]] = cast(
+                        Dict[str, Any], history_response
+                    ).get("messages", [])
                     if channel_messages:
                         # For channel history, we simplify: user names for parent messages, but don't expand threads here.
                         transcript_to_summarize = (

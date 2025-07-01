@@ -22,7 +22,7 @@ class MockChatProvider(ChatProvider):
 
     def __init__(self, name: str = "mock"):
         self.name = name
-        self.chat_calls = []
+        self.chat_calls: list[tuple] = []
 
     async def chat(self, messages: list, **kwargs) -> dict:
         self.chat_calls.append((messages, kwargs))
@@ -32,6 +32,7 @@ class MockChatProvider(ChatProvider):
         """Mock implementation of stream_chat."""
         yield {"content": "Mock stream response"}
 
+    @property
     def supported_models(self) -> list[str]:
         """Mock implementation of supported_models."""
         return ["mock-model-1", "mock-model-2"]

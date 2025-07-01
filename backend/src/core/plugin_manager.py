@@ -36,7 +36,7 @@ class PluginManager:
         security_context: Optional[SecurityContext] = None,
         enable_dependency_isolation: bool = False,
         dependency_base_path: Optional[Path] = None,
-    ):
+    ) -> None:
         """Initialize plugin manager.
 
         Args:

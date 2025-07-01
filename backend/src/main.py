@@ -1,5 +1,14 @@
 from contextlib import asynccontextmanager
-from typing import Any, AsyncGenerator, Awaitable, Callable, Dict
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    AsyncGenerator,
+    Awaitable,
+    Callable,
+    Dict,
+    Optional,
+    Type,
+)
 
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -7,21 +16,33 @@ from fastapi.middleware.httpsredirect import HTTPSRedirectMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.openapi.utils import get_openapi
 
+if TYPE_CHECKING:
+    from types import ModuleType
+
+    from strawberry import Schema
+
+
+class _FallbackGraphQLRouter:
+    """Fallback GraphQL router when strawberry is not installed."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        raise RuntimeError(
+            "GraphQL support requires the 'strawberry' extra. Install praxis[graphql] to enable."
+        )
+
+
 # strawberry is optional for unit-tests that don't hit GraphQL routes
 # GraphQL optional dependency ----------------------------------------------
+_graphql_available = False
+GraphQLRouter: Type[Any] = _FallbackGraphQLRouter
 
 try:
-    from strawberry.fastapi import GraphQLRouter  # type: ignore
+    from strawberry.fastapi import GraphQLRouter as _StrawberryGraphQLRouter
 
+    GraphQLRouter = _StrawberryGraphQLRouter
     _graphql_available = True
 except ModuleNotFoundError:  # pragma: no cover
-    _graphql_available = False
-
-    class GraphQLRouter:  # type: ignore[no-redef]  # noqa: D401
-        def __init__(self, *args, **kwargs):  # noqa: D401
-            raise RuntimeError(
-                "GraphQL support requires the 'strawberry' extra. Install praxis[graphql] to enable."
-            )
+    pass
 
 
 # from fastapi.middleware.gzip import GZipMiddleware
@@ -29,7 +50,7 @@ except ModuleNotFoundError:  # pragma: no cover
 # from slowapi.util import get_remote_address
 # from slowapi.errors import RateLimitExceeded
 # from slowapi.middleware import SlowAPIMiddleware
-def _safe_import(path: str):  # noqa: D401
+def _safe_import(path: str) -> Optional["ModuleType"]:
     try:
         module = __import__(path, fromlist=["*"])  # noqa: WPS421
         return module
@@ -63,17 +84,27 @@ else:
 # noqa directive avoids import-order lint error because dynamic optional
 # imports above must run before loading configuration.
 from src.config import settings  # noqa: E402
-
-if _graphql_available:
-    from src.graphql.context import get_context  # type: ignore
-    from src.graphql.schema import schema  # type: ignore
 from src.logger import get_logger  # noqa: E402
 from src.utils.helpers import get_current_timestamp  # noqa: E402
+
+# Initialize GraphQL-related variables
+schema: Optional["Schema"] = None
+get_context: Optional[Callable[[], Awaitable[Any]]] = None
+
+if _graphql_available:
+    try:
+        from src.graphql.context import get_context as _get_context
+        from src.graphql.schema import schema as _schema
+
+        schema = _schema
+        get_context = _get_context
+    except ImportError:  # pragma: no cover
+        _graphql_available = False
 
 # limiter = Limiter(key_func=get_remote_address, default_limits=["100/minute"])
 
 
-async def init_db():
+async def init_db() -> None:
     pass
 
 
@@ -122,10 +153,10 @@ app.add_middleware(
 # GraphQL route (optional)
 # ------------------------------------------------------------
 
-if _graphql_available:
+if _graphql_available and schema is not None and get_context is not None:
     graphql_app = GraphQLRouter(
-        schema,  # type: ignore[name-defined]
-        context_getter=get_context,  # type: ignore[name-defined]
+        schema,
+        context_getter=get_context,
     )
     app.include_router(graphql_app, prefix="/graphql")
 
@@ -154,7 +185,7 @@ if slack_v1_router is not None:
 
 
 @app.get("/")
-async def root(_request: Request):
+async def root(_request: Request) -> Dict[str, str]:
     logger.info("Root endpoint accessed")
     return {"message": "Welcome to the API"}
 
@@ -187,7 +218,7 @@ if settings.ENVIRONMENT == "production":
     app.add_middleware(HTTPSRedirectMiddleware)
 
 
-def custom_openapi():
+def custom_openapi() -> Dict[str, Any]:
     if app.openapi_schema:
         return app.openapi_schema
     openapi_schema = get_openapi(
@@ -223,7 +254,8 @@ def custom_openapi():
     return app.openapi_schema
 
 
-app.openapi = custom_openapi  # type: ignore[method-assign]
+# Override the openapi method
+app.openapi = custom_openapi
 
 
 @app.get("/health")

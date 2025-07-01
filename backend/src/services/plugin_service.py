@@ -56,7 +56,7 @@ class PluginInfo:
 class PluginService:
     """Service for working with plugins and extracting plugin metadata."""
 
-    def __init__(self, plugin_discovery: Optional[PluginDiscovery] = None):
+    def __init__(self, plugin_discovery: Optional[PluginDiscovery] = None) -> None:
         """
         Initialize the plugin service.
 

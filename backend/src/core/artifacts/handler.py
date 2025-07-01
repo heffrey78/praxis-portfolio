@@ -18,7 +18,7 @@ class ArtifactCommandHandler:
     a middleware chain and maintains a history of all executed commands.
     """
 
-    def __init__(self, base_dir: Path):
+    def __init__(self, base_dir: Path) -> None:
         """Initialize the command handler.
 
         Args:

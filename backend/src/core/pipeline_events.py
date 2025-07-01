@@ -64,7 +64,7 @@ class PipelineEventHandler(ABC):
 class PipelineEventBus:
     """Central event bus for pipeline execution."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self._handlers: Dict[str, PipelineEventHandler] = {}
         self._event_callbacks: Dict[EventType, list[Callable]] = {}
 

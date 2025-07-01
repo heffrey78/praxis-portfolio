@@ -21,7 +21,7 @@ logger = get_logger(__name__)
 class PraxisContext:
     """Context object for the Praxis MCP server."""
 
-    def __init__(self, container: DependencyContainer):
+    def __init__(self, container: DependencyContainer) -> None:
         """Initialize the Praxis context.
 
         Args:
@@ -74,7 +74,7 @@ def create_server(**settings: Any) -> FastMCP:
     container = DependencyContainer()
 
     @asynccontextmanager
-    async def lifespan(server):  # noqa: ARG001
+    async def lifespan(server: Any) -> None:  # noqa: ARG001
         logger.info("Praxis MCP Server Lifespan: Startup")
 
         # Access host, port, and sse_path from the 'settings' dictionary

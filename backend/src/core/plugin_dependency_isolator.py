@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 class PluginEnvironment:
     """Represents an isolated plugin environment."""
 
-    def __init__(self, plugin_id: str, env_path: Path):
+    def __init__(self, plugin_id: str, env_path: Path) -> None:
         """Initialize plugin environment.
 
         Args:
@@ -104,7 +104,7 @@ class DependencyError(Exception):
 class DependencyIsolator:
     """Manages isolated dependency environments for plugins."""
 
-    def __init__(self, base_path: Path, cache_enabled: bool = True):
+    def __init__(self, base_path: Path, cache_enabled: bool = True) -> None:
         """Initialize dependency isolator.
 
         Args:
@@ -321,7 +321,7 @@ class DependencyIsolator:
             shutil.rmtree(self.cache_path)
             self.cache_path.mkdir(exist_ok=True)
 
-    def __del__(self):
+    def __del__(self) -> None:
         """Cleanup on deletion."""
         # Shutdown executor gracefully
         if hasattr(self, "executor"):

@@ -37,7 +37,7 @@ class AgentService:
         tool_registry: Optional[ToolRegistry] = None,
         guardrail_registry: Optional[GuardrailRegistry] = None,
         enable_mlflow: bool = True,
-    ):
+    ) -> None:
         """
         Initialize the agent service.
 

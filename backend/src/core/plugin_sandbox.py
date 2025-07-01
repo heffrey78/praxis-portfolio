@@ -41,7 +41,7 @@ class PluginSandbox:
         capabilities: Set[str],
         resource_monitor: Optional[ResourceMonitor] = None,
         audit_callback: Optional[Callable[[AuditLog], None]] = None,
-    ):
+    ) -> None:
         """Initialize plugin sandbox.
 
         Args:
@@ -199,7 +199,7 @@ class SandboxFactory:
         self,
         default_resource_limits: Optional[Dict[str, Any]] = None,
         audit_callback: Optional[Callable[[AuditLog], None]] = None,
-    ):
+    ) -> None:
         """Initialize sandbox factory.
 
         Args:

@@ -181,12 +181,11 @@ class TestSuspendResumeIntegration:
 
         # Execute until suspension
         checkpoint_id = None
-        try:
+        with pytest.raises(PipelineSuspendedException) as exc_info:
             await executor.executeDAG(context, steps)
-            pytest.fail("Expected PipelineSuspendedException")
-        except PipelineSuspendedException as e:
-            checkpoint_id = e.checkpoint_id
-            assert e.suspended_steps == ["get_input"]
+
+        checkpoint_id = exc_info.value.checkpoint_id
+        assert exc_info.value.suspended_steps == ["get_input"]
 
         # Verify checkpoint was created
         assert checkpoint_id is not None

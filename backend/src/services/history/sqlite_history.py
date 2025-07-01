@@ -13,14 +13,14 @@ logger = logging.getLogger(__name__)
 class SQLiteHistoryManager(ConversationHistoryManager):
     """Stores conversation history in SQLite database."""
 
-    def __init__(self, db_path: str = "conversation_history.db"):
+    def __init__(self, db_path: str = "conversation_history.db") -> None:
         """Initialize SQLite history manager."""
         self.db_path = db_path
-        self.conn = None
-        self.cursor = None
+        self.conn: Optional[sqlite3.Connection] = None
+        self.cursor: Optional[sqlite3.Cursor] = None
         self._init_db()
 
-    def _init_db(self):
+    def _init_db(self) -> None:
         """Initialize the SQLite database connection and table."""
         try:
             self.conn = sqlite3.connect(self.db_path)
@@ -150,7 +150,7 @@ class SQLiteHistoryManager(ConversationHistoryManager):
         except sqlite3.Error:
             return []
 
-    def __del__(self):
+    def __del__(self) -> None:
         """Ensure database connection is closed."""
         if hasattr(self, "conn") and self.conn:
             logger.info("Closing database connection.")

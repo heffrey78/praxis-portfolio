@@ -2,7 +2,7 @@
 
 import json
 import logging
-from typing import Any, Dict
+from typing import Any, Dict, Union, cast, overload
 
 from src.core.context import PipelineContext
 from src.core.errors import PluginError
@@ -23,13 +23,64 @@ class DataExtractPlugin(PluginBase):
     OutputModel = DataExtractOutput
     ConfigModel = DataExtractConfig
 
+    @overload
+    async def run(self, context: PipelineContext) -> DataExtractOutput: ...
+
+    @overload
     async def run(
         self, inputs: DataExtractInput, context: PipelineContext
+    ) -> DataExtractOutput: ...
+
+    async def run(
+        self,
+        *args: Union[PipelineContext, DataExtractInput],
+        **kwargs: Any,
     ) -> DataExtractOutput:
-        """Extract structured data from text using AI provider."""
-        config = self.config  # Already validated as DataExtractConfig
+        """Extract structured data from text using AI provider.
+
+        Supports two calling patterns:
+        1. run(context) - standard pattern where inputs come from context
+        2. run(inputs, context) - used by PluginToolAdapter for agent tools
+        """
+        # Handle both signatures
+        if len(args) == 1:
+            # Standard pattern: run(context)
+            context = cast(PipelineContext, args[0])
+            # Get inputs from context
+            content = context.get("content")
+            text = context.get("text")
+        elif len(args) == 2:
+            # Tool adapter pattern: run(inputs, context)
+            inputs = cast(DataExtractInput, args[0])
+            context = cast(PipelineContext, args[1])
+            # Get input text from inputs object
+            content = inputs.content
+            text = inputs.text
+        else:
+            # Handle kwargs for compatibility
+            if "context" in kwargs and "inputs" in kwargs:
+                inputs = cast(DataExtractInput, kwargs["inputs"])
+                context = cast(PipelineContext, kwargs["context"])
+                content = inputs.content
+                text = inputs.text
+            elif "context" in kwargs:
+                context = cast(PipelineContext, kwargs["context"])
+                content = context.get("content")
+                text = context.get("text")
+            else:
+                raise ValueError("Invalid arguments to run method")
+
+        # Cast config to the proper type since we know it's validated
+        config = cast(DataExtractConfig, self.config)
 
         logger.info("Running data extraction plugin")
+
+        # Get input text - simple priority: content, then text, then error
+        input_text = content or text
+        if not input_text:
+            raise PluginError(
+                "No input text found. Provide either 'content' or 'text' field."
+            )
 
         # Handle mock mode
         if config.mock_mode:
@@ -40,13 +91,6 @@ class DataExtractPlugin(PluginBase):
             )
             return DataExtractOutput(
                 extracted_data=mock_data, artifact_path=str(artifact_path)
-            )
-
-        # Get input text - simple priority: content, then text, then error
-        input_text = inputs.content or inputs.text
-        if not input_text:
-            raise PluginError(
-                "No input text found. Provide either 'content' or 'text' field."
             )
 
         logger.debug(f"Input text length: {len(input_text)} characters")
@@ -122,7 +166,7 @@ class DataExtractPlugin(PluginBase):
         )
 
         # Update context with extracted data
-        context.set("extracted_data", extracted_data)
+        context["extracted_data"] = extracted_data
 
         return DataExtractOutput(
             extracted_data=extracted_data, artifact_path=str(artifact_path)
@@ -151,7 +195,7 @@ Output the extracted data as a valid JSON object:"""
 
     def _generate_mock_data(self, schema: Dict[str, Any]) -> Dict[str, Any]:
         """Generate mock data based on schema."""
-        mock_data = {}
+        mock_data: Dict[str, Any] = {}
         properties = schema.get("properties", {})
 
         for key, prop_schema in properties.items():

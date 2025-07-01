@@ -53,7 +53,7 @@ class PackagePluginLoader(AuditLoggingMixin, ManifestCachingMixin, PluginLoader)
     MANIFEST_FILENAME = "praxis_plugin.yaml"
     ENTRYPOINT_GROUP = "praxis.plugins"
 
-    def __init__(self, security_context: Optional["SecurityContext"] = None):
+    def __init__(self, security_context: Optional["SecurityContext"] = None) -> None:
         PluginLoader.__init__(self, security_context)
         ManifestCachingMixin.__init__(self)
 

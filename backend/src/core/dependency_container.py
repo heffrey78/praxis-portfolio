@@ -29,7 +29,7 @@ from src.services.plugin_execution_service import PluginExecutionService
 class PipelineRegistry:
     """Registry for pipeline definitions."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self._pipelines: Dict[str, PipelineDefinition] = {}
 
     def register(self, pipeline: PipelineDefinition) -> None:
@@ -401,7 +401,7 @@ class DependencyContainer(ContainerBase):
         """Get the pipeline registry instance."""
         return self._instances[PipelineRegistry]
 
-    def get_plugin_service(self):
+    def get_plugin_service(self) -> "PluginService":
         """Get or create the plugin service instance."""
         # Import here to avoid circular imports
         from src.services.plugin_service import PluginService
@@ -419,7 +419,7 @@ class DependencyContainer(ContainerBase):
             self._instances[PluginService] = service
         return self._instances[PluginService]
 
-    def get_agent_info_service(self):
+    def get_agent_info_service(self) -> "AgentInfoService":
         """Get or create the agent info service instance."""
         # Import here to avoid circular imports
         from src.services.agent_info_service import AgentInfoService

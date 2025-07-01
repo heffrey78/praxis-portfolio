@@ -32,7 +32,7 @@ class AgentResponse:
         tool_calls: Optional[List[Dict[str, Any]]] = None,
         pipeline_resumed: bool = False,
         collected_data: Optional[Dict[str, Any]] = None,
-    ):
+    ) -> None:
         self.content = content
         self.tool_calls = tool_calls or []
         self.pipeline_resumed = pipeline_resumed
@@ -52,7 +52,7 @@ class AgentExecutor:
     4. Clear error handling and logging
     """
 
-    def __init__(self, agent: Any, context: "AgentContext"):
+    def __init__(self, agent: Any, context: "AgentContext") -> None:
         """Initialize the executor with an agent and context.
 
         Args:

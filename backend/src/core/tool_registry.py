@@ -55,7 +55,7 @@ class ToolSchema(BaseModel):
             if param.annotation != inspect.Parameter.empty:
                 if param.annotation in (int, float):
                     param_type = "number"
-                elif param.annotation == bool:
+                elif param.annotation is bool:
                     param_type = "boolean"
                 elif hasattr(param.annotation, "__origin__"):
                     # Handle generic types

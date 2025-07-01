@@ -19,7 +19,7 @@ logger = get_logger()
 class ModelService:
     """Service for managing available LLM models across all providers (excluding agents)."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.container = DependencyContainer()
         self._cache: Optional[List[Model]] = None
         self._cache_time: Optional[float] = None
@@ -242,7 +242,7 @@ class ModelService:
         models = await self.get_all_models()
         return [model for model in models if model.id.startswith(f"{provider}:")]
 
-    def clear_cache(self):
+    def clear_cache(self) -> None:
         """Clear the model cache to force a refresh on next request."""
         self._cache = None
         self._cache_time = None

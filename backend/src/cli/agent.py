@@ -45,7 +45,7 @@ def get_agent_executor() -> AgentPluginExecutor:
 
 
 @app.callback(invoke_without_command=True)
-def agent_callback(ctx: typer.Context):
+def agent_callback(ctx: typer.Context) -> None:
     """Show interactive selection menu when no command is provided."""
     if ctx.invoked_subcommand is None:
         # Run interactive agent selection
@@ -267,7 +267,7 @@ History Storage: {type(agent_service.history_manager).__name__}
 
 
 @app.command(name="list")
-def list_agents():
+def list_agents() -> None:
     """List all available agent configurations."""
     available_agents = get_available_agents()
 
@@ -309,7 +309,7 @@ def run_agent(
         "-s",
         help="Use a specific session ID (useful for continuing conversations)",
     ),
-):
+) -> None:
     """
     Run an agent interactively or with a single message.
 
@@ -403,12 +403,12 @@ async def run_agent_oneshot(
 @app.command(name="show")
 def show_agent(
     agent_name: str = typer.Argument(..., help="Name of the agent to show details for"),
-):
+) -> None:
     """Show detailed information about an agent configuration."""
     asyncio.run(_show_agent_async(agent_name))
 
 
-async def _show_agent_async(agent_name: str):
+async def _show_agent_async(agent_name: str) -> None:
     """Async implementation of show_agent."""
     agent_service = None
     try:

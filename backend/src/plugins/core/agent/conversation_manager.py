@@ -11,7 +11,7 @@ from .types import ConversationState
 class ConversationManager:
     """Handles conversation state persistence and management."""
 
-    def __init__(self, step_name: str = "agent"):
+    def __init__(self, step_name: str = "agent") -> None:
         """Initialize the conversation manager.
 
         Args:

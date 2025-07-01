@@ -36,7 +36,7 @@ class LoopExecutionStrategy:
         parent_executor_use_connections: bool,
         progress_callback: Optional[Callable[[Any], None]] = None,
         checkpoint_manager: Optional[Any] = None,
-    ):
+    ) -> None:
         self.parent_executor_container = parent_executor_container
         self.parent_executor_max_workers = parent_executor_max_workers
         self.parent_executor_use_connections = parent_executor_use_connections
@@ -133,9 +133,9 @@ class LoopExecutionStrategy:
 
     async def _execute_collection_or_count_loop(
         self,
-        parent_context: PipelineContext,
+        parent_context: Union[PipelineContext, ExecutionContext],
         step: StepConfig,
-        loop_context: PipelineContext,
+        loop_context: Union[PipelineContext, ExecutionContext],
         loop_config: LoopConfig,
     ) -> bool:
         any_iteration_failed = False
@@ -274,9 +274,13 @@ class LoopExecutionStrategy:
 
     async def _execute_condition_based_loop(
         self,
-        parent_context: PipelineContext,  # parent_context for initial condition check if needed
+        parent_context: Union[
+            PipelineContext, ExecutionContext
+        ],  # parent_context for initial condition check if needed
         step: StepConfig,
-        loop_context: PipelineContext,  # loop_context is mutated and carries state between iterations
+        loop_context: Union[
+            PipelineContext, ExecutionContext
+        ],  # loop_context is mutated and carries state between iterations
         loop_config: LoopConfig,
     ) -> bool:
         any_iteration_failed = False
@@ -386,7 +390,9 @@ class LoopExecutionStrategy:
         return any_iteration_failed
 
     async def _run_loop_body(
-        self, context_for_body: PipelineContext, body_steps: List[StepConfig]
+        self,
+        context_for_body: Union[PipelineContext, ExecutionContext],
+        body_steps: List[StepConfig],
     ) -> None:
         """Executes the body of a loop using a new DAGExecutor instance."""
         # This import needs to be here to avoid circular dependency at module load time.

@@ -60,7 +60,7 @@ class PipelineRunOptions(BaseModel):
     )
 
     @model_validator(mode="after")
-    def normalize_url_parameters(self):
+    def normalize_url_parameters(self) -> None:
         """
         Normalize URL parameters based on pipeline type.
 
@@ -307,7 +307,9 @@ async def _run_pipeline_in_background(
     The pipeline will run asynchronously in the background.
     """,
 )
-async def run_pipeline(opts: PipelineRunOptions, background_tasks: BackgroundTasks):
+async def run_pipeline(
+    opts: PipelineRunOptions, background_tasks: BackgroundTasks
+) -> None:
     """
     Submit a new pipeline run with the specified options.
 
@@ -427,7 +429,7 @@ async def run_pipeline(opts: PipelineRunOptions, background_tasks: BackgroundTas
     parameters, and any error messages if the task failed.
     """,
 )
-async def get_pipeline_status(task_id: str):
+async def get_pipeline_status(task_id: str) -> None:
     """
     Get the status of a pipeline run.
 
@@ -473,7 +475,7 @@ async def get_pipeline_status(task_id: str):
     This endpoint returns information about all artifacts produced by the pipeline.
     """,
 )
-async def get_pipeline_results(task_id: str):
+async def get_pipeline_results(task_id: str) -> None:
     """
     Get the results of a pipeline run.
 
@@ -565,7 +567,7 @@ async def get_pipeline_results(task_id: str):
     The artifact_path should be the relative path returned by the results endpoint.
     """,
 )
-async def get_pipeline_artifact(task_id: str, artifact_path: str):
+async def get_pipeline_artifact(task_id: str, artifact_path: str) -> None:
     """
     Get the contents of a specific artifact file.
 
@@ -646,7 +648,7 @@ async def get_pipeline_artifact(task_id: str, artifact_path: str):
     This endpoint returns information about all pipeline runs, including their status and parameters.
     """,
 )
-async def list_processed_pipelines():
+async def list_processed_pipelines() -> None:
     """
     Get a list of all processed pipelines.
 
@@ -671,7 +673,7 @@ async def list_processed_pipelines():
     This endpoint returns information about all registered pipelines, including their parameters and steps.
     """,
 )
-async def list_pipelines():
+async def list_pipelines() -> None:
     """List all available pipelines."""
     container = DependencyContainer()
     pipeline_registry = container.get_pipeline_registry()
@@ -716,7 +718,7 @@ async def list_pipelines():
 
 
 @router.get("/v1/pipelines/yaml", response_model=List[PipelineYAMLResponse])
-async def list_pipeline_yaml():
+async def list_pipeline_yaml() -> None:
     container = DependencyContainer()
     pipelines = container.get_pipeline_registry().get_all()
     return [
@@ -734,7 +736,7 @@ async def list_pipeline_yaml():
     This endpoint returns the pipeline's parameters, steps, and other metadata.
     """,
 )
-async def get_pipeline_definition(pipeline_id: str):
+async def get_pipeline_definition(pipeline_id: str) -> None:
     """Get a specific pipeline definition."""
     container = DependencyContainer()
     pipeline_registry = container.get_pipeline_registry()
@@ -779,7 +781,7 @@ async def get_pipeline_definition(pipeline_id: str):
 
 
 @router.get("/v1/pipelines/{pipeline_id}/yaml", response_model=PipelineYAMLResponse)
-async def get_pipeline_yaml(pipeline_id: str):
+async def get_pipeline_yaml(pipeline_id: str) -> None:
     container = DependencyContainer()
     pipeline = container.get_pipeline_registry().get(pipeline_id)
     if not pipeline:

@@ -40,7 +40,7 @@ logger = logging.getLogger(__name__)
     tags=["control", "resume"],
 )
 async def resume_pipeline(
-    ctx: Any,  # RunContext from agents library
+    ctx: Any,  # RunContext from agents library  # noqa: ARG001
     collected_data: Optional[Dict[str, Any]] = None,
     message: Optional[str] = None,
 ) -> Dict[str, Any]:
@@ -94,7 +94,7 @@ async def resume_pipeline(
     tags=["input", "validation"],
 )
 async def collect_user_input(
-    ctx: Any,
+    ctx: Any,  # noqa: ARG001
     field_name: str,
     prompt: str,
     validation: Optional[Dict[str, Any]] = None,

@@ -105,7 +105,7 @@ class ConversationRunner:
         history_manager: ConversationHistoryManager,
         mcp_manager: MCPServerManager,
         enable_mlflow: bool = True,
-    ):
+    ) -> None:
         """
         Initialize conversation runner.
 

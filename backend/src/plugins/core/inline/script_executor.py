@@ -30,7 +30,7 @@ logger = logging.getLogger(__name__)
 class ScriptExecutor:
     """Executes Python scripts in a restricted environment."""
 
-    def __init__(self, security_context: Optional[SecurityContext] = None):
+    def __init__(self, security_context: Optional[SecurityContext] = None) -> None:
         self.security = security_context or SecurityContext()
         self._setup_safe_globals()
 
@@ -207,19 +207,19 @@ class ScriptExecutor:
         """Create a logger-like object for scripts."""
 
         class ScriptLogger:
-            def __init__(self, log_list):
+            def __init__(self, log_list: Any) -> None:
                 self.logs = log_list
 
-            def info(self, msg):
+            def info(self, msg: Any) -> None:
                 self.logs.append(f"INFO: {msg}")
 
-            def warning(self, msg):
+            def warning(self, msg: Any) -> None:
                 self.logs.append(f"WARNING: {msg}")
 
-            def error(self, msg):
+            def error(self, msg: Any) -> None:
                 self.logs.append(f"ERROR: {msg}")
 
-            def debug(self, msg):
+            def debug(self, msg: Any) -> None:
                 self.logs.append(f"DEBUG: {msg}")
 
         return ScriptLogger(self._captured_logs)

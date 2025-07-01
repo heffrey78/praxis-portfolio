@@ -48,7 +48,9 @@ class PluginExecutor:
     See docs/event-loop-management-guide.md for detailed explanation.
     """
 
-    def __init__(self, use_plugin_manager: bool = True, enable_sandbox: bool = True):
+    def __init__(
+        self, use_plugin_manager: bool = True, enable_sandbox: bool = True
+    ) -> None:
         """Initialize the executor with plugin discovery.
 
         Args:
@@ -86,7 +88,7 @@ class PluginExecutor:
 
             self.sandboxed_executor = SandboxedPluginExecutor(executor=self)
 
-    def _setup_plugin_loaders(self):
+    def _setup_plugin_loaders(self) -> None:
         """Set up plugin loaders for the manager."""
         # Add internal plugin discovery loader (wrapped)
         from .plugin_internal_loader import InternalPluginLoader
@@ -136,7 +138,7 @@ class PluginExecutor:
 
         return paths
 
-    async def _ensure_plugins_initialized(self):
+    async def _ensure_plugins_initialized(self) -> None:
         """Ensure plugins are initialized, initializing if needed."""
         if self._plugins_initialized:
             return

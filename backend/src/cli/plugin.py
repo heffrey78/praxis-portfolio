@@ -29,7 +29,7 @@ app.add_typer(plugin_repo.app, name="repo", help="Manage plugin repositories")
 @app.callback(invoke_without_command=True)
 def plugin_default_command_callback(
     ctx: typer.Context,
-):
+) -> None:
     """Handles default interactive plugin execution when no subcommand is given."""
     if ctx.invoked_subcommand is None:
         console.print(
@@ -41,14 +41,10 @@ def plugin_default_command_callback(
             console.print("[red]No plugin selected. Exiting.[/red]")
             raise typer.Exit(code=1) from None
 
-        from src.core.dependency_container import DependencyContainer
-
-        container = DependencyContainer()
         executor = PluginExecutor()
-        executor.container = container  # Add container to executor
         try:
 
-            async def get_info():
+            async def get_info() -> Dict[str, Any]:
                 return await executor.get_plugin_info_async(plugin_name)
 
             plugin_info = asyncio.run(get_info())
@@ -164,7 +160,7 @@ def plugin_default_command_callback(
         try:
             console.print(f"\nRunning plugin [bold cyan]{plugin_name}[/bold cyan]...")
 
-            async def do_execute():
+            async def do_execute() -> Dict[str, Any]:
                 return await executor.execute_plugin(
                     plugin_name, param_dict, str(artifacts_dir), config_data
                 )
@@ -265,7 +261,7 @@ def select_plugin() -> Optional[str]:
     executor = PluginExecutor()
 
     # Initialize plugins synchronously
-    async def init():
+    async def init() -> None:
         await executor._ensure_plugins_initialized()
 
     asyncio.run(init())
@@ -282,7 +278,7 @@ def select_plugin() -> Optional[str]:
 
 
 @app.command("list")
-def list_plugins():
+def list_plugins() -> None:
     """List all available plugins with their requirements and outputs.
 
     NOTE: This command remains synchronous and uses asyncio.run() internally
@@ -296,7 +292,7 @@ def list_plugins():
     executor = PluginExecutor()
 
     # Get all plugin info
-    async def get_all_info():
+    async def get_all_info() -> Dict[str, Dict[str, Any]]:
         await executor._ensure_plugins_initialized()
         info = {}
         for name in executor.plugins:
@@ -320,7 +316,7 @@ def list_plugins():
 
 
 @app.command("info")
-def plugin_info(plugin_name: str):
+def plugin_info(plugin_name: str) -> None:
     """Get detailed information about a specific plugin.
 
     NOTE: This command remains synchronous and uses asyncio.run() internally
@@ -334,7 +330,7 @@ def plugin_info(plugin_name: str):
     executor = PluginExecutor()
     try:
 
-        async def get_info():
+        async def get_info() -> Dict[str, Any]:
             return await executor.get_plugin_info_async(plugin_name)
 
         info = asyncio.run(get_info())
@@ -366,7 +362,7 @@ def run_plugin(
         "./artifacts", "--artifacts-dir", "-a", help="Directory for plugin artifacts"
     ),
     debug: bool = typer.Option(False, "--debug", "-d", help="Enable debug logging"),
-):
+) -> None:
     """Run a single plugin with provided parameters.
 
     Example:
@@ -426,11 +422,7 @@ def run_plugin(
     artifacts_dir.mkdir(parents=True, exist_ok=True)
 
     # Execute plugin
-    from src.core.dependency_container import DependencyContainer
-
-    container = DependencyContainer()
     executor = PluginExecutor()
-    executor.container = container  # Add container to executor
     try:
         # IMPORTANT: We use asyncio.run() here because Typer's CLI commands
         # must be synchronous. The test runner (CliRunner) does not support
@@ -440,7 +432,7 @@ def run_plugin(
         # DO NOT attempt to make this command async without updating all tests
         # and ensuring Typer supports it properly.
 
-        async def do_run_command_execute():
+        async def do_run_command_execute() -> Dict[str, Any]:
             return await executor.execute_plugin(
                 plugin_name, param_dict, str(artifacts_dir), config_data
             )

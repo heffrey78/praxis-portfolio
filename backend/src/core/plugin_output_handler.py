@@ -1,9 +1,14 @@
 import logging
-from typing import Any
+from typing import Any, Union
 
 from pydantic import BaseModel
 
 from src.core.context import PipelineContext
+
+try:
+    from src.core.execution_context import ExecutionContext
+except ImportError:
+    ExecutionContext = None  # type: ignore
 from src.core.pipeline_definition import StepConfig
 from src.plugins.plugin_base import PluginBase
 
@@ -20,7 +25,9 @@ class PluginOutputHandler:
         raw_plugin_output: Any,
         plugin_instance: PluginBase,
         step: StepConfig,  # Renamed from step_config for consistency with DAGExecutor
-        context: PipelineContext,  # Changed from EnhancedContext to base PipelineContext
+        context: Union[
+            PipelineContext, "ExecutionContext"
+        ],  # Changed from EnhancedContext to base PipelineContext
     ) -> None:  # Returns None as it modifies context directly
         """
         Processes the raw output from a plugin and merges it into the context.

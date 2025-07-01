@@ -315,7 +315,7 @@ class TestAgentPlugin:
             patch(
                 "src.core.agent_builder.AsyncOpenAI", return_value=mock_openai_client
             ),
-            pytest.raises(PluginError, match="No message provided"),
+            pytest.raises(PluginError, match="No user message provided"),
         ):
             await plugin.run(mock_context)
 

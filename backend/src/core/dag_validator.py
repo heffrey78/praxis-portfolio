@@ -28,7 +28,7 @@ class DAGValidator:
     - Parsing conditional dependencies
     """
 
-    def __init__(self, step_registry: StepRegistry):
+    def __init__(self, step_registry: StepRegistry) -> None:
         """
         Initialize the DAG validator.
 

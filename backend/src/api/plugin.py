@@ -50,7 +50,7 @@ router = APIRouter(prefix="/plugins")
 
 
 # Define dependencies
-def get_plugin_service():
+def get_plugin_service() -> None:
     """Get the plugin service from the dependency container."""
     container = DependencyContainer()
     return container.get_plugin_service()
@@ -98,7 +98,9 @@ def convert_to_api_model(plugin_info: ServicePluginInfo) -> PluginInfo:
 
 # Define API endpoints
 @router.get("/", response_model=List[PluginInfo])
-async def get_plugins(plugin_service: PluginService = Depends(get_plugin_service)):
+async def get_plugins(
+    plugin_service: PluginService = Depends(get_plugin_service),
+) -> None:
     """
     Get information about all available plugins.
 

@@ -735,7 +735,7 @@ class EnhancedContext(PipelineContext):
         ] = None,  # Added to access plugin information
         *args: Any,
         **kwargs: Any,
-    ):
+    ) -> None:
         """Initialize the enhanced context.
 
         Args:

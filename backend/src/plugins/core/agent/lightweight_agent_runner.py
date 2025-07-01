@@ -18,7 +18,7 @@ class LightweightAgentRunner:
 
     def __init__(
         self, agent_config_path: Path, pipeline_tools: Optional[Dict[str, Any]] = None
-    ):
+    ) -> None:
         """Initialize the runner.
 
         Args:

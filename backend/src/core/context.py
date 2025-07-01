@@ -74,7 +74,7 @@ class PipelineContext:
         task_id: str,
         artifact_manager: ArtifactManager,
         type_registry: Optional["TypeRegistry"] = None,
-    ):
+    ) -> None:
         """Initialize the context.
 
         Args:

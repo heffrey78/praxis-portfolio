@@ -42,7 +42,7 @@ class AgentFactory:
         guardrail_registry: GuardrailRegistry,
         mcp_manager: MCPServerManager,
         artifact_manager: Optional[Any] = None,
-    ):
+    ) -> None:
         """
         Initialize agent factory with dependencies.
 

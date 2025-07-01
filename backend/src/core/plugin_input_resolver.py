@@ -1,9 +1,15 @@
 import logging
-from typing import Optional, Type
+from typing import Optional, Type, Union
 
 from pydantic import BaseModel, ValidationError
 
 from src.core.connections import EnhancedContext
+from src.core.context import PipelineContext
+
+try:
+    from src.core.execution_context import ExecutionContext
+except ImportError:
+    ExecutionContext = None  # type: ignore
 from src.core.step_config import StepConfig
 from src.plugins.plugin_base import PluginBase, get_model_fields
 
@@ -21,7 +27,7 @@ class PluginInputResolver:
         self,
         plugin_instance: PluginBase,
         step_config: StepConfig,  # Added step_config for potential future use, e.g. step-specific resolver config
-        context: EnhancedContext,
+        context: Union[EnhancedContext, PipelineContext, "ExecutionContext"],
     ) -> Optional[BaseModel]:
         """
         Prepare input data for the plugin based on its Pydantic InputModel.

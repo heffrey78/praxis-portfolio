@@ -835,7 +835,11 @@ class PraxisCommandAdapter(WebhookAdapter):
                                 f"Attempting to upload TEXT artifact {upload_filename} to channel {channel_id}. Params: {json.dumps(upload_params_text, default=lambda _: '<content_omitted>')}"
                             )
                             upload_response = await slack_client.files_upload_v2(
-                                **upload_params_text
+                                channel=channel_id,
+                                content=content_for_upload,
+                                filename=upload_filename,
+                                initial_comment=initial_comment_text,
+                                title=upload_filename
                             )
 
                         elif art_name.lower().endswith(".json"):
@@ -888,7 +892,11 @@ class PraxisCommandAdapter(WebhookAdapter):
                                 f"Attempting to upload JSON (or .txt fallback) artifact {upload_filename} to channel {channel_id}. Params: {json.dumps(upload_params_json, default=lambda _: '<content_omitted>')}"
                             )
                             upload_response = await slack_client.files_upload_v2(
-                                **upload_params_json
+                                channel=channel_id,
+                                content=content_for_upload,
+                                filename=upload_filename,
+                                initial_comment=initial_comment_text,
+                                title=upload_filename
                             )
                         else:  # For other binary types, if any are prioritized
                             if isinstance(content_from_artifact, bytes):
@@ -922,7 +930,11 @@ class PraxisCommandAdapter(WebhookAdapter):
                                 f"Attempting to upload BINARY artifact {upload_filename} to channel {channel_id}. Params: {{'channel': '{channel_id}', 'filename': '{upload_filename}', 'initial_comment': '{initial_comment_text}', 'title': '{upload_filename}', 'file_content_length': len(binary_content_for_upload)}}"
                             )
                             upload_response = await slack_client.files_upload_v2(
-                                **upload_params_binary
+                                channel=channel_id,
+                                file=binary_content_for_upload,
+                                filename=upload_filename,
+                                initial_comment=initial_comment_text,
+                                title=upload_filename
                             )
 
                         logger.info(

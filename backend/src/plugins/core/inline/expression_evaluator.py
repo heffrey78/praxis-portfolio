@@ -112,7 +112,7 @@ class ExpressionEvaluator(ConditionParser):
         "unique",
     }
 
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__()
         self._function_cache: Dict[str, Any] = {}
 

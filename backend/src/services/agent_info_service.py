@@ -61,7 +61,7 @@ class AgentInfo:
 class AgentInfoService:
     """Service for discovering and providing information about available agents."""
 
-    def __init__(self, agents_base_path: Path = Path("agent_configs")):
+    def __init__(self, agents_base_path: Path = Path("agent_configs")) -> None:
         """
         Initialize the agent info service.
 

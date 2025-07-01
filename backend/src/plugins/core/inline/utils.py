@@ -77,7 +77,7 @@ class InlineUtils:
         """Flatten nested dictionary."""
         result: Dict[str, Any] = {}
 
-        def _flatten(obj: Any, parent_key: str = ""):
+        def _flatten(obj: Any, parent_key: str = "") -> None:
             if isinstance(obj, dict):
                 for k, v in obj.items():
                     new_key = f"{parent_key}{separator}{k}" if parent_key else k

@@ -1,10 +1,15 @@
 import inspect
 import logging
-from typing import Any, Optional
+from typing import Any, Optional, Union
 
 from pydantic import BaseModel
 
 from src.core.context import PipelineContext
+
+try:
+    from src.core.execution_context import ExecutionContext
+except ImportError:
+    ExecutionContext = None  # type: ignore
 from src.plugins.plugin_base import PluginBase
 
 logger = logging.getLogger(__name__)
@@ -14,7 +19,7 @@ class PluginInvoker:
     async def invoke(
         self,
         plugin: PluginBase,
-        context: PipelineContext,
+        context: Union[PipelineContext, "ExecutionContext"],
         inputs: Optional[BaseModel],
         step_name: str,
     ) -> Any:

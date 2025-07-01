@@ -29,7 +29,7 @@ class PipelinePlugin(PluginBase):
         artifact_manager: Optional[Any] = None,
         config: Optional[Dict[str, Any]] = None,
         provider_manager: Optional[Any] = None,
-    ):
+    ) -> None:
         """Initialize the pipeline plugin.
 
         Args:

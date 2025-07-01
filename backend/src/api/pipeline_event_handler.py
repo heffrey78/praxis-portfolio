@@ -2,7 +2,7 @@
 
 import asyncio
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, AsyncGenerator, Dict, List, Optional
 
 from src.core.pipeline_events import (
     AgentInteractionEvent,
@@ -15,7 +15,7 @@ from src.core.pipeline_events import (
 class APIPipelineEventHandler(PipelineEventHandler):
     """API handler for pipeline events with SSE/WebSocket support."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self._event_queue: asyncio.Queue = asyncio.Queue()
         self._input_queues: Dict[str, asyncio.Queue] = {}  # session_id -> input queue
         self._event_history: List[Dict[str, Any]] = []
@@ -34,7 +34,7 @@ class APIPipelineEventHandler(PipelineEventHandler):
 
         # Add agent-specific fields if applicable
         if isinstance(event, AgentInteractionEvent):
-            update_dict = {
+            update_dict: Dict[str, Any] = {
                 "session_id": event.session_id,
                 "agent_name": event.agent_name,
                 "step_name": event.step_name,
@@ -121,7 +121,7 @@ class APIPipelineEventHandler(PipelineEventHandler):
             return True
         return False
 
-    async def get_events_stream(self):
+    async def get_events_stream(self) -> AsyncGenerator[Any, None]:
         """Get event stream for SSE/WebSocket."""
         while True:
             event = await self._event_queue.get()
@@ -137,7 +137,7 @@ class APIPipelineEventHandler(PipelineEventHandler):
             return [e for e in self._event_history if e["task_id"] == task_id]
         return self._event_history.copy()
 
-    def cleanup_session(self, session_id: str):
+    def cleanup_session(self, session_id: str) -> None:
         """Clean up session resources."""
         if session_id in self._input_queues:
             del self._input_queues[session_id]

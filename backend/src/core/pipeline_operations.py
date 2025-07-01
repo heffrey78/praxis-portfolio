@@ -33,7 +33,7 @@ class RerunArtifactFormatMismatchError(RerunError):
         field_name: str,
         expected_format: str,
         available_formats: List[str],
-    ):
+    ) -> None:
         message = (
             f"Rerun error for step '{step_name}': Input '{field_name}' requires format "
             f"'{expected_format}', but only found artifacts with formats: {available_formats}"
@@ -44,7 +44,9 @@ class RerunArtifactFormatMismatchError(RerunError):
 class RerunAmbiguityError(RerunError):
     """Raised when multiple artifacts match by name and no format hint is provided."""
 
-    def __init__(self, step_name: str, field_name: str, available_formats: List[str]):
+    def __init__(
+        self, step_name: str, field_name: str, available_formats: List[str]
+    ) -> None:
         message = (
             f"Rerun error for step '{step_name}': Multiple artifacts found for input '{field_name}' "
             f"(formats: {available_formats}). Add 'rerun_artifact_format' hint to the "

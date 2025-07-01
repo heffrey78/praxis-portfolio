@@ -25,7 +25,7 @@ class FilesystemDiscoveryMixin:
 
     MANIFEST_FILENAME = "praxis_plugin.yaml"
 
-    def __init__(self):
+    def __init__(self) -> None:
         """Initialize filesystem discovery state."""
         self._discovered_manifests: Dict[str, PluginManifest] = {}
 
@@ -116,7 +116,7 @@ class ModuleLoadingMixin:
     - Error handling patterns
     """
 
-    def __init__(self):
+    def __init__(self) -> None:
         """Initialize module loading state."""
         self._module_cache: Dict[str, Type[PluginBase]] = {}
 
@@ -169,7 +169,7 @@ class ManifestCachingMixin:
     - Cache invalidation on rediscovery
     """
 
-    def __init__(self):
+    def __init__(self) -> None:
         """Initialize manifest caching state."""
         self._manifest_cache: Dict[str, PluginManifest] = {}
         self._cache_timestamp: Optional[datetime] = None

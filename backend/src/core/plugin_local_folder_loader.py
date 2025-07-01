@@ -48,7 +48,7 @@ class LocalFolderPluginLoader(
         exclude_patterns: Optional[List[str]] = None,
         security_context: Optional[SecurityContext] = None,
         enable_hot_reload: bool = False,
-    ):
+    ) -> None:
         """Initialize local folder plugin loader.
 
         Args:

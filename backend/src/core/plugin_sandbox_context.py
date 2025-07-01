@@ -97,7 +97,7 @@ def _set_active_sandbox(sandbox: Optional["PluginSandboxContext"]) -> None:
 class PatchContext:
     """Context manager for patching a single attribute safely."""
 
-    def __init__(self, target: Any, attribute: str, replacement: Any):
+    def __init__(self, target: Any, attribute: str, replacement: Any) -> None:
         """Initialize patch context.
 
         Args:
@@ -125,7 +125,7 @@ class PatchContext:
 class CompositePatcher:
     """Composite context manager that applies multiple patches atomically."""
 
-    def __init__(self, patches: List[PatchContext]):
+    def __init__(self, patches: List[PatchContext]) -> None:
         """Initialize composite patcher.
 
         Args:
@@ -167,7 +167,7 @@ class PluginSandboxContext:
         capabilities: Set[str],
         resource_monitor: Optional[ResourceMonitor] = None,
         audit_callback: Optional[Callable[[AuditLog], None]] = None,
-    ):
+    ) -> None:
         """Initialize plugin sandbox context.
 
         Args:
@@ -619,7 +619,7 @@ class PluginSandboxContext:
         class EnvironProxy(MutableMapping):
             """Lazy proxy for ``os.environ`` that enforces capability checks."""
 
-            def __init__(proxy_self, underlying: Any):
+            def __init__(proxy_self, underlying: Any) -> None:
                 proxy_self._env = underlying
 
             # --- MutableMapping interface ---------------------------------
@@ -631,13 +631,13 @@ class PluginSandboxContext:
                     )
                 return proxy_self._env.__getitem__(key)
 
-            def __setitem__(proxy_self, key, value):  # type: ignore[override]
+            def __setitem__(proxy_self: Any, key: Any, value: Any) -> None:
                 self_outer._check_capability(
                     "environment.write", f"os.environ[{key}] = …"
                 )
                 proxy_self._env.__setitem__(key, value)
 
-            def __delitem__(proxy_self, key):  # type: ignore[override]
+            def __delitem__(proxy_self: Any, key: Any) -> None:
                 self_outer._check_capability(
                     "environment.write", f"del os.environ[{key}]"
                 )
@@ -813,7 +813,7 @@ class PluginSandboxContext:
             monitor_task = asyncio.create_task(monitor_resources())
 
             # Create a future that completes when monitoring stops due to limit exceeded
-            async def wait_for_limit_exceeded():
+            async def wait_for_limit_exceeded() -> None:
                 await monitoring_stopped.wait()
                 if monitor_exception:
                     raise monitor_exception

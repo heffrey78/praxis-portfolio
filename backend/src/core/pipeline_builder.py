@@ -26,7 +26,7 @@ class BranchContext:
 class PipelineBuilder:
     """API for building pipelines programmatically with enhanced control flow."""
 
-    def __init__(self, pipeline_id: Optional[str] = None):
+    def __init__(self, pipeline_id: Optional[str] = None) -> None:
         """Initialize the pipeline builder.
 
         Args:

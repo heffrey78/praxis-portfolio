@@ -207,7 +207,7 @@ async def send_message(
     """Send a message to an active session."""
     if request.stream:
         # Return streaming response
-        async def event_stream():
+        async def event_stream() -> None:
             try:
                 async for event in executor.execute_interactive(
                     agent_name="",  # Will be loaded from session

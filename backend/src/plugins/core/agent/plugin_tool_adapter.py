@@ -77,21 +77,30 @@ class PluginToolAdapter:
             plugin_instance = plugin_class(config=config)
 
             # Create input model from kwargs
-            try:
-                input_model = plugin_instance.InputModel(**kwargs)
-            except Exception as e:
-                logger.error(
-                    f"Failed to create input model for plugin '{plugin_name}': {e}"
-                )
-                logger.error(f"Kwargs: {kwargs}")
-                raise
+            input_model = None
+            if plugin_instance.InputModel is not None:
+                try:
+                    input_model = plugin_instance.InputModel(**kwargs)
+                except Exception as e:
+                    logger.error(
+                        f"Failed to create input model for plugin '{plugin_name}': {e}"
+                    )
+                    logger.error(f"Kwargs: {kwargs}")
+                    raise
 
             try:
+                # Add input data to context if input model exists
+                if input_model is not None:
+                    pipeline_context["inputs"] = input_model.model_dump()
+                else:
+                    # If no input model, add kwargs directly
+                    pipeline_context["inputs"] = kwargs
+                
                 # Execute the plugin
                 logger.info(
                     f"Executing plugin '{plugin_name}' as tool with config: {config}"
                 )
-                output = await plugin_instance.run(input_model, pipeline_context)
+                output = await plugin_instance.run(pipeline_context)
 
                 # Convert output to dict for agent consumption
                 if hasattr(output, "model_dump"):
@@ -172,16 +181,11 @@ class PluginToolAdapter:
 
         # Create context with actual artifact manager
         context = PipelineContext(
-            task=task,
-            artifact_manager=artifact_manager,
-            step_outputs={},
-            global_params={},
-            secrets={},
-            connections={},
+            task_id=task_id,
+            artifact_manager=artifact_manager
         )
-
-        # Set artifacts directory
-        context.artifacts_dir = temp_dir / task_id
+        
+        # Ensure artifacts directory exists
         context.artifacts_dir.mkdir(parents=True, exist_ok=True)
 
         return context
@@ -210,18 +214,19 @@ class PluginToolAdapter:
 
             # For other plugins, extract from model
             input_model = plugin_class.InputModel
-            if hasattr(input_model, "model_json_schema"):
-                schema = input_model.model_json_schema()
-                # Ensure schema has required field
-                if schema.get("type") == "object" and "required" not in schema:
-                    schema["required"] = list(schema.get("properties", {}).keys())
-                return schema
-            if hasattr(input_model, "schema"):
-                schema = input_model.schema()
-                # Ensure schema has required field
-                if schema.get("type") == "object" and "required" not in schema:
-                    schema["required"] = list(schema.get("properties", {}).keys())
-                return schema
+            if input_model is not None:
+                if hasattr(input_model, "model_json_schema"):
+                    schema = input_model.model_json_schema()
+                    # Ensure schema has required field
+                    if schema.get("type") == "object" and "required" not in schema:
+                        schema["required"] = list(schema.get("properties", {}).keys())
+                    return schema
+                elif hasattr(input_model, "schema"):
+                    schema = input_model.schema()
+                    # Ensure schema has required field
+                    if schema.get("type") == "object" and "required" not in schema:
+                        schema["required"] = list(schema.get("properties", {}).keys())
+                    return schema
         except Exception as e:
             logger.warning(f"Could not extract parameter schema: {e}")
         return {
@@ -282,7 +287,7 @@ class PipelineResumeToolAdapter:
             """
             # This tool being called signals that the agent wants to resume the pipeline
             # The agent plugin will check for this in the conversation history
-            result = {
+            result: Dict[str, Any] = {
                 "status": "pipeline_resume_requested",
                 "message": message
                 or "Pipeline will continue with the current conversation state",

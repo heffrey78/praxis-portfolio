@@ -76,7 +76,9 @@ class ConversationState:
 class CompletionEvaluator:
     """Evaluates whether a conversation meets completion criteria."""
 
-    def __init__(self, criteria: Dict[str, Any], llm_client: Optional[Any] = None):
+    def __init__(
+        self, criteria: Dict[str, Any], llm_client: Optional[Any] = None
+    ) -> None:
         """Initialize the evaluator.
 
         Args:
@@ -226,7 +228,7 @@ even if not in the exact format, consider it complete."""
 class ConversationManager:
     """Manages conversation state and completion detection."""
 
-    def __init__(self, config: Dict[str, Any]):
+    def __init__(self, config: Dict[str, Any]) -> None:
         """Initialize the conversation manager."""
         self.config = config
         self.state = ConversationState(completion_criteria=config.get("completion", {}))
