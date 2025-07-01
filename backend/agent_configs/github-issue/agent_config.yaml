@@ -1,0 +1,19 @@
+default_agent_name: Github Issue
+
+# History storage configuration
+history_storage: file  # "file" or "sqlite"
+
+# Configure Praxis MCP server
+mcp_servers: []
+
+agents:
+
+  - name: Github Issue
+    prompt: github.yaml
+
+    model: gpt-4.1-nano
+    model_settings:
+      tool_choice: auto
+    mcp_server_names: []
+    handoff_names: []
+    output_guardrails: []
