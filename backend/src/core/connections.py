@@ -140,7 +140,7 @@ class ConnectionResolver:
                 logger.debug(
                     f"Step '{step.name}' supports extra fields. Processing all explicit connections: {list(explicit_connections.keys())}"
                 )
-                for conn_field_name, conn_value in explicit_connections.items():
+                for conn_field_name, _conn_value in explicit_connections.items():
                     if conn_field_name not in required_fields:
                         # Create a dummy field info for the connection
                         dummy_field = FieldInfo(default=None)

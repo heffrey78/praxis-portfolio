@@ -63,8 +63,8 @@ def sample_dag_state() -> DAGState:
     step1 = StepState(
         name="step1",
         status=StepStatus.COMPLETED.value,
-        start_time=(datetime.utcnow() - timedelta(minutes=5)).timestamp(),
-        end_time=(datetime.utcnow() - timedelta(minutes=4)).timestamp(),
+        start_time=(datetime.now(timezone.utc) - timedelta(minutes=5)).timestamp(),
+        end_time=(datetime.now(timezone.utc) - timedelta(minutes=4)).timestamp(),
         artifacts=["output1.txt", "data1.json"],
     )
     dag_state.step_states["step1"] = step1
@@ -74,7 +74,7 @@ def sample_dag_state() -> DAGState:
     step2 = StepState(
         name="step2",
         status=StepStatus.RUNNING.value,
-        start_time=(datetime.utcnow() - timedelta(minutes=2)).timestamp(),
+        start_time=(datetime.now(timezone.utc) - timedelta(minutes=2)).timestamp(),
     )
     dag_state.step_states["step2"] = step2
     dag_state.running_steps.add("step2")
@@ -83,14 +83,14 @@ def sample_dag_state() -> DAGState:
     step3 = StepState(
         name="step3",
         status=StepStatus.FAILED.value,
-        start_time=(datetime.utcnow() - timedelta(minutes=3)).timestamp(),
-        end_time=(datetime.utcnow() - timedelta(minutes=2)).timestamp(),
+        start_time=(datetime.now(timezone.utc) - timedelta(minutes=3)).timestamp(),
+        end_time=(datetime.now(timezone.utc) - timedelta(minutes=2)).timestamp(),
         error=Exception("Test error"),
     )
     dag_state.step_states["step3"] = step3
     dag_state.failed_steps.add("step3")
 
-    dag_state.start_time = (datetime.utcnow() - timedelta(minutes=5)).timestamp()
+    dag_state.start_time = (datetime.now(timezone.utc) - timedelta(minutes=5)).timestamp()
 
     return dag_state
 
@@ -148,7 +148,7 @@ class TestCheckpointManager:
         assert checkpoint_file.exists()
 
         # Verify checkpoint content
-        with open(checkpoint_file) as f:
+        with checkpoint_file.open() as f:
             checkpoint_data = json.load(f)
 
         assert checkpoint_data["checkpoint_id"] == checkpoint_id
@@ -202,7 +202,7 @@ class TestCheckpointManager:
                 raise IOError("Simulated write failure")
             # Third call succeeds - use same logic as real method
             json_str = json.dumps(data, indent=2, default=str)
-            with open(path, "w") as f:
+            with Path(path).open("w") as f:
                 f.write(json_str)
 
         with patch.object(checkpoint_manager, "_save_json_with_lock", mock_save_json):
@@ -231,10 +231,9 @@ class TestCheckpointManager:
         async def mock_save_json(path: Path, data: dict) -> None:
             raise IOError("Persistent write failure")
 
-        with patch.object(checkpoint_manager, "_save_json_with_lock", mock_save_json):
-            with pytest.raises(
-                RuntimeError, match="Failed to create checkpoint after 3 attempts"
-            ):
+        with patch.object(checkpoint_manager, "_save_json_with_lock", mock_save_json), pytest.raises(
+            RuntimeError, match="Failed to create checkpoint after 3 attempts"
+        ):
                 await checkpoint_manager.create_checkpoint(
                     task_id=sample_context.task_id,
                     pipeline_id="test-pipeline",
@@ -575,7 +574,7 @@ class TestCheckpointManager:
         assert metadata_file.exists()
 
         # Verify metadata content
-        with open(metadata_file) as f:
+        with metadata_file.open() as f:
             metadata = json.load(f)
 
         assert "checkpoints" in metadata
