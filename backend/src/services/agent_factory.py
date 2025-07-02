@@ -140,8 +140,8 @@ class AgentFactory:
             instructions: str = ""  # Initialize with explicit type
             if prompt_value:
                 try:
-                    # Handle inline prompts when config_loader is None
-                    if self.config_loader is None:
+                    # Handle inline prompts when config_loader is not available
+                    if not self.config_loader:
                         # For lightweight mode, treat prompt as inline text
                         prompt_text = prompt_value.strip()
                     else:

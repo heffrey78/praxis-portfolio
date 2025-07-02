@@ -235,7 +235,7 @@ class ExpressionEvaluator(ConditionParser):
             left = self._eval_node(node.left, context)
             right = self._eval_node(node.right, context)
             op_type = type(node.op)
-            op = self.ALLOWED_BINOPS.get(op_type)  # type: ignore[arg-type]
+            op = self.ALLOWED_BINOPS.get(op_type)
             if op:
                 return op(left, right)
             raise ValueError(f"Unsupported operator: {type(node.op).__name__}")

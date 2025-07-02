@@ -56,7 +56,10 @@ steps:
         return container
 
     @pytest.mark.asyncio()
-    async def test_full_pipeline_with_exit_command(self, container, test_pipeline_yaml):
+    @patch("src.cli.interactive_pipeline_executor.AgentService")
+    async def test_full_pipeline_with_exit_command(
+        self, mock_agent_service, container, test_pipeline_yaml
+    ):
         """Test complete pipeline execution with /exit command."""
         # Create interactive executor
         interactive_executor = InteractivePipelineExecutor(container)
@@ -196,7 +199,8 @@ steps:
         assert isinstance(test_data["collect_data"]["collected_data"], dict)
 
     @pytest.mark.asyncio()
-    async def test_agent_auto_resume(self, container):
+    @patch("src.cli.interactive_pipeline_executor.AgentService")
+    async def test_agent_auto_resume(self, mock_agent_service, container):
         """Test agent-initiated pipeline resume."""
         # Create interactive executor
         interactive_executor = InteractivePipelineExecutor(container)

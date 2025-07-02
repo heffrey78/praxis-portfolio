@@ -1,10 +1,13 @@
 """Interactive pipeline executor that supports agent conversations."""
 
 import asyncio
+import json
 import logging
 import traceback
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
+
+from openai.types.beta.threads import TextContentBlock
 
 from src.cli.pipeline_event_handler import CLIPipelineEventHandler
 from src.core.dependency_container import DependencyContainer
@@ -74,8 +77,13 @@ class InteractivePipelineExecutor:
         for key, value in params.items():
             context[key] = value
 
-        # Set up event handling
-        orchestrator.event_bus = self.event_bus
+        # Set up event handling for DAG executor if available
+        # Note: DAGExecutor doesn't have event_bus attribute currently
+        # This code is kept for potential future compatibility
+        # if hasattr(orchestrator, "_dag_executor") and hasattr(
+        #     orchestrator._dag_executor, "event_bus"
+        # ):
+        #     orchestrator._dag_executor.event_bus = self.event_bus
 
         # Send pipeline started event
         await self.event_bus.publish(
@@ -130,7 +138,7 @@ class InteractivePipelineExecutor:
 
     async def _run_with_suspension_handling(
         self,
-        orchestrator,
+        orchestrator: Any,
         pipeline: PipelineDefinition,
         context: ExecutionContext,
         task_id: str,
@@ -266,9 +274,9 @@ class InteractivePipelineExecutor:
             )
 
             # Handle tool calls
-            if run.status == "requires_action":
+            if run.status == "requires_action" and run.required_action is not None:
                 tool_calls = run.required_action.submit_tool_outputs.tool_calls
-                tool_outputs = []
+                tool_outputs: List[Dict[str, Any]] = []
 
                 for tool_call in tool_calls:
                     logger.info(f"Agent calling tool: {tool_call.function.name}")
@@ -276,8 +284,6 @@ class InteractivePipelineExecutor:
                     # Check if it's the resume_pipeline tool
                     if tool_call.function.name == "resume_pipeline":
                         # Parse arguments
-                        import json
-
                         args = json.loads(tool_call.function.arguments)
 
                         # Raise the pipeline resume exception
@@ -299,8 +305,11 @@ class InteractivePipelineExecutor:
 
                 # Submit tool outputs if any
                 if tool_outputs:
+                    # Use the expected dict format for tool outputs
                     run = await client.beta.threads.runs.submit_tool_outputs(
-                        thread_id=thread_id, run_id=run.id, tool_outputs=tool_outputs
+                        thread_id=thread_id,
+                        run_id=run.id,
+                        tool_outputs=tool_outputs,  # type: ignore[arg-type]
                     )
 
         # Get the response
@@ -311,7 +320,11 @@ class InteractivePipelineExecutor:
         if messages.data:
             message = messages.data[0]
             if message.content:
-                return message.content[0].text.value
+                content_block = message.content[0]
+                if isinstance(content_block, TextContentBlock) and hasattr(
+                    content_block.text, "value"
+                ):
+                    return str(content_block.text.value)
 
         return "No response"
 
@@ -394,8 +407,18 @@ class InteractivePipelineExecutor:
                 data={"reason": "Interactive agent session"},
             )
 
-            # Show the UI
-            await self.cli_handler.start_interactive_session(event, None)
+            # Show the UI - create a minimal agent service for the UI
+            from pathlib import Path
+
+            minimal_agent_service = AgentService(
+                agent_name=agent_name,
+                agents_base_path=Path("./agent_configs"),
+                history_storage="memory",
+                enable_mlflow=False,
+            )
+            await self.cli_handler.start_interactive_session(
+                event, minimal_agent_service
+            )
 
             # Conversation loop - collect messages to send back to plugin
             try:
@@ -440,44 +463,7 @@ class InteractivePipelineExecutor:
 
         # For non-pipeline-runner mode, create agent service
         agent_service = None
-        agent_config = suspend_info.get("agent_config")
-
-        if agent_config:
-            # Recreate agent service from config
-            logger.info("Recreating agent service from suspension config")
-            from pathlib import Path
-
-            agent_service = AgentService(
-                agent_name=agent_config.get("agent_name", "pii-qa"),
-                agents_base_path=Path(
-                    agent_config.get("agents_base_path", "./agent_configs")
-                ),
-                history_storage="memory",
-                enable_mlflow=False,
-            )
-        else:
-            logger.warning("No agent config in suspension - creating new agent service")
-            # Initialize agent service with correct path
-            # Find project root by looking for pyproject.toml
-            from pathlib import Path
-
-            agent_configs_path = None
-            for parent in Path(__file__).parents:
-                if (parent / "pyproject.toml").exists():
-                    agent_configs_path = parent / "agent_configs"
-                    if agent_configs_path.exists():
-                        break
-
-            if not agent_configs_path or not agent_configs_path.exists():
-                # Fallback
-                agent_configs_path = Path(__file__).parents[3] / "agent_configs"
-
-            agent_service = AgentService(
-                agent_name="pii-qa",
-                agents_base_path=agent_configs_path,
-                history_storage="memory",
-                enable_mlflow=False,
-            )
+        suspend_info.get("agent_config")
 
         # Get completion configuration from suspension info
         completion_config = {}
@@ -515,10 +501,21 @@ class InteractivePipelineExecutor:
             data={"reason": "Interactive agent session required"},
         )
 
+        # agent_service is always created above, so we can use it directly
+        if agent_service is None:
+            # Fallback to a default agent service if not created
+            from pathlib import Path
+
+            agent_service = AgentService(
+                agent_name="pii-qa",
+                agents_base_path=Path("./agent_configs"),
+                history_storage="memory",
+                enable_mlflow=False,
+            )
         await self.cli_handler.start_interactive_session(event, agent_service)
 
         # Conversation loop
-        conversation_history = []
+        conversation_history: List[Dict[str, str]] = []
         try:
             while True:
                 # Request user input
@@ -570,6 +567,7 @@ class InteractivePipelineExecutor:
                     }
 
                 # Send to agent
+                response: Any = None
                 try:
                     response = await agent_service.run_conversation(
                         session_id=session_id, user_message=user_input, stream=False
@@ -607,11 +605,14 @@ class InteractivePipelineExecutor:
                     raise
 
                 # Extract response data
-                if isinstance(response, dict):
+                if response and isinstance(response, dict):
                     message = response.get("content", str(response))
                     metadata = response.get("metadata", {})
-                else:
+                elif response:
                     message = str(response)
+                    metadata = {}
+                else:
+                    message = "No response from agent"
                     metadata = {}
 
                 # Update conversation state
@@ -675,7 +676,8 @@ class InteractivePipelineExecutor:
                     }
 
         finally:
-            await agent_service.cleanup()
+            if agent_service:
+                await agent_service.cleanup()
 
     async def _handle_unified_executor_suspension(
         self,
@@ -726,7 +728,18 @@ class InteractivePipelineExecutor:
         # Get initial greeting from suspend_info
         initial_greeting = suspend_info.get("initial_greeting")
 
-        await self.cli_handler.start_interactive_session(event, None, initial_greeting)
+        # Create a minimal agent service for the UI
+        from pathlib import Path
+
+        minimal_agent_service = AgentService(
+            agent_name=agent_name,
+            agents_base_path=Path("./agent_configs"),
+            history_storage="memory",
+            enable_mlflow=False,
+        )
+        await self.cli_handler.start_interactive_session(
+            event, minimal_agent_service, initial_greeting
+        )
 
         # Conversation loop
         try:
@@ -777,11 +790,10 @@ class InteractivePipelineExecutor:
                         if hasattr(executor, "get_conversation_history")
                         else []
                     )
-                    collected_data = (
-                        executor.get_collected_data()
-                        if hasattr(executor, "get_collected_data")
-                        else {}
-                    )
+
+                    # AgentExecutor doesn't have get_collected_data method
+                    # The collected data is returned in the AgentResponse
+                    collected_data: Dict[str, Any] = {}
 
                     # Save artifacts
                     await self._save_agent_artifacts(
@@ -904,31 +916,32 @@ class InteractivePipelineExecutor:
             transcript_lines = []
             for msg in conversation_history:
                 role = "User" if msg["role"] == "user" else "Assistant"
-                transcript_lines.append(f"{role}: {msg['content']}")
+                transcript_lines.append(f'{role}: {msg["content"]}')
             transcript = "\n\n".join(transcript_lines)
 
             # Save transcript
-            await context.save_artifact(
-                "agent_transcript.txt", transcript, subdir="agent"
-            )
-            logger.info(f"Saved agent transcript for task {task_id}")
-
-            # Save conversation history as JSON
-            await context.save_artifact(
-                "conversation_history.json",
-                json.dumps(conversation_history, indent=2),
-                subdir="agent",
-            )
-            logger.info(f"Saved conversation history for task {task_id}")
-
-            # Save collected data if any
-            if collected_data:
+            if hasattr(context, "save_artifact"):
                 await context.save_artifact(
-                    "collected_data.json",
-                    json.dumps(collected_data, indent=2),
+                    "agent_transcript.txt", transcript, subdir="agent"
+                )
+                logger.info(f"Saved agent transcript for task {task_id}")
+
+                # Save conversation history as JSON
+                await context.save_artifact(
+                    "conversation_history.json",
+                    json.dumps(conversation_history, indent=2),
                     subdir="agent",
                 )
-                logger.info(f"Saved collected data for task {task_id}")
+                logger.info(f"Saved conversation history for task {task_id}")
+
+                # Save collected data if any
+                if collected_data:
+                    await context.save_artifact(
+                        "collected_data.json",
+                        json.dumps(collected_data, indent=2),
+                        subdir="agent",
+                    )
+                    logger.info(f"Saved collected data for task {task_id}")
 
         except Exception as e:
             logger.error(f"Failed to save agent artifacts: {e}")

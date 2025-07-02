@@ -11,6 +11,7 @@ from typing import (
     AsyncGenerator,
     Dict,
     List,
+    Type,
     TypedDict,
     Union,
     cast,
@@ -26,11 +27,17 @@ logger = logging.getLogger(__name__)
 
 # Import the exception only if running in pipeline context
 try:
-    from src.plugins.core.agent.pipeline_tools import PipelineResumeException
+    from src.plugins.core.agent.pipeline_tools import (
+        PipelineResumeException as _PipelineResumeException,
+    )
+
+    PipelineResumeException: Type[Exception] = _PipelineResumeException
 except ImportError:
     # Define a dummy exception for when not running in pipeline context
-    class PipelineResumeException(Exception):  # type: ignore[no-redef]
+    class _DummyPipelineResumeException(Exception):
         """Dummy exception when not in pipeline context."""
+
+    PipelineResumeException = _DummyPipelineResumeException
 
 
 # Type definitions for message items
@@ -49,14 +56,17 @@ def extract_content_from_response_item(
 
     # Check if it's a dict-like object with 'content' attribute
     if hasattr(item, "content"):
-        content = getattr(item, "content", None)  # type: ignore[union-attr]
-    # Check if it's a dict with 'content' key
-    elif isinstance(item, dict) and "content" in item:  # type: ignore[misc]
-        content = item["content"]  # type: ignore[misc,typeddict-item]
+        content = getattr(item, "content", None)
+    # For dict-like items, safely check for 'content' key
+    elif hasattr(item, "get"):
+        content = item.get("content")
 
     # If content is a structured format with 'type' and 'text', extract the text
-    if isinstance(content, dict) and content.get("type") == "output_text":
-        return content.get("text", "")
+    if isinstance(content, dict):
+        # Cast to Dict[str, Any] to satisfy type checker
+        content_dict = cast(Dict[str, Any], content)
+        if "type" in content_dict and content_dict["type"] == "output_text":
+            return content_dict.get("text", "")
 
     # If content is a list, check each item for structured format
     if isinstance(content, list):
@@ -83,18 +93,50 @@ def extract_content_from_response_item(
         if text_parts:
             return " ".join(text_parts)
 
-    return content
+    # Ensure return type matches the function signature
+    if content is None:
+        return None
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return content
+    # For other types, return None to match function signature
+    return None
 
 
 def get_role_from_response_item(item: TResponseInputItem) -> Union[str, None]:
     """Extract role from a TResponseInputItem, handling various types."""
     # Check if it's a dict-like object with 'role' attribute
     if hasattr(item, "role"):
-        return getattr(item, "role", None)  # type: ignore[union-attr]
-    # Check if it's a dict with 'role' key
-    if isinstance(item, dict) and "role" in item:  # type: ignore[misc]
-        return item["role"]  # type: ignore[misc,typeddict-item]
+        return getattr(item, "role", None)
+    # For dict-like items, safely check for 'role' key
+    if hasattr(item, "get"):
+        result = item.get("role")
+        return str(result) if result is not None else None
     return None
+
+
+def serialize_response_item(item: TResponseInputItem) -> Dict[str, Any]:
+    """Convert a TResponseInputItem to a serializable dictionary."""
+    # Extract role and content
+    role = get_role_from_response_item(item)
+    content = extract_content_from_response_item(item)
+
+    # Build a basic dictionary representation
+    result: Dict[str, Any] = {}
+    if role is not None:
+        result["role"] = role
+    if content is not None:
+        result["content"] = content
+
+    # Check for additional fields that might be present
+    if hasattr(item, "get"):
+        # For dict-like items, include type if present
+        item_type = item.get("type")
+        if item_type:
+            result["type"] = item_type
+
+    return result
 
 
 class ConversationRunner:
@@ -229,24 +271,28 @@ class ConversationRunner:
 
             # Log tool calls for debugging
             logger.info(f"Response items count: {len(updated_history_items)}")
-            for idx, item in enumerate(updated_history_items):  # type: ignore[assignment]
-                if isinstance(item, dict):
-                    item_dict = cast(Dict[str, Any], item)
-                    role = item_dict.get("role", "unknown")
-                    item_type = item_dict.get("type", "unknown")
-                    if item_type == "function_call" or role == "tool_call":
-                        logger.info(f"🔧 TOOL CALL DETECTED at index {idx}: {item}")
-                    elif item_type == "function_call_output" or role == "tool_output":
-                        logger.info(f"📤 TOOL OUTPUT at index {idx}: {item}")
+            for idx, item in enumerate(updated_history_items):
+                # Use helper functions to extract role and type safely
+                role = get_role_from_response_item(item) or "unknown"
+                # Check for type if item has a get method
+                item_type = "unknown"
+                if hasattr(item, "get"):
+                    type_val = item.get("type")
+                    item_type = str(type_val) if type_val is not None else "unknown"
+
+                if item_type == "function_call" or role == "tool_call":
+                    logger.info(f"🔧 TOOL CALL DETECTED at index {idx}: {item}")
+                elif item_type == "function_call_output" or role == "tool_output":
+                    logger.info(f"📤 TOOL OUTPUT at index {idx}: {item}")
 
             # Convert TResponseInputItem list to Dict[str, Any] list for history manager
             history_items: List[Dict[str, Any]] = []
-            for item in updated_history_items:  # type: ignore[assignment]
+            for item in updated_history_items:
                 # Convert each item to a simple dict
-                role = get_role_from_response_item(item)  # type: ignore[arg-type]
-                content = extract_content_from_response_item(item)  # type: ignore[arg-type]
-                if role and content is not None:
-                    history_items.append({"role": role, "content": content})
+                item_role = get_role_from_response_item(item)
+                item_content = extract_content_from_response_item(item)
+                if item_role is not None and item_content is not None:
+                    history_items.append({"role": item_role, "content": item_content})
 
             await self.history_manager.save_history(
                 session_id, history_items, final_agent_name, context_obj
@@ -259,11 +305,11 @@ class ConversationRunner:
             # Extract the final output from the response
             # The last assistant message in the list is the response
             final_output = ""
-            for item in reversed(updated_history_items):  # type: ignore[assignment]
-                role = get_role_from_response_item(item)  # type: ignore[arg-type]
-                content = extract_content_from_response_item(item)  # type: ignore[arg-type]
+            for item in reversed(updated_history_items):
+                role_value = get_role_from_response_item(item)
+                content = extract_content_from_response_item(item)
 
-                if role == "assistant" and content:
+                if role_value == "assistant" and content:
                     # Handle structured content format from OpenAI agents
                     if isinstance(content, list):
                         # Extract text from structured content
@@ -352,10 +398,10 @@ class ConversationRunner:
             # Get final output for metrics
             final_output = ""
             for item in reversed(response.to_input_list()):
-                role = get_role_from_response_item(item)
+                role_mlflow = get_role_from_response_item(item)
                 content = extract_content_from_response_item(item)
 
-                if role == "assistant" and content:
+                if role_mlflow == "assistant" and content:
                     # Handle structured content format from OpenAI agents
                     if isinstance(content, list):
                         # Extract text from structured content
@@ -380,8 +426,9 @@ class ConversationRunner:
                 # Convert response items to serializable format
                 serializable_history = []
                 for item in response.to_input_list():
-                    if isinstance(item, dict):
-                        serializable_history.append(item)
+                    serialized = serialize_response_item(item)
+                    if serialized:  # Only add non-empty dicts
+                        serializable_history.append(serialized)
                 json.dump(serializable_history, f, indent=2)
                 history_path = f.name
 

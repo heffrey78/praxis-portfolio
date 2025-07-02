@@ -1,5 +1,5 @@
 import asyncio
-from typing import Literal, Optional, cast
+from typing import Any, Callable, Coroutine, Literal, Optional, cast
 
 import typer
 from rich.console import Console
@@ -9,18 +9,37 @@ from src import config  # noqa: F401
 
 # Local subcommands that don't require heavy optional dependencies
 from src.cli import agent, pipeline, plugin, plugin_dev, task_history
+from src.core.logging import setup_logging
 
 # Chat module now uses the OpenAI agents framework. Import it lazily so that
 # the CLI can still be used for pipeline and plugin management when those
 # packages are not available (as is the case in the CI test environment).
 
+# Define type aliases for the chat functions
+InteractiveChatFunc = Callable[
+    [Optional[str], Optional[str], str, Literal["stdio", "sse", "streamable-http"]],
+    Coroutine[Any, Any, None],
+]
+OneShotChatFunc = Callable[
+    [
+        str,
+        Optional[str],
+        Optional[str],
+        str,
+        Literal["stdio", "sse", "streamable-http"],
+    ],
+    Coroutine[Any, Any, None],
+]
+
+interactive_chat: Optional[InteractiveChatFunc]
+one_shot_chat: Optional[OneShotChatFunc]
+
 try:
     from src.cli.chat_agent import interactive_chat, one_shot_chat  # noqa: WPS433
 
 except Exception:  # noqa: BLE001 – broad but contained  # pragma: no cover
-    interactive_chat = None  # type: ignore[assignment]
-    one_shot_chat = None  # type: ignore[assignment]
-from src.core.logging import setup_logging
+    interactive_chat = None
+    one_shot_chat = None
 
 app = typer.Typer(
     help="Praxis - Tools",

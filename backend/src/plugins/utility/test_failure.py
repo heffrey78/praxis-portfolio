@@ -40,16 +40,18 @@ class TestFailurePlugin(PluginBase):
     ) -> None:
         super().__init__(artifact_manager, config, provider_manager)
 
-    async def run(
-        self, context: PipelineContext, inputs: TestFailureInput
-    ) -> TestFailureOutput:
+    async def run(self, context: PipelineContext) -> TestFailureOutput:
         """Run the test and optionally fail."""
-        logger.info(f"Test plugin running: {inputs.message}")
-        logger.info(f"Test plugin should_fail: {inputs.should_fail}")
+        # Get inputs from config
+        should_fail = self.get_config("should_fail", False)
+        message = self.get_config("message", "Test plugin executed")
 
-        if inputs.should_fail:
+        logger.info(f"Test plugin running: {message}")
+        logger.info(f"Test plugin should_fail: {should_fail}")
+
+        if should_fail:
             logger.error("Test plugin configured to fail")
             raise RuntimeError("Test plugin failure")
 
         # Success case
-        return TestFailureOutput(test_result=f"Success: {inputs.message}")
+        return TestFailureOutput(test_result=f"Success: {message}")

@@ -1,28 +1,40 @@
 """MCP server connection management."""
 
 import logging
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional, Protocol, runtime_checkable
 
 logger = logging.getLogger(__name__)
 
-# Handle MCP imports
-try:
-    from agents.mcp import MCPServerSse, MCPServerStdio  # type: ignore[import-untyped]
 
+@runtime_checkable
+class MCPServerProtocol(Protocol):
+    """Protocol for MCP server interface."""
+
+    async def connect(self) -> None:
+        """Connect to the server."""
+        ...
+
+    async def cleanup(self) -> None:
+        """Clean up server resources."""
+        ...
+
+
+# Handle MCP imports
+_MCPServerSse: Any = None
+_MCPServerStdio: Any = None
+_mcp_available = False
+
+try:
+    from agents.mcp import MCPServerSse as _MCPServerSse_temp
+    from agents.mcp import MCPServerStdio as _MCPServerStdio_temp
+
+    _MCPServerSse = _MCPServerSse_temp
+    _MCPServerStdio = _MCPServerStdio_temp
     _mcp_available = True
 except ImportError:
-    # Create type aliases when agents module is not available
-    class _MCPServerSseStub:
-        pass
+    pass
 
-    class _MCPServerStdioStub:
-        pass
-
-    MCPServerSse = _MCPServerSseStub  # type: ignore[misc]
-    MCPServerStdio = _MCPServerStdioStub  # type: ignore[misc]
-    _mcp_available = False
-
-# Use uppercase for module-level constant after initial assignment
+# Create a constant
 MCP_AVAILABLE = _mcp_available
 
 
@@ -80,8 +92,6 @@ class MCPServerManager:
                 raise RuntimeError(
                     "MCP functionality not available - agents.mcp import failed"
                 )
-            if MCPServerSse is None:
-                raise RuntimeError("MCPServerSse class not available")
 
             url = config.get("url")
             if not url:
@@ -90,7 +100,11 @@ class MCPServerManager:
             cache_tools = config.get("cache_tools_list", False)
 
             # Create and connect the server
-            server = MCPServerSse(
+            if _MCPServerSse is None:
+                raise RuntimeError(
+                    "MCP functionality not available - agents.mcp import failed"
+                )
+            server = _MCPServerSse(
                 name=name, params={"url": url}, cache_tools_list=cache_tools
             )
             await server.connect()
@@ -104,8 +118,6 @@ class MCPServerManager:
                 raise RuntimeError(
                     "MCP functionality not available - agents.mcp import failed"
                 )
-            if MCPServerStdio is None:
-                raise RuntimeError("MCPServerStdio class not available")
 
             command = config.get("command")
             args = config.get("args", [])
@@ -116,7 +128,12 @@ class MCPServerManager:
             cache_tools = config.get("cache_tools_list", False)
 
             # Create and connect the server
-            server = MCPServerStdio(
+            # MCPServerStdio doesn't take a name parameter
+            if _MCPServerStdio is None:
+                raise RuntimeError(
+                    "MCP functionality not available - agents.mcp import failed"
+                )
+            server = _MCPServerStdio(
                 params={"command": command, "args": args}, cache_tools_list=cache_tools
             )
             await server.connect()
@@ -162,9 +179,9 @@ class MCPServerManager:
         """Get a connected server instance by name."""
         return self.server_instances.get(name)
 
-    def get_servers_for_agent(self, server_names: list) -> list:
+    def get_servers_for_agent(self, server_names: List[str]) -> List[MCPServerProtocol]:
         """Get connected server instances for an agent."""
-        servers = []
+        servers: List[MCPServerProtocol] = []
         for name in server_names:
             server = self.get_server(name)
             if server:

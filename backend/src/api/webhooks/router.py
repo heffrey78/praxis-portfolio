@@ -3,7 +3,7 @@ import logging
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 import httpx
-from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, status
 from slack_sdk.web.async_client import AsyncWebClient
 
 from src.api.webhooks.slack_agent import run_agent_for_slack
@@ -103,7 +103,7 @@ async def handle_slack_praxis_command(
 @router.post("/{source}", status_code=200)
 async def handle_generic_webhook(
     source: str, request: Request, background_tasks: BackgroundTasks
-):
+) -> Dict[str, Any]:
     logger.info(f"Received request for generic webhook source: {source}")
     adapter = ADAPTERS.get(source)
     if not adapter:
@@ -141,7 +141,7 @@ async def handle_generic_webhook(
 @v1_router.post("/interactivity")
 async def handle_slack_interactivity(
     request: Request, background_tasks: BackgroundTasks
-):
+) -> Optional[Dict[str, Any]]:
     """Handles Slack slash commands and interactivity payloads (e.g., modal submissions, button clicks)."""
     await verify_slack_request(request)  # Verify signature
 
@@ -210,7 +210,7 @@ async def handle_slack_interactivity(
             logger.warning(
                 f"Slack interactivity: Received request missing 'payload' for interactivity and 'command' for slash command. Form data received: {form_data_dict}. Responding with 200 OK."
             )
-            return Response(status_code=status.HTTP_200_OK)
+            return None
 
     payload_type = payload.get("type")
     logger.info(f"Effective Slack payload type for handler: {payload_type}")

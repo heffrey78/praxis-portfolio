@@ -188,7 +188,7 @@ class PluginExecutionService:
             has_inputs_param = "inputs" in sig_params
             has_context_param = "context" in sig_params
 
-            plugin_output_model: Optional[BaseModel] = None
+            plugin_output_model: Optional[Union[BaseModel, Dict[str, Any]]] = None
 
             call_args: Dict[str, Any] = {}
             if has_context_param:
@@ -224,16 +224,13 @@ class PluginExecutionService:
                 return
 
             # --- Output Handling (adapted from PluginExecutor) ---
-            final_outputs = {}
-            if isinstance(plugin_output_model, BaseModel):
-                final_outputs = plugin_output_model.model_dump(mode="json")
-            elif isinstance(
-                plugin_output_model, dict
-            ):  # Added case for direct dict output
-                final_outputs = plugin_output_model
-            else:
-                # Plugin didn't return outputs
-                final_outputs = {}
+            final_outputs: Dict[str, Any] = {}
+            if plugin_output_model is not None:
+                if isinstance(plugin_output_model, BaseModel):
+                    final_outputs = plugin_output_model.model_dump(mode="json")
+                else:  # It must be a dict based on our type annotation
+                    final_outputs = plugin_output_model
+            # else: Plugin didn't return outputs (None)
 
             logger.info(
                 f"Task {task_id}: Plugin {plugin_id} executed. Outputs: {final_outputs}"

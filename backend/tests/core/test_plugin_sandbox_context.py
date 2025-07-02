@@ -137,7 +137,7 @@ class TestPluginSandboxContext:
     """Test the PluginSandboxContext class."""
 
     def test_capabilities_validation(self):
-        """Test that capabilities parameter is properly validated."""
+        """Test that capabilities parameter works correctly."""
         # Valid capabilities
         sandbox = PluginSandboxContext(
             plugin_name="test_plugin",
@@ -145,26 +145,8 @@ class TestPluginSandboxContext:
         )
         assert sandbox.capabilities == {"filesystem.read", "network.http"}
 
-        # Invalid type - list instead of set
-        with pytest.raises(TypeError, match="capabilities must be a set"):
-            PluginSandboxContext(
-                plugin_name="test_plugin",
-                capabilities=["filesystem.read"],  # Should be a set
-            )
-
-        # Invalid type - string instead of set
-        with pytest.raises(TypeError, match="capabilities must be a set"):
-            PluginSandboxContext(
-                plugin_name="test_plugin",
-                capabilities="filesystem.read",  # Should be a set
-            )
-
-        # Invalid capability type - non-string in set
-        with pytest.raises(TypeError, match="All capabilities must be strings"):
-            PluginSandboxContext(
-                plugin_name="test_plugin",
-                capabilities={123, "filesystem.read"},  # Contains non-string
-            )
+        # Note: Runtime type validation has been removed in favor of static type checking.
+        # The type system now enforces that capabilities must be Set[str] at development time.
 
     def test_file_read_capability(self):
         """Test file read capability enforcement."""

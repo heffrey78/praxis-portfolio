@@ -188,7 +188,11 @@ class StepConfig:
         )
 
         if self.fail_on_error is None:
-            self.fail_on_error = self.critical
+            # Finally steps default to fail_on_error=False
+            if self.is_finally:
+                self.fail_on_error = False
+            else:
+                self.fail_on_error = self.critical
 
         # Validate that finally steps cannot be critical
         if self.is_finally and self.fail_on_error:

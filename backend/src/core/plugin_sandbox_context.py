@@ -181,17 +181,8 @@ class PluginSandboxContext:
         """
         self.plugin_name = plugin_name
 
-        # Validate capabilities parameter
-        if not isinstance(capabilities, set):
-            raise TypeError(
-                f"capabilities must be a set, got {type(capabilities).__name__}"
-            )
-
-        for cap in capabilities:
-            if not isinstance(cap, str):
-                raise TypeError(
-                    f"All capabilities must be strings, got {type(cap).__name__} for {cap}"
-                )
+        # Trust the type annotation - capabilities is Set[str]
+        # Type checkers will enforce this at development time
 
         self.capabilities = capabilities
         self.resource_monitor = resource_monitor or ResourceMonitor()
@@ -624,7 +615,7 @@ class PluginSandboxContext:
 
             # --- MutableMapping interface ---------------------------------
 
-            def __getitem__(proxy_self, key):  # type: ignore[override]
+            def __getitem__(proxy_self, key: str) -> str:  # type: ignore[override]
                 if is_sensitive_env_var(key):
                     self_outer._check_capability(
                         "environment.read", f"os.environ[{key}]"
@@ -649,7 +640,7 @@ class PluginSandboxContext:
             def __len__(proxy_self) -> int:  # type: ignore[override]
                 return len(proxy_self._env)
 
-            def copy(proxy_self):
+            def copy(proxy_self) -> Dict[str, str]:
                 """Return a shallow copy of the environment (capability-checked)."""
                 self_outer._check_capability("environment.read", "os.environ.copy()")
                 return dict(proxy_self._env)

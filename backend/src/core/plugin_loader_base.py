@@ -10,7 +10,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
-from typing import Any, Dict, List, Optional, Set, Type
+from typing import Any, Dict, List, Optional, Set, Type, Union
 
 from src.core.plugin_manifest import PluginManifest
 from src.core.plugin_manifest_parser import PluginManifestParser
@@ -138,6 +138,7 @@ class PluginLoader(ABC):
         Returns:
             List of discovered plugin manifests
         """
+        ...
 
     async def load_plugin(
         self, plugin_name: str, lazy: bool = False
@@ -209,7 +210,7 @@ class PluginLoader(ABC):
     @abstractmethod
     async def _load_plugin_implementation(
         self, plugin_name: str, manifest: PluginManifest
-    ) -> tuple[Type, str]:
+    ) -> tuple[Type[PluginBase], str]:
         """Load the actual plugin implementation.
 
         Args:
@@ -222,6 +223,7 @@ class PluginLoader(ABC):
         Raises:
             PluginLoadError: If plugin cannot be loaded
         """
+        ...
 
     def _create_plugin_not_found_result(self, plugin_name: str) -> PluginLoadResult:
         """Create result for plugin not found."""
@@ -247,7 +249,7 @@ class PluginLoader(ABC):
     def _create_success_result(
         self,
         plugin_name: str,
-        plugin_class: Type,
+        plugin_class: Type[PluginBase],
         manifest: PluginManifest,
         plugin_path: str,
         start_time: datetime,
@@ -269,7 +271,7 @@ class PluginLoader(ABC):
         self,
         plugin_name: str,
         manifest: PluginManifest,
-        plugin_class: Type,
+        plugin_class: Type[PluginBase],
         plugin_path: str,
         lazy: bool,
     ) -> None:
@@ -303,6 +305,7 @@ class PluginLoader(ABC):
     @abstractmethod
     def get_source_type(self) -> PluginSource:
         """Get the source type for this loader."""
+        ...
 
     async def load_all_plugins(self, lazy: bool = True) -> Dict[str, PluginLoadResult]:
         """Load all discovered plugins.
@@ -452,10 +455,20 @@ class PluginLoader(ABC):
 
         # Emit OpenTelemetry span if instrumentation is available.
         try:
-            from opentelemetry import trace  # type: ignore
+            from opentelemetry import trace
 
             tracer = trace.get_tracer(__name__)
-            with tracer.start_as_current_span("plugin.audit", attributes=log_entry):
+            # Convert to simple attributes for OpenTelemetry
+            otel_attributes: Dict[str, Union[str, bool]] = {
+                "timestamp": str(log_entry["timestamp"]),
+                "action": str(log_entry["action"]),
+                "plugin_name": str(log_entry["plugin_name"]),
+                "source": str(log_entry["source"]),
+                "success": bool(log_entry["success"]),
+            }
+            with tracer.start_as_current_span(
+                "plugin.audit", attributes=otel_attributes
+            ):
                 pass
         except Exception:  # noqa: BLE001 # nosec B110
             # OpenTelemetry not installed or misconfigured – ignore.

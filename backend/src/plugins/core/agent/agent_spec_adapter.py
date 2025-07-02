@@ -8,14 +8,14 @@ import logging
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
-from agents import Agent
+from agents import Agent, ModelSettings
 
-from src.core.agent_spec import AgentSpec
+from src.core.agent_spec import AgentSpec, LLMConfig, ToolRef
 from src.core.execution_context import ExecutionContext
 from src.core.tool_registry import ToolRegistry
 
 if TYPE_CHECKING:
-    from agents.tool import FunctionTool
+    from agents.tool import Tool
 
 logger = logging.getLogger(__name__)
 
@@ -41,7 +41,7 @@ class AgentSpecAdapter:
             Configured Agent instance
         """
         # Resolve tools from registry
-        tools: List[FunctionTool] = []
+        tools: List["Tool"] = []
         for tool_ref in spec.tool_refs:
             try:
                 function_tool = self.tool_registry.create_function_tool(
@@ -53,12 +53,14 @@ class AgentSpecAdapter:
                 logger.error(f"Failed to resolve tool '{tool_ref.id}': {e}")
 
         # Create agent with resolved tools
+        model_settings = ModelSettings(temperature=spec.llm_config.temperature)
+
         agent = Agent(
             name=spec.name,
             instructions=spec.prompt,
             model=spec.llm_config.model,
             tools=tools,
-            temperature=spec.llm_config.temperature,
+            model_settings=model_settings,
         )
 
         logger.info(f"Created agent '{spec.name}' with {len(tools)} tools from spec")
@@ -141,12 +143,12 @@ class AgentSpecAdapter:
                     id=legacy.get("default_agent_name", "agent"),
                     name=agent_data.get("name", "Agent"),
                     prompt=agent_data.get("prompt", "You are a helpful assistant"),
-                    llm_config={
-                        "model": agent_data.get("model", "gpt-4o-mini"),
+                    llm_config=LLMConfig(
+                        model=agent_data.get("model", "gpt-4o-mini"),
                         **agent_data.get("model_settings", {}),
-                    },
+                    ),
                     tool_refs=[
-                        {"id": tool} if isinstance(tool, str) else tool
+                        ToolRef(id=tool) if isinstance(tool, str) else ToolRef(**tool)
                         for tool in agent_data.get("tools", [])
                     ],
                 )

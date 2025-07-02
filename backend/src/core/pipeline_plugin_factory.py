@@ -80,17 +80,19 @@ class PipelinePluginFactory:
         # Create dynamic InputModel if there are params
         DynamicInputModel = None
         if input_fields:
-            DynamicInputModel = create_model(f"{class_name}_Input", **input_fields)  # type: ignore
+            DynamicInputModel = create_model(f"{class_name}_Input", **input_fields)
 
         # Create dynamic OutputModel with the pipeline result
         output_field_name = f"{pipeline_definition.id}_result"
-        output_field_def = (
-            Dict[str, Any],
-            Field(description=f"Result from {pipeline_definition.name}"),
-        )
+        output_fields: Dict[str, Any] = {
+            output_field_name: (
+                Dict[str, Any],
+                Field(description=f"Result from {pipeline_definition.name}"),
+            )
+        }
         DynamicOutputModel = create_model(
             f"{class_name}_Output",
-            **{output_field_name: output_field_def},  # type: ignore
+            **output_fields,
         )
 
         # Capture dependency_container in closure

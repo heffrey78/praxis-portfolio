@@ -142,7 +142,6 @@ async def _save_state(
 
 Run type checking to identify all issues:
 ```bash
-cd backend
 pdm run mypy src/plugins/core/agent/ --strict
 pdm run pyright src/plugins/core/agent/
 ```

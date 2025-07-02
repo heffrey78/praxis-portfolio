@@ -15,7 +15,7 @@ DEFAULT_SECURITY = security
 # A more robust authentication system should be implemented
 async def get_api_key(
     credentials: HTTPAuthorizationCredentials = Security(DEFAULT_SECURITY),  # noqa: B008
-) -> None:
+) -> str:
     # Allow any API key in development or test environment
     if (
         settings.ENVIRONMENT in ["development", "test"]

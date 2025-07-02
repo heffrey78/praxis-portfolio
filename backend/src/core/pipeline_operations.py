@@ -472,14 +472,12 @@ async def execute_step_rerun(
                     f"Could not robustly determine run signature for {plugin_name} during rerun: {e_inspect}"
                 )
 
-        if (
-            is_modern_by_input_attr
-            and expects_modern_signature
-            and input_model_attr is not None
-        ):
+        if is_modern_by_input_attr and expects_modern_signature:
             logger.debug(
                 f"Rerun: Plugin {plugin_name} detected as modern. Instantiating input model."
             )
+            # is_modern_by_input_attr is True only when input_model_attr is not None
+            assert input_model_attr is not None
             InputModelToUse = input_model_attr
             try:
                 input_model_fields = getattr(

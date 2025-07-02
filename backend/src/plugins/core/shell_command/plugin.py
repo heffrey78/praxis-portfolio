@@ -8,7 +8,9 @@ import shlex
 import signal
 import time
 from pathlib import Path
-from typing import Any, ClassVar, Dict, Optional
+from typing import Any, ClassVar, Coroutine, Dict, Optional, Type
+
+from pydantic import BaseModel
 
 from src.core.context import PipelineContext
 from src.core.plugin_types import PluginType
@@ -29,9 +31,9 @@ class ShellCommandPlugin(PluginBase):
 
     plugin_type: ClassVar[PluginType] = PluginType.DEFAULT
 
-    InputModel: ClassVar[type[ShellCommandInput]] = ShellCommandInput
-    OutputModel: ClassVar[type[ShellCommandOutput]] = ShellCommandOutput
-    ConfigModel: ClassVar[type[ShellCommandConfig]] = ShellCommandConfig
+    InputModel: ClassVar[Optional[Type[BaseModel]]] = ShellCommandInput
+    OutputModel: ClassVar[Optional[Type[BaseModel]]] = ShellCommandOutput
+    ConfigModel: ClassVar[Optional[Type[BaseModel]]] = ShellCommandConfig
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         """Initialize shell command plugin."""
@@ -133,8 +135,12 @@ class ShellCommandPlugin(PluginBase):
                     stdout_data = b""
                     stderr_data = b""
                     timed_out = True
+
                     # Create a mock process for consistency
-                    process = type("obj", (object,), {"returncode": -1})
+                    class MockProcess:
+                        returncode: int = -1
+
+                    process = MockProcess()
                     logger.warning(f"Command timed out after {config.timeout} seconds")
             else:
                 # Standard mode - buffer all output
@@ -431,7 +437,7 @@ class ShellCommandPlugin(PluginBase):
                     # Otherwise continue reading
 
         # Read both streams concurrently
-        tasks = []
+        tasks: list[Coroutine[Any, Any, None]] = []
         if process.stdout:
             tasks.append(read_stream(process.stdout, stdout_chunks))
         if config.capture_stderr and process.stderr:

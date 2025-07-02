@@ -3,7 +3,17 @@ import contextlib
 import json
 import logging
 import time
-from typing import Any, Coroutine, Dict, List, Optional, TypeVar, cast
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    Coroutine,
+    Dict,
+    List,
+    Optional,
+    Protocol,
+    TypeVar,
+    cast,
+)
 
 from src.core.context import PipelineContext
 from src.plugins.transform.content_summarize.models import Theme as ThemeModel
@@ -12,14 +22,32 @@ from src.plugins.transform.content_summarize.types import (
     SummarizeResult,
 )
 
+if TYPE_CHECKING:
+    from src.plugins.plugin_base import PluginBase as ChatPlugin
+else:
+
+    class ChatPlugin(Protocol):
+        """Protocol for plugins that have a chat method."""
+
+        async def chat(
+            self,
+            context: PipelineContext,
+            messages: List[Dict[str, str]],
+            temperature: float,
+            response_format: Dict[str, str],
+            model_name: Optional[str] = None,
+        ) -> Dict[str, Any]:
+            """Chat method signature."""
+            ...
+
+
 logger = logging.getLogger(__name__)
 T = TypeVar("T")
 
 
 def _process_key_points(points_data: List[Any]) -> List[str]:
     """Normalize key point items to simple strings."""
-    if not isinstance(points_data, list):
-        return []
+    # Type annotation already ensures points_data is a list
 
     processed: List[str] = []
     for item in points_data:
@@ -93,7 +121,10 @@ async def _run_with_timeout(
 
 
 async def _generate_summary(
-    context: PipelineContext, text: str, plugin, model_name: Optional[str] = None
+    context: PipelineContext,
+    text: str,
+    plugin: ChatPlugin,
+    model_name: Optional[str] = None,
 ) -> str:
     """Generate a concise summary of the text."""
     try:
@@ -124,7 +155,10 @@ async def _generate_summary(
 
 
 async def _generate_key_points(
-    context: PipelineContext, text: str, plugin, model_name: Optional[str] = None
+    context: PipelineContext,
+    text: str,
+    plugin: ChatPlugin,
+    model_name: Optional[str] = None,
 ) -> List[str]:
     """Extract key points from the text."""
     try:
@@ -161,7 +195,7 @@ async def _generate_key_points(
 async def _generate_themes(
     context: PipelineContext,
     text: str,
-    plugin,
+    plugin: ChatPlugin,
     max_themes: int = 5,
     model_name: Optional[str] = None,
 ) -> List[ThemeModel]:
@@ -237,7 +271,7 @@ async def _generate_themes(
 
 
 async def _process_single_content(
-    context: PipelineContext, config: SummarizeConfig, plugin
+    context: PipelineContext, config: SummarizeConfig, plugin: ChatPlugin
 ) -> SummarizeResult:
     """Generate summary, key points and themes for a single text chunk."""
     summary = ""
@@ -349,7 +383,7 @@ def _combine_results(
 
 
 async def process_content(
-    context: PipelineContext, config: SummarizeConfig, plugin
+    context: PipelineContext, config: SummarizeConfig, plugin: ChatPlugin
 ) -> SummarizeResult:
     """Generate complete content summary with basic chunking for large texts."""
     max_tokens = (

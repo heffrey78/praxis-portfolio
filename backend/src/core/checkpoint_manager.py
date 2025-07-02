@@ -7,7 +7,7 @@ import base64
 import contextlib
 import json
 import logging
-import pickle
+import pickle  # nosec B403 - Safe usage: only pickles internally generated data within the application
 import sys
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -77,13 +77,9 @@ class CheckpointManager:
         """
         checkpoint_id = str(uuid.uuid4())
         # Handle both PipelineContext and ExecutionContext
-        if hasattr(context, "get_checkpoint_dir"):
-            # ExecutionContext
-            checkpoint_dir = Path(context.get_checkpoint_dir())
-        else:
-            # PipelineContext
-            checkpoint_dir = Path(context.artifacts_dir) / "checkpoints"
-            checkpoint_dir.mkdir(parents=True, exist_ok=True)
+        # ExecutionContext delegates to PipelineContext, so use artifacts_dir
+        checkpoint_dir = Path(context.artifacts_dir) / "checkpoints"
+        checkpoint_dir.mkdir(parents=True, exist_ok=True)
 
         # Create checkpoint metadata
         checkpoint = PipelineCheckpoint(
@@ -256,8 +252,9 @@ class CheckpointManager:
             logger.info(f"Acquired resume lock for checkpoint {checkpoint_id}")
 
             # Store lock in instance for later release
+            # Type annotation already declares FileLock, so this is safe
             if checkpoint_id not in self._resume_locks:
-                self._resume_locks[checkpoint_id] = lock
+                self._resume_locks[checkpoint_id] = lock  # type: ignore[assignment]
 
             # Check if checkpoint is stale (based on resume_started_at)
             if checkpoint.resume_started and checkpoint.resume_started_at:
@@ -295,7 +292,10 @@ class CheckpointManager:
                     self._resume_locks[checkpoint_id].release()
                     del self._resume_locks[checkpoint_id]
                 except Exception:
-                    pass
+                    # Lock release failed during cleanup - log but don't propagate
+                    logger.debug(
+                        f"Failed to release lock during cleanup for {checkpoint_id}"
+                    )
             return False
 
     async def complete_resume(self, checkpoint_id: str) -> None:
@@ -336,8 +336,7 @@ class CheckpointManager:
             if checkpoint_id in self._resume_locks:
                 try:
                     lock = self._resume_locks[checkpoint_id]
-                    if isinstance(lock, FileLock) or hasattr(lock, "release"):
-                        lock.release()
+                    lock.release()
                     del self._resume_locks[checkpoint_id]
                     logger.info(f"Released resume lock for checkpoint {checkpoint_id}")
                 except Exception as e:
@@ -493,39 +492,30 @@ class CheckpointManager:
         logger.info(f"Restoring context data: {list(checkpoint_data.keys())}")
 
         # Handle both PipelineContext and ExecutionContext
-        if hasattr(context, "_data"):
-            # PipelineContext
-            context._data.update(checkpoint_data)
-        else:
-            # ExecutionContext - use dict-like interface
-            for key, value in checkpoint_data.items():
-                context[key] = value
+        # ExecutionContext delegates to PipelineContext, so we can use dict-like interface
+        for key, value in checkpoint_data.items():
+            context[key] = value
 
         # Restore large objects
         for key, path in checkpoint.large_objects.items():
             value = await self._load_pickle_with_lock(Path(path))
-            if hasattr(context, "_data"):
-                # PipelineContext
-                context._data[key] = value
-            else:
-                # ExecutionContext
-                context[key] = value
+            # Use dict-like interface for both context types
+            context[key] = value
 
         # Restore loop context if present
-        if "loop_iteration_index" in data:
-            if hasattr(context, "loop_iteration"):
-                # ExecutionContext
-                context.loop_iteration = data["loop_iteration_index"]
-            else:
-                # PipelineContext
-                context._loop_iteration_index = data["loop_iteration_index"]
-        if "loop_step_name" in data:
-            if hasattr(context, "step_name"):
-                # ExecutionContext
-                context.step_name = data["loop_step_name"]
-            else:
-                # PipelineContext
-                context._loop_step_name = data["loop_step_name"]
+        # Restore loop context using public methods
+        if "loop_iteration_index" in data and hasattr(
+            context, "set_loop_iteration_index"
+        ):
+            context.set_loop_iteration_index(data["loop_iteration_index"])
+        if (
+            "loop_step_name" in data
+            and "loop_iteration_index" in data
+            and hasattr(context, "set_loop_context")
+        ):
+            context.set_loop_context(
+                data["loop_step_name"], data["loop_iteration_index"]
+            )
 
         # Note: Providers and other non-serializable objects need to be
         # reconstructed by the caller based on saved configuration
@@ -547,14 +537,20 @@ class CheckpointManager:
         loop_iteration_index = None
         loop_step_name = None
 
-        if hasattr(context, "loop_iteration"):
-            # ExecutionContext
-            loop_iteration_index = context.loop_iteration
+        # Get loop context using public methods where available
+        loop_iteration_index = None
+        loop_step_name = None
+
+        if hasattr(context, "get_loop_iteration_index"):
+            loop_iteration_index = context.get_loop_iteration_index()
+        elif (
+            hasattr(context, "loop_iteration")
+            and hasattr(context, "__class__")
+            and context.__class__.__name__ == "ExecutionContext"
+        ):
+            # ExecutionContext specific
+            loop_iteration_index = getattr(context, "loop_iteration", None)
             loop_step_name = getattr(context, "step_name", None)
-        else:
-            # PipelineContext
-            loop_iteration_index = getattr(context, "_loop_iteration_index", None)
-            loop_step_name = getattr(context, "_loop_step_name", None)
 
         serializable_data: Dict[str, Any] = {
             "task_id": context.task_id,
@@ -566,13 +562,19 @@ class CheckpointManager:
         large_objects: Dict[str, Any] = {}
 
         # Process context data
-        # Handle both PipelineContext and ExecutionContext
-        if hasattr(context, "_data"):
-            # PipelineContext
-            context_items = context._data.items()
-        else:
-            # ExecutionContext - use extras for dynamic data
+        # Use get_data() for PipelineContext, extras for ExecutionContext
+        if hasattr(context, "get_data"):
+            # PipelineContext and ExecutionContext (via delegation)
+            context_items = context.get_data().items()
+        elif (
+            hasattr(context, "extras")
+            and hasattr(context, "__class__")
+            and context.__class__.__name__ == "ExecutionContext"
+        ):
+            # ExecutionContext specific extras
             context_items = getattr(context, "extras", {}).items()
+        else:
+            context_items = {}.items()  # Empty dict items for type compatibility
 
         for key, value in context_items:
             # Skip non-serializable objects like providers
@@ -640,7 +642,7 @@ class CheckpointManager:
         lock = FileLock(str(lock_path), timeout=10)
 
         with lock:
-            return pickle.loads(path.read_bytes())
+            return pickle.loads(path.read_bytes())  # nosec B301 - Safe: only loads checkpoint data created by the same application
 
     async def _load_checkpoint_by_id(
         self, checkpoint_id: str

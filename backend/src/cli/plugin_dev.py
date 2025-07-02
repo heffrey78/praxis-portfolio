@@ -259,6 +259,8 @@ class {class_name}Plugin(PluginBase):
 
 def create_test_file(plugin_path: Path, plugin_name: str) -> None:
     """Create a test file for the plugin."""
+    # Note: The assert statements below are in test file templates, where they are appropriate
+    # nosec B101 - assert statements are expected in test files
     test_dir = (
         plugin_path.parent.parent.parent
         / "tests"
@@ -611,8 +613,10 @@ def create_plugin(
         metadata = {}
 
     # Ensure required variables are not None
-    assert name is not None, "Plugin name is required"
-    assert plugin_type is not None, "Plugin type is required"
+    if name is None:
+        raise ValueError("Plugin name is required")
+    if plugin_type is None:
+        raise ValueError("Plugin type is required")
 
     # Determine plugin path
     if not path:
@@ -1156,8 +1160,10 @@ def create_package_plugin(
         license_type = "Apache-2.0"
 
     # Ensure required variables are not None
-    assert name is not None, "Plugin name is required"
-    assert plugin_type is not None, "Plugin type is required"
+    if name is None:
+        raise ValueError("Plugin name is required")
+    if plugin_type is None:
+        raise ValueError("Plugin type is required")
     assert author is not None, "Author name is required"
     assert email is not None, "Author email is required"
 
@@ -1212,12 +1218,13 @@ def create_package_plugin(
         )
 
         # Then replace the special placeholders that contain TOML table syntax
+        # Note: After .format(), the double braces {{ become single braces {
         pyproject_content = pyproject_content.replace(
-            '["___AUTHOR_PLACEHOLDER___"]',
-            f'[{{name = "{author}", email = "{email}"}}]',
+            '{name = "___AUTHOR_PLACEHOLDER___"}',
+            f'{{name = "{author}", email = "{email}"}}',
         )
         pyproject_content = pyproject_content.replace(
-            '"___LICENSE_PLACEHOLDER___"', f'{{text = "{license_type}"}}'
+            '{text = "___LICENSE_PLACEHOLDER___"}', f'{{text = "{license_type}"}}'
         )
         (package_path / "pyproject.toml").write_text(pyproject_content)
         progress.advance(task)

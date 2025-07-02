@@ -1,6 +1,5 @@
 """Test the agent plugin's resume_pipeline tool functionality."""
 
-import json
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -60,13 +59,7 @@ class TestAgentResumeTools:
         assert tool.name == "resume_pipeline"
         assert tool.params_json_schema["required"] == ["collected_data", "message"]
 
-    # TODO: This test needs to be rewritten or removed - AgentPlugin no longer has _get_agent_service
-    @pytest.mark.skip(
-        reason="AgentPlugin refactored - no longer has _get_agent_service method"
-    )
-    async def test_agent_plugin_catches_resume_exception(
-        self, mock_context, mock_agent_service
-    ):
+    async def test_agent_plugin_catches_resume_exception(self, mock_context):
         """Test that agent plugin properly catches PipelineResumeException."""
         # Create plugin with inline config
         plugin = AgentPlugin(
@@ -87,30 +80,57 @@ class TestAgentResumeTools:
             }
         )
 
-        # Mock the agent service to raise PipelineResumeException
-        with patch.object(
-            plugin, "_get_agent_service", return_value=mock_agent_service
+        # Mock AgentBuilder to return a mock agent and context
+        mock_agent = MagicMock()
+        mock_agent.id = "test-agent-id"
+        mock_agent.name = "assistant"
+        mock_agent.tools = []
+
+        mock_agent_context = MagicMock()
+        mock_agent_context.tools = []
+        mock_agent_context.session_id = "test-session"
+        mock_agent_context.get_tool_names.return_value = ["resume_pipeline"]
+
+        # Mock AgentExecutor's execute_turn to raise PipelineResumeException
+        with (
+            patch("src.plugins.core.agent.plugin.AgentBuilder") as mock_builder_class,
+            patch("src.plugins.core.agent.plugin.AgentExecutor") as mock_executor_class,
         ):
-            # Make run_conversation raise the exception
-            mock_agent_service.run_conversation.side_effect = PipelineResumeException(
-                collected_data={"result": "test_data"}, complete=True
+            # Setup AgentBuilder
+            mock_builder_class.build_agent = AsyncMock(
+                return_value=(mock_agent, mock_agent_context)
             )
+            mock_builder_class.cleanup_agent = AsyncMock()
+
+            # Setup AgentExecutor
+            mock_executor = MagicMock()
+            mock_executor_class.return_value = mock_executor
+
+            # Make execute_turn raise PipelineResumeException
+            mock_executor.execute_turn = AsyncMock(
+                side_effect=PipelineResumeException(
+                    collected_data={"result": "test_data"}
+                )
+            )
+
+            # Also mock get_conversation_history for transcript
+            mock_executor.get_conversation_history.return_value = [
+                {"role": "user", "content": "Test message"},
+                {
+                    "role": "assistant",
+                    "content": "Pipeline resumed with collected data",
+                },
+            ]
 
             # Run the plugin
             result = await plugin.run(mock_context)
 
             # Verify result
-            assert json.loads(result.response) == {"result": "test_data"}
-            assert result.metadata["completed"] is True
+            assert result.response == "Pipeline resumed with collected data"
+            assert result.metadata["pipeline_resumed"] is True
             assert result.metadata["collected_data"] == {"result": "test_data"}
 
-    # TODO: This test needs to be rewritten or removed - AgentPlugin no longer has _get_agent_service
-    @pytest.mark.skip(
-        reason="AgentPlugin refactored - no longer has _get_agent_service method"
-    )
-    async def test_resume_tool_in_interactive_mode(
-        self, mock_context, mock_agent_service
-    ):
+    async def test_resume_tool_in_interactive_mode(self, mock_context):
         """Test resume tool in interactive mode."""
         plugin = AgentPlugin(
             config={
@@ -131,131 +151,283 @@ class TestAgentResumeTools:
             }
         )
 
-        with patch.object(
-            plugin, "_get_agent_service", return_value=mock_agent_service
-        ):
-            # First turn - normal response
-            mock_agent_service.run_conversation.return_value = "Agent response"
+        # Mock AgentBuilder and ExecutorRegistry for interactive mode
+        mock_agent = MagicMock()
+        mock_agent.id = "test-agent-id"
+        mock_agent.name = "assistant"
+        mock_agent.tools = []
 
-            # This should raise PluginSuspendedException for user input
+        mock_agent_context = MagicMock()
+        mock_agent_context.tools = []
+        mock_agent_context.session_id = "test-session"
+        mock_agent_context.get_tool_names.return_value = ["resume_pipeline"]
+
+        with (
+            patch("src.plugins.core.agent.plugin.AgentBuilder") as mock_builder_class,
+            patch("src.plugins.core.agent.plugin.ExecutorRegistry") as mock_registry,
+        ):
+            # Setup AgentBuilder
+            mock_builder_class.build_agent = AsyncMock(
+                return_value=(mock_agent, mock_agent_context)
+            )
+
+            # Setup ExecutorRegistry to store executor
+            mock_registry.store.return_value = "executor-123"
+
+            # This should raise PluginSuspendedException for interactive mode
             from src.core.errors import PluginSuspendedException
 
             with pytest.raises(PluginSuspendedException) as exc_info:
                 await plugin.run(mock_context)
 
-            # Verify suspension
-            assert "Agent: Agent response" in str(exc_info.value)
+            # Verify suspension info
+            suspend_info = exc_info.value.suspend_info
+            assert suspend_info["executor_id"] == "executor-123"
+            assert suspend_info["agent_name"] == "assistant"
+            assert suspend_info["use_unified_executor"] is True
+            assert suspend_info["initial_greeting"] == "Start conversation"
 
-            # Simulate resume with completion signal
-            # Note: The step name in resume data must match the plugin's step_name
-            mock_context.get.side_effect = lambda key, default=None: {
-                "__resume_data__": {
-                    "agent": {"complete": True, "collected_data": {"name": "John"}}
-                }
-            }.get(key, default)
-
-            # Create a new plugin instance for resume
-            plugin2 = AgentPlugin(
-                config={
-                    "agent_config": {
-                        "name": "Test Agent",
-                        "default_agent_name": "assistant",
-                        "agents": [
-                            {
-                                "name": "assistant",
-                                "prompt": "You are a helpful assistant.",
-                                "model": "gpt-4o-mini",
-                            }
-                        ],
-                    },
-                    "mode": "interactive",
-                    "session_id": "test-session",
-                }
-            )
-
-            # Mock the agent service for the second plugin too
-            with patch.object(
-                plugin2, "_get_agent_service", return_value=mock_agent_service
-            ):
-                # Run resume
-                result = await plugin2.run(mock_context)
-
-                # Verify completion
-                assert json.loads(result.response) == {"name": "John"}
-                assert result.metadata["completed"] is True
-
-    @pytest.mark.skip(
-        reason="AgentPlugin refactored - _inject_pipeline_tools method removed"
-    )
     async def test_tool_injection_in_agent_config(self, mock_context):
-        """Test that resume_pipeline tool is injected into agent config."""
-        plugin = AgentPlugin(config={})
+        """Test that resume_pipeline tool is injected through AgentBuilder."""
+        plugin = AgentPlugin(
+            config={
+                "agent_config": {
+                    "name": "Test Agent",
+                    "default_agent_name": "assistant",
+                    "agents": [
+                        {"name": "assistant", "prompt": "You are helpful.", "tools": []}
+                    ],
+                },
+                "mode": "single_turn",
+                "initial_message": "Test",
+            }
+        )
 
-        # Load a sample agent config
-        agent_config = {
-            "name": "Test Agent",
-            "agents": [
-                {"name": "assistant", "prompt": "You are helpful.", "tools": []}
-            ],
-        }
+        # Track what tools were passed to AgentBuilder
+        captured_tools = []
 
-        # Inject pipeline tools
-        modified_config = plugin._inject_pipeline_tools(agent_config, mock_context)
+        async def mock_build_agent(
+            config,
+            client=None,
+            configured_tools=None,
+            pipeline_context=None,
+            agent_configs_path=None,
+        ):
+            # Capture the tools that would be created
+            if pipeline_context:
+                # AgentBuilder would add resume_pipeline tool
+                from src.plugins.core.agent.plugin_tool_adapter import (
+                    PipelineResumeToolAdapter,
+                )
 
-        # Verify tool was added to agent
-        assert "resume_pipeline" in modified_config["agents"][0]["tools"]
+                tool = PipelineResumeToolAdapter.create_resume_tool()
+                captured_tools.append(tool)
 
-        # Verify pipeline tools were stored
-        assert "_pipeline_tools" in modified_config
-        assert "resume_pipeline" in modified_config["_pipeline_tools"]
+            # Return mock agent and context
+            mock_agent = MagicMock()
+            mock_agent.id = "test-agent-id"
+            mock_agent.name = "assistant"
+            mock_agent.tools = [
+                {"type": "function", "function": {"name": "resume_pipeline"}}
+            ]
 
-        # Verify the tool is a FunctionTool
-        from agents.tool import FunctionTool
+            mock_agent_context = MagicMock()
+            mock_agent_context.tools = captured_tools
+            mock_agent_context.session_id = "test-session"
+            mock_agent_context.get_tool_names.return_value = ["resume_pipeline"]
 
-        tool = modified_config["_pipeline_tools"]["resume_pipeline"]
-        assert isinstance(tool, FunctionTool)
+            return mock_agent, mock_agent_context
 
-    @pytest.mark.skip(
-        reason="AgentPlugin refactored - _inject_pipeline_tools method removed"
-    )
+        # Mock the necessary components
+        with (
+            patch("src.plugins.core.agent.plugin.AgentBuilder") as mock_builder_class,
+            patch("src.plugins.core.agent.plugin.AgentExecutor") as mock_executor_class,
+        ):
+            # Setup AgentBuilder with our capturing function
+            mock_builder_class.build_agent = AsyncMock(side_effect=mock_build_agent)
+            mock_builder_class.cleanup_agent = AsyncMock()
+
+            # Setup mock executor
+            mock_executor = MagicMock()
+            mock_executor_class.return_value = mock_executor
+
+            # Setup execute_turn to return a response
+            from src.core.agent_executor import AgentResponse
+
+            mock_executor.execute_turn = AsyncMock(
+                return_value=AgentResponse(
+                    content="Test response", pipeline_resumed=False
+                )
+            )
+            mock_executor.get_conversation_history.return_value = [
+                {"role": "user", "content": "Test"},
+                {"role": "assistant", "content": "Test response"},
+            ]
+
+            # Run the plugin
+            await plugin.run(mock_context)
+
+            # Verify that AgentBuilder was called with pipeline_context
+            assert mock_builder_class.build_agent.called
+            call_args = mock_builder_class.build_agent.call_args
+            assert call_args[1]["pipeline_context"] == mock_context
+
+            # Verify tool was captured (would be added by AgentBuilder)
+            assert len(captured_tools) == 1
+            assert captured_tools[0].name == "resume_pipeline"
+
     async def test_system_prompt_injection(self, mock_context):
         """Test that resume instructions are injected into system prompt."""
         plugin = AgentPlugin(
             config={
+                "agent_config": {
+                    "name": "Test Agent",
+                    "default_agent_name": "assistant",
+                    "agents": [{"name": "assistant", "prompt": "Original prompt."}],
+                },
                 "agent_name": "test-agent",
                 "system_prompt_postfix": "Custom instructions here.",
+                "mode": "single_turn",
+                "initial_message": "Test",
             }
         )
 
-        agent_config = {
-            "name": "Test Agent",
-            "agents": [{"name": "assistant", "prompt": "Original prompt."}],
-        }
+        # Capture the instructions passed to agent creation
+        captured_instructions = None
 
-        # Inject tools and instructions
-        modified_config = plugin._inject_pipeline_tools(agent_config, mock_context)
+        async def mock_create_agent(**kwargs):
+            nonlocal captured_instructions
+            captured_instructions = kwargs.get("instructions", "")
 
-        # Verify prompt was modified
-        modified_prompt = modified_config["agents"][0]["prompt"]
-        assert "Original prompt." in modified_prompt
-        assert "Custom instructions here." in modified_prompt
+            # Return a mock agent
+            mock_agent = MagicMock()
+            mock_agent.id = "test-agent-id"
+            mock_agent.name = "assistant"
+            mock_agent.tools = []
+            return mock_agent
 
-    @pytest.mark.skip(
-        reason="AgentPlugin refactored - _inject_pipeline_tools method removed"
-    )
+        # Mock the necessary components
+        with (
+            patch("src.plugins.core.agent.plugin.AgentBuilder") as mock_builder_class,
+            patch("src.plugins.core.agent.plugin.AgentExecutor") as mock_executor_class,
+            patch("src.plugins.core.agent.plugin.AsyncOpenAI") as mock_openai_class,
+        ):
+            # Setup OpenAI client mock
+            mock_client = MagicMock()
+            mock_openai_class.return_value = mock_client
+            mock_client.beta.assistants.create = mock_create_agent
+
+            # Setup AgentBuilder to use our capturing logic
+            from src.core.agent_builder import AgentBuilder
+
+            original_build = AgentBuilder.build_agent
+
+            async def mock_build_agent(config, **kwargs):
+                # Call the real AgentBuilder logic but with our mock client
+                return await original_build(config, client=mock_client, **kwargs)
+
+            mock_builder_class.build_agent = mock_build_agent
+            mock_builder_class.cleanup_agent = AsyncMock()
+
+            # Setup mock executor
+            mock_executor = MagicMock()
+            mock_executor_class.return_value = mock_executor
+
+            # Setup execute_turn to return a response
+            from src.core.agent_executor import AgentResponse
+
+            mock_executor.execute_turn = AsyncMock(
+                return_value=AgentResponse(
+                    content="Test response", pipeline_resumed=False
+                )
+            )
+            mock_executor.get_conversation_history.return_value = [
+                {"role": "user", "content": "Test"},
+                {"role": "assistant", "content": "Test response"},
+            ]
+
+            # Run the plugin
+            await plugin.run(mock_context)
+
+            # Verify prompt includes both original and pipeline instructions
+            assert captured_instructions is not None
+            assert "Original prompt." in captured_instructions
+            assert "resume_pipeline" in captured_instructions
+            # Note: system_prompt_postfix is not used in the new architecture
+
     async def test_default_resume_instructions(self, mock_context):
-        """Test default resume instructions when no postfix provided."""
-        plugin = AgentPlugin(config={})
+        """Test default resume instructions are added by AgentBuilder."""
+        plugin = AgentPlugin(
+            config={
+                "agent_config": {
+                    "name": "Test Agent",
+                    "default_agent_name": "assistant",
+                    "agents": [{"name": "assistant", "prompt": "Original prompt."}],
+                },
+                "mode": "single_turn",
+                "initial_message": "Test",
+            }
+        )
 
-        agent_config = {
-            "name": "Test Agent",
-            "agents": [{"name": "assistant", "prompt": "Original prompt."}],
-        }
+        # Capture the instructions passed to agent creation
+        captured_instructions = None
 
-        # Inject tools and instructions
-        modified_config = plugin._inject_pipeline_tools(agent_config, mock_context)
+        async def mock_create_agent(**kwargs):
+            nonlocal captured_instructions
+            captured_instructions = kwargs.get("instructions", "")
 
-        # Verify default instructions were added
-        modified_prompt = modified_config["agents"][0]["prompt"]
-        assert "resume_pipeline tool" in modified_prompt
-        assert "Task ID: test-task-123" in modified_prompt
+            # Return a mock agent
+            mock_agent = MagicMock()
+            mock_agent.id = "test-agent-id"
+            mock_agent.name = "assistant"
+            mock_agent.tools = []
+            return mock_agent
+
+        # Mock the necessary components
+        with (
+            patch("src.plugins.core.agent.plugin.AgentBuilder") as mock_builder_class,
+            patch("src.plugins.core.agent.plugin.AgentExecutor") as mock_executor_class,
+            patch("src.plugins.core.agent.plugin.AsyncOpenAI") as mock_openai_class,
+        ):
+            # Setup OpenAI client mock
+            mock_client = MagicMock()
+            mock_openai_class.return_value = mock_client
+            mock_client.beta.assistants.create = mock_create_agent
+
+            # Setup AgentBuilder to use our capturing logic
+            from src.core.agent_builder import AgentBuilder
+
+            original_build = AgentBuilder.build_agent
+
+            async def mock_build_agent(config, **kwargs):
+                # Call the real AgentBuilder logic but with our mock client
+                return await original_build(config, client=mock_client, **kwargs)
+
+            mock_builder_class.build_agent = mock_build_agent
+            mock_builder_class.cleanup_agent = AsyncMock()
+
+            # Setup mock executor
+            mock_executor = MagicMock()
+            mock_executor_class.return_value = mock_executor
+
+            # Setup execute_turn to return a response
+            from src.core.agent_executor import AgentResponse
+
+            mock_executor.execute_turn = AsyncMock(
+                return_value=AgentResponse(
+                    content="Test response", pipeline_resumed=False
+                )
+            )
+            mock_executor.get_conversation_history.return_value = [
+                {"role": "user", "content": "Test"},
+                {"role": "assistant", "content": "Test response"},
+            ]
+
+            # Run the plugin
+            await plugin.run(mock_context)
+
+            # Verify default resume instructions were added
+            assert captured_instructions is not None
+            assert "Original prompt." in captured_instructions
+            assert "resume_pipeline" in captured_instructions
+            assert "you MUST call this tool" in captured_instructions

@@ -6,15 +6,11 @@ from src.core.context import PipelineContext
 from src.core.errors import PipelineSuspendedException
 from src.core.step_config import LoopConfig, StepConfig
 
-try:
-    from src.core.execution_context import ExecutionContext
-except ImportError:
-    ExecutionContext = None  # type: ignore
-
 # from src.core.dag_executor import DAGExecutor # Moved to TYPE_CHECKING
 
 if TYPE_CHECKING:
     from src.core.dag_executor import ContainerLike
+    from src.core.execution_context import ExecutionContext
     from src.core.step_registry import StepRegistry
 
 logger = logging.getLogger(__name__)
@@ -70,7 +66,9 @@ class LoopExecutionStrategy:
         return [synthetic_step]
 
     async def execute_loop(
-        self, parent_context: Union[PipelineContext, ExecutionContext], step: StepConfig
+        self,
+        parent_context: Union[PipelineContext, "ExecutionContext"],
+        step: StepConfig,
     ) -> None:
         """Main entry point to execute a loop step."""
         if not hasattr(step, "loop_config") or step.loop_config is None:
@@ -102,10 +100,9 @@ class LoopExecutionStrategy:
             logger.debug(
                 f"Merging final loop context state back into parent context for loop '{step.name}'"
             )
-            if hasattr(loop_context, "get_data"):
-                parent_context.update(loop_context.get_data())
-            else:
-                parent_context.update(loop_context._data)
+            # Get data from loop_context using public method
+            loop_data = loop_context.get_data()
+            parent_context.update(loop_data)
 
         except PipelineSuspendedException:
             # IMPORTANT: Merge loop context back to parent before propagating suspension
@@ -113,10 +110,9 @@ class LoopExecutionStrategy:
             logger.info(
                 f"Loop '{step.name}' suspended - merging partial loop state to parent context"
             )
-            if hasattr(loop_context, "get_data"):
-                parent_context.update(loop_context.get_data())
-            else:
-                parent_context.update(loop_context._data)
+            # Get data from loop_context using public method
+            loop_data = loop_context.get_data()
+            parent_context.update(loop_data)
             # Re-raise to propagate suspension
             raise
         except Exception as e:
@@ -133,9 +129,9 @@ class LoopExecutionStrategy:
 
     async def _execute_collection_or_count_loop(
         self,
-        parent_context: Union[PipelineContext, ExecutionContext],
+        parent_context: Union[PipelineContext, "ExecutionContext"],
         step: StepConfig,
-        loop_context: Union[PipelineContext, ExecutionContext],
+        loop_context: Union[PipelineContext, "ExecutionContext"],
         loop_config: LoopConfig,
     ) -> bool:
         any_iteration_failed = False
@@ -168,10 +164,9 @@ class LoopExecutionStrategy:
 
         # Check if we're resuming and should skip already-processed items
         start_index = 0
-        if (
-            hasattr(loop_context, "_loop_iteration_index")
-            and loop_context._loop_iteration_index is not None
-        ):
+        # Check if we're resuming from a specific iteration
+        loop_iteration = loop_context.get_loop_iteration_index()
+        if loop_iteration is not None:
             # We're resuming - check which items have been processed
             processed_items = []
             for idx in range(len(items)):
@@ -221,20 +216,18 @@ class LoopExecutionStrategy:
 
                 # IMPORTANT: Merge iteration context back to loop context
                 # This preserves accumulated state across iterations
-                if hasattr(iteration_context, "get_data"):
-                    loop_context.update(iteration_context.get_data())
-                else:
-                    loop_context.update(iteration_context._data)
+                # Get data from iteration_context using public method
+                iteration_data = iteration_context.get_data()
+                loop_context.update(iteration_data)
                 logger.debug(
                     f"Merged iteration {i + 1} results back to loop context for {step.name}"
                 )
             except PipelineSuspendedException:
                 # IMPORTANT: Even on suspension, merge context changes
                 # This ensures partial results are preserved
-                if hasattr(iteration_context, "get_data"):
-                    loop_context.update(iteration_context.get_data())
-                else:
-                    loop_context.update(iteration_context._data)
+                # Get data from iteration_context using public method
+                iteration_data = iteration_context.get_data()
+                loop_context.update(iteration_data)
                 logger.info(
                     f"Loop iteration {i + 1} for {step.name} requested suspension - merged partial results"
                 )
@@ -275,11 +268,11 @@ class LoopExecutionStrategy:
     async def _execute_condition_based_loop(
         self,
         parent_context: Union[
-            PipelineContext, ExecutionContext
+            PipelineContext, "ExecutionContext"
         ],  # parent_context for initial condition check if needed
         step: StepConfig,
         loop_context: Union[
-            PipelineContext, ExecutionContext
+            PipelineContext, "ExecutionContext"
         ],  # loop_context is mutated and carries state between iterations
         loop_config: LoopConfig,
     ) -> bool:
@@ -332,10 +325,9 @@ class LoopExecutionStrategy:
                 await self._run_loop_body(iteration_context, effective_body)
                 # IMPORTANT: Update loop_context with the results from this iteration's execution,
                 # so the condition for the *next* iteration is evaluated on the updated state.
-                if hasattr(iteration_context, "get_data"):
-                    loop_context.update(iteration_context.get_data())
-                else:
-                    loop_context.update(iteration_context._data)
+                # Get data from iteration_context using public method
+                iteration_data = iteration_context.get_data()
+                loop_context.update(iteration_data)
                 logger.info(
                     f"Completed condition-based loop iteration {loop_counter + 1} of {step.name}"
                 )
@@ -352,10 +344,9 @@ class LoopExecutionStrategy:
                 )
                 any_iteration_failed = True
                 # Update loop_context even on failure, in case partial results are important for condition
-                if hasattr(iteration_context, "get_data"):
-                    loop_context.update(iteration_context.get_data())
-                else:
-                    loop_context.update(iteration_context._data)
+                # Get data from iteration_context using public method
+                iteration_data = iteration_context.get_data()
+                loop_context.update(iteration_data)
                 if loop_config.fail_fast:
                     logger.warning(
                         f"Fail-fast enabled for {step.name}, stopping loop after iteration {loop_counter + 1} failure."
@@ -391,7 +382,7 @@ class LoopExecutionStrategy:
 
     async def _run_loop_body(
         self,
-        context_for_body: Union[PipelineContext, ExecutionContext],
+        context_for_body: Union[PipelineContext, "ExecutionContext"],
         body_steps: List[StepConfig],
     ) -> None:
         """Executes the body of a loop using a new DAGExecutor instance."""

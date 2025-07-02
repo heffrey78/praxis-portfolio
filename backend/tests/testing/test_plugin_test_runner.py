@@ -1,6 +1,7 @@
 """Tests for the plugin test runner."""
 
 from pathlib import Path
+from typing import Any
 from unittest.mock import Mock, patch
 
 from src.testing.plugin_test_runner import PluginTestGenerator, PluginTestRunner
@@ -9,7 +10,7 @@ from src.testing.plugin_test_runner import PluginTestGenerator, PluginTestRunner
 class TestPluginTestRunner:
     """Test the PluginTestRunner class."""
 
-    def test_initialization(self):
+    def test_initialization(self) -> None:
         """Test test runner initialization."""
         plugin_path = Path("/test/plugin")
         runner = PluginTestRunner(plugin_path)
@@ -18,7 +19,7 @@ class TestPluginTestRunner:
         assert runner.test_path == plugin_path / "tests"
 
     @patch("subprocess.run")
-    def test_run_tests_success(self, mock_run):
+    def test_run_tests_success(self, mock_run: Any) -> None:
         """Test running tests successfully."""
         plugin_path = Path("/test/plugin")
         runner = PluginTestRunner(plugin_path)
@@ -42,7 +43,7 @@ class TestPluginTestRunner:
         assert str(plugin_path / "tests") in args
 
     @patch("subprocess.run")
-    def test_run_tests_failure(self, mock_run):
+    def test_run_tests_failure(self, mock_run: Any) -> None:
         """Test handling test failures."""
         plugin_path = Path("/test/plugin")
         runner = PluginTestRunner(plugin_path)
@@ -58,7 +59,9 @@ class TestPluginTestRunner:
     @patch("subprocess.run")
     @patch("json.load")
     @patch("pathlib.Path.open")
-    def test_run_tests_with_coverage(self, mock_open, mock_json_load, mock_run):
+    def test_run_tests_with_coverage(
+        self, mock_open: Any, mock_json_load: Any, mock_run: Any
+    ) -> None:
         """Test running tests with coverage."""
         plugin_path = Path("/test/plugin")
         runner = PluginTestRunner(plugin_path)
@@ -89,7 +92,7 @@ class TestPluginTestRunner:
         assert "--cov" in args
         assert "--cov-report" in args
 
-    def test_parse_coverage_missing_file(self):
+    def test_parse_coverage_missing_file(self) -> None:
         """Test parsing coverage when file is missing."""
         plugin_path = Path("/test/plugin")
         runner = PluginTestRunner(plugin_path)
@@ -99,7 +102,7 @@ class TestPluginTestRunner:
 
         assert coverage is None
 
-    def test_parse_coverage_invalid_json(self):
+    def test_parse_coverage_invalid_json(self) -> None:
         """Test parsing coverage with invalid JSON."""
         plugin_path = Path("/test/plugin")
         runner = PluginTestRunner(plugin_path)
@@ -116,7 +119,7 @@ class TestPluginTestRunner:
 class TestPluginTestGenerator:
     """Test the PluginTestGenerator class."""
 
-    def test_generate_test_file(self):
+    def test_generate_test_file(self) -> None:
         """Test generating test file content."""
         content = PluginTestGenerator.generate_test_file("my-plugin", "MyPlugin")
 
@@ -130,7 +133,7 @@ class TestPluginTestGenerator:
         assert "test_configuration" in content
         assert "test_performance" in content
 
-    def test_generate_conftest_file(self):
+    def test_generate_conftest_file(self) -> None:
         """Test generating conftest.py content."""
         content = PluginTestGenerator.generate_conftest_file()
 

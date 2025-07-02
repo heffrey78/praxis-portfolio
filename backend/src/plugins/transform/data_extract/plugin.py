@@ -129,16 +129,13 @@ class DataExtractPlugin(PluginBase):
             response = await provider.chat(messages=messages, **provider_params)
 
             # Extract content from response
-            if isinstance(response, dict) and "content" in response:
+            # Response is always a dict according to ChatProvider.chat signature
+            if "content" in response:
                 llm_output = response["content"]
-            elif isinstance(response, str):
-                llm_output = response
             else:
-                raise ValueError(
-                    f"Unexpected response format from provider: {type(response)}"
-                )
+                raise ValueError(f"Missing 'content' in provider response: {response}")
 
-            logger.debug(f"LLM response: {llm_output[:200]}...")
+            logger.debug(f"LLM response: {str(llm_output)[:200]}...")
 
         except Exception as e:
             logger.error(f"Error calling AI provider: {e}")

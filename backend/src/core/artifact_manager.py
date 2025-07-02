@@ -219,21 +219,21 @@ class ArtifactManager:
 
             if filename.endswith(".json"):
 
-                def read_json() -> None:
+                def read_json() -> Any:
                     with path.open("r", encoding="utf-8") as f:
                         return json.load(f)
 
                 content = await loop.run_in_executor(None, read_json)
             elif any(filename.endswith(ext) for ext in [".txt", ".md"]):
 
-                def read_text() -> None:
+                def read_text() -> str:
                     with path.open("r", encoding="utf-8") as f:
                         return f.read()
 
                 content = await loop.run_in_executor(None, read_text)
             else:
 
-                def read_binary() -> None:
+                def read_binary() -> bytes:
                     with path.open("rb") as f:
                         return f.read()
 
@@ -290,7 +290,7 @@ class ArtifactManager:
 
         loop = asyncio.get_running_loop()
 
-        def _list_files() -> None:
+        def _list_files() -> List[ArtifactCommand]:
             artifacts: List[ArtifactCommand] = []
             for file_path in task_dir.glob("*"):
                 if file_path.is_file():

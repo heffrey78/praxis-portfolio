@@ -14,7 +14,8 @@ from src.core.step_config import StepConfig
 
 
 @pytest.mark.asyncio()
-async def test_interactive_agent_checkpoint_fix_e2e():
+@patch("src.cli.interactive_pipeline_executor.AgentService")
+async def test_interactive_agent_checkpoint_fix_e2e(mock_agent_service):
     """Test that interactive agent pipeline works with checkpoint fix."""
 
     with tempfile.TemporaryDirectory() as tmpdir:

@@ -1,16 +1,14 @@
 import inspect
 import logging
-from typing import Any, Optional, Union
+from typing import TYPE_CHECKING, Any, Optional, Union
 
 from pydantic import BaseModel
 
 from src.core.context import PipelineContext
-
-try:
-    from src.core.execution_context import ExecutionContext
-except ImportError:
-    ExecutionContext = None  # type: ignore
 from src.plugins.plugin_base import PluginBase
+
+if TYPE_CHECKING:
+    from src.core.execution_context import ExecutionContext
 
 logger = logging.getLogger(__name__)
 
@@ -62,26 +60,31 @@ class PluginInvoker:
             context.set_current_step(step_name)
             logger.debug(f"Set current step in context to: {step_name}")
 
-        # Store the input instance on the plugin if it has a field for it
-        if inputs and hasattr(plugin, "_input_instance"):
-            plugin._input_instance = inputs
-            logger.debug(
-                f"Step {step_name}: Stored input instance on plugin. "
-                f"Input type: {type(inputs).__name__}"
-            )
+        # Note: Input instance is passed via context, not stored on plugin
 
         # All plugins follow the standard signature: run(self, context)
         # Inputs are made available in the context by the PluginInputResolver
+
+        # Extract PipelineContext if we have ExecutionContext
+        # Import at runtime to avoid circular imports
+        from src.core.execution_context import ExecutionContext as EC
+
+        pipeline_context: PipelineContext
+        if isinstance(context, EC):
+            pipeline_context = context._pipeline_context
+        else:
+            pipeline_context = context
+
         output: Any
         if inspect.iscoroutinefunction(plugin_run_method):
             logger.debug(
                 f"Step {step_name}: Async call: {plugin.__class__.__name__}.run(context)"
             )
-            output = await plugin_run_method(context)
+            output = await plugin_run_method(pipeline_context)
         else:  # Synchronous plugin
             logger.debug(
                 f"Step {step_name}: Sync call: {plugin.__class__.__name__}.run(context)"
             )
-            output = plugin_run_method(context)
+            output = plugin_run_method(pipeline_context)
 
         return output

@@ -117,20 +117,23 @@ class TypeRegistry:
             "compatible_with", []
         )
         for field_name, field_info in fields_dict.items():
+            # Get field extra dict for compatibility checks (use different variable name)
+            field_extra_dict_compat: Optional[Dict[str, Any]] = None
+
             if hasattr(field_info, "json_schema_extra") and isinstance(
                 field_info.json_schema_extra, dict
             ):
-                field_schema_extra_dict = dict(field_info.json_schema_extra)
+                field_extra_dict_compat = dict(field_info.json_schema_extra)
             elif (
                 hasattr(field_info, "field_info")
                 and hasattr(field_info.field_info, "extra")
                 and isinstance(field_info.field_info.extra, dict)
             ):
-                field_schema_extra_dict = dict(field_info.field_info.extra)
+                field_extra_dict_compat = dict(field_info.field_info.extra)
 
             compatible_fields_for_this_field: List[str] = (
-                field_schema_extra_dict.get("compatible_with", [])
-                if field_schema_extra_dict
+                field_extra_dict_compat.get("compatible_with", [])
+                if field_extra_dict_compat
                 else []
             )
             # Model-level compatible_with applies to all its fields IF that field doesn't specify its own semantic type or compatibles already.

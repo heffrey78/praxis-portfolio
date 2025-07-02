@@ -36,7 +36,7 @@ class AgentConfigLoader:
             # Pattern to match ${VAR:-default} or ${VAR}
             pattern = r"\$\{([^}]+)\}"
 
-            def replacer(match):
+            def replacer(match: re.Match[str]) -> str:
                 var_expr = match.group(1)
                 if ":-" in var_expr:
                     var_name, default_value = var_expr.split(":-", 1)

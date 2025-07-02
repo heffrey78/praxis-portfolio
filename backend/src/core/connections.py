@@ -839,7 +839,9 @@ class EnhancedContext(PipelineContext):
             data_keys = list(self._data.keys())
         else:
             # For ExecutionContext or other dict-like contexts
-            data_keys = list(self.keys()) if hasattr(self, "keys") else []
+            # EnhancedContext inherits from PipelineContext which has __getitem__
+            # but not keys() method, so we use _data instead
+            data_keys = []
 
         logger.debug(
             f"DIAGNOSTIC (EnhancedContext.get_step_input for {step_name}): data keys = {data_keys}"

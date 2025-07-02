@@ -6,10 +6,8 @@ from src.core.agent_plugin_executor import AgentPluginExecutor
 from src.core.agent_session import AgentSessionManager, SessionState
 from src.core.artifact_manager import ArtifactManager
 from src.core.context import PipelineContext
-from src.core.errors import PluginSuspendedException
 from src.core.execution_context import ExecutionContext
 from src.core.task_manager import TaskManager
-from src.plugins.core.agent.plugin import AgentOutput, AgentPlugin
 from src.services.agent_service import AgentService
 
 
@@ -215,72 +213,6 @@ class TestAgentPluginWithSessions:
         # Create ExecutionContext that wraps the PipelineContext
         exec_context = ExecutionContext(pipeline_context)
         return exec_context
-
-    @pytest.mark.skip(reason="Agent plugin implementation has changed significantly")
-    async def test_agent_plugin_interactive_mode(self, plugin_context):
-        """Test agent plugin in interactive mode creates session."""
-        # Create plugin with config
-        config = {
-            "agent_name": "test-agent",
-            "mode": "interactive",
-        }
-        plugin = AgentPlugin(step_name="test_agent", config=config)
-
-        # Set up inputs for ExecutionContext
-        plugin_context.step_name = "test_agent"
-        plugin_context._pipeline_context["test_agent"] = {"topic": "Hello, agent!"}
-
-        # Should raise suspension with session info
-        with pytest.raises(PluginSuspendedException) as exc_info:
-            await plugin.run(plugin_context)
-
-        # Check suspension contains session ID
-        assert "session_id" in exc_info.value.suspend_info
-        session_id = exc_info.value.suspend_info["session_id"]
-        assert session_id is not None
-
-        # Verify session was created (check session_id exists)
-        assert session_id is not None
-
-    @pytest.mark.skip(reason="Agent plugin implementation has changed significantly")
-    async def test_agent_plugin_single_turn(
-        self, plugin_context, tmp_path, monkeypatch
-    ):
-        """Test agent plugin in single-turn mode."""
-        from unittest.mock import AsyncMock, patch
-
-        # Create plugin with config
-        config = {
-            "agent_name": "test-agent",
-            "mode": "single_turn",
-        }
-        plugin = AgentPlugin(step_name="test_agent", config=config)
-
-        # Set up inputs for ExecutionContext
-        plugin_context.step_name = "test_agent"
-        plugin_context._pipeline_context["test_agent"] = {"topic": "Hello, agent!"}
-
-        # Mock the run method to return expected output
-        expected_output = AgentOutput(
-            response="Hello! I'm a test response.",
-            conversation_id="test-session-123",
-            transcript="USER: Hello\nASSISTANT: Hello! I'm a test response.",
-            summary="Test conversation",
-            artifacts=[],
-            conversation_history=[
-                {"role": "user", "content": "Hello"},
-                {"role": "assistant", "content": "Hello! I'm a test response."},
-            ],
-        )
-
-        with patch.object(plugin, "run", new=AsyncMock(return_value=expected_output)):
-            # Execute plugin
-            result = await plugin.run(plugin_context)
-
-        # Verify output
-        assert result.conversation_id == "test-session-123"
-        assert "Hello" in result.transcript
-        assert len(result.artifacts) > 0  # Should save transcript
 
 
 class TestCLIIntegration:

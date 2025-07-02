@@ -434,8 +434,8 @@ class PipelineExecutor:
         try:
             # Create and track the pipeline task
             # Extract PipelineContext from ExecutionContext
-            if hasattr(context, "_pipeline_context"):
-                pipeline_context = context._pipeline_context
+            if hasattr(context, "get_pipeline_context"):
+                pipeline_context = context.get_pipeline_context()
             else:
                 # context is already a PipelineContext
                 from src.core.context import PipelineContext as PC
@@ -457,8 +457,8 @@ class PipelineExecutor:
                 if await self._is_interactive_agent_suspension(e):
                     # Handle interactive agent session inline
                     # Extract PipelineContext from ExecutionContext
-                    if hasattr(context, "_pipeline_context"):
-                        pipeline_context = context._pipeline_context
+                    if hasattr(context, "get_pipeline_context"):
+                        pipeline_context = context.get_pipeline_context()
                     else:
                         # context is already a PipelineContext
                         from src.core.context import PipelineContext as PC
@@ -1283,8 +1283,8 @@ async def execute_pipeline(
 
         # Run pipeline
         # Extract PipelineContext from ExecutionContext
-        if hasattr(context, "_pipeline_context"):
-            pipeline_context = context._pipeline_context
+        if hasattr(context, "get_pipeline_context"):
+            pipeline_context = context.get_pipeline_context()
         else:
             # context is already a PipelineContext
             from src.core.context import PipelineContext as PC
@@ -1737,8 +1737,8 @@ async def reconstruct_context(
         return None, None, None, f"Failed to instantiate plugin '{plugin_name}': {e}"
 
     # Return PipelineContext by extracting from ExecutionContext
-    if hasattr(context, "_pipeline_context"):
-        pipeline_context = context._pipeline_context
+    if hasattr(context, "get_pipeline_context"):
+        pipeline_context = context.get_pipeline_context()
     else:
         # context is already a PipelineContext
         from src.core.context import PipelineContext as PC

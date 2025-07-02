@@ -213,8 +213,11 @@ def get_method_capabilities(obj: Any) -> Dict[str, Set[str]]:
     capabilities = {}
 
     for name, method in inspect.getmembers(obj, inspect.ismethod):
-        if hasattr(method, "_required_capabilities"):
-            capabilities[name] = method._required_capabilities
+        # Check if the method has required capabilities attached
+        # This is set by the @require_capability decorator
+        caps = getattr(method, "_required_capabilities", None)
+        if caps is not None:
+            capabilities[name] = caps
 
     return capabilities
 

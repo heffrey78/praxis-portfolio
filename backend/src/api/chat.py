@@ -65,7 +65,7 @@ async def create_chat_completion(
         if request.stream:
             if isinstance(response, AsyncGenerator):
 
-                async def stream_generator() -> None:
+                async def stream_generator() -> AsyncGenerator[str, None]:
                     try:
                         async for chunk in response:
                             yield f"data: {json.dumps(chunk.model_dump())}\n\n"

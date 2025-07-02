@@ -247,7 +247,7 @@ class PluginService:
         return schema_map
 
     def _extract_schema_from_model(
-        self, model, schema_map: Dict[str, Dict[str, Any]]
+        self, model: Any, schema_map: Dict[str, Dict[str, Any]]
     ) -> None:
         """Extract JSON schema from a Pydantic model."""
         if not model:

@@ -111,6 +111,44 @@ async def init_db() -> None:
 logger = get_logger()
 
 
+# Create a custom subclass of FastAPI with overridden openapi method
+class CustomFastAPI(FastAPI):
+    def openapi(self) -> Dict[str, Any]:
+        if self.openapi_schema:
+            return self.openapi_schema
+        openapi_schema = get_openapi(
+            title=settings.APP_NAME,
+            version=settings.VERSION,
+            description="A production-grade FastAPI API designed for building chatbots.",
+            routes=self.routes,
+        )
+        openapi_schema["paths"]["/health"] = {
+            "get": {
+                "summary": "Health Check",
+                "operationId": "health_check",
+                "responses": {
+                    "200": {
+                        "description": "Successful Response",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "status": {"type": "string"},
+                                        "version": {"type": "string"},
+                                        "timestamp": {"type": "integer"},
+                                    },
+                                }
+                            }
+                        },
+                    }
+                },
+            }
+        }
+        self.openapi_schema = openapi_schema
+        return self.openapi_schema
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
     # Startup
@@ -121,7 +159,7 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
     logger.info("Application shutdown")
 
 
-app = FastAPI(
+app = CustomFastAPI(
     title=settings.APP_NAME,
     version=settings.VERSION,
     description="A production-grade FastAPI API.",
@@ -216,46 +254,6 @@ if settings.ENVIRONMENT != "test":
 # HTTPS Redirect Middleware (only in production)
 if settings.ENVIRONMENT == "production":
     app.add_middleware(HTTPSRedirectMiddleware)
-
-
-def custom_openapi() -> Dict[str, Any]:
-    if app.openapi_schema:
-        return app.openapi_schema
-    openapi_schema = get_openapi(
-        title=settings.APP_NAME,
-        version=settings.VERSION,
-        description="A production-grade FastAPI API designed for building chatbots.",
-        routes=app.routes,
-    )
-    openapi_schema["paths"]["/health"] = {
-        "get": {
-            "summary": "Health Check",
-            "operationId": "health_check",
-            "responses": {
-                "200": {
-                    "description": "Successful Response",
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "type": "object",
-                                "properties": {
-                                    "status": {"type": "string"},
-                                    "version": {"type": "string"},
-                                    "timestamp": {"type": "integer"},
-                                },
-                            }
-                        }
-                    },
-                }
-            },
-        }
-    }
-    app.openapi_schema = openapi_schema
-    return app.openapi_schema
-
-
-# Override the openapi method
-app.openapi = custom_openapi
 
 
 @app.get("/health")

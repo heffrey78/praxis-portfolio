@@ -86,6 +86,7 @@ class DialogueTestRunner:
         tool_calls = []
         collected_data: Dict[str, Any] = {}
         transcript_lines = []
+        turn_idx = -1  # Initialize to -1 so if no turns run, we know
 
         try:
             # Create agent service
@@ -187,8 +188,11 @@ class DialogueTestRunner:
                                                     1
                                                 ).strip()
                                         break
-                            except Exception:
-                                pass
+                            except Exception as parse_error:
+                                # Failed to parse collector output - continue without collected data
+                                logger.debug(
+                                    f"Failed to parse collector output: {parse_error}"
+                                )
                         break
                     errors.append(f"Turn {turn_idx + 1}: Exception: {str(e)}")
                     logger.error(f"Error in turn {turn_idx + 1}", exc_info=True)

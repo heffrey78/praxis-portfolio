@@ -253,8 +253,9 @@ class TestCheckpointPersistence:
         assert loaded is not None
         assert loaded.checkpoint_id == created_checkpoint_id
 
+    @patch("src.cli.interactive_pipeline_executor.AgentService")
     async def test_interactive_pipeline_executor_checkpoint_handling(
-        self, container, test_pipeline, temp_artifacts_dir
+        self, mock_agent_service, container, test_pipeline, temp_artifacts_dir
     ):
         """Test the full interactive pipeline executor flow with real checkpoints."""
 

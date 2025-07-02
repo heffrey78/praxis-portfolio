@@ -91,8 +91,7 @@ class ExecutionContext:
 
     def __post_init__(self) -> None:
         """Validate that we have a pipeline context to wrap."""
-        if self._pipeline_context is None:
-            raise ValueError("ExecutionContext requires a PipelineContext to wrap")
+        # _pipeline_context is a required field, so no need to check for None
 
     def spawn_child(self, **overrides: Any) -> "ExecutionContext":
         """Create a child context with selective overrides.

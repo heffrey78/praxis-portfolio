@@ -1,10 +1,9 @@
 # TASK-20250120-01 - Fix Event Loop Management Issues
-Status: COMPLETE
+Status: BACKLOG
 Priority: HIGH
-Assignee: Claude
+Assignee: TBD
 Created: 2025-01-20
 Updated: 2025-01-20
-Completed: 2025-01-20
 
 ## User Story
 As a developer using Praxis

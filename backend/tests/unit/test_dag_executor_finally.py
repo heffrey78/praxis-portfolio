@@ -35,31 +35,51 @@ class MockPlugin(PluginBase):
     VERSION = "1.0.0"
     DESCRIPTION = "Mock plugin"
 
-    def __init__(self, config: Optional[Dict[str, Any]] = None) -> None:
-        super().__init__(None, config, None)
+    def __init__(
+        self,
+        artifact_manager: Optional[Any] = None,
+        config: Optional[Dict[str, Any]] = None,
+        provider_manager: Optional[Any] = None,
+    ) -> None:
+        super().__init__(artifact_manager, config, provider_manager)
         self.executed = False
         self.fail = config.get("fail", False) if config else False
 
-    async def run(self, context: PipelineContext, inputs: MockInput) -> MockOutput:
+    async def run(self, context: PipelineContext) -> None:
         """Run the plugin."""
         self.executed = True
+
+        # Get input from context if using pydantic models
+        input_data = self.get_config("value", "test")
+
         if self.fail:
             raise PluginError("Mock plugin failed")
-        return MockOutput(result=f"Executed with {inputs.value}")
+
+        # Store output in context
+        context["mock_output"] = MockOutput(result=f"Executed with {input_data}")
 
 
 @pytest.fixture()
 def step_registry() -> StepRegistry:
     """Create a step registry with mock plugin."""
     # Create a minimal dependency container for StepRegistry
-    from pathlib import Path
-    from tempfile import TemporaryDirectory
-    
-    with TemporaryDirectory() as temp_dir:
-        registry = StepRegistry(plugins_dirs=[Path(temp_dir)])
-        # Use the public method to register the plugin
-        registry.register_plugin("mock_plugin", MockPlugin)
-        return registry
+
+    from unittest.mock import MagicMock
+
+    # Create a mock container
+    container = MagicMock()
+    container.get_plugin_manager.return_value = None
+
+    # Create registry with mocked discover_and_register
+    registry = StepRegistry.__new__(StepRegistry)
+    registry._container = container
+    registry._plugin_info = {}
+    registry._plugin_manager = None
+
+    # Manually register the mock plugin
+    registry.register_plugin("mock_plugin", MockPlugin)
+
+    return registry
 
 
 @pytest.fixture()
@@ -71,7 +91,11 @@ def dag_executor(step_registry: StepRegistry) -> DAGExecutor:
 @pytest.fixture()
 def context() -> PipelineContext:
     """Create a pipeline context."""
-    return PipelineContext(task_id="test-task")
+    from unittest.mock import MagicMock
+
+    # Create a mock artifact manager
+    artifact_manager = MagicMock()
+    return PipelineContext(task_id="test-task", artifact_manager=artifact_manager)
 
 
 class TestDAGExecutorFinally:
@@ -89,6 +113,7 @@ class TestDAGExecutorFinally:
                 name="finally1",
                 plugin="mock_plugin",
                 is_finally=True,
+                fail_on_error=False,
                 depends_on=["step1", "step2"],
             ),
         ]
@@ -117,6 +142,7 @@ class TestDAGExecutorFinally:
                 name="finally1",
                 plugin="mock_plugin",
                 is_finally=True,
+                fail_on_error=False,
                 depends_on=["step1", "step2"],
             ),
         ]
@@ -145,6 +171,7 @@ class TestDAGExecutorFinally:
                 name="finally1",
                 plugin="mock_plugin",
                 is_finally=True,
+                fail_on_error=False,
                 depends_on=["step1", "step2"],
             ),
         ]
@@ -174,12 +201,14 @@ class TestDAGExecutorFinally:
                 plugin="mock_plugin",
                 config={"fail": True},
                 is_finally=True,
+                fail_on_error=False,
                 depends_on=["step1"],
             ),
             StepConfig(
                 name="finally2",
                 plugin="mock_plugin",
                 is_finally=True,
+                fail_on_error=False,
                 depends_on=["step1"],
             ),
         ]
@@ -221,18 +250,21 @@ class TestDAGExecutorFinally:
                 name="finally1",
                 plugin="mock_plugin",
                 is_finally=True,
+                fail_on_error=False,
                 depends_on=["step1"],
             ),
             StepConfig(
                 name="finally2",
                 plugin="mock_plugin",
                 is_finally=True,
+                fail_on_error=False,
                 depends_on=["step1"],
             ),
             StepConfig(
                 name="finally3",
                 plugin="mock_plugin",
                 is_finally=True,
+                fail_on_error=False,
                 depends_on=["step1"],
             ),
         ]
@@ -269,6 +301,7 @@ class TestDAGExecutorFinally:
                 name="finally1",
                 plugin="mock_plugin",
                 is_finally=True,
+                fail_on_error=False,
                 depends_on=["step1", "step2", "step3"],
             ),
         ]
@@ -298,18 +331,21 @@ class TestDAGExecutorFinally:
                 name="cleanup1",
                 plugin="mock_plugin",
                 is_finally=True,
+                fail_on_error=False,
                 depends_on=["setup"],
             ),
             StepConfig(
                 name="cleanup2",
                 plugin="mock_plugin",
                 is_finally=True,
+                fail_on_error=False,
                 depends_on=["process1", "process2"],
             ),
             StepConfig(
                 name="final_cleanup",
                 plugin="mock_plugin",
                 is_finally=True,
+                fail_on_error=False,
                 depends_on=["cleanup1", "cleanup2"],
             ),
         ]

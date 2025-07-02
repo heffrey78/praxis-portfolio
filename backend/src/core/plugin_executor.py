@@ -323,8 +323,6 @@ class PluginExecutor:
 
         # Get type registry if available
         type_registry = None
-        if hasattr(self, "type_registry"):
-            type_registry = self.type_registry
 
         context = PipelineContext(
             task_id="plugin_run",  # Use a fixed task_id for plugin runs
@@ -342,9 +340,7 @@ class PluginExecutor:
         except Exception as e:
             logger.warning(f"Failed to configure AI provider: {e}")
 
-        # Add dependency container if available
-        if hasattr(self, "container") and self.container:
-            context._container = self.container
+        # Note: Dependency container is managed internally by PipelineContext
 
         return context
 

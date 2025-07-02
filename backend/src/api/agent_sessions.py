@@ -1,7 +1,7 @@
 """API endpoints for agent session management."""
 
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any, AsyncIterator, Dict, List, Optional, Union
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
@@ -198,16 +198,18 @@ async def list_sessions(
     ]
 
 
-@router.post("/{session_id}/messages")
+@router.post("/{session_id}/messages", response_model=None)
 async def send_message(
     session_id: str,
     request: MessageRequest,
     executor: AgentPluginExecutor = Depends(get_agent_executor),
-):
+) -> Union[StreamingResponse, MessageResponse]:
     """Send a message to an active session."""
     if request.stream:
         # Return streaming response
-        async def event_stream() -> None:
+        async def event_stream() -> AsyncIterator[str]:
+            import json
+
             try:
                 async for event in executor.execute_interactive(
                     agent_name="",  # Will be loaded from session
@@ -217,8 +219,6 @@ async def send_message(
                     stream=True,
                 ):
                     # Convert to SSE format
-                    import json
-
                     yield f"data: {json.dumps({'type': event.type, 'data': event.data})}\n\n"
             except Exception as e:
                 yield f"data: {json.dumps({'type': 'error', 'data': {'message': str(e)}})}\n\n"
@@ -277,7 +277,7 @@ async def suspend_session(
         checkpoint_id = await session_manager.suspend_session(
             session_id,
             conversation_state={"api_suspend": True},  # Placeholder
-            reason=request.reason,
+            reason=request.reason or "api_requested",
         )
 
         return SuspendResponse(

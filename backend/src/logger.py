@@ -20,41 +20,41 @@ from typing import Any, Dict
 # ---------------------------------------------------------------------------
 
 
-try:
-    from pythonjsonlogger import jsonlogger as _jsonlogger  # type: ignore
+def _create_json_formatter() -> logging.Formatter:
+    """Create the appropriate JSON formatter based on available dependencies."""
+    try:
+        from pythonjsonlogger import jsonlogger
 
-    class _BaseJsonFormatter(_jsonlogger.JsonFormatter):  # type: ignore[misc]
-        pass
+        class JsonFormatterWithExtras(jsonlogger.JsonFormatter):
+            """Adds extra fields that are expected by downstream log pipelines."""
 
-except ModuleNotFoundError:  # pragma: no cover – fallback path
+            def add_fields(
+                self,
+                log_record: Dict[str, Any],
+                record: logging.LogRecord,
+                message_dict: Dict[str, Any],
+            ) -> None:  # pragma: no cover
+                super().add_fields(log_record, record, message_dict)
+                log_record.setdefault("level", record.levelname)
+                log_record.setdefault("logger", record.name)
 
-    class _BaseJsonFormatter(logging.Formatter):  # type: ignore[no-redef]
-        """Minimal JSON formatter used when *python-json-logger* is absent."""
+        return JsonFormatterWithExtras()
 
-        def format(self, record: logging.LogRecord) -> str:  # noqa: D401
-            log_entry: Dict[str, Any] = {
-                "timestamp": self.formatTime(record, datefmt="%Y-%m-%dT%H:%M:%S"),
-                "level": record.levelname,
-                "logger": record.name,
-                "message": record.getMessage(),
-            }
-            return json.dumps(log_entry)
+    except ModuleNotFoundError:  # pragma: no cover – fallback path
 
+        class FallbackJsonFormatter(logging.Formatter):
+            """Minimal JSON formatter used when *python-json-logger* is absent."""
 
-class CustomJsonFormatter(_BaseJsonFormatter):
-    """Adds extra fields that are expected by downstream log pipelines."""
+            def format(self, record: logging.LogRecord) -> str:  # noqa: D401
+                log_entry: Dict[str, Any] = {
+                    "timestamp": self.formatTime(record, datefmt="%Y-%m-%dT%H:%M:%S"),
+                    "level": record.levelname,
+                    "logger": record.name,
+                    "message": record.getMessage(),
+                }
+                return json.dumps(log_entry)
 
-    def add_fields(  # type: ignore[override]
-        self,
-        log_record: Dict[str, Any],
-        record: logging.LogRecord,
-        message_dict: Dict[str, Any],
-    ) -> None:  # pragma: no cover
-        # Only available when inheriting from python-json-logger variant
-        if hasattr(super(), "add_fields"):
-            super().add_fields(log_record, record, message_dict)  # type: ignore[misc]
-        log_record.setdefault("level", record.levelname)
-        log_record.setdefault("logger", record.name)
+        return FallbackJsonFormatter()
 
 
 # ---------------------------------------------------------------------------
@@ -74,7 +74,7 @@ def get_logger(name: str | None = None) -> logging.Logger:  # noqa: D401
     # Console handler ------------------------------------------------------
 
     console_handler = logging.StreamHandler(sys.stdout)
-    console_handler.setFormatter(CustomJsonFormatter())
+    console_handler.setFormatter(_create_json_formatter())
     logger.addHandler(console_handler)
 
     # File handler ---------------------------------------------------------
@@ -84,7 +84,7 @@ def get_logger(name: str | None = None) -> logging.Logger:  # noqa: D401
     file_handler = RotatingFileHandler(
         logs_dir / "praxis.log", maxBytes=10 * 1024 * 1024, backupCount=5
     )
-    file_handler.setFormatter(CustomJsonFormatter())
+    file_handler.setFormatter(_create_json_formatter())
     logger.addHandler(file_handler)
 
     return logger

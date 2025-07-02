@@ -17,6 +17,8 @@ class TemplateProcessor:
             # Don't strip newlines or spaces
             trim_blocks=False,
             lstrip_blocks=False,
+            # Enable autoescape for security (prevents XSS)
+            autoescape=True,
             # Keep undefined variables as empty strings instead of raising errors
             # This maintains backwards compatibility
             # undefined=lambda x: "",

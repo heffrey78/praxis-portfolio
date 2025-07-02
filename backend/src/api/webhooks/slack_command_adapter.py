@@ -3,7 +3,7 @@ import json  # For parsing plugin config
 import logging
 import shlex  # For robust command string parsing
 from pathlib import Path
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 import httpx  # Added for direct responses
 from fastapi import Request
@@ -725,7 +725,7 @@ class PraxisCommandAdapter(WebhookAdapter):
                     "metadata.json",
                 ]  # From web_scrape
 
-                artifacts_to_upload_explicitly = []
+                artifacts_to_upload_explicitly: List[str] = []
                 for kname in key_artifact_names:
                     if kname in task_artifacts:
                         artifacts_to_upload_explicitly.append(kname)
@@ -734,6 +734,7 @@ class PraxisCommandAdapter(WebhookAdapter):
                 if not artifacts_to_upload_explicitly:
                     generic_found = 0
                     for name, _ in task_artifacts.items():
+                        name = str(name)  # Ensure name is a string
                         if name.lower().endswith((".txt", ".json", ".log", ".md")):
                             artifacts_to_upload_explicitly.append(name)
                             generic_found += 1
@@ -750,7 +751,7 @@ class PraxisCommandAdapter(WebhookAdapter):
                     final_summary_message += f"\nAttempting to upload {len(artifacts_to_upload_explicitly)} artifact(s)..."
 
                 for art_name in artifacts_to_upload_explicitly:
-                    art_info = task_artifacts.get(art_name)
+                    art_info: Optional[Dict[str, Any]] = task_artifacts.get(art_name)
                     if not art_info:
                         continue
 
@@ -793,13 +794,14 @@ class PraxisCommandAdapter(WebhookAdapter):
                             f"Successfully read artifact: task_id='{task_id}', filename='{filename_to_read}', subdir='{subdir}'. Type: {type(content_from_artifact)}."
                         )
 
-                        upload_filename: str = (
+                        upload_filename: str = str(
                             art_name  # Use the artifact key name as the Slack filename
                         )
                         initial_comment_text = f"Artifact '{upload_filename}' from task {task_id[:8]} executed by <@{user_id}>."
 
                         content_for_upload: Optional[str] = None
                         binary_content_for_upload: Optional[bytes] = None
+                        upload_response: Optional[Any] = None
 
                         if art_name.lower().endswith((".txt", ".log", ".md")):
                             if isinstance(content_from_artifact, str):
@@ -824,7 +826,7 @@ class PraxisCommandAdapter(WebhookAdapter):
                                 failed_uploads_info.append(f"`{art_name}` (empty)")
                                 continue
 
-                            upload_params_text = {
+                            upload_params_text: Dict[str, Any] = {
                                 "channel": channel_id,
                                 "content": content_for_upload,
                                 "filename": upload_filename,
@@ -881,7 +883,7 @@ class PraxisCommandAdapter(WebhookAdapter):
                                 content_for_upload = f"--- Content of {art_name} (was not valid JSON) ---\n{temp_content_str}"
                                 upload_filename = f"{art_name}.txt"  # Upload as .txt if not valid JSON
 
-                            upload_params_json = {
+                            upload_params_json: Dict[str, Any] = {
                                 "channel": channel_id,
                                 "content": content_for_upload,
                                 "filename": upload_filename,
@@ -919,13 +921,6 @@ class PraxisCommandAdapter(WebhookAdapter):
                                 )
                                 continue
 
-                            upload_params_binary = {
-                                "channel": channel_id,
-                                "file": binary_content_for_upload,  # Pass bytes directly for `file` param
-                                "filename": upload_filename,
-                                "initial_comment": initial_comment_text,
-                                "title": upload_filename,
-                            }
                             logger.info(
                                 f"Attempting to upload BINARY artifact {upload_filename} to channel {channel_id}. Params: {{'channel': '{channel_id}', 'filename': '{upload_filename}', 'initial_comment': '{initial_comment_text}', 'title': '{upload_filename}', 'file_content_length': len(binary_content_for_upload)}}"
                             )

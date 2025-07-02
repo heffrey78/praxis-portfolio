@@ -175,7 +175,7 @@ async def generate_chat_completion(
         error_content = f"Error: {str(e)}"
         if request.stream:
 
-            async def stream_error() -> None:
+            async def stream_error() -> AsyncGenerator[ChatCompletionChunk, None]:
                 yield create_chat_completion_chunk(
                     request.model, content=error_content, role="assistant"
                 )
@@ -254,7 +254,9 @@ async def generate_chat_completion(
             logger.warning(f"Failed to load artifacts for task {request.task_id}: {e}")
 
     # Validate input if guardrails are enabled
-    if hasattr(request, "guardrails_enabled") and request.guardrails_enabled:
+    # Note: guardrails_enabled is not part of the standard ChatCompletionRequest model
+    # Check if it exists as an extra attribute
+    if getattr(request, "guardrails_enabled", False):
         is_valid, reason = validate_input(user_message)
         if not is_valid:
             content = (
@@ -264,7 +266,9 @@ async def generate_chat_completion(
 
             if request.stream:
 
-                async def stream_guardrail_response() -> None:
+                async def stream_guardrail_response() -> (
+                    AsyncGenerator[ChatCompletionChunk, None]
+                ):
                     yield create_chat_completion_chunk(
                         request.model, content=content, role="assistant"
                     )
@@ -309,7 +313,9 @@ async def generate_chat_completion(
 
         if request.stream:
             # For streaming, convert agent response format
-            async def stream_agent_response() -> None:
+            async def stream_agent_response() -> (
+                AsyncGenerator[ChatCompletionChunk, None]
+            ):
                 if hasattr(agent_response, "__aiter__"):
                     # If it's already an async iterator
                     async for chunk in agent_response:
@@ -381,7 +387,7 @@ async def generate_chat_completion(
 
         if request.stream:
 
-            async def stream_error() -> None:
+            async def stream_error() -> AsyncGenerator[ChatCompletionChunk, None]:
                 yield create_chat_completion_chunk(
                     request.model, content=error_content, role="assistant"
                 )

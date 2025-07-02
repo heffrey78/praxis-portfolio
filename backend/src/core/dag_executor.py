@@ -31,6 +31,9 @@ from src.core.errors import (
     PluginSuspendedException,
     RetryablePluginError,
 )
+
+# Import ExecutionContext for runtime checks
+from src.core.execution_context import ExecutionContext
 from src.core.loop_execution_strategy import (
     LoopExecutionStrategy,
 )  # Import new LoopExecutionStrategy
@@ -46,12 +49,6 @@ from src.core.step_config import StepConfig
 from src.core.step_registry import StepRegistry
 from src.core.suspend_context import SuspendContext
 from src.core.template_processor import TemplateProcessor
-
-# Import ExecutionContext for runtime checks
-try:
-    from src.core.execution_context import ExecutionContext
-except ImportError:
-    ExecutionContext = None  # type: ignore
 
 if TYPE_CHECKING:
     from src.core.context import PipelineContext  # noqa: F401 (typing-only)
@@ -206,7 +203,9 @@ class DAGExecutor:
         self._connection_resolver = (
             ConnectionResolver(self._step_registry) if use_connections else None
         )
-        self._current_context: Optional[Union[PipelineContext, ExecutionContext]] = None
+        self._current_context: Optional[Union["PipelineContext", ExecutionContext]] = (
+            None
+        )
         self._steps: List[StepConfig] = []
         self._loop_states: Dict[str, Dict[str, Any]] = {}
         self._step_results: Dict[str, StepExecutionResult] = {}
@@ -250,7 +249,7 @@ class DAGExecutor:
                     dep_strs.append(dep)
                 elif hasattr(dep, "step"):
                     # ConditionalDependency or similar
-                    dep_strs.append(dep.step)
+                    dep_strs.append(getattr(dep, "step", ""))
             deps_key = ",".join(sorted(dep_strs))
             if deps_key not in dependency_groups:
                 dependency_groups[deps_key] = []
@@ -272,7 +271,7 @@ class DAGExecutor:
                 self._parallel_groups[step_names[0]] = "sequential"
 
     async def _execute_loop(
-        self, context: Union["PipelineContext", "ExecutionContext"], step: StepConfig
+        self, context: Union["PipelineContext", ExecutionContext], step: StepConfig
     ) -> PluginRunResult:
         """Delegates loop execution to LoopExecutionStrategy."""
         logger.info(
@@ -452,7 +451,7 @@ class DAGExecutor:
     async def _run_with_retries(
         self,
         plugin_instance: PluginBase,
-        context_arg: Union[PipelineContext, ExecutionContext],
+        context_arg: Union["PipelineContext", ExecutionContext],
         step: StepConfig,
         attempt: int = 0,
         max_retries: int = 3,
@@ -716,17 +715,20 @@ class DAGExecutor:
                 if isinstance(self._current_context, dict):
                     template_context.update(self._current_context)
                 else:
-                    # For ExecutionContext, get the wrapped PipelineContext data
-                    if hasattr(self._current_context, "_pipeline_context"):
-                        wrapped = self._current_context._pipeline_context
-                        if hasattr(wrapped, "_data") and isinstance(
-                            wrapped._data, dict
-                        ):
-                            template_context.update(wrapped._data)
-                    elif hasattr(self._current_context, "get_all"):
-                        template_context.update(self._current_context.get_all())
-                    elif hasattr(self._current_context, "get_data"):
-                        template_context.update(self._current_context.get_data())
+                    # For both PipelineContext and ExecutionContext, use get_data()
+                    if hasattr(self._current_context, "get_data"):
+                        get_data_func = self._current_context.get_data
+                        template_context.update(get_data_func())
+                    # For ExecutionContext, also include extras
+                    if (
+                        hasattr(self._current_context, "extras")
+                        and hasattr(self._current_context, "__class__")
+                        and self._current_context.__class__.__name__
+                        == "ExecutionContext"
+                    ):
+                        extras = getattr(self._current_context, "extras", {})
+                        if isinstance(extras, dict):
+                            template_context.update(extras)
 
                     # Add task_id if available
                     if hasattr(self._current_context, "task_id"):
@@ -790,9 +792,15 @@ class DAGExecutor:
                 # Get context data in a way that works for both context types
                 context_data = None
                 if hasattr(self._current_context, "get_data"):
-                    context_data = self._current_context.get_data()
-                elif hasattr(self._current_context, "extras"):
-                    context_data = self._current_context.extras
+                    get_data_func = self._current_context.get_data
+                    context_data = get_data_func()
+                elif (
+                    hasattr(self._current_context, "extras")
+                    and hasattr(self._current_context, "__class__")
+                    and self._current_context.__class__.__name__ == "ExecutionContext"
+                ):
+                    # ExecutionContext specific handling
+                    context_data = getattr(self._current_context, "extras", {})
 
                 if self._state.is_step_ready(
                     step.name,
@@ -812,8 +820,10 @@ class DAGExecutor:
                     logger.info("Normal phase execution complete.")
                     break
 
-                # Check for steps waiting on unmet conditional branches
+                # Check for steps waiting on unmet conditional branches or failed dependencies
                 waiting_on_condition: List[str] = []
+                waiting_on_failed_deps: List[str] = []
+
                 for r_step_name in remaining:
                     for dep in self._parsed_dependencies.get(r_step_name, []):
                         if (
@@ -822,12 +832,17 @@ class DAGExecutor:
                         ):
                             waiting_on_condition.append(r_step_name)
                             break
+                        if dep.step_name in self._state.failed_steps:
+                            # Step depends on a failed step, so it should be skipped
+                            waiting_on_failed_deps.append(r_step_name)
+                            break
 
-                if waiting_on_condition:
+                if waiting_on_condition or waiting_on_failed_deps:
                     logger.info(
-                        f"Normal phase complete. Steps waiting on unmet conditions: {waiting_on_condition}"
+                        f"Normal phase complete. Steps waiting on unmet conditions: {waiting_on_condition}, "
+                        f"Steps waiting on failed dependencies: {waiting_on_failed_deps}"
                     )
-                    for skip_step in waiting_on_condition:
+                    for skip_step in waiting_on_condition + waiting_on_failed_deps:
                         self._state.mark_step_skipped(skip_step)
                     break
 
@@ -926,6 +941,19 @@ class DAGExecutor:
                     logger.error(f"Error in finally step '{step_name}': {e}")
                     finally_errors.append(e)
 
+        # Check for any finally steps that failed (even with fail_on_error=False)
+        for step in finally_steps:
+            if step.name in self._state.failed_steps:
+                # Get the error from the state
+                step_state = self._state.step_states.get(step.name)
+                if step_state and step_state.error:
+                    finally_errors.append(step_state.error)
+                else:
+                    # Create a generic error if we don't have the original
+                    finally_errors.append(
+                        Exception(f"Finally step '{step.name}' failed")
+                    )
+
         return finally_errors
 
     async def _process_completed_task(
@@ -938,12 +966,17 @@ class DAGExecutor:
         step_name = task.get_name()
         try:
             # Unpack result and artifacts
-            _, saved_artifacts = await task
+            result, saved_artifacts = await task
 
             # Only mark step as completed if it exists in our DAG state
             if self._state.has_step(step_name):
-                self._state.mark_step_completed(step_name, saved_artifacts)
-                self._report_progress(step_name, "completed", artifacts=saved_artifacts)
+                # Check if the step was already marked as failed
+                # (happens when fail_on_error=False and step fails)
+                if step_name not in self._state.failed_steps:
+                    self._state.mark_step_completed(step_name, saved_artifacts)
+                    self._report_progress(
+                        step_name, "completed", artifacts=saved_artifacts
+                    )
             else:
                 logger.debug(
                     f"Step '{step_name}' not found in DAG state, likely a sub-step from composite plugin"
@@ -1000,7 +1033,7 @@ class DAGExecutor:
 
     async def executeDAG(
         self,
-        context: Union["PipelineContext", "ExecutionContext"],
+        context: Union["PipelineContext", ExecutionContext],
         steps: List[StepConfig] | Dict[str, Any],
     ) -> None:
         """Execute steps in dependency order with retries and partial execution support."""
@@ -1031,7 +1064,7 @@ class DAGExecutor:
         # Initialize the DAGState for tracking execution state
         # Only create new state if we don't already have one (e.g., from resume)
         # Note: self._state is initialized to an empty DAGState([]) in __init__
-        if self._state is None or len(self._state.steps) == 0:
+        if len(self._state.steps) == 0:
             self._state = DAGState(step_configs)
             self._state.start_execution()
             logger.debug(
@@ -1238,7 +1271,7 @@ class DAGExecutor:
 
     async def resume_from_checkpoint(
         self,
-        context: Union["PipelineContext", "ExecutionContext"],
+        context: Union["PipelineContext", ExecutionContext],
         steps: List[StepConfig],
         checkpoint_id: Optional[str] = None,
     ) -> None:
@@ -1253,8 +1286,9 @@ class DAGExecutor:
         logger.info(f"Context type: {type(context).__name__}")
         logger.info(f"Has resume_data: {hasattr(context, 'resume_data')}")
         if hasattr(context, "resume_data"):
+            resume_data_attr = getattr(context, "resume_data", None)
             logger.info(
-                f"Resume data keys: {list(context.resume_data.keys()) if context.resume_data else 'None'}"
+                f"Resume data keys: {list(resume_data_attr.keys()) if resume_data_attr else 'None'}"
             )
 
         if not self._checkpoint_manager:

@@ -115,7 +115,6 @@ pytest currently fails at collection (11 import errors:
 
 Run pytest and collect all import errors:
 ```bash
-cd backend
 pdm run pytest --collect-only 2>&1 | grep -E "(ImportError|ModuleNotFoundError)"
 ```
 

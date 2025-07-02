@@ -4,9 +4,12 @@ Simple test for task_history list command to verify our test approach works.
 
 import os
 import subprocess
+from typing import Any
 
 
-def run_command(command, cwd=None, env=None):
+def run_command(
+    command: list[str], cwd: str | None = None, env: dict[str, str] | None = None
+) -> tuple[int, str, str]:
     """Run a shell command and return its exit code, stdout, and stderr."""
     if env is None:
         env = {}
@@ -29,7 +32,7 @@ def run_command(command, cwd=None, env=None):
     return process.returncode, stdout, stderr
 
 
-def test_task_history_list_command(temp_dir):
+def test_task_history_list_command(temp_dir: Any) -> None:
     """Test the task_history list command."""
     # Create a temporary artifacts directory
     artifacts_dir = temp_dir / "artifacts"

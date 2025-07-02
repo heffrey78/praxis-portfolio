@@ -1,6 +1,6 @@
 """Test to verify the checkpoint loading bug is fixed."""
 
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -11,7 +11,8 @@ from src.core.executor_registry import ExecutorRegistry
 
 
 @pytest.mark.asyncio()
-async def test_checkpoint_load_with_task_id():
+@patch("src.cli.interactive_pipeline_executor.AgentService")
+async def test_checkpoint_load_with_task_id(mock_agent_service):
     """Test that checkpoint loading includes task_id parameter."""
 
     container = DependencyContainer()

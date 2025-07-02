@@ -163,17 +163,9 @@ class PluginToolAdapter:
 
         from src.core.artifact_manager import ArtifactManager
         from src.core.context import PipelineContext
-        from src.core.domain_types import Task
 
         # Create a minimal task
         task_id = str(uuid4())
-        task = Task(
-            id=task_id,
-            pipeline_name="agent_tool_execution",
-            status="running",
-            created_at="",
-            updated_at="",
-        )
 
         # Create a temporary directory for artifacts
         temp_dir = Path(tempfile.mkdtemp(prefix="agent_tool_"))

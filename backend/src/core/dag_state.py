@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Set
 
 from src.core.condition_parser import ConditionParser
-from src.core.step_config import StepConfig
+from src.core.step_config import LoopConfig, StepConfig
 
 if TYPE_CHECKING:
     from src.core.dag_validator import ParsedDependency
@@ -422,9 +422,15 @@ class DAGState:
                     "depends_on": step.depends_on,
                     "config": step.config,
                     "connections": self._serialize_connections(step.connections),
-                    "loop_config": step.loop_config.to_dict()
-                    if step.loop_config and hasattr(step.loop_config, "to_dict")
-                    else None,
+                    "loop_config": (
+                        step.loop_config.to_dict()
+                        if isinstance(step.loop_config, LoopConfig)
+                        else (
+                            step.loop_config
+                            if isinstance(step.loop_config, dict)
+                            else None
+                        )
+                    ),
                     "fail_on_error": step.fail_on_error,
                 }
                 for step in self.steps

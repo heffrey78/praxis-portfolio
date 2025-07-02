@@ -1,11 +1,14 @@
 """Manages conversation state and history for the agent plugin."""
 
 import json
+import logging
 from typing import Any, Dict, List, Optional
 
 from src.core.context import PipelineContext
 
 from .types import ConversationState
+
+logger = logging.getLogger(__name__)
 
 
 class ConversationManager:
@@ -54,12 +57,15 @@ class ConversationManager:
                         state_json = artifact_path.read_text()
                         state_data = json.loads(state_json)
                         return ConversationState.from_checkpoint(state_data)
-                except Exception:
-                    pass
+                except Exception as e:
+                    # Failed to load from artifact manager - will create new state
+                    logger.debug(
+                        f"Could not load conversation state from artifacts: {e}"
+                    )
 
-        except Exception:
+        except Exception as e:
             # If loading fails, create new state
-            pass
+            logger.debug(f"Failed to load conversation state, creating new: {e}")
 
         # Create new conversation state
         import uuid

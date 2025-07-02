@@ -9,7 +9,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from typing import TYPE_CHECKING, Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, cast
 
 from openai import AsyncOpenAI
 
@@ -17,6 +17,7 @@ from src.plugins.core.agent.pipeline_tools import PipelineResumeException
 
 if TYPE_CHECKING:
     from openai.types.beta.threads import Run
+    from openai.types.beta.threads.run_submit_tool_outputs_params import ToolOutput
 
     from src.core.agent_context import AgentContext
 
@@ -149,6 +150,10 @@ class AgentExecutor:
         """
         while run.status in ["queued", "in_progress", "requires_action"]:
             await asyncio.sleep(0.5)
+            if not self._client:
+                raise RuntimeError("OpenAI client not initialized")
+            if not self.context.thread_id:
+                raise RuntimeError("Thread ID not set")
             run = await self._client.beta.threads.runs.retrieve(
                 thread_id=self.context.thread_id, run_id=run.id
             )
@@ -159,6 +164,10 @@ class AgentExecutor:
 
                 if tool_outputs:
                     # Submit tool outputs
+                    if not self._client:
+                        raise RuntimeError("OpenAI client not initialized")
+                    if not self.context.thread_id:
+                        raise RuntimeError("Thread ID not set")
                     run = await self._client.beta.threads.runs.submit_tool_outputs(
                         thread_id=self.context.thread_id,
                         run_id=run.id,
@@ -166,18 +175,30 @@ class AgentExecutor:
                     )
 
         # Get the response
+        if not self._client:
+            raise RuntimeError("OpenAI client not initialized")
+        if not self.context.thread_id:
+            raise RuntimeError("Thread ID not set")
         messages = await self._client.beta.threads.messages.list(
             thread_id=self.context.thread_id, order="desc", limit=1
         )
 
         if messages.data and messages.data[0].content:
-            content = messages.data[0].content[0].text.value
-            self.context.add_message("assistant", content)
-            return content
+            content_block = messages.data[0].content[0]
+            # Check if it's a text content block by checking the type field
+            if (
+                hasattr(content_block, "type")
+                and content_block.type == "text"
+                and hasattr(content_block, "text")
+            ):
+                # Access text attribute directly since we verified it's a text block
+                content = content_block.text.value
+                self.context.add_message("assistant", content)
+                return content
 
         return "No response"
 
-    async def _handle_tool_calls(self, run: "Run") -> List[Dict[str, Any]]:
+    async def _handle_tool_calls(self, run: "Run") -> List["ToolOutput"]:
         """Handle tool calls from the agent.
 
         Args:
@@ -189,8 +210,10 @@ class AgentExecutor:
         Raises:
             PipelineResumeException: When resume_pipeline is called
         """
+        if not run.required_action:
+            return []
         tool_calls = run.required_action.submit_tool_outputs.tool_calls
-        tool_outputs = []
+        tool_outputs: List["ToolOutput"] = []
         self.context.last_tool_calls = []
 
         for tool_call in tool_calls:
@@ -219,10 +242,13 @@ class AgentExecutor:
             # For other tools, execute them
             # TODO: Implement general tool execution
             tool_outputs.append(
-                {
-                    "tool_call_id": tool_call.id,
-                    "output": json.dumps({"status": "success"}),
-                }
+                cast(
+                    "ToolOutput",
+                    {
+                        "tool_call_id": tool_call.id,
+                        "output": json.dumps({"status": "success"}),
+                    },
+                )
             )
 
         return tool_outputs

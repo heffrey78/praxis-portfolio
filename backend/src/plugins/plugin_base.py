@@ -34,9 +34,8 @@ def get_field_description(field: Any) -> Optional[str]:
 
 def get_schema_extra(model_class: Type[BaseModel]) -> Dict[str, Any]:
     """Get schema extra information from a Pydantic v2 model."""
-    if hasattr(model_class, "model_config") and isinstance(
-        model_class.model_config, dict
-    ):
+    if hasattr(model_class, "model_config"):
+        # model_config is ConfigDict, which is always a dict-like object
         schema_extra = model_class.model_config.get("json_schema_extra", {})
         if isinstance(schema_extra, dict):
             return schema_extra

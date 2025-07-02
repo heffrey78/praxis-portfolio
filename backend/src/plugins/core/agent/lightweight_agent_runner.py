@@ -110,7 +110,8 @@ class LightweightAgentRunner:
             last_message = ""
 
             for item in reversed(response_items):
-                if isinstance(item, dict) and item.get("role") == "assistant":
+                # response_items are always dicts, so just check role
+                if item.get("role") == "assistant":
                     content = item.get("content", "")
                     if isinstance(content, list):
                         # Handle structured content

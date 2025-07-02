@@ -60,7 +60,7 @@ class PipelineRunOptions(BaseModel):
     )
 
     @model_validator(mode="after")
-    def normalize_url_parameters(self) -> None:
+    def normalize_url_parameters(self) -> "PipelineRunOptions":
         """
         Normalize URL parameters based on pipeline type.
 
@@ -263,7 +263,7 @@ async def _run_pipeline_in_background(
         )
         context.update(pipeline_params)  # Update with validated params
         # Set the container in the context for plugins that need it
-        context._container = container
+        context.set_container(container)
 
         # Add provider/model if present in params (passed through validation)
         provider_id = pipeline_params.get("provider")
@@ -309,7 +309,7 @@ async def _run_pipeline_in_background(
 )
 async def run_pipeline(
     opts: PipelineRunOptions, background_tasks: BackgroundTasks
-) -> None:
+) -> PipelineRunResponse:
     """
     Submit a new pipeline run with the specified options.
 
@@ -429,7 +429,7 @@ async def run_pipeline(
     parameters, and any error messages if the task failed.
     """,
 )
-async def get_pipeline_status(task_id: str) -> None:
+async def get_pipeline_status(task_id: str) -> PipelineStatusResponse:
     """
     Get the status of a pipeline run.
 
@@ -475,7 +475,7 @@ async def get_pipeline_status(task_id: str) -> None:
     This endpoint returns information about all artifacts produced by the pipeline.
     """,
 )
-async def get_pipeline_results(task_id: str) -> None:
+async def get_pipeline_results(task_id: str) -> PipelineResultResponse:
     """
     Get the results of a pipeline run.
 
@@ -567,7 +567,7 @@ async def get_pipeline_results(task_id: str) -> None:
     The artifact_path should be the relative path returned by the results endpoint.
     """,
 )
-async def get_pipeline_artifact(task_id: str, artifact_path: str) -> None:
+async def get_pipeline_artifact(task_id: str, artifact_path: str) -> FileResponse:
     """
     Get the contents of a specific artifact file.
 
@@ -648,7 +648,7 @@ async def get_pipeline_artifact(task_id: str, artifact_path: str) -> None:
     This endpoint returns information about all pipeline runs, including their status and parameters.
     """,
 )
-async def list_processed_pipelines() -> None:
+async def list_processed_pipelines() -> List[Dict[str, Any]]:
     """
     Get a list of all processed pipelines.
 
@@ -673,7 +673,7 @@ async def list_processed_pipelines() -> None:
     This endpoint returns information about all registered pipelines, including their parameters and steps.
     """,
 )
-async def list_pipelines() -> None:
+async def list_pipelines() -> List[PipelineDefinitionResponse]:
     """List all available pipelines."""
     container = DependencyContainer()
     pipeline_registry = container.get_pipeline_registry()
@@ -718,7 +718,7 @@ async def list_pipelines() -> None:
 
 
 @router.get("/v1/pipelines/yaml", response_model=List[PipelineYAMLResponse])
-async def list_pipeline_yaml() -> None:
+async def list_pipeline_yaml() -> List[PipelineYAMLResponse]:
     container = DependencyContainer()
     pipelines = container.get_pipeline_registry().get_all()
     return [
@@ -736,7 +736,7 @@ async def list_pipeline_yaml() -> None:
     This endpoint returns the pipeline's parameters, steps, and other metadata.
     """,
 )
-async def get_pipeline_definition(pipeline_id: str) -> None:
+async def get_pipeline_definition(pipeline_id: str) -> PipelineDefinitionResponse:
     """Get a specific pipeline definition."""
     container = DependencyContainer()
     pipeline_registry = container.get_pipeline_registry()
@@ -781,7 +781,7 @@ async def get_pipeline_definition(pipeline_id: str) -> None:
 
 
 @router.get("/v1/pipelines/{pipeline_id}/yaml", response_model=PipelineYAMLResponse)
-async def get_pipeline_yaml(pipeline_id: str) -> None:
+async def get_pipeline_yaml(pipeline_id: str) -> PipelineYAMLResponse:
     container = DependencyContainer()
     pipeline = container.get_pipeline_registry().get(pipeline_id)
     if not pipeline:
@@ -805,7 +805,7 @@ async def get_pipeline_yaml(pipeline_id: str) -> None:
 )
 async def rerun_pipeline_step_api(
     request: RerunStepRequest, background_tasks: BackgroundTasks
-):
+) -> RerunStepResponse:
     """API endpoint to trigger a pipeline step rerun."""
     logger.info(
         f"[API] Received rerun request for task {request.task_id}, step {request.step_name}"

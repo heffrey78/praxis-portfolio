@@ -111,7 +111,7 @@ class AgentBuilder:
                             agent_data = agents[0]
 
                     logger.info(f"Loaded agent config from {config_path}")
-            elif config.agent_config and isinstance(config.agent_config, dict):
+            elif config.agent_config:
                 # Handle inline config which has agents array
                 logger.info(
                     f"Processing inline agent config: {list(config.agent_config.keys())}"
@@ -214,9 +214,14 @@ class AgentBuilder:
             raise RuntimeError(f"Agent creation failed: {e}") from e
 
         # Create context with all state
+        # Ensure agent_name is always a string
+        # agent.name should always be a string since we created it with name=config.agent_name or "Assistant"
+        agent_name: str = (
+            config.agent_name if config.agent_name is not None else str(agent.name)
+        )
         context = AgentContext(
             agent_id=agent.id,
-            agent_name=config.agent_name,
+            agent_name=agent_name,
             session_id=str(uuid.uuid4()),
             tools=final_tools,
             pipeline_context=pipeline_context,

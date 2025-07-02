@@ -1,15 +1,17 @@
 import logging
-from typing import Optional, Type, Union
+from typing import TYPE_CHECKING, Any, Optional, Type, Union
 
 from pydantic import BaseModel, ValidationError
 
 from src.core.connections import EnhancedContext
 from src.core.context import PipelineContext
 
-try:
+if TYPE_CHECKING:
     from src.core.execution_context import ExecutionContext
-except ImportError:
-    ExecutionContext = None  # type: ignore
+else:
+    # Use object for runtime compatibility
+    ExecutionContext = object  # type: ignore[assignment, misc]
+
 from src.core.step_config import StepConfig
 from src.plugins.plugin_base import PluginBase, get_model_fields
 
@@ -27,7 +29,9 @@ class PluginInputResolver:
         self,
         plugin_instance: PluginBase,
         step_config: StepConfig,  # Added step_config for potential future use, e.g. step-specific resolver config
-        context: Union[EnhancedContext, PipelineContext, "ExecutionContext"],
+        context: Union[
+            EnhancedContext, PipelineContext, Any
+        ],  # Any covers ExecutionContext
     ) -> Optional[BaseModel]:
         """
         Prepare input data for the plugin based on its Pydantic InputModel.
@@ -62,11 +66,13 @@ class PluginInputResolver:
 
         # For ExecutionContext, check extras for resolved connection inputs
         # DAG executor stores these in extras when creating child contexts
-        if hasattr(context, "extras") and isinstance(context.extras, dict):
-            for key, value in context.extras.items():
-                if key not in resolved_kwargs:
-                    resolved_kwargs[key] = value
-                    logger.debug(f"Found connection input in context.extras: {key}")
+        if hasattr(context, "extras"):
+            extras = getattr(context, "extras", {})
+            if isinstance(extras, dict):
+                for key, value in extras.items():
+                    if key not in resolved_kwargs:
+                        resolved_kwargs[key] = value
+                        logger.debug(f"Found connection input in context.extras: {key}")
 
         logger.debug(
             f"PluginInputResolver for {plugin_instance.__class__.__name__} (step: {step_config.name}): "
@@ -81,7 +87,7 @@ class PluginInputResolver:
             plugin_class, "InputModel", None
         )
         if actual_input_model_cls is None:
-            actual_input_model_cls = getattr(plugin_class, "input", None)  # type: ignore
+            actual_input_model_cls = getattr(plugin_class, "input", None)
 
         logger.debug(
             f"Plugin {plugin_class.__name__}: Resolved InputModel class: {actual_input_model_cls}"
@@ -174,13 +180,15 @@ class PluginInputResolver:
             connection_prefixes = ["prev_", "previous_", "input_", "source_"]
 
             # Get all context data
-            context_keys = []
-            if hasattr(context, "keys"):
+            context_keys: list[str] = []
+            if hasattr(context, "get_data"):
+                get_data_method = context.get_data
+                if callable(get_data_method):
+                    context_data = get_data_method()
+                    if isinstance(context_data, dict):
+                        context_keys = list(context_data.keys())
+            elif isinstance(context, dict):
                 context_keys = list(context.keys())
-            elif hasattr(context, "get_data"):
-                context_data = context.get_data()
-                if isinstance(context_data, dict):
-                    context_keys = list(context_data.keys())
 
             logger.debug(
                 f"Plugin {plugin_class.__name__}: Checking context for connection inputs. "

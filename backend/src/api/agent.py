@@ -178,7 +178,7 @@ def convert_to_api_model(
 @router.get("/", response_model=List[AgentInfo])
 async def get_agents(
     agent_service: AgentInfoService = Depends(get_agent_info_service),
-) -> None:
+) -> list[AgentInfo]:
     """
     Get information about all available agents.
 
@@ -192,7 +192,7 @@ async def get_agents(
 @router.get("/{agent_id}", response_model=AgentInfo)
 async def get_agent(
     agent_id: str, agent_service: AgentInfoService = Depends(get_agent_info_service)
-):
+) -> AgentInfo:
     """
     Get detailed information about a specific agent.
 
@@ -224,7 +224,7 @@ async def get_agent(
 @router.get("/entry-points/", response_model=List[AgentInfo])
 async def get_entry_point_agents(
     agent_service: AgentInfoService = Depends(get_agent_info_service),
-):
+) -> list[AgentInfo]:
     """
     Get all agents that are entry points for their configurations.
 
@@ -246,7 +246,7 @@ async def get_entry_point_agents(
 async def get_agents_by_configuration(
     configuration_name: str,
     agent_service: AgentInfoService = Depends(get_agent_info_service),
-):
+) -> list[AgentInfo]:
     """
     Get all agents belonging to a specific configuration.
 
@@ -272,7 +272,7 @@ async def get_agents_by_configuration(
 @router.get("/configurations/", response_model=List[str])
 async def get_configuration_names(
     agent_service: AgentInfoService = Depends(get_agent_info_service),
-):
+) -> list[str]:
     """
     Get all available configuration names.
 
@@ -292,7 +292,7 @@ async def get_configuration_names(
 @router.post("/{agent_id}/refresh", response_model=dict)
 async def refresh_agent_cache(
     agent_id: str, agent_service: AgentInfoService = Depends(get_agent_info_service)
-):
+) -> dict[str, str]:
     """
     Refresh the agent cache to pick up configuration changes.
 

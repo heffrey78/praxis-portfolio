@@ -2,7 +2,7 @@
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import Any
+from typing import Any, Dict
 
 try:
     from mcp.server.fastmcp import FastMCP
@@ -64,7 +64,7 @@ def create_server(**settings: Any) -> FastMCP:
         FastMCP: The configured server instance.
     """
     # Add CORS configuration for MCP Inspector
-    cors_config = {
+    cors_config: Dict[str, Any] = {
         "allow_origins": ["http://localhost:6274", "https://inspector.mcpapi.dev"],
         "allow_methods": ["GET", "POST", "OPTIONS"],
         "allow_headers": ["*"],
@@ -74,13 +74,21 @@ def create_server(**settings: Any) -> FastMCP:
     container = DependencyContainer()
 
     @asynccontextmanager
-    async def lifespan(server: Any) -> None:  # noqa: ARG001
+    async def lifespan(server: Any) -> AsyncIterator[dict[str, Any]]:  # noqa: ARG001
         logger.info("Praxis MCP Server Lifespan: Startup")
 
         # Access host, port, and sse_path from the 'settings' dictionary
         # captured from the enclosing scope of 'create_server'.
         host = settings.get("host", "127.0.0.1")
         port = settings.get("port", 8080)
+
+        # Security check: warn if binding to all interfaces
+        if host == "0.0.0.0":  # nosec B104 - This is a security check, not a binding
+            logger.warning(
+                "⚠️  WARNING: Server is binding to all interfaces (0.0.0.0). "
+                "This may expose the server to external networks. "
+                "Consider using 127.0.0.1 for local development."
+            )
         sse_path = settings.get(
             "sse_path", "/sse"
         )  # Default to FastMCP's typical if not in settings
@@ -150,7 +158,11 @@ def create_server(**settings: Any) -> FastMCP:
         logger.info("Praxis MCP Server Lifespan: Shutdown")
 
     # Combine lifespan with other settings passed
-    combined_settings = {"lifespan": lifespan, "cors": cors_config, **settings}
+    combined_settings: Dict[str, Any] = {
+        "lifespan": lifespan,
+        "cors": cors_config,
+        **settings,
+    }
 
     server = FastMCP(
         name="PraxisMCPServer",

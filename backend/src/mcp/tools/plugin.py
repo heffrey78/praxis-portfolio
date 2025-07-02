@@ -162,8 +162,8 @@ def register_plugin_tools(server: FastMCP) -> None:
                     f"MCP tool: Plugin {plugin_id} detected as modern. Instantiating input model."
                 )
                 InputModel = input_model_attr
-                if InputModel is None:
-                    raise ValueError(f"Plugin {plugin_id} has None InputModel")
+                # InputModel cannot be None here because is_modern_by_input_attr is True
+                assert InputModel is not None  # Type assertion for mypy
                 try:
                     # Pydantic v2 uses model_fields, v1 used __fields__
                     input_model_fields = getattr(

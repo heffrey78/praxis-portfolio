@@ -61,7 +61,15 @@ def mock_container():
 
 def test_cli_pipeline_command(mock_container):
     """Test basic pipeline command with parameters."""
-    with patch("src.cli.pipeline.DependencyContainer", return_value=mock_container):
+    with (
+        patch("src.cli.pipeline.DependencyContainer", return_value=mock_container),
+        patch("src.cli.pipeline.PipelineExecutor") as mock_executor_class,
+    ):
+        # Mock the executor instance
+        mock_executor = MagicMock()
+        mock_executor.execute.return_value = (True, "")
+        mock_executor_class.return_value = mock_executor
+
         result = runner.invoke(
             pipeline_app,
             [
@@ -73,7 +81,7 @@ def test_cli_pipeline_command(mock_container):
             ],
         )
         assert result.exit_code == 0
-        assert "Running Pipeline:" in result.stdout
+        assert "Pipeline completed successfully!" in result.stdout
 
 
 def test_cli_pipeline_help():
@@ -136,7 +144,15 @@ def test_pipeline_run_invalid_param_format(mock_container):
 
 def test_pipeline_run_quiet_mode(mock_container):
     """Test running pipeline in quiet mode."""
-    with patch("src.cli.pipeline.DependencyContainer", return_value=mock_container):
+    with (
+        patch("src.cli.pipeline.DependencyContainer", return_value=mock_container),
+        patch("src.cli.pipeline.PipelineExecutor") as mock_executor_class,
+    ):
+        # Mock the executor instance
+        mock_executor = MagicMock()
+        mock_executor.execute.return_value = (True, "")
+        mock_executor_class.return_value = mock_executor
+
         result = runner.invoke(
             pipeline_app,
             [
@@ -154,25 +170,35 @@ def test_pipeline_run_quiet_mode(mock_container):
 @pytest.mark.asyncio()
 async def test_pipeline_progress_reporting(mock_container):
     """Test that progress reporting works during pipeline execution."""
-    with patch("src.cli.pipeline.DependencyContainer", return_value=mock_container):
+    with (
+        patch("src.cli.pipeline.DependencyContainer", return_value=mock_container),
+        patch("src.cli.pipeline.PipelineExecutor") as mock_executor_class,
+    ):
+        # Mock the executor instance
+        mock_executor = MagicMock()
+        mock_executor.execute.return_value = (True, "")
+        mock_executor_class.return_value = mock_executor
+
         result = runner.invoke(
             pipeline_app,
             ["run", "test_pipeline", "--param", "input_url=https://example.com"],
         )
         assert result.exit_code == 0
-        assert "Running Pipeline:" in result.stdout
+        assert "Pipeline completed successfully!" in result.stdout
 
 
 @pytest.mark.asyncio()
 async def test_pipeline_progress_with_failure(mock_container):
     """Test that progress reporting works when a step fails."""
+    with (
+        patch("src.cli.pipeline.DependencyContainer", return_value=mock_container),
+        patch("src.cli.pipeline.PipelineExecutor") as mock_executor_class,
+    ):
+        # Mock the executor instance to fail
+        mock_executor = MagicMock()
+        mock_executor.execute.return_value = (False, "Test failure")
+        mock_executor_class.return_value = mock_executor
 
-    async def mock_run_pipeline(*args, **kwargs):
-        raise ValueError("Test failure")
-
-    mock_container.get_orchestrator.return_value.run_pipeline = mock_run_pipeline
-
-    with patch("src.cli.pipeline.DependencyContainer", return_value=mock_container):
         result = runner.invoke(
             pipeline_app,
             ["run", "test_pipeline", "--param", "input_url=https://example.com"],

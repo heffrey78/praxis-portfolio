@@ -7,7 +7,6 @@ from src.core.agent_session import AgentSession, AgentSessionManager, SessionSta
 from src.core.context import PipelineContext
 from src.core.errors import PluginSuspendedException
 from src.services.agent_service import AgentService
-from src.services.conversation_runner import ConversationRunner
 
 logger = logging.getLogger(__name__)
 
@@ -92,16 +91,6 @@ class AgentPluginExecutor:
             yield AgentEvent("error", {"message": error_msg})
             return
 
-        # Create conversation runner with session awareness
-        runner = ConversationRunner(
-            agent_name=agent_name,
-            agent=agent,
-            mcp_servers={},  # Pass empty dict for now
-            history_manager=self.agent_service.history_manager,
-            model_override=None,
-            stream=stream,
-        )
-
         # Update session to active
         await self.session_manager.update_session_state(
             session.session_id, SessionState.ACTIVE
@@ -111,13 +100,29 @@ class AgentPluginExecutor:
             # Start conversation
             if initial_message and not session_id:
                 # Send initial message for new sessions
-                async for chunk in runner.run_turn(initial_message):
-                    if chunk.get("type") == "content":
+                response = await self.agent_service.run_conversation(
+                    session_id=session.session_id,
+                    user_message=initial_message,
+                    stream=stream,
+                )
+
+                if isinstance(response, str):
+                    yield AgentEvent(
+                        "message",
+                        {
+                            "role": "assistant",
+                            "content": response,
+                            "partial": False,
+                        },
+                    )
+                else:
+                    # Handle streaming response if needed
+                    async for chunk in response:
                         yield AgentEvent(
                             "message",
                             {
                                 "role": "assistant",
-                                "content": chunk.get("content", ""),
+                                "content": chunk,
                                 "partial": True,
                             },
                         )
@@ -174,9 +179,10 @@ class AgentPluginExecutor:
             )
             session_id = session.session_id
         else:
-            session = await self.session_manager.get_session(session_id)
-            if not session:
+            retrieved_session = await self.session_manager.get_session(session_id)
+            if not retrieved_session:
                 raise ValueError(f"Session {session_id} not found")
+            session = retrieved_session
 
         # Update to active
         await self.session_manager.update_session_state(session_id, SessionState.ACTIVE)

@@ -14,7 +14,7 @@ model_service = ModelService()
 
 
 @router.get("/v1/models", dependencies=[Depends(get_api_key)], response_model=ModelList)
-async def list_models() -> None:
+async def list_models() -> ModelList:
     """
     Retrieve a list of all available language models.
 
@@ -45,7 +45,7 @@ async def list_models() -> None:
 @router.get(
     "/v1/models/{model_id}", dependencies=[Depends(get_api_key)], response_model=Model
 )
-async def get_model(model_id: str) -> None:
+async def get_model(model_id: str) -> Model:
     """
     Retrieve details of a specific language model.
 

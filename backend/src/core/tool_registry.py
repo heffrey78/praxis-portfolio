@@ -118,6 +118,8 @@ class ToolDefinition(BaseModel):
             module = __import__(module_path, fromlist=[func_name])
             self._callable = getattr(module, func_name)
 
+        # Type assertion to ensure we never return None
+        assert self._callable is not None
         return self._callable
 
 

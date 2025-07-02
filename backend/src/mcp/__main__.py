@@ -9,7 +9,7 @@ import src.config  # noqa: F401
 from .server import create_server
 
 
-def main() -> None:
+def main() -> int:
     """Run the MCP server."""
     parser = argparse.ArgumentParser(description="Run the Praxis MCP server")
     parser.add_argument(

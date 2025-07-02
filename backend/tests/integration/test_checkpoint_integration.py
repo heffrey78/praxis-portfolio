@@ -112,7 +112,7 @@ class TestCheckpointIntegration:
             step_name="process",
             status="suspended",
             error=None,
-            artifacts={},
+            artifacts=[],
         )
 
         # Verify task shows as running (suspended is a step status, not task status)
@@ -277,7 +277,7 @@ class TestCheckpointIntegration:
             step_name="step2",
             status="running",
             error=None,
-            artifacts={},
+            artifacts=[],
         )
 
         # Create checkpoint when step2 requests suspension

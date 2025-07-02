@@ -6,9 +6,12 @@ import json
 import os
 import subprocess
 import uuid
+from typing import Any
 
 
-def run_command(command, cwd=None, env=None):
+def run_command(
+    command: list[str], cwd: str | None = None, env: dict[str, str] | None = None
+) -> tuple[int, str, str]:
     """Run a shell command and return its exit code, stdout, and stderr."""
     if env is None:
         env = {}
@@ -31,19 +34,21 @@ def run_command(command, cwd=None, env=None):
     return process.returncode, stdout, stderr
 
 
-def run_praxis_command(args, artifacts_dir=None, cwd=None):
+def run_praxis_command(
+    args: list[str], artifacts_dir: Any = None, cwd: str | None = None
+) -> tuple[int, str, str]:
     """Run a praxis command and return its exit code, stdout, and stderr."""
     command = ["pdm", "run", "praxis"]
     command.extend(args)
 
-    env = {}
+    env: dict[str, str] = {}
     if artifacts_dir:
         env["PRAXIS_ARTIFACTS_DIR"] = str(artifacts_dir)
 
     return run_command(command, cwd, env)
 
 
-def test_task_history_list_empty(temp_dir):
+def test_task_history_list_empty(temp_dir: Any) -> None:
     """Test the task_history list command with an empty history."""
     # Create artifacts directory
     artifacts_dir = temp_dir / "artifacts"
@@ -65,7 +70,7 @@ def test_task_history_list_empty(temp_dir):
     assert "Task history is empty" in stdout
 
 
-def test_task_history_list_with_tasks(temp_dir):
+def test_task_history_list_with_tasks(temp_dir: Any) -> None:
     """Test the task_history list command with some tasks."""
     # Create artifacts directory
     artifacts_dir = temp_dir / "artifacts"
@@ -105,7 +110,7 @@ def test_task_history_list_with_tasks(temp_dir):
     assert "completed" in stdout
 
 
-def test_task_history_show(temp_dir):
+def test_task_history_show(temp_dir: Any) -> None:
     """Test the task_history show command."""
     # Create artifacts directory
     artifacts_dir = temp_dir / "artifacts"

@@ -33,8 +33,8 @@ class PluginToolAdapter:
 
         # Store discovered plugins
         for plugin_name, plugin_class in plugins.items():
-            if issubclass(plugin_class, PluginBase):
-                self._plugin_registry[plugin_name] = plugin_class
+            # No need to check issubclass since discovery already returns PluginBase subclasses
+            self._plugin_registry[plugin_name] = plugin_class
 
     def create_tool_from_plugin(self, plugin_name: str) -> Optional[FunctionTool]:
         """Create an OpenAI FunctionTool from a Praxis plugin.
@@ -88,7 +88,7 @@ class PluginToolAdapter:
         plugin_class: Type[PluginBase],
         plugin_name: str,
         input_model: Optional[Type],
-    ):
+    ) -> Any:
         """Create a wrapper function with explicit parameters using exec."""
 
         if input_model:
@@ -213,8 +213,8 @@ async def {plugin_name}_wrapper({param_str}) -> Dict[str, Any]:
 
         # Fallback for plugins without input models
         async def generic_wrapper(
-            _ctx: RunContextWrapper,
-            **plugin_kwargs,
+            _ctx: RunContextWrapper[Any],
+            **plugin_kwargs: Any,
         ) -> Dict[str, Any]:
             """Generic wrapper for plugin execution."""
             return await self._execute_plugin(plugin_class, plugin_name, plugin_kwargs)

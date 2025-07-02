@@ -98,28 +98,24 @@ def plugin_default_command_callback(
             else:
                 value = Prompt.ask(prompt_text, default=current_default_for_prompt)
 
-            if value is not None:  # Handles bools and non-empty strings
-                if (
-                    isinstance(value, str)
-                    and value.strip() == ""
-                    and default_value_from_schema is None
-                    and not is_required
-                ):
-                    # User entered empty string for optional param without schema default, so skip it
-                    pass
-                elif (
-                    isinstance(value, str)
-                    and value.strip() == ""
-                    and default_value_from_schema is not None
-                ):
-                    # User entered empty string, but there's a schema default
-                    param_dict[req_name] = default_value_from_schema
-                else:
-                    param_dict[req_name] = value
+            # Since value is always bool or str (never None), we check for empty strings instead
+            if (
+                isinstance(value, str)
+                and value.strip() == ""
+                and default_value_from_schema is None
+                and not is_required
+            ):
+                # User entered empty string for optional param without schema default, so skip it
+                pass
             elif (
-                default_value_from_schema is not None
-            ):  # User Ctr+C/D, use schema default if available
+                isinstance(value, str)
+                and value.strip() == ""
+                and default_value_from_schema is not None
+            ):
+                # User entered empty string, but there's a schema default
                 param_dict[req_name] = default_value_from_schema
+            else:
+                param_dict[req_name] = value
             # If it's required, no value provided, and no default, Pydantic validation in plugin will catch it.
 
         config_data = None

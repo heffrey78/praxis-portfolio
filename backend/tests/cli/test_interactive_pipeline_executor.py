@@ -71,10 +71,14 @@ class TestInteractivePipelineExecutor:
         return MockExecutor()
 
     @pytest.mark.asyncio()
+    @patch("src.cli.interactive_pipeline_executor.AgentService")
     async def test_handle_exit_command_unified_executor(
-        self, executor, mock_cli_handler, mock_agent_executor
+        self, mock_agent_service, executor, mock_cli_handler, mock_agent_executor
     ):
         """Test /exit command handling in unified executor mode."""
+        # Mock AgentService to avoid config loading
+        mock_agent_service.return_value = MagicMock()
+
         executor.cli_handler = mock_cli_handler
         mock_cli_handler.wait_for_user_input.return_value = "/exit"
 
@@ -117,10 +121,14 @@ class TestInteractivePipelineExecutor:
             ExecutorRegistry.remove("test-executor")
 
     @pytest.mark.asyncio()
+    @patch("src.cli.interactive_pipeline_executor.AgentService")
     async def test_handle_bye_command_unified_executor(
-        self, executor, mock_cli_handler, mock_agent_executor
+        self, mock_agent_service, executor, mock_cli_handler, mock_agent_executor
     ):
         """Test /bye command handling in unified executor mode."""
+        # Mock AgentService to avoid config loading
+        mock_agent_service.return_value = MagicMock()
+
         executor.cli_handler = mock_cli_handler
         mock_cli_handler.wait_for_user_input.return_value = "/bye"
 
@@ -156,10 +164,14 @@ class TestInteractivePipelineExecutor:
             ExecutorRegistry.remove("test-executor")
 
     @pytest.mark.asyncio()
+    @patch("src.cli.interactive_pipeline_executor.AgentService")
     async def test_agent_pipeline_resume(
-        self, executor, mock_cli_handler, mock_agent_executor
+        self, mock_agent_service, executor, mock_cli_handler, mock_agent_executor
     ):
         """Test agent-initiated pipeline resume."""
+        # Mock AgentService to avoid config loading
+        mock_agent_service.return_value = MagicMock()
+
         executor.cli_handler = mock_cli_handler
         mock_cli_handler.wait_for_user_input.return_value = "complete the task"
 
@@ -197,10 +209,14 @@ class TestInteractivePipelineExecutor:
             ExecutorRegistry.remove("test-executor")
 
     @pytest.mark.asyncio()
+    @patch("src.cli.interactive_pipeline_executor.AgentService")
     async def test_cancel_command(
-        self, executor, mock_cli_handler, mock_agent_executor
+        self, mock_agent_service, executor, mock_cli_handler, mock_agent_executor
     ):
         """Test /cancel command handling."""
+        # Mock AgentService to avoid config loading
+        mock_agent_service.return_value = MagicMock()
+
         executor.cli_handler = mock_cli_handler
         mock_cli_handler.wait_for_user_input.return_value = "/cancel"
 
@@ -236,8 +252,9 @@ class TestInteractivePipelineExecutor:
             assert ExecutorRegistry.get("test-executor") is None
 
     @pytest.mark.asyncio()
+    @patch("src.cli.interactive_pipeline_executor.AgentService")
     async def test_pipeline_event_structure(
-        self, executor, mock_cli_handler, mock_agent_executor
+        self, mock_agent_service, executor, mock_cli_handler, mock_agent_executor
     ):
         """Test that PipelineEvent is created with correct structure."""
         executor.cli_handler = mock_cli_handler
@@ -297,7 +314,10 @@ class TestInteractivePipelineExecutor:
             ExecutorRegistry.remove("test-executor")
 
     @pytest.mark.asyncio()
-    async def test_missing_executor_error(self, executor, mock_cli_handler):
+    @patch("src.cli.interactive_pipeline_executor.AgentService")
+    async def test_missing_executor_error(
+        self, mock_agent_service, executor, mock_cli_handler
+    ):
         """Test error handling when executor is missing."""
         executor.cli_handler = mock_cli_handler
 
@@ -322,8 +342,14 @@ class TestInteractivePipelineExecutor:
             )
 
     @pytest.mark.asyncio()
-    async def test_pipeline_runner_mode_exit(self, executor, mock_cli_handler):
+    @patch("src.cli.interactive_pipeline_executor.AgentService")
+    async def test_pipeline_runner_mode_exit(
+        self, mock_agent_service, executor, mock_cli_handler
+    ):
         """Test /exit in pipeline runner mode."""
+        # Mock AgentService to avoid config loading
+        mock_agent_service.return_value = MagicMock()
+
         executor.cli_handler = mock_cli_handler
         mock_cli_handler.wait_for_user_input.return_value = "/exit"
 

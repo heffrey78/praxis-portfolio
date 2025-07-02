@@ -36,7 +36,7 @@ def _optional_import(rel_mod: str, attr: str) -> Type[Any]:
         return getattr(module, attr)
     except Exception:  # noqa: BLE001  pragma: no cover – optional path
         # Create a minimal stub that raises on instantiation.
-        class _Stub:  # type: ignore[misc]
+        class _Stub:
             def __init__(self, *args: Any, **kwargs: Any) -> None:
                 raise RuntimeError(
                     f"Provider '{attr}' requires extra dependencies. Install the appropriate SDK to use it."

@@ -167,6 +167,7 @@ class TestLoopSuspendResume:
         )
 
         # Check suspend info - loop iterations create sub-steps named "process_iteration"
+        assert checkpoint is not None
         suspend_info = checkpoint.suspend_data.get("process_iteration", {})
         # Debug print to see what we have
         print(f"Checkpoint suspend_data keys: {list(checkpoint.suspend_data.keys())}")

@@ -19,7 +19,7 @@ from src.core.async_utils import (
 
 
 @pytest.mark.asyncio()
-async def test_async_file_exists():
+async def test_async_file_exists() -> None:
     """Test async file existence check."""
     with tempfile.NamedTemporaryFile() as f:
         # Test existing file
@@ -32,7 +32,7 @@ async def test_async_file_exists():
 
 
 @pytest.mark.asyncio()
-async def test_async_file_operations():
+async def test_async_file_operations() -> None:
     """Test async file read/write operations."""
     with tempfile.TemporaryDirectory() as tmpdir:
         file_path = Path(tmpdir) / "test.txt"
@@ -56,7 +56,7 @@ async def test_async_file_operations():
 
 
 @pytest.mark.asyncio()
-async def test_async_binary_operations():
+async def test_async_binary_operations() -> None:
     """Test async binary file operations."""
     with tempfile.TemporaryDirectory() as tmpdir:
         file_path = Path(tmpdir) / "test.bin"
@@ -71,7 +71,7 @@ async def test_async_binary_operations():
 
 
 @pytest.mark.asyncio()
-async def test_async_mkdir():
+async def test_async_mkdir() -> None:
     """Test async directory creation."""
     with tempfile.TemporaryDirectory() as tmpdir:
         # Create nested directories
@@ -87,7 +87,7 @@ async def test_async_mkdir():
 
 
 @pytest.mark.asyncio()
-async def test_async_glob():
+async def test_async_glob() -> None:
     """Test async glob operations."""
     with tempfile.TemporaryDirectory() as tmpdir:
         base_path = Path(tmpdir)
@@ -104,7 +104,7 @@ async def test_async_glob():
 
 
 @pytest.mark.asyncio()
-async def test_async_stat():
+async def test_async_stat() -> None:
     """Test async stat operation."""
     with tempfile.NamedTemporaryFile() as f:
         # Write some content
@@ -116,7 +116,7 @@ async def test_async_stat():
 
 
 @pytest.mark.asyncio()
-async def test_async_json_operations():
+async def test_async_json_operations() -> None:
     """Test async JSON operations."""
     # Test large object that could block
     large_obj = {"data": [{"id": i, "value": f"item_{i}" * 100} for i in range(1000)]}
@@ -137,7 +137,7 @@ async def test_async_json_operations():
 
 
 @pytest.mark.asyncio()
-async def test_async_json_file_operations():
+async def test_async_json_file_operations() -> None:
     """Test async JSON file operations."""
     with tempfile.TemporaryDirectory() as tmpdir:
         file_path = Path(tmpdir) / "data.json"
@@ -153,7 +153,7 @@ async def test_async_json_file_operations():
 
 
 @pytest.mark.asyncio()
-async def test_event_loop_not_blocked():
+async def test_event_loop_not_blocked() -> None:
     """Test that operations don't block the event loop."""
     # Create a large file to ensure I/O takes some time
     with tempfile.TemporaryDirectory() as tmpdir:
@@ -166,7 +166,7 @@ async def test_event_loop_not_blocked():
         # Track if event loop was blocked
         blocked = False
 
-        async def monitor_loop():
+        async def monitor_loop() -> None:
             """Monitor if loop is responsive."""
             nonlocal blocked
             start = time.time()
@@ -174,7 +174,7 @@ async def test_event_loop_not_blocked():
                 await asyncio.sleep(0.001)  # Sleep 1ms
                 # If we can't sleep for 1ms, loop is blocked
 
-        async def do_io():
+        async def do_io() -> None:
             """Perform I/O operations."""
             # These should not block the monitor
             await AsyncFileOps.read_text(file_path)
@@ -189,13 +189,13 @@ async def test_event_loop_not_blocked():
 
 
 @pytest.mark.asyncio()
-async def test_concurrent_operations():
+async def test_concurrent_operations() -> None:
     """Test concurrent async operations."""
     with tempfile.TemporaryDirectory() as tmpdir:
         base_path = Path(tmpdir)
 
         # Create many files concurrently
-        async def create_file(i: int):
+        async def create_file(i: int) -> str:
             file_path = base_path / f"file_{i}.txt"
             await AsyncFileOps.write_text(file_path, f"Content {i}")
             return await AsyncFileOps.read_text(file_path)
@@ -211,7 +211,7 @@ async def test_concurrent_operations():
 
 
 @pytest.mark.asyncio()
-async def test_error_handling():
+async def test_error_handling() -> None:
     """Test error handling in async operations."""
     # Test reading non-existent file
     with pytest.raises(FileNotFoundError):
@@ -227,7 +227,7 @@ async def test_error_handling():
 
 
 @pytest.mark.asyncio()
-async def test_path_type_handling():
+async def test_path_type_handling() -> None:
     """Test that both str and Path types work."""
     with tempfile.TemporaryDirectory() as tmpdir:
         # Test with string path
@@ -242,4 +242,6 @@ async def test_path_type_handling():
 
 
 if __name__ == "__main__":
-    asyncio.run(pytest.main([__file__, "-v"]))
+    import sys
+
+    sys.exit(pytest.main([__file__, "-v"]))

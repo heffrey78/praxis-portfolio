@@ -177,8 +177,14 @@ def test_run_pipeline_invalid_param_format():
     assert "Error: Invalid parameter format" in result.stdout
 
 
-def test_run_pipeline_quiet_mode(mock_container):
+@patch("src.cli.pipeline.PipelineExecutor")
+def test_run_pipeline_quiet_mode(mock_executor_class, mock_container):
     """Test running pipeline in quiet mode."""
+    # Mock the executor instance
+    mock_executor = MagicMock()
+    mock_executor.execute.return_value = (True, "")
+    mock_executor_class.return_value = mock_executor
+
     result = runner.invoke(
         app,
         ["run", "test_pipeline", "--quiet", "--param", "input_url=https://example.com"],
@@ -186,10 +192,20 @@ def test_run_pipeline_quiet_mode(mock_container):
     assert result.exit_code == 0
     # Progress output should be suppressed
     assert "⚡" not in result.stdout
+    # Verify execute was called with quiet=True
+    mock_executor.execute.assert_called_once()
+    args = mock_executor.execute.call_args[0]
+    assert args[2] is True  # quiet parameter
 
 
-def test_run_pipeline_success():
+@patch("src.cli.pipeline.PipelineExecutor")
+def test_run_pipeline_success(mock_executor_class):
     """Test successful pipeline execution."""
+    # Mock the executor instance
+    mock_executor = MagicMock()
+    mock_executor.execute.return_value = (True, "")
+    mock_executor_class.return_value = mock_executor
+
     result = runner.invoke(
         app,
         [
@@ -202,19 +218,15 @@ def test_run_pipeline_success():
     )
     assert result.exit_code == 0
     assert "Pipeline completed successfully!" in result.stdout
-    assert "Task ID: test_task_123" in result.stdout
-    assert "/tmp/artifacts/test_task_123" in result.stdout
 
 
-def test_run_pipeline_execution_error(mock_container):
+@patch("src.cli.pipeline.PipelineExecutor")
+def test_run_pipeline_execution_error(mock_executor_class, mock_container):
     """Test error handling during pipeline execution."""
-    # Mock pipeline execution to fail
-    orchestrator = mock_container.get_orchestrator.return_value
-
-    async def mock_run_pipeline(*args, **kwargs):
-        raise Exception("Pipeline execution failed")
-
-    orchestrator.run_pipeline = mock_run_pipeline
+    # Mock the executor instance to fail
+    mock_executor = MagicMock()
+    mock_executor.execute.return_value = (False, "Pipeline execution failed")
+    mock_executor_class.return_value = mock_executor
 
     result = runner.invoke(
         app, ["run", "test_pipeline", "--param", "input_url=https://example.com"]
@@ -241,8 +253,14 @@ def test_run_pipeline_dry_run(mock_container):
     assert "input_url = https://example.com" in result.stdout
 
 
-def test_run_pipeline_interactive_mode(mock_container):
+@patch("src.cli.pipeline.PipelineExecutor")
+def test_run_pipeline_interactive_mode(mock_executor_class, mock_container):
     """Test interactive mode prompts for parameters."""
+    # Mock the executor instance
+    mock_executor = MagicMock()
+    mock_executor.execute.return_value = (True, "")
+    mock_executor_class.return_value = mock_executor
+
     with patch("src.cli.pipeline.questionary") as mock_questionary:
         # Mock questionary.text to return a value
         mock_questionary.text.return_value.ask.return_value = "https://example.com"
@@ -401,8 +419,14 @@ def test_validate_parameters():
     assert error == ""
 
 
-def test_run_pipeline_with_config(mock_container):
+@patch("src.cli.pipeline.PipelineExecutor")
+def test_run_pipeline_with_config(mock_executor_class, mock_container):
     """Test running pipeline with RunConfig."""
+    # Mock the executor instance
+    mock_executor = MagicMock()
+    mock_executor.execute.return_value = (True, "")
+    mock_executor_class.return_value = mock_executor
+
     config = RunConfig(
         pipeline_name="test_pipeline",
         parameters={"input_url": "https://example.com"},

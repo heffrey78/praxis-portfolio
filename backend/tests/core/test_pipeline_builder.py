@@ -3,13 +3,13 @@
 import yaml
 
 from src.core.pipeline_builder import PipelineBuilder
-from src.core.step_config import ConditionalDependency
+from src.core.step_config import ConditionalDependency, LoopConfig
 
 
 class TestPipelineBuilder:
     """Test cases for PipelineBuilder."""
 
-    def test_basic_pipeline_creation(self):
+    def test_basic_pipeline_creation(self) -> None:
         """Test creating a basic pipeline with sequential steps."""
         pipeline = (
             PipelineBuilder("test-pipeline")
@@ -31,14 +31,14 @@ class TestPipelineBuilder:
         assert pipeline.steps[1].depends_on == ["read_file_step_1"]
         assert pipeline.steps[2].depends_on == ["process_data_step_2"]
 
-    def test_branch_with_enhanced_control_flow(self):
+    def test_branch_with_enhanced_control_flow(self) -> None:
         """Test branching creates ConditionalDependency, not condition_if plugins."""
         pipeline = (
             PipelineBuilder()
             .step("check_value", config={"value": 100})
             .branch(
-                ("value > 100", lambda b: b.step("large_handler")),
-                ("value <= 100", lambda b: b.step("small_handler")),
+                ("value > 100", lambda b: None if b.step("large_handler") else None),
+                ("value <= 100", lambda b: None if b.step("small_handler") else None),
             )
             .build()
         )
@@ -64,14 +64,16 @@ class TestPipelineBuilder:
         # No condition_if plugin should be created
         assert not any(s.plugin == "condition_if" for s in pipeline.steps)
 
-    def test_loop_while_with_enhanced_control_flow(self):
+    def test_loop_while_with_enhanced_control_flow(self) -> None:
         """Test while loop creates loop_config, not loop_controller plugin."""
         pipeline = (
             PipelineBuilder()
             .step("init_counter", config={"counter": 0})
             .loop_while(
                 "counter < 10",
-                lambda b: b.step("increment", config={"by": 1}).step("log_value"),
+                lambda b: None
+                if b.step("increment", config={"by": 1}).step("log_value")
+                else None,
             )
             .build()
         )
@@ -83,22 +85,25 @@ class TestPipelineBuilder:
         assert loop_step.name == "while_loop_2"
         assert loop_step.plugin == "pipeline_loop"
         assert loop_step.loop_config is not None
+        assert isinstance(loop_step.loop_config, LoopConfig)
         assert loop_step.loop_config.condition == "counter < 10"
         assert len(loop_step.loop_config.body) == 2
 
         # No loop_controller plugin should be used
         assert not any(s.plugin == "loop_controller" for s in pipeline.steps)
 
-    def test_loop_for_each_with_enhanced_control_flow(self):
+    def test_loop_for_each_with_enhanced_control_flow(self) -> None:
         """Test for-each loop creates loop_config with collection."""
         pipeline = (
             PipelineBuilder()
             .step("get_items", config={"source": "database"})
             .loop_for_each(
                 "items",
-                lambda b: b.step(
-                    "process_item", config={"item": "${current_item}"}
-                ).step("save_result"),
+                lambda b: None
+                if b.step("process_item", config={"item": "${current_item}"}).step(
+                    "save_result"
+                )
+                else None,
                 item_name="current_item",
                 index_name="idx",
             )
@@ -107,18 +112,22 @@ class TestPipelineBuilder:
 
         loop_step = pipeline.steps[1]
         assert loop_step.plugin == "pipeline_loop"
+        assert loop_step.loop_config is not None
+        assert isinstance(loop_step.loop_config, LoopConfig)
         assert loop_step.loop_config.collection == "items"
         assert loop_step.loop_config.item_name == "current_item"
         assert loop_step.loop_config.index_name == "idx"
         assert len(loop_step.loop_config.body) == 2
 
-    def test_loop_count_with_enhanced_control_flow(self):
+    def test_loop_count_with_enhanced_control_flow(self) -> None:
         """Test count-based loop creates loop_config with count."""
         pipeline = (
             PipelineBuilder()
             .loop_count(
                 5,
-                lambda b: b.step("iteration", config={"index": "${i}"}),
+                lambda b: None
+                if b.step("iteration", config={"index": "${i}"})
+                else None,
                 index_name="i",
             )
             .build()
@@ -126,19 +135,21 @@ class TestPipelineBuilder:
 
         loop_step = pipeline.steps[0]
         assert loop_step.plugin == "pipeline_loop"
+        assert loop_step.loop_config is not None
+        assert isinstance(loop_step.loop_config, LoopConfig)
         assert loop_step.loop_config.count == 5
         assert loop_step.loop_config.index_name == "i"
         assert len(loop_step.loop_config.body) == 1
 
-    def test_parallel_execution(self):
+    def test_parallel_execution(self) -> None:
         """Test parallel step execution."""
         pipeline = (
             PipelineBuilder()
             .step("prepare_data")
             .parallel(
-                lambda b: b.step("process_a"),
-                lambda b: b.step("process_b"),
-                lambda b: b.step("process_c"),
+                lambda b: None if b.step("process_a") else None,
+                lambda b: None if b.step("process_b") else None,
+                lambda b: None if b.step("process_c") else None,
             )
             .step("merge_results")
             .build()
@@ -151,15 +162,15 @@ class TestPipelineBuilder:
         # merge_results should depend on all parallel steps
         # Note: This would need to be implemented in the actual execution
 
-    def test_yaml_export_with_enhanced_syntax(self):
+    def test_yaml_export_with_enhanced_syntax(self) -> None:
         """Test YAML export uses enhanced control flow syntax."""
         pipeline = (
             PipelineBuilder("yaml-test")
             .with_param("threshold", "int", default=100)
             .step("read_input")
             .branch(
-                ("value > threshold", lambda b: b.step("high_path")),
-                ("value <= threshold", lambda b: b.step("low_path")),
+                ("value > threshold", lambda b: None if b.step("high_path") else None),
+                ("value <= threshold", lambda b: None if b.step("low_path") else None),
             )
             .step("final_step")
             .build()
@@ -185,7 +196,7 @@ class TestPipelineBuilder:
         assert high_step["depends_on"][0]["step"] == "read_input_step_1"
         assert high_step["depends_on"][0]["when"] == "value > threshold"
 
-    def test_complex_nested_control_flow(self):
+    def test_complex_nested_control_flow(self) -> None:
         """Test complex nested control flow scenarios."""
         pipeline = (
             PipelineBuilder()
@@ -193,19 +204,32 @@ class TestPipelineBuilder:
             .branch(
                 (
                     "mode == 'batch'",
-                    lambda b: b.step("prepare_batch").loop_for_each(
+                    lambda b: None
+                    if b.step("prepare_batch").loop_for_each(
                         "batch_items",
-                        lambda b2: b2.step("validate_item").branch(
-                            ("is_valid", lambda b3: b3.step("process_valid")),
-                            ("not is_valid", lambda b3: b3.step("handle_invalid")),
-                        ),
-                    ),
+                        lambda b2: None
+                        if b2.step("validate_item").branch(
+                            (
+                                "is_valid",
+                                lambda b3: None if b3.step("process_valid") else None,
+                            ),
+                            (
+                                "not is_valid",
+                                lambda b3: None if b3.step("handle_invalid") else None,
+                            ),
+                        )
+                        else None,
+                    )
+                    else None,
                 ),
                 (
                     "mode == 'stream'",
-                    lambda b: b.step("open_stream").loop_while(
-                        "has_more_data", body=lambda b2: b2.step("process_chunk")
-                    ),
+                    lambda b: None
+                    if b.step("open_stream").loop_while(
+                        "has_more_data",
+                        body=lambda b2: None if b2.step("process_chunk") else None,
+                    )
+                    else None,
                 ),
             )
             .step("cleanup")
