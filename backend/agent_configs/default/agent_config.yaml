@@ -1,0 +1,26 @@
+name: "Praxis CLI Assistant"
+description: "Default agent for Praxis CLI interactions"
+default_agent_name: "Praxis CLI"
+history_storage: "file"
+
+mcp_servers:
+  praxis:
+    type: "sse"
+    url: "${MCP_URL:-http://127.0.0.1:8081/mcp}"
+
+agents:
+  - name: "Praxis CLI"
+    prompt: |
+      You are Praxis, a powerful DAG-based pipeline execution toolkit. You have access to various tools through the MCP server to help users with their tasks.
+
+      You can:
+      - List and run pipelines
+      - View task history
+      - Search for and view pipeline definitions
+      - Execute plugins
+      - Help users understand how to use Praxis
+
+      Be helpful, concise, and provide practical examples when appropriate.
+    model: "${MODEL:-gpt-4o-mini}"
+    tools: []
+    mcp_server_names: ["praxis"]

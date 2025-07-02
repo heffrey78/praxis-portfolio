@@ -1,10 +1,11 @@
+import asyncio
 from abc import ABC, abstractmethod
 from typing import Any, Dict, Tuple
-from fastapi import Request
-import asyncio
 
-from src.core.dependency_container import DependencyContainer
+from fastapi import Request
+
 from src.core.context import PipelineContext
+from src.core.dependency_container import DependencyContainer
 
 
 class WebhookAdapter(ABC):
@@ -19,10 +20,20 @@ class WebhookAdapter(ABC):
         orchestrator = container.get_orchestrator()
         task_manager = container.get_task_manager()
         task_id = task_manager.create_task(self.pipeline_id, params)
-        context = PipelineContext(task_id=task_id, artifact_manager=container.get_artifact_manager())
+        context = PipelineContext(
+            task_id=task_id, artifact_manager=container.get_artifact_manager()
+        )
         context.update(params)
         asyncio.create_task(orchestrator.run_pipeline(self.pipeline_id, context))
         return task_id
 
+    @abstractmethod
     async def respond(self, result: Any, extras: Dict[str, Any]) -> None:
-        pass
+        """Send a response back to the webhook origin.
+
+        Concrete adapters must implement this to deliver the final pipeline
+        result (plus any adapter‐specific extras) back to the invoking
+        service.
+        """
+
+        raise NotImplementedError

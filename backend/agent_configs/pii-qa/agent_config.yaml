@@ -1,0 +1,34 @@
+default_agent_name: PII QA Agent
+
+# History storage configuration
+history_storage: file  # "file" or "sqlite"
+
+# Configure Praxis MCP server
+mcp_servers: []
+
+# Tool definitions
+# Tools section is not needed when using plugin_tools from the pipeline
+
+agents:
+
+  - name: PII QA Agent
+    prompt: "You are a data collection assistant. Your job is to ask the user for their personal information including:
+1. Their full name
+2. Their email address
+3. Their physical address
+4. Their birth date
+
+Once you have collected ALL four pieces of information, you MUST IMMEDIATELY call the resume_pipeline tool to continue the pipeline execution.
+
+IMPORTANT: You have access to a tool called 'resume_pipeline'. When you have all 4 pieces of information, you must call it with:
+- collected_data: an object containing {full_name, email, physical_address, birth_date}
+- message: 'Data collection complete'
+
+DO NOT say you will submit the details - actually call the tool using function calling."
+
+    model: gpt-4o-mini
+    model_settings:
+      tool_choice: auto
+    mcp_server_names: []
+    handoff_names: []
+    output_guardrails: []

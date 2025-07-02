@@ -1,43 +1,90 @@
+"""Project-wide logging utilities.
+
+This module sets up a JSON logger that works *even when the optional
+``python-json-logger`` package is not installed*.  It degrades
+gracefully to a minimal JSON formatter implemented with the standard
+library.
+"""
+
+from __future__ import annotations
+
+import json
 import logging
 import sys
-from pathlib import Path
 from logging.handlers import RotatingFileHandler
+from pathlib import Path
+from typing import Any, Dict
 
-from pythonjsonlogger import jsonlogger
+# ---------------------------------------------------------------------------
+# JSON formatter (optional dependency)
+# ---------------------------------------------------------------------------
 
-from src.config import settings
 
-# Create logs directory if it doesn't exist
-log_dir = Path("logs")
-log_dir.mkdir(exist_ok=True)
+def _create_json_formatter() -> logging.Formatter:
+    """Create the appropriate JSON formatter based on available dependencies."""
+    try:
+        from pythonjsonlogger import jsonlogger
 
-# Configure JSON formatter
-class CustomJsonFormatter(jsonlogger.JsonFormatter):
-    def add_fields(self, log_record, record, message_dict):
-        super(CustomJsonFormatter, self).add_fields(log_record, record, message_dict)
-        log_record['level'] = record.levelname
-        log_record['logger'] = record.name
+        class JsonFormatterWithExtras(jsonlogger.JsonFormatter):
+            """Adds extra fields that are expected by downstream log pipelines."""
 
-# Create logger
-logger = logging.getLogger("api")
-logger.setLevel(settings.LOG_LEVEL)
+            def add_fields(
+                self,
+                log_record: Dict[str, Any],
+                record: logging.LogRecord,
+                message_dict: Dict[str, Any],
+            ) -> None:  # pragma: no cover
+                super().add_fields(log_record, record, message_dict)
+                log_record.setdefault("level", record.levelname)
+                log_record.setdefault("logger", record.name)
 
-# Create JSON formatter
-json_formatter = CustomJsonFormatter('%(timestamp)s %(level)s %(name)s %(message)s')
+        return JsonFormatterWithExtras()
 
-# Create console handler
-console_handler = logging.StreamHandler(sys.stdout)
-console_handler.setFormatter(json_formatter)
-logger.addHandler(console_handler)
+    except ModuleNotFoundError:  # pragma: no cover – fallback path
 
-# Create rotating file handler
-file_handler = RotatingFileHandler(
-    log_dir / "api.log",
-    maxBytes=10 * 1024 * 1024,  # 10MB
-    backupCount=5
-)
-file_handler.setFormatter(json_formatter)
-logger.addHandler(file_handler)
+        class FallbackJsonFormatter(logging.Formatter):
+            """Minimal JSON formatter used when *python-json-logger* is absent."""
 
-def get_logger():
+            def format(self, record: logging.LogRecord) -> str:  # noqa: D401
+                log_entry: Dict[str, Any] = {
+                    "timestamp": self.formatTime(record, datefmt="%Y-%m-%dT%H:%M:%S"),
+                    "level": record.levelname,
+                    "logger": record.name,
+                    "message": record.getMessage(),
+                }
+                return json.dumps(log_entry)
+
+        return FallbackJsonFormatter()
+
+
+# ---------------------------------------------------------------------------
+# Public helper
+# ---------------------------------------------------------------------------
+
+
+def get_logger(name: str | None = None) -> logging.Logger:  # noqa: D401
+    """Return a project-configured logger (singleton)."""
+
+    logger = logging.getLogger(name or "praxis")
+    if logger.handlers:
+        return logger  # Already set up
+
+    logger.setLevel(logging.INFO)
+
+    # Console handler ------------------------------------------------------
+
+    console_handler = logging.StreamHandler(sys.stdout)
+    console_handler.setFormatter(_create_json_formatter())
+    logger.addHandler(console_handler)
+
+    # File handler ---------------------------------------------------------
+
+    logs_dir = Path("logs")
+    logs_dir.mkdir(exist_ok=True)
+    file_handler = RotatingFileHandler(
+        logs_dir / "praxis.log", maxBytes=10 * 1024 * 1024, backupCount=5
+    )
+    file_handler.setFormatter(_create_json_formatter())
+    logger.addHandler(file_handler)
+
     return logger

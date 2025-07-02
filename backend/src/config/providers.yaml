@@ -40,24 +40,9 @@ providers:
         name: Mixtral
         capabilities: ["chat"]
 
-  whisper:
-    name: Whisper
-    model: base  # Options: tiny, base, small, medium, large
-    rate_limit_rpm: 10  # Conservative limit to manage system resources
-    capabilities: ["transcription"]
-    supported_formats:
-      - mp3
-      - mp4
-      - mpeg
-      - mpga
-      - m4a
-      - wav
-      - webm
-
 # Default providers for each capability
 defaults:
   chat: openai
-  transcription: whisper
   embedding: openai
 
 # Global settings

@@ -1,0 +1,244 @@
+# CI/CD Pipeline Example
+# Real-world continuous integration and deployment pipeline
+
+id: ci-cd-pipeline-example
+name: Microservice CI/CD Pipeline
+description: Build, test, and deploy microservices with quality gates
+
+parameters:
+  - name: git_branch
+    type: string
+    required: true
+    description: Git branch to build
+  - name: target_environment
+    type: string
+    default: "staging"
+    description: Deployment environment (dev, staging, prod)
+  - name: skip_tests
+    type: boolean
+    default: false
+    description: Skip test execution (not recommended)
+  - name: deploy_strategy
+    type: string
+    default: "blue_green"
+    description: Deployment strategy (rolling, blue_green, canary)
+
+steps:
+  # Step 1: Checkout code
+  - name: checkout_code
+    plugin: git_checkout
+    config:
+      branch: "${git_branch}"
+      clean_workspace: true
+      fetch_tags: true
+    description: Checkout source code
+
+  # Step 2: Detect changes
+  - name: detect_changes
+    plugin: change_detector
+    depends_on: [checkout_code]
+    config:
+      compare_with: "main"
+      detect_patterns:
+        - "src/**/*.py"
+        - "requirements.txt"
+        - "Dockerfile"
+        - "kubernetes/*.yaml"
+    description: Detect what has changed
+
+  # Step 3: Security scanning
+  - name: security_scan
+    plugin: security_scanner
+    depends_on: [checkout_code]
+    config:
+      scan_dependencies: true
+      scan_code: true
+      scan_secrets: true
+      fail_on_high: true
+    description: Scan for security vulnerabilities
+
+  # Step 4: Build application
+  - name: build_app
+    plugin: app_builder
+    depends_on:
+      - step: security_scan
+        when: "security_issues_found == false or security_severity != 'critical'"
+    config:
+      build_cache: true
+      optimize: true
+      generate_sbom: true
+    description: Build application artifacts
+
+  # Step 5: Run tests conditionally
+  - name: run_unit_tests
+    plugin: test_runner
+    depends_on:
+      - step: build_app
+        when: "skip_tests == false"
+    config:
+      test_type: "unit"
+      coverage_threshold: 80
+      parallel_execution: true
+    description: Run unit tests
+
+  - name: run_integration_tests
+    plugin: test_runner
+    depends_on:
+      - step: run_unit_tests
+        when: "unit_tests_passed == true"
+    config:
+      test_type: "integration"
+      setup_test_db: true
+      cleanup_after: true
+    description: Run integration tests
+
+  # Step 6: Quality gates
+  - name: quality_gates
+    plugin: quality_checker
+    depends_on: [run_unit_tests, run_integration_tests, build_app]
+    config:
+      checks:
+        - coverage: 80
+        - complexity: 10
+        - duplication: 5
+        - technical_debt: "1d"
+    description: Check quality gates
+
+  # Step 7: Build container image
+  - name: build_container
+    plugin: container_builder
+    depends_on:
+      - step: quality_gates
+        when: "all_gates_passed == true"
+    config:
+      dockerfile: "Dockerfile"
+      build_args:
+        VERSION: "${git_commit_sha}"
+        BUILD_DATE: "${now()}"
+      scan_image: true
+      multi_arch: ["amd64", "arm64"]
+    description: Build container image
+
+  # Step 8: Push to registry
+  - name: push_image
+    plugin: registry_pusher
+    depends_on: [build_container]
+    config:
+      registry: "registry.company.com"
+      tag_strategy: ["latest", "${git_commit_sha}", "${git_branch}"]
+      sign_image: true
+    description: Push image to registry
+
+  # Step 9: Deploy based on environment
+  - name: deploy_to_dev
+    plugin: kubernetes_deployer
+    depends_on:
+      - step: push_image
+        when: "target_environment == 'dev'"
+    config:
+      namespace: "dev"
+      strategy: "recreate"
+      wait_ready: true
+      timeout: 300
+    description: Deploy to development
+
+  - name: deploy_to_staging
+    plugin: kubernetes_deployer
+    depends_on:
+      - step: push_image
+        when: "target_environment == 'staging'"
+    config:
+      namespace: "staging"
+      strategy: "${deploy_strategy}"
+      run_smoke_tests: true
+      rollback_on_failure: true
+    description: Deploy to staging
+
+  - name: deploy_to_prod
+    plugin: kubernetes_deployer
+    depends_on:
+      - step: push_image
+        when: "target_environment == 'prod' and git_branch == 'main'"
+    config:
+      namespace: "prod"
+      strategy: "${deploy_strategy}"
+      approval_required: true
+      backup_before_deploy: true
+      monitoring_alerts: true
+    description: Deploy to production
+
+  # Step 10: Post-deployment verification
+  - name: verify_deployment
+    plugin: deployment_verifier
+    depends_on: [deploy_to_dev, deploy_to_staging, deploy_to_prod]
+    config:
+      health_checks:
+        - endpoint: "/health"
+        - endpoint: "/ready"
+      performance_checks:
+        - response_time: 500
+        - error_rate: 0.01
+      retry_count: 3
+    description: Verify deployment health
+
+  # Step 11: Run smoke tests
+  - name: smoke_tests
+    plugin: smoke_test_runner
+    depends_on:
+      - step: verify_deployment
+        when: "deployment_healthy == true"
+    config:
+      test_suite: "smoke"
+      environment: "${target_environment}"
+      fail_fast: true
+    description: Run smoke tests
+
+  # Step 12: Rollback on failure
+  - name: rollback_deployment
+    plugin: rollback_handler
+    depends_on:
+      - step: verify_deployment
+        when: "deployment_healthy == false"
+      - step: smoke_tests
+        when: "smoke_tests_passed == false"
+    config:
+      strategy: "immediate"
+      notify_team: true
+      create_incident: true
+    description: Rollback failed deployment
+
+  # Step 13: Update monitoring
+  - name: update_monitoring
+    plugin: monitoring_updater
+    depends_on:
+      - step: smoke_tests
+        when: "smoke_tests_passed == true"
+    config:
+      dashboards:
+        - "application_metrics"
+        - "business_kpis"
+      alerts:
+        - "error_rate"
+        - "response_time"
+        - "availability"
+      annotations:
+        deployment_version: "${git_commit_sha}"
+        deployment_time: "${now()}"
+    description: Update monitoring configuration
+
+  # Step 14: Generate deployment report
+  - name: generate_report
+    plugin: deployment_reporter
+    depends_on: [update_monitoring, rollback_deployment]
+    fail_on_error: false
+    config:
+      include_sections:
+        - build_info
+        - test_results
+        - security_scan
+        - deployment_status
+        - performance_metrics
+      notify_channels:
+        - slack: "#deployments"
+        - email: "devops@company.com"
+    description: Generate deployment report

@@ -1,0 +1,105 @@
+default_agent_name: Project Manager
+
+# History storage configuration
+history_storage: sqlite  # "file" or "sqlite"
+
+# Configure Praxis MCP server
+mcp_servers:
+  praxis_server:
+    type: "sse"
+    url: "http://127.0.0.1:8081/mcp"
+    cache_tools_list: true  # Optional: cache tools list for better performance
+
+  filesystem:
+    type: "filesystem"
+    # Filesystem MCP server for current working directory
+    command: "npx"
+    args:
+      - "-y"
+      - "@modelcontextprotocol/server-filesystem"
+      - "/Users/jwinter/projects/praxis/backend"
+
+agents:
+  # Project Manager - Orchestrates the entire pipeline
+  - name: Project Manager
+    prompt: pm.yaml
+    handoff_description: "Orchestrates the multi-agent task creation pipeline"
+    model: gpt-4.1-nano
+    model_settings:
+      tool_choice: auto
+    tools: []
+    mcp_server_names: ['filesystem', 'praxis_server']
+    handoff_names: [Requirements Interview Agent]
+    output_guardrails: []
+
+  # Agent 0: Requirements Interview Agent
+  - name: Requirements Interview Agent
+    prompt: requirements_interview.yaml
+    handoff_description: "Conducts deep-dive interview to extract comprehensive requirements"
+    model: gpt-4.1-nano
+    model_settings:
+      tool_choice: auto
+    tools: []
+    mcp_server_names: ['filesystem']
+    handoff_names: [Project Manager]  # Reports back to PM
+    output_guardrails: []
+
+  # Agent 1: Task Structure Analyzer
+  - name: Task Structure Analyzer
+    prompt: task_structure.yaml
+    handoff_description: "Transforms requirements into structured task with metadata"
+    model: gpt-4.1-nano
+    model_settings:
+      tool_choice: auto
+    tools: []
+    mcp_server_names: ['filesystem']
+    handoff_names: [Project Manager]
+    output_guardrails: []
+
+  # Agent 2: Technical Context Researcher
+  - name: Technical Context Researcher
+    prompt: technical_context.yaml
+    handoff_description: "Investigates codebase and technical landscape"
+    model: gpt-4.1-nano
+    model_settings:
+      tool_choice: auto
+    tools: []
+    mcp_server_names: ['filesystem', 'praxis_server']
+    handoff_names: [Project Manager]
+    output_guardrails: []
+
+  # Agent 3: Specification Writer
+  - name: Specification Writer
+    prompt: specification_writer.yaml
+    handoff_description: "Creates detailed acceptance criteria and behavioral specs"
+    model: gpt-4.1-nano
+    model_settings:
+      tool_choice: auto
+    tools: []
+    mcp_server_names: ['filesystem']
+    handoff_names: [Project Manager]
+    output_guardrails: []
+
+  # Agent 4: Test Plan Designer
+  - name: Test Plan Designer
+    prompt: test_plan_designer.yaml
+    handoff_description: "Develops comprehensive test strategy"
+    model: gpt-4.1-nano
+    model_settings:
+      tool_choice: auto
+    tools: []
+    mcp_server_names: ['filesystem']
+    handoff_names: [Project Manager]
+    output_guardrails: []
+
+  # Agent 5: Task Validator
+  - name: Task Validator
+    prompt: task_validator.yaml
+    handoff_description: "Final quality check ensuring all standards are met"
+    model: gpt-4.1-nano
+    model_settings:
+      tool_choice: auto
+    tools: []
+    mcp_server_names: ['filesystem']
+    handoff_names: [Project Manager]
+    output_guardrails: []

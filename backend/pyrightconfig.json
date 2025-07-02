@@ -1,9 +1,61 @@
 {
-    "include": ["src"],
-    "exclude": ["**/node_modules", "**/__pycache__"],
-    "typeCheckingMode": "basic",
-    "useLibraryCodeForTypes": true,
-    "reportMissingTypeStubs": false,
-    "reportCallIssue": "none",
-    "reportArgumentType": "none"
+  "include": ["src", "tests"],
+  "exclude": [
+    "**/node_modules",
+    "**/__pycache__",
+    ".venv",
+    "venv",
+    ".ruff_cache",
+    ".mypy_cache",
+    "**/tests",
+    "examples",
+    "agent_configs"
+  ],
+  "defineConstant": {
+    "DEBUG": true
+  },
+  "typeCheckingMode": "standard",
+  "pythonVersion": "3.11",
+  "pythonPlatform": "Linux",
+  "reportMissingImports": "warning",
+  "reportMissingTypeStubs": false,
+  "reportUnknownParameterType": "warning",
+  "reportUnknownReturnType": "warning",
+  "reportUnknownVariableType": "warning",
+  "reportUnknownMemberType": false,
+  "reportGeneralTypeIssues": "warning",
+  "reportOptionalMemberAccess": "warning",
+  "reportOptionalCall": "warning",
+  "reportOptionalIterable": "warning",
+  "reportOptionalContextManager": "warning",
+  "reportOptionalOperand": "warning",
+  "reportUntypedFunctionDecorator": false,
+  "reportUntypedClassDecorator": false,
+  "reportUntypedBaseClass": false,
+  "reportInvalidTypeVarUse": "warning",
+  "reportInvalidStubStatement": "error",
+  "reportIncompleteStub": "warning",
+  "reportUnsupportedDunderAll": "warning",
+  "reportConstantRedefinition": "error",
+  "reportIncompatibleMethodOverride": "error",
+  "reportIncompatibleVariableOverride": "error",
+  "reportOverlappingOverload": "error",
+  "reportMissingParameterType": "warning",
+  "reportMissingReturnType": "warning",
+  "reportUnknownArgumentType": "warning",
+  "reportPrivateUsage": "warning",
+  "reportUnnecessaryIsInstance": "error",
+  "reportUnnecessaryCast": "error",
+  "reportUnnecessaryComparison": "error",
+  "reportUnnecessaryTypeIgnoreComment": "error",
+  "reportImplicitOverride": false,
+  "executionEnvironments": [
+    {
+      "root": ".",
+      "pythonVersion": "3.11",
+      "extraPaths": [".", ".venv/lib/python3.11/site-packages"]
+    }
+  ],
+  "venvPath": ".",
+  "venv": ".venv"
 }

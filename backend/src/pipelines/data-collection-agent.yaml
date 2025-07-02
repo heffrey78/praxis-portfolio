@@ -1,0 +1,40 @@
+id: data-collection-agent
+name: data-collection-agent
+description: Agent that collects data from users and passes it to the next step
+
+steps:
+  - name: collect_data
+    plugin: agent
+    config:
+      agent_config:
+        name: Data Collection Agent
+        default_agent_name: assistant
+        agents:
+          - name: assistant
+            prompt: |
+              You are a data collection assistant. Your task is to collect the following information from the user:
+              1. Their name
+              2. Their email address
+              3. Their favorite programming language
+
+              Once you have collected all three pieces of information, call the resume_pipeline tool with the collected data.
+
+              Be friendly and conversational while collecting this information.
+            model: gpt-4o-mini
+            tools: []  # resume_pipeline will be injected automatically
+      mode: interactive
+      initial_message: "Hello! I need to collect some basic information from you. What's your name?"
+      max_turns: 20
+
+  - name: process_data
+    plugin: shell_command
+    depends_on: [collect_data]
+    config:
+      command: |
+        echo "=== Data Collection Complete ==="
+        echo "Name: {{ collect_data.metadata.collected_data.name }}"
+        echo "Email: {{ collect_data.metadata.collected_data.email }}"
+        echo "Favorite Language: {{ collect_data.metadata.collected_data.favorite_language }}"
+        echo ""
+        echo "Session ID: {{ collect_data.session_id }}"
+        echo "Total conversation turns: {{ collect_data.conversation_history | length }}"

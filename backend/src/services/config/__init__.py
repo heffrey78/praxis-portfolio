@@ -1,1 +1,1 @@
-"""Agent configuration management.""" 
+"""Agent configuration management."""

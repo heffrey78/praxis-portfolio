@@ -1,1 +1,1 @@
-"""MCP prompt templates for Praxis.""" 
+"""MCP prompt templates for Praxis."""

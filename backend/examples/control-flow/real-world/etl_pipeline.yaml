@@ -1,0 +1,186 @@
+# ETL Pipeline Example
+# Real-world ETL pipeline with error handling and data quality checks
+
+id: etl-pipeline-example
+name: Customer Data ETL Pipeline
+description: Extract, transform, and load customer data with quality validation
+
+parameters:
+  - name: source_database
+    type: string
+    required: true
+    description: Source database connection string
+  - name: target_warehouse
+    type: string
+    required: true
+    description: Target data warehouse connection
+  - name: batch_size
+    type: int
+    default: 1000
+    description: Records per batch
+  - name: quality_threshold
+    type: float
+    default: 0.95
+    description: Minimum data quality score
+
+steps:
+  # Step 1: Initialize ETL process
+  - name: init_etl
+    plugin: etl_initializer
+    config:
+      source: "${source_database}"
+      target: "${target_warehouse}"
+      batch_size: "${batch_size}"
+      create_staging_tables: true
+    description: Initialize ETL infrastructure
+
+  # Step 2: Extract data in batches
+  - name: extract_batches
+    plugin: batch_extractor
+    depends_on: [init_etl]
+    config:
+      query: |
+        SELECT * FROM customers
+        WHERE updated_at >= '${last_sync_timestamp}'
+        ORDER BY customer_id
+      batch_size: "${batch_size}"
+      parallel_extracts: 3
+    description: Extract customer data in batches
+
+  # Step 3: Process each batch
+  - name: process_batches
+    plugin: pipeline_loop
+    depends_on: [extract_batches]
+    loop_config:
+      collection: batches
+      item_name: batch
+      index_name: batch_idx
+      result_name: processed_batches
+      fail_fast: false
+      body:
+        # Step 3.1: Validate batch data
+        - name: validate_batch
+          plugin: data_validator
+          config:
+            schema: "customer_schema_v2"
+            check_duplicates: true
+            check_nulls: true
+          description: Validate batch data quality
+
+        # Step 3.2: Calculate quality score
+        - name: assess_quality
+          plugin: quality_scorer
+          depends_on: [validate_batch]
+          config:
+            metrics:
+              - completeness
+              - consistency
+              - accuracy
+              - uniqueness
+          description: Calculate data quality metrics
+
+        # Step 3.3: Transform high-quality data
+        - name: transform_data
+          plugin: data_transformer
+          depends_on:
+            - step: assess_quality
+              when: "quality_score >= quality_threshold"
+          config:
+            transformations:
+              - normalize_phone_numbers
+              - standardize_addresses
+              - calculate_lifetime_value
+              - enrich_demographics
+          description: Apply transformations to quality data
+
+        # Step 3.4: Quarantine low-quality data
+        - name: quarantine_data
+          plugin: data_quarantine
+          depends_on:
+            - step: assess_quality
+              when: "quality_score < quality_threshold"
+          config:
+            quarantine_table: "staging.quarantine_customers"
+            include_quality_report: true
+          description: Quarantine problematic records
+
+        # Step 3.5: Load transformed data
+        - name: load_batch
+          plugin: batch_loader
+          depends_on: [transform_data]
+          config:
+            target_table: "warehouse.dim_customers"
+            merge_strategy: "upsert"
+            conflict_resolution: "latest_wins"
+          description: Load to data warehouse
+
+        # Step 3.6: Update CDC tracking
+        - name: update_cdc
+          plugin: cdc_tracker
+          depends_on: [load_batch]
+          config:
+            track_changes: true
+            capture_deletes: true
+          description: Update change data capture
+
+  # Step 4: Reconcile loaded data
+  - name: reconcile_data
+    plugin: data_reconciler
+    depends_on: [process_batches]
+    config:
+      source_count: "${total_extracted}"
+      check_row_counts: true
+      check_checksums: true
+      tolerance: 0.001
+    description: Verify data integrity
+
+  # Step 5: Handle reconciliation results
+  - name: handle_success
+    plugin: etl_success_handler
+    depends_on:
+      - step: reconcile_data
+        when: "reconciliation_passed == true"
+    config:
+      update_metadata: true
+      refresh_materialized_views: true
+      notify_downstream: true
+    description: Handle successful ETL
+
+  - name: handle_discrepancies
+    plugin: discrepancy_handler
+    depends_on:
+      - step: reconcile_data
+        when: "reconciliation_passed == false"
+    config:
+      generate_report: true
+      alert_ops_team: true
+      rollback_enabled: false
+    description: Handle data discrepancies
+
+  # Step 6: Update statistics and indexes
+  - name: optimize_warehouse
+    plugin: warehouse_optimizer
+    depends_on:
+      - handle_success
+      - handle_discrepancies
+    fail_on_error: false
+    config:
+      analyze_tables: ["dim_customers"]
+      rebuild_indexes: true
+      update_statistics: true
+    description: Optimize warehouse performance
+
+  # Step 7: Generate ETL report
+  - name: generate_etl_report
+    plugin: etl_reporter
+    depends_on: [optimize_warehouse]
+    config:
+      include_metrics:
+        - records_processed
+        - quality_scores
+        - transformation_stats
+        - load_performance
+        - error_summary
+      format: "html"
+      send_email: true
+    description: Generate comprehensive ETL report

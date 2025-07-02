@@ -1,0 +1,97 @@
+# Agent Session Schema
+
+enum SessionState {
+    CREATED
+    ACTIVE
+    SUSPENDED
+    COMPLETED
+    FAILED
+}
+
+type AgentSession {
+    sessionId: ID!
+    taskId: ID!
+    agentName: String!
+    interface: String!
+    state: SessionState!
+    createdAt: String!
+    updatedAt: String!
+    metadata: JSON
+    checkpointId: String
+    task: Task
+    conversationHistory: [ConversationMessage!]
+}
+
+type ConversationMessage {
+    role: String!
+    content: String!
+    timestamp: String!
+}
+
+type Query {
+    agentSession(sessionId: ID!): AgentSession
+    agentSessions(
+        state: SessionState
+        agentName: String
+        interface: String
+        limit: Int = 20
+        offset: Int = 0
+    ): AgentSessionList!
+}
+
+type AgentSessionList {
+    sessions: [AgentSession!]!
+    total: Int!
+    hasMore: Boolean!
+}
+
+type Mutation {
+    createAgentSession(
+        agentName: String!
+        initialMessage: String
+        metadata: JSON
+    ): AgentSession!
+
+    sendMessageToSession(
+        sessionId: ID!
+        message: String!
+    ): SessionMessageResponse!
+
+    suspendAgentSession(
+        sessionId: ID!
+        reason: String = "user_requested"
+    ): SessionSuspendResponse!
+
+    resumeAgentSession(
+        sessionId: ID!
+    ): AgentSession!
+
+    completeAgentSession(
+        sessionId: ID!
+    ): AgentSession!
+}
+
+type SessionMessageResponse {
+    sessionId: ID!
+    turnId: Int!
+    content: String!
+    metadata: JSON
+}
+
+type SessionSuspendResponse {
+    sessionId: ID!
+    checkpointId: String!
+    message: String!
+}
+
+# Subscriptions for real-time updates
+type Subscription {
+    agentSessionEvents(sessionId: ID!): AgentSessionEvent!
+}
+
+type AgentSessionEvent {
+    type: String!
+    sessionId: ID!
+    data: JSON!
+    timestamp: String!
+}

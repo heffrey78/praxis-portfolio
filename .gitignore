@@ -202,3 +202,10 @@ backend/agents/**/history/*
 workbench/src.txt
 workbench/test-results
 workbench/playwright-report
+backend/service-account-key.json
+backend/metrics/*
+backend/agent_configs/hello-world/history/*
+backend/tmp
+backend/external-plugins
+backend/agent_configs/default/history
+backend/agent_configs/**/history/*

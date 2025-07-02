@@ -1,39 +1,66 @@
+from typing import Any, Dict, List, Literal, Optional
+
 from pydantic import BaseModel, Field
-from typing import List, Optional, Any, Dict, Literal
 
 
 class Message(BaseModel):
     role: Literal["user", "assistant", "system", "tool"] = Field(
-        ..., description="The role of the message sender (e.g., 'user', 'assistant')",
-        json_schema_extra={"example": "user"}
+        ...,
+        description="The role of the message sender (e.g., 'user', 'assistant')",
+        json_schema_extra={"example": "user"},
     )
-    content: str = Field(..., description="The content of the message", json_schema_extra={"example": "Hello, how are you?"})
+    content: str = Field(
+        ...,
+        description="The content of the message",
+        json_schema_extra={"example": "Hello, how are you?"},
+    )
     refusal: Optional[Any] = Field(None, description="The refusal of the message")
 
 
 class ChatCompletionRequest(BaseModel):
-    model: str = Field(..., description="The ID of the model to use for completion", json_schema_extra={"example": "agent"})
+    model: str = Field(
+        ...,
+        description="The ID of the model to use for completion",
+        json_schema_extra={"example": "agent"},
+    )
     messages: List[Message] = Field(
-        ..., description="The messages to generate chat completions for",
-        json_schema_extra={"example": [{"role": "user", "content": "Hello, how are you?"}]}
+        ...,
+        description="The messages to generate chat completions for",
+        json_schema_extra={
+            "example": [{"role": "user", "content": "Hello, how are you?"}]
+        },
     )
     max_tokens: Optional[int] = Field(
-        None, description="The maximum number of tokens to generate", json_schema_extra={"example": 100}
+        None,
+        description="The maximum number of tokens to generate",
+        json_schema_extra={"example": 100},
     )
     temperature: Optional[float] = Field(
-        0.7, description="The sampling temperature to use", json_schema_extra={"example": 0.7}
+        0.7,
+        description="The sampling temperature to use",
+        json_schema_extra={"example": 0.7},
     )
-    top_p: Optional[float] = Field(default=1.0, ge=0, le=1, json_schema_extra={"example": 1.0})
+    top_p: Optional[float] = Field(
+        default=1.0, ge=0, le=1, json_schema_extra={"example": 1.0}
+    )
     n: Optional[int] = Field(default=1, ge=1, json_schema_extra={"example": 1})
-    stream: Optional[bool] = Field(default=False, json_schema_extra={"example": False})  # New field for streaming
+    stream: Optional[bool] = Field(
+        default=False, json_schema_extra={"example": False}
+    )  # New field for streaming
     task_id: Optional[str] = Field(
-        None, description="Task ID for retrieving vector database knowledge", json_schema_extra={"example": "38193f74-4dad-46b2-85db-f30b454b3754"}
+        None,
+        description="Task ID for retrieving vector database knowledge",
+        json_schema_extra={"example": "38193f74-4dad-46b2-85db-f30b454b3754"},
     )
     agent_id: Optional[str] = Field(
-        None, description="Agent ID to use for conversation (when model is 'agent')", json_schema_extra={"example": "hello-world"}
+        None,
+        description="Agent ID to use for conversation (when model is 'agent')",
+        json_schema_extra={"example": "hello-world"},
     )
     session_id: Optional[str] = Field(
-        None, description="Session ID for conversation continuity (auto-generated if not provided)", json_schema_extra={"example": "session_123abc"}
+        None,
+        description="Session ID for conversation continuity (auto-generated if not provided)",
+        json_schema_extra={"example": "session_123abc"},
     )
 
 

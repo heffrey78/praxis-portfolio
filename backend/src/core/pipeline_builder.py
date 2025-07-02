@@ -1,217 +1,476 @@
-from typing import Dict, Set, List, Optional, Any
-from dataclasses import dataclass
-import networkx as nx
-import yaml
-import logging
+"""
+Pipeline builder API for constructing pipelines programmatically.
+
+This module provides a fluent API for building pipelines with enhanced control flow using modern conditional dependencies and loop configs.
+"""
+
+import uuid
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
-from src.plugins.plugin_base import PluginBase
-from src.core.pipeline_definition import PipelineDefinition, StepConfig
+import yaml
 
-logger = logging.getLogger(__name__)
+from src.core.pipeline_definition import ParamDefinition, PipelineDefinition
+from src.core.step_config import ConditionalDependency, LoopConfig, StepConfig
+
 
 @dataclass
-class PluginNode:
-    """Represents a plugin node in the capability graph."""
-    name: str
-    plugin_class: type[PluginBase]
-    input_types: Set[str]
-    output_types: Set[str]
+class BranchContext:
+    """Context for managing branches in the pipeline."""
+
+    base_step: Optional[str] = None
+    branch_steps: List[str] = field(default_factory=list)
+
 
 class PipelineBuilder:
-    """Builds pipelines by finding paths between input and output types."""
-    
-    def __init__(self):
-        self.plugins: Dict[str, PluginNode] = {}
-        self.graph = nx.DiGraph()
-        
-    def register_plugin(self, name: str, plugin_class: type[PluginBase]) -> None:
-        """Register a plugin with its input and output types."""
-        input_types = getattr(plugin_class, 'INPUT_TYPES', set())
-        output_types = getattr(plugin_class, 'OUTPUT_TYPES', set())
-        
-        node = PluginNode(
-            name=name,
-            plugin_class=plugin_class,
-            input_types=input_types,
-            output_types=output_types
-        )
-        self.plugins[name] = node
-        
-        # Add edges from input types to plugin and plugin to output types
-        for input_type in node.input_types:
-            self.graph.add_edge(input_type, name, weight=1)
-        for output_type in node.output_types:
-            self.graph.add_edge(name, output_type, weight=1)
-        
-        logger.debug(f"Registered plugin {name} with inputs {input_types} and outputs {output_types}")
-    
-    def find_source_plugins(self) -> Set[str]:
-        """Find plugins that don't require any input."""
-        return {name for name, node in self.plugins.items() 
-                if not node.input_types}
-    
-    def find_sink_plugins(self) -> Set[str]:
-        """Find plugins that don't produce any output."""
-        return {name for name, node in self.plugins.items() 
-                if not node.output_types}
-    
-    def get_all_input_types(self) -> Set[str]:
-        """Get all input types from registered plugins."""
-        return {t for node in self.plugins.values() for t in node.input_types}
-    
-    def get_all_output_types(self) -> Set[str]:
-        """Get all output types from registered plugins."""
-        return {t for node in self.plugins.values() for t in node.output_types}
-    
-    def find_path(self, input_type: str, output_types: Set[str]) -> Optional[List[str]]:
-        """Find a path of plugins that can convert from input_type to all output_types."""
-        try:
-            paths = []
-            for output_type in output_types:
-                # Check if types exist in graph
-                if input_type not in self.graph or output_type not in self.graph:
-                    return None
-                    
-                # Use shortest path to minimize number of transformations
-                path = nx.shortest_path(self.graph, input_type, output_type)
-                # Filter out the type nodes, keeping only plugin names
-                plugin_path = [node for node in path if node in self.plugins]
-                paths.append(plugin_path)
-            
-            # Merge paths to ensure all outputs are produced
-            merged_path = []
-            for path in paths:
-                for plugin in path:
-                    if plugin not in merged_path:
-                        merged_path.append(plugin)
-            return merged_path
-        except nx.NetworkXNoPath:
-            return None
-    
-    def build_pipeline(self, input_type: str, output_types: Set[str], pipeline_id: str = "dynamic_pipeline") -> Optional[PipelineDefinition]:
-        """Build a pipeline definition that converts from input_type to output_types."""
-        path = self.find_path(input_type, output_types)
-        if not path:
-            return None
-        
-        # Create pipeline steps
-        steps = []
-        for i, plugin_name in enumerate(path):
-            step = StepConfig(
-                name=f"step_{i+1}_{plugin_name}",
-                plugin=plugin_name,
-                depends_on=[] if i == 0 else [f"step_{i}_{path[i-1]}"],
-                fail_on_error=True
-            )
-            steps.append(step)
-        
-        # Create pipeline definition
-        pipeline = PipelineDefinition(
-            id=pipeline_id,
-            name=f"Convert {input_type} to {', '.join(output_types)}",
-            description=f"Dynamically generated pipeline to convert {input_type} to {', '.join(output_types)}",
-            params=[],
-            steps=steps
-        )
-        
-        return pipeline
-    
-    def generate_pipeline_yaml(
+    """API for building pipelines programmatically with enhanced control flow."""
+
+    def __init__(self, pipeline_id: Optional[str] = None) -> None:
+        """Initialize the pipeline builder.
+
+        Args:
+            pipeline_id: Unique identifier for the pipeline. If not provided,
+                        a UUID will be generated.
+        """
+        self.pipeline_id = pipeline_id or str(uuid.uuid4())
+        self.name = self.pipeline_id
+        self.description = ""
+        self.params: List[ParamDefinition] = []
+        self.steps: List[StepConfig] = []
+        self._current_step: Optional[str] = None
+        self._step_counter = 0
+        self._branch_context: Optional[BranchContext] = None
+
+    def with_name(self, name: str) -> "PipelineBuilder":
+        """Set the pipeline name."""
+        self.name = name
+        return self
+
+    def with_description(self, description: str) -> "PipelineBuilder":
+        """Set the pipeline description."""
+        self.description = description
+        return self
+
+    def with_param(
         self,
-        input_type: str,
-        output_types: Set[str],
-        pipeline_id: str = "dynamic_pipeline"
-    ) -> Optional[str]:
-        """Generate a pipeline YAML definition that satisfies the type requirements."""
-        path = self.find_path(input_type, output_types)
-        if not path:
-            return None
-            
-        # Create pipeline definition
-        pipeline = {
-            "id": pipeline_id,
-            "name": f"Dynamic Pipeline: {input_type} → {', '.join(output_types)}",
-            "description": f"Dynamically generated pipeline to transform {input_type} into {', '.join(output_types)}",
-            "steps": []
+        name: str,
+        param_type: str = "string",
+        required: bool = True,
+        description: str = "",
+        default: Any = None,
+    ) -> "PipelineBuilder":
+        """Add a parameter to the pipeline.
+
+        Args:
+            name: Parameter name
+            param_type: Type of the parameter (string, int, float, bool, list, dict)
+            required: Whether the parameter is required
+            description: Description of the parameter
+            default: Default value if not required
+
+        Returns:
+            Self for method chaining
+        """
+        self.params.append(
+            ParamDefinition(
+                name=name,
+                type=param_type,
+                required=required,
+                description=description,
+                default=default,
+            )
+        )
+        return self
+
+    def step(
+        self,
+        plugin: str,
+        name: Optional[str] = None,
+        config: Optional[Dict[str, Any]] = None,
+        fail_on_error: bool = True,
+        depends_on: Optional[
+            List[Union[str, ConditionalDependency, Dict[str, Any]]]
+        ] = None,
+    ) -> "PipelineBuilder":
+        """Add a step to the pipeline.
+
+        Args:
+            plugin: Name of the plugin to execute
+            name: Name of the step (auto-generated if not provided)
+            config: Configuration for the plugin
+            fail_on_error: Whether to fail the pipeline if this step fails
+            depends_on: Explicit dependencies (if not provided, depends on previous step)
+
+        Returns:
+            Self for method chaining
+        """
+        if name is None:
+            self._step_counter += 1
+            name = f"{plugin}_step_{self._step_counter}"
+
+        # Determine dependencies
+        if depends_on is None:
+            if self._current_step:
+                depends_on = [self._current_step]
+            else:
+                depends_on = []
+
+        step = StepConfig(
+            name=name,
+            plugin=plugin,
+            depends_on=depends_on,
+            fail_on_error=fail_on_error,
+            config=config or {},
+        )
+
+        self.steps.append(step)
+        self._current_step = name
+
+        # If we're in a branch context, track this step
+        if self._branch_context:
+            self._branch_context.branch_steps.append(name)
+
+        return self
+
+    def branch(
+        self, *branches: Tuple[str, Callable[["PipelineBuilder"], None]]
+    ) -> "PipelineBuilder":
+        """Add conditional branching using enhanced control flow.
+
+        This creates branches using ConditionalDependency with inline conditions.
+
+        Args:
+            branches: Tuples of (condition_expression, branch_builder_function)
+                     where condition_expression is evaluated using ConditionParser
+
+        Returns:
+            Self for method chaining
+        """
+        if not self._current_step:
+            raise ValueError("Cannot add branch without a preceding step")
+
+        base_step = self._current_step
+        branch_end_steps: List[str] = []
+
+        for condition_expr, branch_builder in branches:
+            # Create a branch context
+            self._branch_context = BranchContext(base_step=base_step)
+
+            # Store current step before branch
+            saved_current = self._current_step
+            self._current_step = None  # Reset for branch
+
+            # Build the branch
+            branch_builder(self)
+
+            # All steps in the branch should depend on base_step with condition
+            for step_name in self._branch_context.branch_steps:
+                # Find the step and update its dependency to be conditional
+                for _i, step in enumerate(self.steps):
+                    if step.name == step_name:
+                        # First step in branch should depend on base with condition
+                        if step_name == self._branch_context.branch_steps[0]:
+                            step.depends_on = [
+                                ConditionalDependency(
+                                    step=base_step, when=condition_expr
+                                )
+                            ]
+                        break
+
+            # Track the last step of this branch
+            if self._branch_context.branch_steps:
+                branch_end_steps.append(self._branch_context.branch_steps[-1])
+
+            # Clear branch context
+            self._branch_context = None
+            self._current_step = saved_current
+
+        # The next step will depend on all branch end steps
+        self._current_step = None  # Will be set by next step() call
+        # Store branch ends for next step to depend on
+        self._pending_dependencies = branch_end_steps
+
+        return self
+
+    def loop_while(
+        self,
+        condition: str,
+        body: Callable[["PipelineBuilder"], None],
+        max_iterations: int = 100,
+    ) -> "PipelineBuilder":
+        """Add a while loop using enhanced control flow.
+
+        This creates a step with loop_config using the built-in loop execution.
+
+        Args:
+            condition: Condition expression to evaluate for continuing the loop
+            body: Function to build the loop body steps
+            max_iterations: Maximum number of iterations (safety limit)
+
+        Returns:
+            Self for method chaining
+        """
+        loop_name = f"while_loop_{self._step_counter + 1}"
+        self._step_counter += 1
+
+        # Create a sub-builder for the loop body
+        body_builder = PipelineBuilder(f"{self.pipeline_id}_loop_body")
+        body_builder._current_step = None  # Start fresh in loop body
+        body(body_builder)
+
+        # Create the loop step with loop_config
+        loop_step = StepConfig(
+            name=loop_name,
+            plugin="pipeline_loop",  # Special marker plugin for loops
+            depends_on=[self._current_step] if self._current_step else [],
+            loop_config=LoopConfig(
+                body=body_builder.steps,
+                condition=condition,
+                max_iterations=max_iterations,
+            ),
+        )
+
+        self.steps.append(loop_step)
+        self._current_step = loop_name
+        return self
+
+    def loop_for_each(
+        self,
+        collection: str,
+        body: Callable[["PipelineBuilder"], None],
+        item_name: str = "item",
+        index_name: str = "index",
+    ) -> "PipelineBuilder":
+        """Add a for-each loop over a collection using enhanced control flow.
+
+        Args:
+            collection: Name of the collection variable in context to iterate over
+            item_name: Variable name for the current item in the loop context
+            index_name: Variable name for the current index in the loop context
+            body: Function to build the loop body steps
+
+        Returns:
+            Self for method chaining
+        """
+        loop_name = f"foreach_loop_{self._step_counter + 1}"
+        self._step_counter += 1
+
+        # Create a sub-builder for the loop body
+        body_builder = PipelineBuilder(f"{self.pipeline_id}_loop_body")
+        body_builder._current_step = None  # Start fresh in loop body
+        body(body_builder)
+
+        # Create the loop step with loop_config
+        loop_step = StepConfig(
+            name=loop_name,
+            plugin="pipeline_loop",  # Special marker plugin for loops
+            depends_on=[self._current_step] if self._current_step else [],
+            loop_config=LoopConfig(
+                body=body_builder.steps,
+                collection=collection,
+                item_name=item_name,
+                index_name=index_name,
+            ),
+        )
+
+        self.steps.append(loop_step)
+        self._current_step = loop_name
+        return self
+
+    def loop_count(
+        self,
+        count: int,
+        body: Callable[["PipelineBuilder"], None],
+        index_name: str = "index",
+    ) -> "PipelineBuilder":
+        """Add a count-based loop using enhanced control flow.
+
+        Args:
+            count: Number of iterations
+            index_name: Variable name for the current index in the loop context
+            body: Function to build the loop body steps
+
+        Returns:
+            Self for method chaining
+        """
+        loop_name = f"count_loop_{self._step_counter + 1}"
+        self._step_counter += 1
+
+        # Create a sub-builder for the loop body
+        body_builder = PipelineBuilder(f"{self.pipeline_id}_loop_body")
+        body_builder._current_step = None  # Start fresh in loop body
+        body(body_builder)
+
+        # Create the loop step with loop_config
+        loop_step = StepConfig(
+            name=loop_name,
+            plugin="pipeline_loop",  # Special marker plugin for loops
+            depends_on=[self._current_step] if self._current_step else [],
+            loop_config=LoopConfig(
+                body=body_builder.steps, count=count, index_name=index_name
+            ),
+        )
+
+        self.steps.append(loop_step)
+        self._current_step = loop_name
+        return self
+
+    def parallel(
+        self, *parallel_steps: Callable[["PipelineBuilder"], None]
+    ) -> "PipelineBuilder":
+        """Add steps that run in parallel.
+
+        Args:
+            parallel_steps: Functions that add steps to run in parallel
+
+        Returns:
+            Self for method chaining
+        """
+        base_dependencies: List[Union[str, ConditionalDependency, Dict[str, Any]]] = (
+            [self._current_step] if self._current_step else []
+        )
+        parallel_step_names: List[str] = []
+
+        for step_builder in parallel_steps:
+            # Save current state
+            saved_current = self._current_step
+            saved_counter = self._step_counter
+
+            # Reset for parallel branch
+            self._current_step = None
+
+            # Build the parallel steps
+            steps_before = len(self.steps)
+            step_builder(self)
+            steps_after = len(self.steps)
+
+            # Update dependencies for new steps
+            for i in range(steps_before, steps_after):
+                step = self.steps[i]
+                if i == steps_before:  # First step in parallel branch
+                    step.depends_on = base_dependencies
+                parallel_step_names.append(step.name)
+
+            # Restore state
+            self._current_step = saved_current
+            self._step_counter = max(self._step_counter, saved_counter)
+
+        # Next step will depend on all parallel steps
+        self._current_step = None
+        self._pending_dependencies = parallel_step_names
+        return self
+
+    def build(self) -> PipelineDefinition:
+        """Build the pipeline definition."""
+        return PipelineDefinition(
+            id=self.pipeline_id,
+            name=self.name,
+            description=self.description,
+            params=self.params,
+            steps=self.steps,
+        )
+
+    def to_yaml(self, output_path: Optional[Path] = None) -> str:
+        """Export the pipeline as YAML using enhanced control flow syntax.
+
+        Args:
+            output_path: Optional path to write the YAML file
+
+        Returns:
+            The YAML string representation
+        """
+        pipeline_dict: Dict[str, Any] = {
+            "id": self.pipeline_id,
+            "name": self.name,
+            "description": self.description,
+            "params": [
+                {
+                    "name": p.name,
+                    "type": p.type,
+                    "required": p.required,
+                    "description": p.description,
+                    "default": p.default,
+                }
+                for p in self.params
+                if p.default is not None
+                or p.required  # Omit optional params with no default
+            ],
+            "steps": [],
         }
-        
-        # Add steps in order
-        for i, plugin_name in enumerate(path):
-            step = {
-                "name": f"step_{i+1}_{plugin_name}",
-                "plugin": plugin_name,
-                "depends_on": []
+
+        # Convert steps to YAML-compatible format
+        for step in self.steps:
+            step_dict: Dict[str, Any] = {
+                "name": step.name,
+                "plugin": step.plugin,
             }
-            
-            # Add dependencies based on input requirements
-            plugin = self.plugins[plugin_name]
-            for prev_plugin_name in path[:i]:
-                prev_plugin = self.plugins[prev_plugin_name]
-                if prev_plugin.output_types & plugin.input_types:
-                    step["depends_on"].append(f"step_{path.index(prev_plugin_name)+1}_{prev_plugin_name}")
-            
-            pipeline["steps"].append(step)
-        
-        return yaml.dump(pipeline, sort_keys=False)
-    
-    def build_plugin_graph(self, input_type: str, target_outputs: Set[str]) -> Optional[Dict[str, Dict[str, type]]]:
-        """Build a graph of plugins required to convert from input_type to target_outputs.
-        Uses shortest path to find optimal plugin chain."""
-        if not target_outputs:
-            return None
-            
-        # Track visited plugins to avoid cycles
-        visited = set()
-        # Track the graph of required plugins and their dependencies
-        graph = {}
-        
-        def find_shortest_path(current_type: str, target_type: str, path: set = None) -> Optional[List[str]]:
-            """Find shortest path of plugins from current_type to target_type."""
-            if path is None:
-                path = set()
-            
-            if current_type == target_type:
-                return []
-            
-            shortest = None
-            
-            # Try each plugin that can take current_type as input
-            for plugin_name, plugin_node in self.plugins.items():
-                if plugin_name in path:  # Avoid cycles
-                    continue
-                
-                if current_type in plugin_node.input_types:
-                    # Try each output type from this plugin
-                    for output_type in plugin_node.output_types:
-                        new_path = path | {plugin_name}
-                        result = find_shortest_path(output_type, target_type, new_path)
-                        
-                        if result is not None:
-                            current_path = [plugin_name] + result
-                            if shortest is None or len(current_path) < len(shortest):
-                                shortest = current_path
-            
-            return shortest
-        
-        # For each target output, find the shortest path from input_type
-        all_plugins = set()
-        for target in target_outputs:
-            path = find_shortest_path(input_type, target)
-            if path is None:
-                return None  # Can't reach this output
-            
-            # Build dependencies graph
-            for i, plugin_name in enumerate(path):
-                if plugin_name not in graph:
-                    graph[plugin_name] = {}
-                
-                # Add dependency to previous plugin in path
-                if i > 0:
-                    prev_plugin = path[i-1]
-                    graph[plugin_name][prev_plugin] = self.plugins[prev_plugin].plugin_class
-                
-                all_plugins.add(plugin_name)
-        
-        # Only return plugins that are part of the shortest paths
-        return {name: deps for name, deps in graph.items() if name in all_plugins} 
+
+            # Handle dependencies with enhanced control flow syntax
+            if step.depends_on:
+                deps_list: List[Union[str, Dict[str, str]]] = []
+                for dep in step.depends_on:
+                    if isinstance(dep, ConditionalDependency):
+                        if dep.when:
+                            deps_list.append({"step": dep.step, "when": dep.when})
+                        else:
+                            deps_list.append(dep.step)
+                    else:
+                        deps_list.append(dep)
+                step_dict["depends_on"] = deps_list
+
+            if step.fail_on_error is False:
+                step_dict["fail_on_error"] = False
+
+            if step.config:
+                step_dict["config"] = step.config
+
+            # Handle loop configuration
+            if step.loop_config:
+                loop_dict: Dict[str, Any] = {}
+                loop_config = step.loop_config
+
+                # Handle dict-based loop configs
+                if isinstance(loop_config, dict):
+                    loop_dict.update(loop_config)
+                else:
+                    # Handle LoopConfig object
+                    if loop_config.condition:
+                        loop_dict["condition"] = loop_config.condition
+                    if loop_config.collection:
+                        loop_dict["collection"] = loop_config.collection
+                    if loop_config.item_name and loop_config.item_name != "item":
+                        loop_dict["item_name"] = loop_config.item_name
+                    if loop_config.index_name and loop_config.index_name != "index":
+                        loop_dict["index_name"] = loop_config.index_name
+                    if loop_config.count is not None:
+                        loop_dict["count"] = loop_config.count
+                    if loop_config.max_iterations != 100:
+                        loop_dict["max_iterations"] = loop_config.max_iterations
+
+                    # Convert body steps
+                    if loop_config.body:
+                        loop_dict["body"] = []
+                        for body_step in loop_config.body:
+                            body_step_dict: Dict[str, Any] = {
+                                "name": body_step.name,
+                                "plugin": body_step.plugin,
+                            }
+                            if body_step.depends_on:
+                                body_step_dict["depends_on"] = body_step.depends_on
+                            if body_step.config:
+                                body_step_dict["config"] = body_step.config
+                            loop_dict["body"].append(body_step_dict)
+
+                step_dict["loop_config"] = loop_dict
+
+            pipeline_dict["steps"].append(step_dict)
+
+        yaml_content = yaml.dump(
+            pipeline_dict, sort_keys=False, default_flow_style=False
+        )
+
+        if output_path:
+            output_path.write_text(yaml_content)
+
+        return yaml_content

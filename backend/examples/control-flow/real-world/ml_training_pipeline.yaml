@@ -1,0 +1,227 @@
+# ML Training Pipeline Example
+# Real-world machine learning pipeline with hyperparameter tuning and model selection
+
+id: ml-training-pipeline-example
+name: Customer Churn Prediction Model Training
+description: Train and evaluate ML models with automated hyperparameter tuning
+
+parameters:
+  - name: dataset_path
+    type: string
+    required: true
+    description: Path to training dataset
+  - name: model_types
+    type: list
+    default: ["random_forest", "xgboost", "neural_network"]
+    description: Model types to evaluate
+  - name: cv_folds
+    type: int
+    default: 5
+    description: Number of cross-validation folds
+  - name: performance_threshold
+    type: float
+    default: 0.85
+    description: Minimum AUC-ROC threshold
+
+steps:
+  # Step 1: Load and validate dataset
+  - name: load_dataset
+    plugin: dataset_loader
+    config:
+      path: "${dataset_path}"
+      validate_schema: true
+      handle_missing: "impute"
+    description: Load training dataset
+
+  # Step 2: Exploratory data analysis
+  - name: eda_analysis
+    plugin: eda_analyzer
+    depends_on: [load_dataset]
+    config:
+      generate_report: true
+      detect_outliers: true
+      check_class_balance: true
+      correlation_threshold: 0.9
+    description: Perform exploratory data analysis
+
+  # Step 3: Handle class imbalance if detected
+  - name: balance_dataset
+    plugin: class_balancer
+    depends_on:
+      - step: eda_analysis
+        when: "class_imbalance_ratio > 3.0"
+    config:
+      strategy: "smote"
+      sampling_ratio: 0.7
+    description: Balance dataset if needed
+
+  # Step 4: Feature engineering
+  - name: feature_engineering
+    plugin: feature_engineer
+    depends_on: [eda_analysis, balance_dataset]
+    config:
+      transformations:
+        - polynomial_features
+        - interaction_terms
+        - binning_numerical
+        - encoding_categorical
+      feature_selection:
+        method: "mutual_information"
+        top_k: 50
+    description: Engineer and select features
+
+  # Step 5: Split data for training
+  - name: split_data
+    plugin: data_splitter
+    depends_on: [feature_engineering]
+    config:
+      test_size: 0.2
+      validation_size: 0.1
+      stratify: true
+      random_state: 42
+    description: Split into train/validation/test sets
+
+  # Step 6: Train multiple model types
+  - name: train_models
+    plugin: pipeline_loop
+    depends_on: [split_data]
+    loop_config:
+      collection: model_types
+      item_name: model_type
+      result_name: trained_models
+      body:
+        # Step 6.1: Initialize model
+        - name: init_model
+          plugin: model_initializer
+          config:
+            model_type: "${model_type}"
+            set_baseline_params: true
+          description: Initialize model with defaults
+
+        # Step 6.2: Hyperparameter tuning
+        - name: tune_hyperparameters
+          plugin: hyperparameter_tuner
+          depends_on: [init_model]
+          config:
+            search_strategy: "bayesian"
+            n_trials: 20
+            cv_folds: "${cv_folds}"
+            optimize_metric: "roc_auc"
+            early_stopping: true
+          description: Tune hyperparameters
+
+        # Step 6.3: Train with best parameters
+        - name: train_model
+          plugin: model_trainer
+          depends_on: [tune_hyperparameters]
+          config:
+            use_best_params: true
+            enable_early_stopping: true
+            track_metrics: ["accuracy", "precision", "recall", "f1", "roc_auc"]
+          description: Train model with optimal parameters
+
+        # Step 6.4: Cross-validation
+        - name: cross_validate
+          plugin: cross_validator
+          depends_on: [train_model]
+          config:
+            n_folds: "${cv_folds}"
+            shuffle: true
+            compute_confidence_intervals: true
+          description: Perform cross-validation
+
+        # Step 6.5: Evaluate on validation set
+        - name: evaluate_model
+          plugin: model_evaluator
+          depends_on: [cross_validate]
+          config:
+            dataset: "validation"
+            generate_plots: true
+            calculate_shap: true
+          description: Evaluate model performance
+
+  # Step 7: Compare models
+  - name: compare_models
+    plugin: model_comparator
+    depends_on: [train_models]
+    config:
+      comparison_metrics: ["roc_auc", "precision", "recall", "training_time"]
+      statistical_tests: true
+      generate_comparison_report: true
+    description: Compare all trained models
+
+  # Step 8: Select best model
+  - name: select_best_model
+    plugin: model_selector
+    depends_on: [compare_models]
+    config:
+      primary_metric: "roc_auc"
+      secondary_metrics: ["precision", "recall"]
+      consider_complexity: true
+    description: Select best performing model
+
+  # Step 9: Final evaluation on test set
+  - name: final_evaluation
+    plugin: final_evaluator
+    depends_on:
+      - step: select_best_model
+        when: "best_model_score >= performance_threshold"
+    config:
+      dataset: "test"
+      generate_confusion_matrix: true
+      calculate_feature_importance: true
+      generate_prediction_explanations: true
+    description: Final evaluation on holdout test set
+
+  # Step 10: Retrain if performance insufficient
+  - name: retrain_with_ensemble
+    plugin: ensemble_trainer
+    depends_on:
+      - step: select_best_model
+        when: "best_model_score < performance_threshold"
+    config:
+      ensemble_method: "stacking"
+      base_models: "${top_3_models}"
+      meta_learner: "logistic_regression"
+    description: Try ensemble if single model insufficient
+
+  # Step 11: Model validation checks
+  - name: validate_model
+    plugin: model_validator
+    depends_on: [final_evaluation, retrain_with_ensemble]
+    config:
+      checks:
+        - fairness_metrics
+        - stability_analysis
+        - drift_detection
+        - adversarial_robustness
+    description: Comprehensive model validation
+
+  # Step 12: Package model for deployment
+  - name: package_model
+    plugin: model_packager
+    depends_on:
+      - step: validate_model
+        when: "all_checks_passed == true"
+    config:
+      include_preprocessor: true
+      include_metadata: true
+      serialize_format: "mlflow"
+      create_docker_image: true
+    description: Package model for deployment
+
+  # Step 13: Generate training report
+  - name: generate_report
+    plugin: training_reporter
+    depends_on: [package_model, validate_model]
+    config:
+      sections:
+        - executive_summary
+        - data_analysis
+        - model_comparison
+        - performance_metrics
+        - feature_importance
+        - recommendations
+      format: "pdf"
+      include_visualizations: true
+    description: Generate comprehensive training report

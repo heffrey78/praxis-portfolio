@@ -1,0 +1,191 @@
+# Conditional Aggregation Example
+# This pipeline demonstrates complex aggregation patterns with conditional logic
+
+id: conditional-aggregation-example
+name: Multi-Source Data Aggregator
+description: Aggregates data from multiple sources with conditional processing and validation
+
+parameters:
+  - name: data_sources
+    type: list
+    required: true
+    description: List of data source configurations
+  - name: aggregation_strategy
+    type: string
+    default: "weighted"
+    description: Strategy for aggregating results (weighted, average, consensus)
+  - name: quality_threshold
+    type: float
+    default: 0.7
+    description: Minimum quality score for inclusion
+
+steps:
+  # Step 1: Initialize aggregation context
+  - name: init_aggregation
+    plugin: aggregation_initializer
+    config:
+      strategy: "${aggregation_strategy}"
+      sources_count: "${len(data_sources)}"
+      timestamp: "${now()}"
+    description: Initialize aggregation tracking
+
+  # Step 2: Process each data source in parallel with conditions
+  - name: process_sources
+    plugin: pipeline_loop
+    depends_on: [init_aggregation]
+    loop_config:
+      collection: data_sources
+      item_name: source
+      index_name: source_idx
+      result_name: source_results
+      fail_fast: false
+      body:
+        # Step 2.1: Fetch data from source
+        - name: fetch_data
+          plugin: data_fetcher
+          config:
+            source: "${source}"
+            timeout: 30
+            retry: 2
+          fail_on_error: false
+          description: Fetch data from individual source
+
+        # Step 2.2: Validate fetched data
+        - name: validate_data
+          plugin: data_validator
+          depends_on:
+            - step: fetch_data
+              when: "fetch_status == 'success'"
+          config:
+            schema: "${source.schema}"
+            strict_mode: false
+          description: Validate data structure and content
+
+        # Step 2.3: Assess data quality
+        - name: assess_quality
+          plugin: quality_assessor
+          depends_on:
+            - step: validate_data
+              when: "validation_passed == true"
+          config:
+            metrics: ["completeness", "accuracy", "timeliness"]
+            source_weight: "${source.weight}"
+          description: Calculate quality score
+
+        # Step 2.4: Process high-quality data
+        - name: process_high_quality
+          plugin: data_processor
+          depends_on:
+            - step: assess_quality
+              when: "quality_score >= quality_threshold"
+          config:
+            mode: "standard"
+            preserve_source: true
+          description: Process data meeting quality threshold
+
+        # Step 2.5: Attempt recovery for low-quality data
+        - name: recover_low_quality
+          plugin: data_recovery
+          depends_on:
+            - step: assess_quality
+              when: "quality_score < quality_threshold and quality_score > 0.3"
+          config:
+            recovery_methods: ["interpolation", "default_values", "historical"]
+            target_quality: "${quality_threshold}"
+          description: Attempt to improve low-quality data
+
+        # Step 2.6: Log failed sources
+        - name: log_failure
+          plugin: failure_logger
+          depends_on:
+            - step: fetch_data
+              when: "fetch_status == 'failed'"
+            - step: validate_data
+              when: "validation_passed == false"
+            - step: assess_quality
+              when: "quality_score <= 0.3"
+          fail_on_error: false
+          config:
+            source: "${source.name}"
+            reason: "${failure_reason}"
+          description: Log sources that couldn't be processed
+
+  # Step 3: Aggregate results based on strategy
+  - name: aggregate_by_strategy
+    plugin: strategy_aggregator
+    depends_on: [process_sources]
+    config:
+      strategy: "${aggregation_strategy}"
+      handle_missing: true
+    description: Apply selected aggregation strategy
+
+  # Step 4: Conditional enrichment based on aggregation quality
+  - name: enrich_high_confidence
+    plugin: data_enricher
+    depends_on:
+      - step: aggregate_by_strategy
+        when: "aggregation_confidence >= 0.8"
+    config:
+      enrichment_sources: ["reference_db", "ml_predictions"]
+      add_metadata: true
+    description: Enrich high-confidence aggregations
+
+  - name: validate_medium_confidence
+    plugin: manual_validator
+    depends_on:
+      - step: aggregate_by_strategy
+        when: "aggregation_confidence >= 0.5 and aggregation_confidence < 0.8"
+    config:
+      validation_rules: "enhanced"
+      require_consensus: true
+    description: Additional validation for medium confidence
+
+  - name: flag_low_confidence
+    plugin: confidence_flagger
+    depends_on:
+      - step: aggregate_by_strategy
+        when: "aggregation_confidence < 0.5"
+    config:
+      flag_type: "low_confidence"
+      require_review: true
+    description: Flag low-confidence results for review
+
+  # Step 5: Calculate consensus if using consensus strategy
+  - name: calculate_consensus
+    plugin: consensus_calculator
+    depends_on:
+      - step: aggregate_by_strategy
+        when: "aggregation_strategy == 'consensus'"
+    config:
+      min_sources: 3
+      agreement_threshold: 0.7
+    description: Calculate consensus metrics
+
+  # Step 6: Final validation and formatting
+  - name: final_validation
+    plugin: final_validator
+    depends_on:
+      - enrich_high_confidence
+      - validate_medium_confidence
+      - flag_low_confidence
+      - calculate_consensus
+    fail_on_error: false
+    config:
+      check_completeness: true
+      check_consistency: true
+      apply_business_rules: true
+    description: Final validation of aggregated data
+
+  # Step 7: Generate comprehensive report
+  - name: generate_report
+    plugin: aggregation_reporter
+    depends_on: [final_validation]
+    config:
+      sections:
+        - sources_summary
+        - quality_metrics
+        - aggregation_details
+        - confidence_analysis
+        - recommendations
+      format: "detailed"
+    description: Generate detailed aggregation report

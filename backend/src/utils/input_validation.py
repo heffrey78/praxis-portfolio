@@ -1,6 +1,8 @@
 import re
-from src.logger import get_logger
+
 from profanity_check import predict_prob
+
+from src.logger import get_logger
 
 logger = get_logger()
 

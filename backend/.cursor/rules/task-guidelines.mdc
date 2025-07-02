@@ -1,6 +1,6 @@
 ---
 description: When asked to create or implement a new feature or piece of functionality, especially pipelines or plugins
-globs: 
+globs:
 alwaysApply: false
 ---
 # Task Guidelines
@@ -11,7 +11,7 @@ Before we start, I want you to fully explore and understand the existing codebas
 
 ## Step 2: Planning
 
- Spend at least 10 minutes deeply reasoning about how a world-class engineer would approach solving this. Generate ideas, critique them, refine your thinking, and then propose an excellent final plan. I'll approve or request changes. 
+ Spend at least 10 minutes deeply reasoning about how a world-class engineer would approach solving this. Generate ideas, critique them, refine your thinking, and then propose an excellent final plan. I'll approve or request changes.
 
 ## Step 3: Implementation
 

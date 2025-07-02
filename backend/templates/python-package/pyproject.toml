@@ -1,0 +1,47 @@
+[build-system]
+requires = ["setuptools>=45", "wheel", "setuptools_scm[toml]>=6.2"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "praxis-plugin-{plugin_name}"
+version = "0.1.0"
+description = "{description}"
+authors = [{{name = "___AUTHOR_PLACEHOLDER___"}}]
+license = {{text = "___LICENSE_PLACEHOLDER___"}}
+readme = "README.md"
+requires-python = ">=3.8"
+keywords = ["praxis", "plugin"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: Apache Software License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.8",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+]
+
+dependencies = [
+    "praxis>=1.0.0",
+    "pydantic>=2.0.0",
+]
+
+[project.entry-points."praxis.plugins"]
+"{plugin_name_underscore}" = "{package_name}"
+
+[project.urls]
+Homepage = "https://github.com/{github_username}/praxis-plugin-{plugin_name}"
+Documentation = "https://praxis-plugin-{plugin_name}.readthedocs.io"
+Repository = "https://github.com/{github_username}/praxis-plugin-{plugin_name}"
+
+[tool.ruff]
+line-length = 100
+target-version = "py38"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "N", "D", "B", "S", "A", "C4", "ICN", "RUF"]
+ignore = ["D203", "D213"]
+
+[tool.pyright]
+pythonVersion = "3.8"

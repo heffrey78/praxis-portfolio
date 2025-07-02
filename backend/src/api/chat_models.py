@@ -1,9 +1,10 @@
-from fastapi import APIRouter, HTTPException, Depends
+from fastapi import APIRouter, Depends, HTTPException
+
+from src.auth import get_api_key
+from src.config import settings
 from src.logger import get_logger
 from src.models.chat import Model, ModelList
 from src.services.chat_model_service import ChatModelService
-from src.config import settings
-from src.auth import get_api_key
 
 router = APIRouter()
 logger = get_logger()
@@ -11,8 +12,11 @@ logger = get_logger()
 # Create a singleton instance of ChatModelService
 chat_model_service = ChatModelService()
 
-@router.get("/v1/chat/models", dependencies=[Depends(get_api_key)], response_model=ModelList)
-async def list_chat_models():
+
+@router.get(
+    "/v1/chat/models", dependencies=[Depends(get_api_key)], response_model=ModelList
+)
+async def list_chat_models() -> ModelList:
     """
     Retrieve a list of all available chat models (LLMs + agents).
 
@@ -34,13 +38,18 @@ async def list_chat_models():
         logger.debug(f"Allowed hosts: {settings.ALLOWED_HOSTS}")
         models = await chat_model_service.get_all_chat_models()
         logger.debug(f"Retrieved {len(models)} chat models")
-        return ModelList(data=models)
+        return ModelList(object="list", data=models)
     except Exception as e:
         logger.error(f"Error listing chat models: {str(e)}")
-        raise HTTPException(status_code=500, detail="Internal server error")
+        raise HTTPException(status_code=500, detail="Internal server error") from e
 
-@router.get("/v1/chat/models/{model_id}", dependencies=[Depends(get_api_key)], response_model=Model)
-async def get_chat_model(model_id: str):
+
+@router.get(
+    "/v1/chat/models/{model_id}",
+    dependencies=[Depends(get_api_key)],
+    response_model=Model,
+)
+async def get_chat_model(model_id: str) -> Model:
     """
     Retrieve details of a specific chat model.
 
@@ -63,4 +72,4 @@ async def get_chat_model(model_id: str):
         raise
     except Exception as e:
         logger.error(f"Error retrieving chat model {model_id}: {str(e)}")
-        raise HTTPException(status_code=500, detail="Internal server error") 
+        raise HTTPException(status_code=500, detail="Internal server error") from e

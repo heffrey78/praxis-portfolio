@@ -11,4 +11,4 @@ COPY . .
 EXPOSE 5173
 
 # The command is specified in docker-compose.yml
-# CMD ["npm", "run", "dev", "--", "--host"] 
+# CMD ["npm", "run", "dev", "--", "--host"]

@@ -1,40 +1,75 @@
-"""Provider management for AI services."""
+"""Provider management for AI services.
 
-from .base import (
-    ChatProvider,
-    TranscriptionService,
-    EmbeddingService,
-    ServiceRegistry
-)
-from .openai import OpenAIChatProvider, OpenAIEmbeddingService
-from .whisper import WhisperTranscriptionService
-from .ollama import OllamaChatProvider
-from .anthropic import AnthropicChatProvider
+This package re-exports concrete provider classes.  Some providers rely
+on third-party SDKs that are *optional* dependencies.  To keep the core
+codebase importable even when those extras are missing we lazy-import
+the providers behind ``try`` blocks and fall back to *stub* shims when
+the dependency cannot be satisfied.  The stubs raise
+``RuntimeError('Provider not installed')`` at call time so production
+code still fails loudly while test code (which usually never invokes
+the provider) can import the package without hard requirements.
+"""
+
+from __future__ import annotations
+
+import importlib
+import types
+from typing import TYPE_CHECKING, Any, Type
+
+from .base import ChatProvider, EmbeddingService, ServiceRegistry
 from .errors import (
-    ProviderError,
     AuthenticationError,
-    RateLimitError,
-    ServiceUnavailableError,
+    ContextLengthExceededError,
     InvalidRequestError,
     ModelNotFoundError,
-    ContextLengthExceededError
+    ProviderError,
+    RateLimitError,
+    ServiceUnavailableError,
 )
 
+
+def _optional_import(rel_mod: str, attr: str) -> Type[Any]:
+    """Return the attribute from *name* or create a stub class."""
+
+    try:
+        module = importlib.import_module(rel_mod, package=__name__)
+        return getattr(module, attr)
+    except Exception:  # noqa: BLE001  pragma: no cover – optional path
+        # Create a minimal stub that raises on instantiation.
+        class _Stub:
+            def __init__(self, *args: Any, **kwargs: Any) -> None:
+                raise RuntimeError(
+                    f"Provider '{attr}' requires extra dependencies. Install the appropriate SDK to use it."
+                )
+
+        _Stub.__name__ = attr
+        return _Stub
+
+
+# Optional providers --------------------------------------------------------
+
+OpenAIChatProvider = _optional_import(".openai", "OpenAIChatProvider")
+OpenAIEmbeddingService = _optional_import(".openai", "OpenAIEmbeddingService")
+OllamaChatProvider = _optional_import(".ollama", "OllamaChatProvider")
+AnthropicChatProvider = _optional_import(".anthropic", "AnthropicChatProvider")
+
+# NB: ProviderError and related classes live in errors.py which does not
+# import heavy dependencies – safe to re-export.
+
+
 __all__ = [
-    'ChatProvider',
-    'TranscriptionService',
-    'EmbeddingService',
-    'ServiceRegistry',
-    'OpenAIChatProvider',
-    'OpenAIEmbeddingService',
-    'WhisperTranscriptionService',
-    'OllamaChatProvider',
-    'AnthropicChatProvider',
-    'ProviderError',
-    'AuthenticationError',
-    'RateLimitError',
-    'ServiceUnavailableError',
-    'InvalidRequestError',
-    'ModelNotFoundError',
-    'ContextLengthExceededError'
+    "ChatProvider",
+    "EmbeddingService",
+    "ServiceRegistry",
+    "OpenAIChatProvider",
+    "OpenAIEmbeddingService",
+    "OllamaChatProvider",
+    "AnthropicChatProvider",
+    "ProviderError",
+    "AuthenticationError",
+    "RateLimitError",
+    "ServiceUnavailableError",
+    "InvalidRequestError",
+    "ModelNotFoundError",
+    "ContextLengthExceededError",
 ]

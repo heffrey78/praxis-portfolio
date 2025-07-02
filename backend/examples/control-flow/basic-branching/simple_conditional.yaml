@@ -1,0 +1,57 @@
+# Simple Conditional Branching Example
+# This pipeline demonstrates basic if-then-else logic using inline conditions
+
+id: simple-conditional-example
+name: Simple Conditional Branching
+description: Demonstrates basic conditional execution based on validation results
+
+parameters:
+  - name: input_data
+    type: string
+    required: true
+    description: Input data to validate and process
+  - name: threshold
+    type: float
+    default: 0.5
+    description: Threshold for validation
+
+steps:
+  # Step 1: Validate the input data
+  - name: validate_input
+    plugin: data_validator
+    config:
+      data: "${input_data}"
+      threshold: "${threshold}"
+    description: Validates input data and sets 'is_valid' in context
+
+  # Step 2: Process valid data (executes only if validation passes)
+  - name: process_valid_data
+    plugin: data_processor
+    depends_on:
+      - step: validate_input
+        when: "is_valid == true"
+    config:
+      processing_mode: "standard"
+    description: Processes data when validation passes
+
+  # Step 3: Handle invalid data (executes only if validation fails)
+  - name: handle_invalid_data
+    plugin: error_handler
+    depends_on:
+      - step: validate_input
+        when: "is_valid == false"
+    config:
+      error_type: "validation_failure"
+      notify: true
+    description: Handles cases where validation fails
+
+  # Step 4: Always execute final step regardless of validation result
+  - name: generate_report
+    plugin: report_generator
+    depends_on:
+      - process_valid_data
+      - handle_invalid_data
+    fail_on_error: false
+    config:
+      include_validation_status: true
+    description: Generates final report with results

@@ -1,12 +1,45 @@
+import asyncio
+import contextlib
 import json
 import logging
 import time
-import asyncio
-from typing import Dict, Any, List, Coroutine, TypeVar, Optional
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    Coroutine,
+    Dict,
+    List,
+    Optional,
+    Protocol,
+    TypeVar,
+    cast,
+)
 
 from src.core.context import PipelineContext
-from src.plugins.transform.content_summarize.types import SummarizeConfig, SummarizeResult
 from src.plugins.transform.content_summarize.models import Theme as ThemeModel
+from src.plugins.transform.content_summarize.types import (
+    SummarizeConfig,
+    SummarizeResult,
+)
+
+if TYPE_CHECKING:
+    from src.plugins.plugin_base import PluginBase as ChatPlugin
+else:
+
+    class ChatPlugin(Protocol):
+        """Protocol for plugins that have a chat method."""
+
+        async def chat(
+            self,
+            context: PipelineContext,
+            messages: List[Dict[str, str]],
+            temperature: float,
+            response_format: Dict[str, str],
+            model_name: Optional[str] = None,
+        ) -> Dict[str, Any]:
+            """Chat method signature."""
+            ...
+
 
 logger = logging.getLogger(__name__)
 T = TypeVar("T")
@@ -14,8 +47,7 @@ T = TypeVar("T")
 
 def _process_key_points(points_data: List[Any]) -> List[str]:
     """Normalize key point items to simple strings."""
-    if not isinstance(points_data, list):
-        return []
+    # Type annotation already ensures points_data is a list
 
     processed: List[str] = []
     for item in points_data:
@@ -31,7 +63,7 @@ def _process_key_points(points_data: List[Any]) -> List[str]:
     return processed
 
 
-async def create_mock_summary(config: SummarizeConfig) -> SummarizeResult:
+async def create_mock_summary(_config: SummarizeConfig) -> SummarizeResult:
     """Create a mock summary for testing."""
     return SummarizeResult(
         summary="This is a mock overview summary for testing purposes.",
@@ -41,8 +73,16 @@ async def create_mock_summary(config: SummarizeConfig) -> SummarizeResult:
             "Third significant takeaway",
         ],
         themes=[
-            ThemeModel(name="Main Theme", description="Primary focus of the content", relevance=0.9),
-            ThemeModel(name="Secondary Theme", description="Supporting theme of the content", relevance=0.6),
+            ThemeModel(
+                name="Main Theme",
+                description="Primary focus of the content",
+                relevance=0.9,
+            ),
+            ThemeModel(
+                name="Secondary Theme",
+                description="Supporting theme of the content",
+                relevance=0.6,
+            ),
         ],
         metadata={
             "source": "mock",
@@ -54,7 +94,9 @@ async def create_mock_summary(config: SummarizeConfig) -> SummarizeResult:
     )
 
 
-async def _run_with_timeout(coro: Coroutine[Any, Any, T], timeout: int, task_name: str) -> T:
+async def _run_with_timeout(
+    coro: Coroutine[Any, Any, T], timeout: int, task_name: str
+) -> T:
     """Run a coroutine with timeout and guaranteed cleanup."""
     task = asyncio.create_task(coro)
 
@@ -70,14 +112,20 @@ async def _run_with_timeout(coro: Coroutine[Any, Any, T], timeout: int, task_nam
         # Ensure task is properly cleaned up even if wait_for raises
         if not task.done():
             task.cancel()
-            try:
-                # Shield the cleanup to prevent it from being cancelled
+            # Shield the cleanup to prevent cancellation errors, but suppress
+            # any exceptions that may still bubble up from the task.
+            with contextlib.suppress(
+                asyncio.CancelledError, asyncio.TimeoutError, Exception
+            ):
                 await asyncio.shield(asyncio.wait_for(task, timeout=1.0))
-            except (asyncio.CancelledError, asyncio.TimeoutError, Exception):
-                pass
 
 
-async def _generate_summary(context: PipelineContext, text: str, plugin, model_name: Optional[str] = None) -> str:
+async def _generate_summary(
+    context: PipelineContext,
+    text: str,
+    plugin: ChatPlugin,
+    model_name: Optional[str] = None,
+) -> str:
     """Generate a concise summary of the text."""
     try:
         response = await plugin.chat(
@@ -87,11 +135,14 @@ async def _generate_summary(context: PipelineContext, text: str, plugin, model_n
                     "role": "system",
                     "content": "You are a concise and accurate summarizer. Return your response as a JSON object with a 'summary' field containing the summary.",
                 },
-                {"role": "user", "content": f"Please provide a concise summary of this text:\n\n{text}"},
+                {
+                    "role": "user",
+                    "content": f"Please provide a concise summary of this text:\n\n{text}",
+                },
             ],
             temperature=0.3,
             response_format={"type": "json_object"},
-            model_name=model_name
+            model_name=model_name,
         )
 
         if not response or "content" not in response:
@@ -103,7 +154,12 @@ async def _generate_summary(context: PipelineContext, text: str, plugin, model_n
         return ""
 
 
-async def _generate_key_points(context: PipelineContext, text: str, plugin, model_name: Optional[str] = None) -> List[str]:
+async def _generate_key_points(
+    context: PipelineContext,
+    text: str,
+    plugin: ChatPlugin,
+    model_name: Optional[str] = None,
+) -> List[str]:
     """Extract key points from the text."""
     try:
         response = await plugin.chat(
@@ -116,11 +172,14 @@ async def _generate_key_points(context: PipelineContext, text: str, plugin, mode
                         "object with a 'key_points' array containing short string items."
                     ),
                 },
-                {"role": "user", "content": f"Please extract key points from this text:\n\n{text}"},
+                {
+                    "role": "user",
+                    "content": f"Please extract key points from this text:\n\n{text}",
+                },
             ],
             temperature=0.3,
             response_format={"type": "json_object"},
-            model_name=model_name
+            model_name=model_name,
         )
 
         if not response or "content" not in response:
@@ -133,7 +192,13 @@ async def _generate_key_points(context: PipelineContext, text: str, plugin, mode
         return []
 
 
-async def _generate_themes(context: PipelineContext, text: str, plugin, max_themes: int = 5, model_name: Optional[str] = None) -> List[ThemeModel]:
+async def _generate_themes(
+    context: PipelineContext,
+    text: str,
+    plugin: ChatPlugin,
+    max_themes: int = 5,
+    model_name: Optional[str] = None,
+) -> List[ThemeModel]:
     """Identify main themes in the text using direct JSON response."""
     try:
         response = await plugin.chat(
@@ -144,12 +209,15 @@ async def _generate_themes(context: PipelineContext, text: str, plugin, max_them
                     "role": "system",
                     "content": f"You are a skilled content analyzer. Return your response ONLY as a JSON object with a single key 'themes'. The value should be an array (maximum {max_themes} themes) where each element is an object with 'name' (string), 'description' (string), and 'relevance' (float between 0.0 and 1.0) fields.",
                 },
-                {"role": "user", "content": f"Please identify up to {max_themes} themes from this text:\n\n{text}"},
+                {
+                    "role": "user",
+                    "content": f"Please identify up to {max_themes} themes from this text:\n\n{text}",
+                },
             ],
             # Use response_format for direct JSON output
             response_format={"type": "json_object"},
             temperature=0.2,
-            model_name=model_name
+            model_name=model_name,
         )
 
         # Check if response content is valid
@@ -161,7 +229,9 @@ async def _generate_themes(context: PipelineContext, text: str, plugin, max_them
         try:
             themes_data = json.loads(response["content"])["themes"]
         except (json.JSONDecodeError, KeyError, TypeError) as parse_error:
-            logger.error(f"Failed to parse themes JSON from LLM response: {parse_error}")
+            logger.error(
+                f"Failed to parse themes JSON from LLM response: {parse_error}"
+            )
             logger.debug(f"Raw response content: {response['content']}")
             return []
 
@@ -184,7 +254,9 @@ async def _generate_themes(context: PipelineContext, text: str, plugin, max_them
 
             processed_themes.append(
                 ThemeModel(
-                    name=t.get("name", "Unknown Theme"), description=t.get("description", ""), relevance=relevance_float
+                    name=t.get("name", "Unknown Theme"),
+                    description=t.get("description", ""),
+                    relevance=relevance_float,
                 )
             )
 
@@ -192,11 +264,15 @@ async def _generate_themes(context: PipelineContext, text: str, plugin, max_them
         return processed_themes[:max_themes]
 
     except Exception as e:
-        logger.error(f"Failed to generate themes using direct JSON response: {e}", exc_info=True)
+        logger.error(
+            f"Failed to generate themes using direct JSON response: {e}", exc_info=True
+        )
         return []
 
 
-async def _process_single_content(context: PipelineContext, config: SummarizeConfig, plugin) -> SummarizeResult:
+async def _process_single_content(
+    context: PipelineContext, config: SummarizeConfig, plugin: ChatPlugin
+) -> SummarizeResult:
     """Generate summary, key points and themes for a single text chunk."""
     summary = ""
     key_points: List[str] = []
@@ -204,20 +280,51 @@ async def _process_single_content(context: PipelineContext, config: SummarizeCon
     completion_status: Dict[str, str] = {}
 
     tasks = [
-        ("summary", _run_with_timeout(_generate_summary(context, config.text, plugin, model_name=config.model), 60, "summary")),
-        ("key_points", _run_with_timeout(_generate_key_points(context, config.text, plugin, model_name=config.model), 60, "key_points")),
-        ("themes", _run_with_timeout(_generate_themes(context, config.text, plugin, config.max_themes, model_name=config.model), 60, "themes")),
+        (
+            "summary",
+            _run_with_timeout(
+                _generate_summary(
+                    context, config.text, plugin, model_name=config.model
+                ),
+                60,
+                "summary",
+            ),
+        ),
+        (
+            "key_points",
+            _run_with_timeout(
+                _generate_key_points(
+                    context, config.text, plugin, model_name=config.model
+                ),
+                60,
+                "key_points",
+            ),
+        ),
+        (
+            "themes",
+            _run_with_timeout(
+                _generate_themes(
+                    context,
+                    config.text,
+                    plugin,
+                    config.max_themes,
+                    model_name=config.model,
+                ),
+                60,
+                "themes",
+            ),
+        ),
     ]
 
     for name, task_coro in tasks:
         try:
             result = await task_coro
             if name == "summary":
-                summary = result
+                summary = cast(str, result)
             elif name == "key_points":
-                key_points = result
+                key_points = cast(List[str], result)
             elif name == "themes":
-                themes = result
+                themes = cast(List[ThemeModel], result)
             completion_status[name] = "completed"
         except asyncio.TimeoutError:
             logger.warning(f"{name} generation timed out")
@@ -232,7 +339,9 @@ async def _process_single_content(context: PipelineContext, config: SummarizeCon
         themes=themes or [],
         metadata={
             "completion_status": completion_status,
-            "partial_success": any(status == "completed" for status in completion_status.values()),
+            "partial_success": any(
+                status == "completed" for status in completion_status.values()
+            ),
         },
     )
 
@@ -243,7 +352,9 @@ def _split_text_into_chunks(text: str, max_tokens: int) -> List[str]:
     return [text[i : i + max_chars] for i in range(0, len(text), max_chars)]
 
 
-def _combine_results(results: List[SummarizeResult], original_length: int, max_themes: int) -> SummarizeResult:
+def _combine_results(
+    results: List[SummarizeResult], original_length: int, max_themes: int
+) -> SummarizeResult:
     summary = " ".join(r.summary for r in results)
 
     key_points: List[str] = []
@@ -259,7 +370,9 @@ def _combine_results(results: List[SummarizeResult], original_length: int, max_t
             if not existing or t.relevance > existing.relevance:
                 theme_map[t.name] = t
 
-    themes = sorted(theme_map.values(), key=lambda t: t.relevance, reverse=True)[:max_themes]
+    themes = sorted(theme_map.values(), key=lambda t: t.relevance, reverse=True)[
+        :max_themes
+    ]
 
     return SummarizeResult(
         summary=summary,
@@ -269,9 +382,13 @@ def _combine_results(results: List[SummarizeResult], original_length: int, max_t
     )
 
 
-async def process_content(context: PipelineContext, config: SummarizeConfig, plugin) -> SummarizeResult:
+async def process_content(
+    context: PipelineContext, config: SummarizeConfig, plugin: ChatPlugin
+) -> SummarizeResult:
     """Generate complete content summary with basic chunking for large texts."""
-    max_tokens = 8000  # Reduced from 12000 to leave more buffer for prompts and response
+    max_tokens = (
+        8000  # Reduced from 12000 to leave more buffer for prompts and response
+    )
     estimated_input_tokens = len(config.text) / 4  # Rough estimation: 1 token ~ 4 chars
 
     if estimated_input_tokens > max_tokens:
@@ -290,14 +407,13 @@ async def process_content(context: PipelineContext, config: SummarizeConfig, plu
                 max_themes=config.max_themes,
             )
             results.append(await _process_single_content(context, chunk_cfg, plugin))
-        
+
         logger.info("Combining results from all chunks.")
         return _combine_results(results, len(config.text), config.max_themes)
-    else:
-        logger.info(
-            f"Input text estimated at {estimated_input_tokens:.0f} tokens, within max_tokens {max_tokens}. Processing as a single unit."
-        )
-        return await _process_single_content(context, config, plugin)
+    logger.info(
+        f"Input text estimated at {estimated_input_tokens:.0f} tokens, within max_tokens {max_tokens}. Processing as a single unit."
+    )
+    return await _process_single_content(context, config, plugin)
 
 
 async def save_artifacts(context: PipelineContext, result: SummarizeResult) -> None:
@@ -310,7 +426,11 @@ async def save_artifacts(context: PipelineContext, result: SummarizeResult) -> N
                 "summary": result.summary,
                 "key_points": result.key_points,
                 "themes": [
-                    {"name": theme.name, "description": theme.description, "relevance": theme.relevance}
+                    {
+                        "name": theme.name,
+                        "description": theme.description,
+                        "relevance": theme.relevance,
+                    }
                     for theme in result.themes
                 ],
                 "metadata": result.metadata,
@@ -329,7 +449,10 @@ async def save_artifacts(context: PipelineContext, result: SummarizeResult) -> N
         *[f"- {point}" for point in result.key_points],
         "",
         "Themes:",
-        *[f"- {theme.name}: {theme.description} (relevance: {theme.relevance:.2f})" for theme in result.themes],
+        *[
+            f"- {theme.name}: {theme.description} (relevance: {theme.relevance:.2f})"
+            for theme in result.themes
+        ],
     ]
     await context.save_artifact("summary.txt", "\n".join(text_content), subdir="text")
 
@@ -339,6 +462,9 @@ def update_context(result: SummarizeResult) -> Dict[str, Any]:
     return {
         "summary": result.summary,
         "key_points": result.key_points,
-        "themes": [{"name": t.name, "description": t.description, "relevance": t.relevance} for t in result.themes],
+        "themes": [
+            {"name": t.name, "description": t.description, "relevance": t.relevance}
+            for t in result.themes
+        ],
         "metadata": result.metadata,
     }

@@ -1,0 +1,371 @@
+# Real-World Microservices Deployment Pipeline
+# This pipeline demonstrates a production microservices deployment with canary releases
+
+id: microservices-deployment-example
+name: Multi-Service Kubernetes Deployment
+description: Deploy microservices with health checks, canary releases, and rollback capability
+
+parameters:
+  - name: services_config
+    type: string
+    required: true
+    description: Path to services configuration file
+  - name: environment
+    type: string
+    required: true
+    description: Target environment (dev/staging/prod)
+  - name: deployment_strategy
+    type: string
+    default: "canary"
+    description: Deployment strategy (blue-green/canary/rolling)
+  - name: canary_percentage
+    type: int
+    default: 10
+    description: Initial canary traffic percentage
+
+steps:
+  # Step 1: Load and validate configuration
+  - name: load_config
+    plugin: config_loader
+    config:
+      config_path: "${services_config}"
+      schema_validation: true
+      environment_overrides: "${environment}"
+    description: Load services configuration
+
+  - name: validate_dependencies
+    plugin: dependency_validator
+    depends_on: [load_config]
+    config:
+      check_circular: true
+      validate_versions: true
+      check_compatibility: true
+    description: Validate service dependencies
+
+  # Step 2: Pre-deployment checks
+  - name: check_cluster_health
+    plugin: k8s_health_checker
+    depends_on: [validate_dependencies]
+    config:
+      cluster: "${environment}_cluster"
+      checks:
+        - node_capacity
+        - pod_resources
+        - pvc_availability
+        - ingress_controllers
+      minimum_nodes: 3
+      resource_buffer: 0.2
+    description: Verify cluster health
+
+  # Step 3: Build and push images
+  - name: build_services
+    plugin: pipeline_loop
+    depends_on: [check_cluster_health]
+    loop_config:
+      collection: services
+      item_name: service
+      result_name: built_images
+      fail_fast: true
+      body:
+        # Step 3.1: Check if rebuild needed
+        - name: check_changes
+          plugin: change_detector
+          config:
+            service: "${service}"
+            compare_with: "last_deployed"
+            check_dependencies: true
+          description: Detect service changes
+
+        # Step 3.2: Build only if changed
+        - name: build_image
+          plugin: docker_builder
+          depends_on:
+            - step: check_changes
+              when: "has_changes == true or force_rebuild == true"
+          config:
+            service_name: "${service.name}"
+            dockerfile: "${service.dockerfile}"
+            build_args: "${service.build_args}"
+            cache_from: "${service.name}:latest"
+            target_stage: "${environment == 'dev' ? 'development' : 'production'}"
+          description: Build Docker image
+
+        # Step 3.3: Security scan
+        - name: scan_image
+          plugin: security_scanner
+          depends_on: [build_image]
+          config:
+            image: "${built_image}"
+            severity_threshold: "${environment == 'prod' ? 'high' : 'critical'}"
+            scan_type: "vulnerability"
+            fail_on_violation: true
+          description: Scan for vulnerabilities
+
+        # Step 3.4: Push to registry
+        - name: push_image
+          plugin: registry_pusher
+          depends_on: [scan_image]
+          config:
+            image: "${built_image}"
+            registry: "${CONTAINER_REGISTRY}"
+            tags:
+              - "${service.name}:${git_sha}"
+              - "${service.name}:${environment}-latest"
+          description: Push to container registry
+
+  # Step 4: Database migrations (if needed)
+  - name: check_migrations
+    plugin: migration_checker
+    depends_on: [build_services]
+    config:
+      services: "${services}"
+      migration_pattern: "**/migrations/*.sql"
+    description: Check for pending migrations
+
+  - name: run_migrations
+    plugin: migration_runner
+    depends_on:
+      - step: check_migrations
+        when: "has_migrations == true"
+    config:
+      strategy: "${environment == 'prod' ? 'online' : 'offline'}"
+      backup_before: true
+      test_rollback: true
+      parallel_services: false
+    description: Run database migrations
+
+  # Step 5: Deploy services with dependency order
+  - name: calculate_deploy_order
+    plugin: dependency_resolver
+    depends_on: [run_migrations, build_services]
+    config:
+      services: "${services}"
+      strategy: "topological_sort"
+      include_health_checks: true
+    description: Calculate deployment order
+
+  - name: deploy_services
+    plugin: pipeline_loop
+    depends_on: [calculate_deploy_order]
+    loop_config:
+      collection: deployment_waves
+      item_name: wave
+      index_name: wave_num
+      body:
+        # Step 5.1: Deploy wave of services
+        - name: deploy_wave
+          plugin: pipeline_loop
+          loop_config:
+            collection: "${wave.services}"
+            item_name: service
+            result_name: deployed_services
+            body:
+              # Step 5.1.1: Create/update ConfigMaps
+              - name: update_config
+                plugin: k8s_configmap_updater
+                config:
+                  service: "${service.name}"
+                  namespace: "${service.namespace}"
+                  config_data: "${service.config}"
+                  environment: "${environment}"
+                description: Update ConfigMaps
+
+              # Step 5.1.2: Deploy with strategy
+              - name: deploy_service
+                plugin: k8s_deployer
+                depends_on: [update_config]
+                config:
+                  service: "${service.name}"
+                  namespace: "${service.namespace}"
+                  image: "${service.image}:${git_sha}"
+                  replicas: "${service.replicas[environment]}"
+                  strategy: "${deployment_strategy}"
+                  canary_percentage: "${deployment_strategy == 'canary' ? canary_percentage : 0}"
+                  health_check_path: "${service.health_check}"
+                  resource_limits: "${service.resources}"
+                description: Deploy service
+
+              # Step 5.1.3: Wait for readiness
+              - name: wait_ready
+                plugin: k8s_readiness_waiter
+                depends_on: [deploy_service]
+                config:
+                  service: "${service.name}"
+                  namespace: "${service.namespace}"
+                  timeout: 300
+                  check_interval: 10
+                description: Wait for service ready
+
+        # Step 5.2: Verify wave health
+        - name: verify_wave_health
+          plugin: service_health_verifier
+          depends_on: [deploy_wave]
+          config:
+            services: "${deployed_services}"
+            health_checks:
+              - endpoint_response
+              - dependency_connectivity
+              - metric_thresholds
+            minimum_healthy_percentage: 100
+          description: Verify wave health
+
+  # Step 6: Canary analysis (if applicable)
+  - name: canary_analysis
+    plugin: pipeline_loop
+    depends_on:
+      - step: deploy_services
+        when: "deployment_strategy == 'canary'"
+    loop_config:
+      count: 5  # Progressive rollout steps
+      index_name: step
+      body:
+        # Step 6.1: Increase traffic
+        - name: adjust_traffic
+          plugin: traffic_manager
+          config:
+            percentage: "${canary_percentage + (step * 20)}"
+            services: "${services}"
+            load_balancer: "istio"
+          description: Adjust canary traffic
+
+        # Step 6.2: Monitor metrics
+        - name: monitor_canary
+          plugin: canary_analyzer
+          depends_on: [adjust_traffic]
+          config:
+            duration_minutes: 10
+            metrics:
+              - error_rate
+              - latency_p99
+              - success_rate
+              - cpu_usage
+            baseline: "current_production"
+            thresholds:
+              error_rate_increase: 0.05
+              latency_increase_ratio: 1.2
+          description: Analyze canary metrics
+
+        # Step 6.3: Decision point
+        - name: canary_decision
+          plugin: deployment_decider
+          depends_on: [monitor_canary]
+          config:
+            auto_rollback: true
+            auto_promote: "${step == 4}"
+          description: Decide on canary promotion
+
+        # Step 6.4: Rollback if needed
+        - name: rollback_canary
+          plugin: k8s_rollback
+          depends_on:
+            - step: canary_decision
+              when: "decision == 'rollback'"
+          config:
+            services: "${services}"
+            restore_traffic: true
+            alert_channels: ["pagerduty", "slack"]
+          description: Rollback canary deployment
+
+        - name: abort_loop
+          plugin: loop_controller
+          depends_on:
+            - step: canary_decision
+              when: "decision == 'rollback'"
+          config:
+            action: "break"
+            log_reason: "Canary rollback triggered"
+          description: Stop canary progression
+
+  # Step 7: Full production promotion
+  - name: promote_to_production
+    plugin: production_promoter
+    depends_on:
+      - step: canary_analysis
+        when: "canary_successful == true or deployment_strategy != 'canary'"
+    config:
+      services: "${services}"
+      promotion_strategy: "gradual"
+      verification_steps:
+        - smoke_tests
+        - integration_tests
+        - performance_baseline
+    description: Promote to full production
+
+  # Step 8: Post-deployment tasks
+  - name: update_service_mesh
+    plugin: service_mesh_updater
+    depends_on: [promote_to_production]
+    config:
+      mesh_provider: "istio"
+      update_policies:
+        - circuit_breakers
+        - retry_policies
+        - timeout_settings
+      based_on_metrics: true
+    description: Update service mesh configuration
+
+  - name: configure_autoscaling
+    plugin: autoscaler_configurator
+    depends_on: [update_service_mesh]
+    config:
+      services: "${services}"
+      metrics:
+        - cpu
+        - memory
+        - custom_metrics
+      scaling_policies: "${environment}_policies"
+    description: Configure autoscaling
+
+  - name: setup_monitoring
+    plugin: monitoring_setup
+    depends_on: [configure_autoscaling]
+    config:
+      monitoring_stack: "prometheus"
+      dashboards:
+        - service_health
+        - business_metrics
+        - infrastructure
+      alerts: "${environment}_alerts.yaml"
+    description: Setup monitoring and alerts
+
+  # Step 9: Run integration tests
+  - name: integration_tests
+    plugin: test_runner
+    depends_on: [setup_monitoring]
+    fail_on_error: false
+    config:
+      test_suites:
+        - api_contracts
+        - end_to_end
+        - performance
+      environment: "${environment}"
+      parallel_execution: true
+      report_format: "junit"
+    description: Run integration test suites
+
+  # Step 10: Generate deployment report
+  - name: generate_report
+    plugin: deployment_report_generator
+    depends_on: [integration_tests]
+    config:
+      include_sections:
+        - deployment_summary
+        - service_versions
+        - health_status
+        - test_results
+        - rollback_plan
+        - monitoring_links
+      format: "markdown"
+      publish_to_wiki: true
+    description: Generate deployment report
+
+  - name: notify_stakeholders
+    plugin: notification_sender
+    depends_on: [generate_report]
+    config:
+      channels:
+        - slack: "#deployments"
+        - email: "platform-team@company.com"
+      include_report: true
+      status: "${deployment_successful ? 'success' : 'failure'}"
+    description: Send deployment notifications

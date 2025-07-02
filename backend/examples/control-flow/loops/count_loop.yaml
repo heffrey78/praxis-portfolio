@@ -1,0 +1,93 @@
+# Count-Based Loop Example
+# This pipeline demonstrates fixed-iteration loops with retry logic
+
+id: count-loop-example
+name: API Retry with Exponential Backoff
+description: Retry an API call with exponential backoff using count loops
+
+parameters:
+  - name: api_endpoint
+    type: string
+    required: true
+    description: API endpoint to call
+  - name: max_retries
+    type: int
+    default: 3
+    description: Maximum number of retry attempts
+  - name: base_delay
+    type: int
+    default: 1
+    description: Base delay in seconds for exponential backoff
+
+steps:
+  # Step 1: Initialize request context
+  - name: init_request
+    plugin: request_initializer
+    config:
+      endpoint: "${api_endpoint}"
+      method: "GET"
+      timeout: 30
+    description: Prepares API request configuration
+
+  # Step 2: Retry loop with exponential backoff
+  - name: retry_api_call
+    plugin: pipeline_loop
+    depends_on: [init_request]
+    loop_config:
+      count: "${max_retries}"
+      index_name: attempt
+      body:
+        # Step 2.1: Calculate delay (exponential backoff)
+        - name: calculate_delay
+          plugin: math_calculator
+          config:
+            expression: "${base_delay} * (2 ** ${attempt})"
+            result_name: "delay_seconds"
+          description: Calculate exponential backoff delay
+
+        # Step 2.2: Wait before retry (skip on first attempt)
+        - name: wait_before_retry
+          plugin: delay
+          depends_on:
+            - step: calculate_delay
+              when: "attempt > 0"
+          config:
+            seconds: "${delay_seconds}"
+          description: Wait with exponential backoff
+
+        # Step 2.3: Make API call
+        - name: api_call
+          plugin: http_client
+          depends_on: [calculate_delay, wait_before_retry]
+          fail_on_error: false
+          config:
+            endpoint: "${api_endpoint}"
+            retry_attempt: "${attempt + 1}"
+          description: Attempt API call
+
+        # Step 2.4: Check if successful
+        - name: check_success
+          plugin: response_validator
+          depends_on: [api_call]
+          config:
+            expected_status: 200
+            set_success_flag: true
+          description: Validate API response
+
+        # Step 2.5: Break loop if successful
+        - name: break_if_success
+          plugin: loop_controller
+          depends_on:
+            - step: check_success
+              when: "api_success == true"
+          config:
+            action: "break"
+          description: Exit loop on success
+
+  # Step 3: Process final result
+  - name: process_result
+    plugin: result_processor
+    depends_on: [retry_api_call]
+    config:
+      handle_failure: true
+    description: Process final API result or failure

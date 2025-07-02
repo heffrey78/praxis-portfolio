@@ -1,0 +1,180 @@
+# Cascading Decisions Example
+# This pipeline demonstrates cascading decision trees with complex dependencies
+
+id: cascading-decisions-example
+name: Risk Assessment Pipeline
+description: Multi-stage risk assessment with cascading decisions and early exits
+
+parameters:
+  - name: entity_id
+    type: string
+    required: true
+    description: ID of entity to assess
+  - name: assessment_level
+    type: string
+    default: "standard"
+    description: Assessment depth (quick, standard, comprehensive)
+  - name: risk_thresholds
+    type: dict
+    default:
+      low: 30
+      medium: 60
+      high: 80
+      critical: 95
+    description: Risk score thresholds
+
+steps:
+  # Step 1: Initial screening
+  - name: initial_screening
+    plugin: risk_screener
+    config:
+      entity_id: "${entity_id}"
+      quick_check: true
+      check_blacklists: true
+    description: Quick initial risk screening
+
+  # Step 2: Early exit for blacklisted entities
+  - name: handle_blacklisted
+    plugin: blacklist_handler
+    depends_on:
+      - step: initial_screening
+        when: "is_blacklisted == true"
+    config:
+      action: "immediate_rejection"
+      notify_compliance: true
+    description: Handle blacklisted entities
+
+  # Step 3: Basic assessment for non-blacklisted
+  - name: basic_assessment
+    plugin: basic_risk_assessor
+    depends_on:
+      - step: initial_screening
+        when: "is_blacklisted == false"
+    config:
+      checks: ["identity", "history", "associations"]
+      depth: "${assessment_level}"
+    description: Perform basic risk assessment
+
+  # Step 4: Decision point - continue based on initial risk
+  - name: evaluate_basic_risk
+    plugin: risk_evaluator
+    depends_on: [basic_assessment]
+    config:
+      thresholds: "${risk_thresholds}"
+      set_risk_category: true
+    description: Evaluate basic risk level
+
+  # Step 5: Low risk fast track
+  - name: low_risk_approval
+    plugin: risk_approver
+    depends_on:
+      - step: evaluate_basic_risk
+        when: "risk_category == 'low'"
+    config:
+      approval_type: "automatic"
+      validity_days: 365
+    description: Auto-approve low risk entities
+
+  # Step 6: Medium risk - enhanced checks
+  - name: enhanced_assessment
+    plugin: enhanced_risk_assessor
+    depends_on:
+      - step: evaluate_basic_risk
+        when: "risk_category == 'medium'"
+    config:
+      additional_checks: ["financial", "regulatory", "behavioral"]
+      use_ml_models: true
+    description: Enhanced assessment for medium risk
+
+  # Step 7: High risk - comprehensive analysis
+  - name: comprehensive_analysis
+    plugin: comprehensive_analyzer
+    depends_on:
+      - step: evaluate_basic_risk
+        when: "risk_category in ['high', 'critical']"
+    config:
+      analysis_modules: ["deep_dive", "network_analysis", "pattern_detection"]
+      manual_review_required: true
+    description: Deep analysis for high-risk entities
+
+  # Step 8: Re-evaluate after enhanced assessment
+  - name: reevaluate_medium_risk
+    plugin: risk_reevaluator
+    depends_on: [enhanced_assessment]
+    config:
+      consider_new_data: true
+      adjustment_factor: 0.9
+    description: Re-evaluate with enhanced data
+
+  # Step 9: Conditional approval for reduced medium risk
+  - name: conditional_approval
+    plugin: conditional_approver
+    depends_on:
+      - step: reevaluate_medium_risk
+        when: "adjusted_risk_score < risk_thresholds['medium']"
+    config:
+      conditions: ["periodic_review", "transaction_limits"]
+      validity_days: 180
+    description: Approve with conditions
+
+  # Step 10: Manual review queue for remaining medium risk
+  - name: queue_manual_review
+    plugin: review_queue_manager
+    depends_on:
+      - step: reevaluate_medium_risk
+        when: "adjusted_risk_score >= risk_thresholds['medium']"
+    config:
+      queue: "medium_risk_review"
+      priority: "normal"
+      sla_hours: 24
+    description: Queue for manual review
+
+  # Step 11: Critical risk immediate escalation
+  - name: critical_escalation
+    plugin: critical_risk_handler
+    depends_on:
+      - step: comprehensive_analysis
+        when: "risk_category == 'critical'"
+    config:
+      escalate_to: ["compliance_team", "risk_management"]
+      freeze_activity: true
+      priority: "immediate"
+    description: Escalate critical risks immediately
+
+  # Step 12: High risk mitigation planning
+  - name: mitigation_planning
+    plugin: mitigation_planner
+    depends_on:
+      - step: comprehensive_analysis
+        when: "risk_category == 'high' and risk_score < risk_thresholds['critical']"
+    config:
+      generate_recommendations: true
+      risk_factors: "${identified_risks}"
+    description: Plan risk mitigation strategies
+
+  # Step 13: Aggregate all decisions
+  - name: aggregate_decisions
+    plugin: decision_aggregator
+    depends_on:
+      - handle_blacklisted
+      - low_risk_approval
+      - conditional_approval
+      - queue_manual_review
+      - critical_escalation
+      - mitigation_planning
+    fail_on_error: false
+    config:
+      include_reasoning: true
+      generate_audit_trail: true
+    description: Aggregate all decision paths
+
+  # Step 14: Generate risk report
+  - name: generate_risk_report
+    plugin: risk_report_generator
+    depends_on: [aggregate_decisions]
+    config:
+      report_type: "${assessment_level}"
+      include_recommendations: true
+      include_decision_tree: true
+      compliance_format: true
+    description: Generate comprehensive risk assessment report

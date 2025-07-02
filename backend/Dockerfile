@@ -22,8 +22,8 @@ ENV PYTHONDONTWRITEBYTECODE 1
 ENV PYTHONUNBUFFERED 1
 
 # System dependencies like build-essential are often not needed in the final runtime image
-# if all compilation happened in the 'dependencies' stage. 
-# However, some packages might have runtime C dependencies, so for safety, 
+# if all compilation happened in the 'dependencies' stage.
+# However, some packages might have runtime C dependencies, so for safety,
 # keeping a minimal set or re-evaluating what's truly needed can be done.
 # For now, we'll omit re-installing build-essential here to keep the image slimmer.
 

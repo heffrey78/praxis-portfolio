@@ -3,7 +3,7 @@ name: Claude Code Review
 on:
   pull_request:
     types: [opened, synchronize]
-    
+
 jobs:
   code-review:
     runs-on: ubuntu-latest
@@ -12,23 +12,23 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
-    
+
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      
+
       - name: Set up Node.js
         uses: actions/setup-node@v3
         with:
           node-version: '18'
-      
+
       - name: Install Claude Code
         run: |
           npm install -g @anthropic-ai/claude-code@latest
           claude --version
-      
+
       - name: Set up GitHub CLI
         run: |
           type -p curl >/dev/null || (sudo apt update && sudo apt install curl -y)
@@ -37,7 +37,7 @@ jobs:
           && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" | sudo tee /etc/apt/sources.list.d/github-cli.list > /dev/null \
           && sudo apt update \
           && sudo apt install gh -y
-      
+
       - name: Get PR details
         id: pr-details
         env:
@@ -48,36 +48,36 @@ jobs:
 
           echo "Fetching PR diff..."
           gh pr diff $PR_NUMBER > pr_diff.txt
-          
+
           echo "Fetching changed files..."
           gh pr view $PR_NUMBER --json files -q '.files[].path' > changed_files.txt
-          
+
           echo "Fetching previous PR comments..."
           gh pr view $PR_NUMBER --json comments -q '.comments // [] | map(.body) | join(" ")' > previous_comments.txt || echo "" > previous_comments.txt
-          
+
           # Verify files were created and provide feedback
           if [ -s pr_diff.txt ]; then
             echo "pr_diff.txt created successfully and is not empty."
           else
             echo "Warning: pr_diff.txt is empty or was not created."
             # Create an empty file if it doesn't exist to prevent downstream errors
-            touch pr_diff.txt 
+            touch pr_diff.txt
           fi
-          
+
           if [ -f changed_files.txt ]; then
             echo "changed_files.txt created successfully."
           else
             echo "Warning: changed_files.txt was not created."
             touch changed_files.txt
           fi
-          
+
           if [ -f previous_comments.txt ]; then
             echo "previous_comments.txt created successfully."
           else
             echo "Warning: previous_comments.txt was not created."
             touch previous_comments.txt
           fi
-      
+
       - name: Verify ANTHROPIC_API_KEY Secret
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -89,7 +89,7 @@ jobs:
           else
             echo "ANTHROPIC_API_KEY is set, length: ${#ANTHROPIC_API_KEY}"
           fi
-      
+
       - name: Process PR diff
         run: |
           # Limit the size of the diff to prevent issues with API limits
@@ -105,7 +105,7 @@ jobs:
             echo "Warning: No PR diff found. Ensuring pr_diff.txt exists for Claude."
             echo "No changes detected in the PR diff. Please review the PR manually if this is unexpected." > pr_diff.txt
           fi
-      
+
       - name: Run Claude Code Review
         id: claude-review
         env:
@@ -114,7 +114,7 @@ jobs:
         run: |
           PR_NUMBER="${{ steps.pr-details.outputs.pr_number }}"
           PR_TITLE="${{ github.event.pull_request.title }}"
-          
+
           # Debug API key (length only for security)
           if [ -z "$ANTHROPIC_API_KEY" ]; then
             echo "ERROR: ANTHROPIC_API_KEY is not set"
@@ -122,22 +122,22 @@ jobs:
           else
             echo "ANTHROPIC_API_KEY is properly set with length: ${#ANTHROPIC_API_KEY}"
           fi
-          
+
           # Construct review_prompt.txt
           echo "Constructing review_prompt.txt..."
           cat > review_prompt.txt << EOF
           I need you to review the code changes in this pull request #${PR_NUMBER}: "${PR_TITLE}"
-          
+
           Please analyze the changes and provide:
           1. A summary of what the changes do
           2. Potential bugs or issues
           3. Code quality suggestions
           4. Security concerns if any exist
           5. Performance considerations
-          
+
           Focus on substantive issues rather than minor style points.
           EOF
-          
+
           # Append previous comments if they exist
           if [ -s previous_comments.txt ]; then
             PREVIOUS_COMMENTS_CONTENT=$(cat previous_comments.txt)
@@ -150,33 +150,33 @@ jobs:
           else
             echo "No previous_comments.txt found or it is empty. No previous comments appended."
           fi
-          
+
           # Append PR diff
           # Ensure pr_diff.txt exists from the previous step, even if it's just a placeholder message
           PR_DIFF_CONTENT=$(cat pr_diff.txt)
           echo -e "\n\nCode changes (diff):\n---\n$PR_DIFF_CONTENT\n---" >> review_prompt.txt
           echo "Appended PR diff to review_prompt.txt. Diff size: $(echo "$PR_DIFF_CONTENT" | wc -l) lines."
-          
+
           # Display final prompt content for debugging
           echo "Final review_prompt.txt content:"
           cat review_prompt.txt
-          
+
           # Create a default review in case Claude fails completely
           DEFAULT_REVIEW_MESSAGE="# Claude Code Review\n\nUnable to generate a detailed review at this time. Please check the logs for more information, or if the PR is very large, this might be the cause."
           echo "$DEFAULT_REVIEW_MESSAGE" > review_output.md
-          
+
           MANUAL_FALLBACK_REVIEW_MESSAGE="# PR Review Summary\n\nThis PR adds comprehensive linting and code quality tools to the workbench project: ... (manual content)"
           # Note: manual_review.md is created here but its content isn't used as the primary fallback in this revised logic yet.
           # We rely on DEFAULT_REVIEW_MESSAGE first.
 
           echo "Running Claude Code review..."
           set +e  # Don't exit on error
-          
+
           cat review_prompt.txt | claude -p - --allowedTools "Bash,Read,Create,Edit,Write" > claude_output.txt 2>claude_error.txt
           CLAUDE_EXIT_CODE=$?
-          
+
           set -e # Re-enable exit on error
-          
+
           if [ $CLAUDE_EXIT_CODE -ne 0 ]; then
             echo "ERROR: Claude command failed with exit code $CLAUDE_EXIT_CODE"
             echo "Claude stderr output:"
@@ -193,28 +193,28 @@ jobs:
               # review_output.md already has the default message
             fi
           fi
-      
+
       - name: Post Review Comment
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           PR_NUMBER="${{ steps.pr-details.outputs.pr_number }}"
-          
+
           # Check if review was generated
           if [ ! -s review_output.md ]; then
             echo "ERROR: No review output was generated"
             exit 1
           fi
-          
+
           # Add header and footer to the review
           cat > final_review.md << EOF
           # Claude Code Review
-          
+
           $(cat review_output.md)
-          
+
           ---
           *This code review was generated automatically by [Claude Code](https://docs.anthropic.com/en/docs/claude-code/overview)*
           EOF
-          
+
           # Post comment
           gh pr comment $PR_NUMBER --body-file final_review.md

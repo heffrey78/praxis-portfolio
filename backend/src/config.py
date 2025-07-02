@@ -1,4 +1,6 @@
 import os
+from typing import List
+
 from dotenv import load_dotenv
 
 # Load environment variables from .env file
@@ -15,10 +17,10 @@ class Settings:
         else os.getenv("LOG_LEVEL", "INFO")
     )
     API_KEY: str = os.getenv("API_KEY", "your-secret-api-key")
-    ALLOWED_ORIGINS: list = os.getenv("ALLOWED_ORIGINS", "http://localhost:3000").split(
-        ","
-    )
-    ALLOWED_HOSTS: list = os.getenv(
+    ALLOWED_ORIGINS: List[str] = os.getenv(
+        "ALLOWED_ORIGINS", "http://localhost:3000"
+    ).split(",")
+    ALLOWED_HOSTS: List[str] = os.getenv(
         "ALLOWED_HOSTS", "localhost,127.0.0.1,host.docker.internal"
     ).split(",")
     ENVIRONMENT: str = os.getenv("ENVIRONMENT", "development")
@@ -26,7 +28,7 @@ class Settings:
     # Evaluation settings
     EVALUATION_MODEL_ID: str = os.getenv("EVALUATION_MODEL_ID", "gpt-4o-mini")
     EVALUATION_TEMPERATURE: float = float(os.getenv("EVALUATION_TEMPERATURE", 0.3))
-    
+
     # OpenAI API configuration
     OPENAI_API_KEY: str = os.getenv("OPENAI_API_KEY", "")
 

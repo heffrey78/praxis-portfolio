@@ -4,4 +4,4 @@ coverage
 .vscode
 public
 vite.config.ts
-vitest.config.ts 
+vitest.config.ts

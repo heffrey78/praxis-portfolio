@@ -1,0 +1,212 @@
+# Anti-Patterns to Avoid
+# This file demonstrates common mistakes and how to fix them
+
+# ❌ ANTI-PATTERN 1: Overlapping conditions
+# Problem: Multiple branches can execute unexpectedly
+anti_pattern_overlapping:
+  steps:
+    - name: check_value
+      plugin: value_checker
+
+    - name: process_high
+      depends_on:
+        - step: check_value
+          when: "value > 50"  # This will run for value=75
+
+    - name: process_medium
+      depends_on:
+        - step: check_value
+          when: "value > 25"  # This will ALSO run for value=75!
+
+# ✅ CORRECT PATTERN: Mutually exclusive conditions
+correct_pattern_exclusive:
+  steps:
+    - name: check_value
+      plugin: value_checker
+
+    - name: process_high
+      depends_on:
+        - step: check_value
+          when: "value > 50"
+
+    - name: process_medium
+      depends_on:
+        - step: check_value
+          when: "value > 25 and value <= 50"  # Exclusive range
+
+    - name: process_low
+      depends_on:
+        - step: check_value
+          when: "value <= 25"
+
+---
+
+# ❌ ANTI-PATTERN 2: Missing max_iterations on while loops
+# Problem: Can run forever if condition never becomes false
+anti_pattern_infinite_loop:
+  steps:
+    - name: infinite_poll
+      plugin: pipeline_loop
+      loop_config:
+        condition: "status != 'completed'"  # What if it never completes?
+        body:
+          - name: check_status
+            plugin: status_checker
+
+# ✅ CORRECT PATTERN: Always set max_iterations
+correct_pattern_bounded_loop:
+  steps:
+    - name: bounded_poll
+      plugin: pipeline_loop
+      loop_config:
+        condition: "status != 'completed' and not timeout"
+        max_iterations: 100  # Safety limit
+        body:
+          - name: check_status
+            plugin: status_checker
+          - name: check_timeout
+            plugin: timeout_checker
+
+---
+
+# ❌ ANTI-PATTERN 3: Complex conditions in YAML
+# Problem: Hard to read and maintain
+anti_pattern_complex_condition:
+  steps:
+    - name: complex_branch
+      depends_on:
+        - step: previous
+          when: "(user.type == 'premium' and user.credits > 100 and user.region in ['US', 'EU', 'UK']) or (user.type == 'enterprise' and user.contract_valid == true) or (user.type == 'trial' and user.days_remaining > 0)"
+
+# ✅ CORRECT PATTERN: Use a decision step to simplify
+correct_pattern_decision_step:
+  steps:
+    - name: evaluate_access
+      plugin: access_evaluator
+      config:
+        rules:
+          - premium_with_credits
+          - valid_enterprise
+          - active_trial
+
+    - name: grant_access
+      depends_on:
+        - step: evaluate_access
+          when: "has_access == true"
+
+---
+
+# ❌ ANTI-PATTERN 4: No error handling in loops
+# Problem: One failure can break entire pipeline
+anti_pattern_no_loop_error_handling:
+  steps:
+    - name: process_all
+      plugin: pipeline_loop
+      loop_config:
+        collection: items
+        body:
+          - name: process_item
+            plugin: processor  # If one fails, whole loop fails
+
+# ✅ CORRECT PATTERN: Handle errors gracefully
+correct_pattern_resilient_loop:
+  steps:
+    - name: process_all
+      plugin: pipeline_loop
+      loop_config:
+        collection: items
+        fail_fast: false  # Continue on errors
+        result_name: results
+        body:
+          - name: process_item
+            plugin: processor
+            fail_on_error: false  # Don't fail pipeline
+
+    - name: handle_failures
+      plugin: failure_handler
+      config:
+        failed_items: "${[r for r in results if r.status == 'failed']}"
+
+---
+
+# ❌ ANTI-PATTERN 5: Circular dependencies
+# Problem: Pipeline cannot execute
+anti_pattern_circular:
+  steps:
+    - name: step_a
+      depends_on:
+        - step: step_b
+          when: "b_done == true"
+
+    - name: step_b
+      depends_on:
+        - step: step_a
+          when: "a_done == true"
+
+# ✅ CORRECT PATTERN: Break circular dependencies
+correct_pattern_sequential:
+  steps:
+    - name: init_step
+      plugin: initializer
+
+    - name: step_a
+      depends_on: [init_step]
+
+    - name: step_b
+      depends_on: [step_a]
+
+---
+
+# ❌ ANTI-PATTERN 6: Assuming variable exists
+# Problem: Condition fails with undefined variable
+anti_pattern_undefined_var:
+  steps:
+    - name: check_optional
+      depends_on:
+        - step: previous
+          when: "optional_var == 'value'"  # Fails if optional_var doesn't exist
+
+# ✅ CORRECT PATTERN: Check existence first
+correct_pattern_safe_check:
+  steps:
+    - name: check_optional
+      depends_on:
+        - step: previous
+          when: "'optional_var' in context and optional_var == 'value'"
+
+---
+
+# ❌ ANTI-PATTERN 7: Modifying loop collection during iteration
+# Problem: Unpredictable behavior
+anti_pattern_modify_collection:
+  steps:
+    - name: process_items
+      plugin: pipeline_loop
+      loop_config:
+        collection: items
+        body:
+          - name: process
+            plugin: processor
+            config:
+              # Don't do this!
+              action: "items.append(new_item)"
+
+# ✅ CORRECT PATTERN: Collect results separately
+correct_pattern_collect_results:
+  steps:
+    - name: process_items
+      plugin: pipeline_loop
+      loop_config:
+        collection: items
+        result_name: processed_items
+        body:
+          - name: process
+            plugin: processor
+            config:
+              return_new_items: true
+
+    - name: merge_results
+      plugin: result_merger
+      config:
+        original: "${items}"
+        processed: "${processed_items}"

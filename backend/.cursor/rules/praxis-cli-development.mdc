@@ -1,6 +1,6 @@
 ---
 description: When to Use: Activate this rule when working on files within the src/cli/ directory. Task Relevance: This rule guides tasks related to the command-line interface: Adding new Typer commands or subcommands (@app.command). Modifying existing CLI commands, options (typer.Option), or arguments (typer.Argument). Implementing argument parsing and validation. Adding or improving interactive modes for commands. Connecting CLI commands to the core system via the DependencyContainer. Handling CLI output, progress reporting (print_step_progress), and user feedback.
-globs: 
+globs:
 alwaysApply: false
 ---
 # CLI Development Guide
@@ -15,7 +15,7 @@ Praxis uses [Typer](mdc:https:/typer.tiangolo.com) to build its CLI, organizing 
 # Main CLI application in src/cli/main.py
 def main():
     app = typer.Typer(help="Praxis - Content Pipeline Tool")
-    
+
     # Add command groups
     app.add_typer(pipeline.app, name="pipeline")
     app.add_typer(dynamic.app, name="dynamic")
@@ -49,7 +49,7 @@ def list_pipelines():
     container = get_dependency_container()
     registry = container.get_pipeline_registry()
     pipelines = registry.get_all()
-    
+
     # Display logic...
 
 @app.command("run")
@@ -73,7 +73,7 @@ When a command is executed:
 
 Example flow for `pipeline run`:
 ```
-CLI arguments → parse_parameters → create task → 
+CLI arguments → parse_parameters → create task →
 PipelineExecutor → PipelineOrchestrator → DAGExecutor
 ```
 
@@ -93,9 +93,9 @@ def export_task(
     container = get_dependency_container()
     artifact_manager = container.get_artifact_manager()
     task_manager = container.get_task_manager()
-    
+
     # Command implementation...
-    
+
     typer.echo(f"Exported task {task_id} to {output_dir}")
 ```
 
@@ -107,12 +107,12 @@ To create a new command group:
 2. Define the command group:
    ```python
    app = typer.Typer(help="Description of the new command group")
-   
+
    @app.command("command1")
    def command1():
        """Command description."""
        # Implementation...
-   
+
    @app.command("command2")
    def command2(arg: str):
        """Command description."""
@@ -121,7 +121,7 @@ To create a new command group:
 3. Add to the main CLI in `src/cli/main.py`:
    ```python
    from src.cli import new_group
-   
+
    def main():
        app = typer.Typer(help="Praxis - Content Pipeline Tool")
        # Existing groups...
@@ -146,7 +146,7 @@ def run_pipeline(
     else:
         # Normal mode with command line arguments
         params = parse_parameters(param)
-    
+
     # Continue with execution...
 ```
 
@@ -159,7 +159,7 @@ def print_step_progress(progress: StepProgress):
     """Print step progress to the console."""
     step = progress.step_name
     status = progress.status
-    
+
     if status == "running":
         typer.echo(f"Running step: {step}")
     elif status == "completed":
@@ -180,10 +180,10 @@ def parse_parameters(param_list: List[str]) -> Dict[str, Any]:
         if "=" not in p:
             typer.echo(f"Invalid parameter format: {p}. Use key=value")
             raise typer.Exit(1)
-        
+
         key, value = p.split("=", 1)
         params[key] = value
-    
+
     return params
 ```
 

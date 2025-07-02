@@ -1,4 +1,5 @@
 from typing import Any, Dict, Tuple
+
 from fastapi import Request
 
 from .base import WebhookAdapter
@@ -16,3 +17,7 @@ class SendGridAdapter(WebhookAdapter):
             "raw": form.get("email"),
         }
         return params, meta
+
+    async def respond(self, result: Any, extras: Dict[str, Any]) -> None:
+        """Send response back via email."""
+        # TODO: Implement email sending logic

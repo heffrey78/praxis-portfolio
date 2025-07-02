@@ -1,0 +1,193 @@
+# Error Recovery and Compensation Example
+# This pipeline demonstrates complex error handling with compensation logic
+
+id: error-recovery-example
+name: Resilient Transaction Pipeline
+description: Process transactions with comprehensive error recovery and compensation
+
+parameters:
+  - name: transaction_batch
+    type: string
+    required: true
+    description: Path to transaction batch file
+  - name: recovery_mode
+    type: string
+    default: "automatic"
+    description: Recovery mode (automatic, manual, hybrid)
+
+steps:
+  # Step 1: Initialize transaction processing
+  - name: init_batch
+    plugin: batch_initializer
+    config:
+      batch_file: "${transaction_batch}"
+      create_savepoint: true
+      enable_rollback: true
+    description: Initialize batch with savepoint
+
+  # Step 2: Pre-validation loop
+  - name: validate_transactions
+    plugin: pipeline_loop
+    depends_on: [init_batch]
+    loop_config:
+      collection: transactions
+      item_name: tx
+      index_name: tx_idx
+      fail_fast: false
+      result_name: validation_results
+      body:
+        - name: validate_tx
+          plugin: transaction_validator
+          fail_on_error: false
+          config:
+            transaction: "${tx}"
+            strict_mode: true
+          description: Validate individual transaction
+
+        - name: mark_invalid
+          plugin: transaction_marker
+          depends_on:
+            - step: validate_tx
+              when: "validation_failed == true"
+          config:
+            transaction_id: "${tx.id}"
+            status: "invalid"
+            reason: "${validation_error}"
+          description: Mark invalid transactions
+
+  # Step 3: Process valid transactions with error handling
+  - name: process_valid_batch
+    plugin: batch_processor
+    depends_on:
+      - step: validate_transactions
+        when: "valid_count > 0"
+    fail_on_error: false
+    config:
+      transactions: "${valid_transactions}"
+      isolation_level: "serializable"
+      checkpoint_frequency: 10
+    description: Process valid transactions
+
+  # Step 4: Error detection and categorization
+  - name: detect_errors
+    plugin: error_detector
+    depends_on: [process_valid_batch]
+    config:
+      scan_depth: "comprehensive"
+      categorize_errors: true
+      error_categories:
+        - temporary
+        - permanent
+        - data_corruption
+        - system_failure
+    description: Detect and categorize processing errors
+
+  # Step 5: Automatic recovery for temporary errors
+  - name: auto_recovery
+    plugin: pipeline_loop
+    depends_on:
+      - step: detect_errors
+        when: "has_temporary_errors == true and recovery_mode != 'manual'"
+    loop_config:
+      collection: temporary_errors
+      item_name: error
+      fail_fast: false
+      body:
+        - name: analyze_error
+          plugin: error_analyzer
+          config:
+            error: "${error}"
+            determine_strategy: true
+          description: Analyze error and determine recovery strategy
+
+        - name: compensate_error
+          plugin: compensation_handler
+          depends_on:
+            - step: analyze_error
+              when: "requires_compensation == true"
+          config:
+            strategy: "${compensation_strategy}"
+            transaction_id: "${error.transaction_id}"
+          description: Apply compensation logic
+
+        - name: retry_transaction
+          plugin: transaction_retry
+          depends_on: [analyze_error, compensate_error]
+          fail_on_error: false
+          config:
+            transaction_id: "${error.transaction_id}"
+            retry_strategy: "${retry_strategy}"
+            max_attempts: 3
+          description: Retry transaction with strategy
+
+  # Step 6: Manual intervention queue
+  - name: queue_manual_recovery
+    plugin: manual_queue_handler
+    depends_on:
+      - step: detect_errors
+        when: "has_permanent_errors == true or recovery_mode == 'manual'"
+    config:
+      create_tickets: true
+      priority_scoring: true
+      notification_channels: ["email", "slack"]
+    description: Queue errors for manual intervention
+
+  # Step 7: Rollback handler for critical failures
+  - name: handle_critical_failure
+    plugin: rollback_handler
+    depends_on:
+      - step: detect_errors
+        when: "has_critical_errors == true"
+    config:
+      rollback_to_savepoint: true
+      preserve_audit_trail: true
+      emergency_notification: true
+    description: Handle critical failures with rollback
+
+  # Step 8: Partial success handler
+  - name: handle_partial_success
+    plugin: partial_success_handler
+    depends_on:
+      - auto_recovery
+      - queue_manual_recovery
+      - handle_critical_failure
+    fail_on_error: false
+    config:
+      reconcile_results: true
+      generate_exception_report: true
+    description: Handle partial batch success
+
+  # Step 9: Compensation verification
+  - name: verify_compensation
+    plugin: compensation_verifier
+    depends_on: [handle_partial_success]
+    config:
+      verify_consistency: true
+      check_invariants: true
+      audit_compensations: true
+    description: Verify all compensations were applied correctly
+
+  # Step 10: Generate comprehensive report
+  - name: generate_report
+    plugin: batch_report_generator
+    depends_on: [verify_compensation]
+    config:
+      include_sections:
+        - summary
+        - successful_transactions
+        - failed_transactions
+        - compensations_applied
+        - manual_interventions_required
+        - rollback_actions
+      format: "detailed"
+    description: Generate comprehensive batch processing report
+
+  # Step 11: Update system state
+  - name: update_state
+    plugin: state_updater
+    depends_on: [generate_report]
+    config:
+      update_transaction_log: true
+      update_error_metrics: true
+      persist_recovery_state: true
+    description: Update system state with results

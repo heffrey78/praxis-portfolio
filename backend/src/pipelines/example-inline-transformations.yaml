@@ -1,0 +1,200 @@
+# Example pipeline demonstrating inline plugin capabilities
+#
+# This pipeline shows how to use the inline plugin for:
+# 1. Simple expressions for data transformation
+# 2. Complex scripts for data processing
+# 3. Dynamic branching based on computed values
+# 4. Integration with loops and conditionals
+#
+id: example-inline-transformations
+name: Inline Plugin Examples
+description: Demonstrates dynamic code execution with the inline plugin
+
+params:
+  - name: customer_data
+    type: string
+    default: '[{"name": "Alice", "purchases": 1200, "member": true}, {"name": "Bob", "purchases": 800, "member": false}, {"name": "Carol", "purchases": 2500, "member": true}]'
+    description: JSON array of customer data
+  - name: discount_threshold
+    type: string
+    default: "1000"
+    description: Purchase threshold for premium discount
+
+steps:
+  # Parse input data
+  - name: parse_input
+    plugin: inline
+    config:
+      mode: script
+      script: |
+        # Parse the input data
+        customers = utils.parse_json(customer_data)
+        threshold = int(discount_threshold)
+
+        outputs['customers'] = customers
+        outputs['threshold'] = threshold
+
+  # Calculate customer segments using script mode
+  - name: segment_customers
+    plugin: inline
+    depends_on: [parse_input]
+    config:
+      mode: script
+      script: |
+        # Segment customers into premium and standard
+        premium = [c for c in customers if c['purchases'] >= threshold]
+        standard = [c for c in customers if c['purchases'] < threshold]
+        member_count = len([c for c in customers if c['member']])
+
+        outputs['premium'] = premium
+        outputs['standard'] = standard
+        outputs['member_count'] = member_count
+
+  # Process premium customers with script mode
+  - name: process_premium
+    plugin: inline
+    depends_on: [segment_customers]
+    config:
+      mode: script
+      script: |
+        # Calculate discounts for premium customers
+        logger.info(f"Processing {len(premium)} premium customers")
+
+        processed = []
+        total_discount = 0
+
+        for customer in premium:
+            # Members get 20% off, non-members get 10%
+            discount_rate = 0.20 if customer['member'] else 0.10
+            discount_amount = customer['purchases'] * discount_rate
+
+            processed.append({
+                'name': customer['name'],
+                'original': customer['purchases'],
+                'discount': discount_amount,
+                'final': customer['purchases'] - discount_amount,
+                'rate': f"{int(discount_rate * 100)}%"
+            })
+
+            total_discount += discount_amount
+            logger.debug(f"{customer['name']}: ${discount_amount:.2f} discount")
+
+        outputs['premium_processed'] = processed
+        outputs['total_premium_discount'] = round(total_discount, 2)
+        outputs['average_premium_discount'] = round(total_discount / len(processed), 2) if processed else 0
+
+  # Determine workflow branch based on data
+  - name: determine_workflow
+    plugin: inline
+    depends_on: [process_premium]
+    config:
+      expression: |
+        'detailed_analysis' if len(premium) > 1 else 'simple_summary'
+
+  # Detailed analysis branch
+  - name: detailed_analysis
+    plugin: inline
+    depends_on:
+      - step: determine_workflow
+        when: "result == 'detailed_analysis'"
+    config:
+      mode: script
+      script: |
+        # Perform detailed analysis
+        logger.info("Performing detailed analysis")
+
+        # Group by member status
+        by_status = utils.group_by(premium_processed, 'rate')
+
+        # Calculate statistics
+        stats = {}
+        for rate, group in by_status.items():
+            totals = [c['original'] for c in group]
+            stats[rate] = {
+                'count': len(group),
+                'total_revenue': sum(totals),
+                'avg_purchase': round(sum(totals) / len(totals), 2),
+                'customers': [c['name'] for c in group]
+            }
+
+        outputs['analysis_type'] = 'detailed'
+        outputs['member_stats'] = stats
+        outputs['insights'] = f"Found {len(by_status)} different discount tiers"
+
+  # Simple summary branch
+  - name: simple_summary
+    plugin: inline
+    depends_on:
+      - step: determine_workflow
+        when: "result == 'simple_summary'"
+    config:
+      expression: |
+        {
+          'analysis_type': 'simple',
+          'summary': f"Processed {len(premium_processed)} premium customer(s) with ${total_premium_discount} total discount"
+        }
+
+  # Process each standard customer in a loop
+  - name: process_standard_loop
+    plugin: inline
+    depends_on: [segment_customers]
+    loop_config:
+      type: for_each
+      collection: standard
+      item_name: customer
+      index_name: idx
+      result_name: standard_results
+    config:
+      expression: |
+        {
+          'name': customer['name'],
+          'purchases': customer['purchases'],
+          'loyalty_points': int(customer['purchases'] * 0.1),
+          'next_tier_gap': threshold - customer['purchases']
+        }
+
+  # Generate final report
+  - name: generate_report
+    plugin: inline
+    depends_on: [detailed_analysis, simple_summary, process_standard_loop]
+    config:
+      mode: script
+      script: |
+        # Compile final report
+        print("=== Customer Processing Report ===")
+        print(f"Total customers: {len(customers)}")
+        print(f"Premium customers: {len(premium)}")
+        print(f"Standard customers: {len(standard)}")
+        print(f"Members: {member_count}")
+
+        # Get analysis results
+        analysis_type = analysis_type if 'analysis_type' in locals() else 'unknown'
+
+        report = {
+          'timestamp': utils.current_timestamp(),
+          'summary': {
+            'total_customers': len(customers),
+            'premium_count': len(premium),
+            'standard_count': len(standard),
+            'member_count': member_count
+          },
+          'premium_details': premium_processed,
+          'standard_details': standard_results,
+          'total_discounts': total_premium_discount,
+          'analysis': {
+            'type': analysis_type
+          }
+        }
+
+        # Add detailed analysis if available
+        if analysis_type == 'detailed' and 'member_stats' in locals():
+          report['analysis']['stats'] = member_stats
+          report['analysis']['insights'] = insights
+        elif analysis_type == 'simple' and 'summary' in locals():
+          report['analysis']['summary'] = summary
+
+        outputs['report'] = report
+        outputs['report_json'] = utils.to_json(report, indent=2)
+
+        # Log summary
+        logger.info(f"Report generated: {len(report['premium_details'])} premium, {len(report['standard_details'])} standard customers processed")

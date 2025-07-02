@@ -1,9 +1,10 @@
-from fastapi import APIRouter, HTTPException, Depends
+from fastapi import APIRouter, Depends, HTTPException
+
+from src.auth import get_api_key
+from src.config import settings
 from src.logger import get_logger
 from src.models.chat import Model, ModelList
 from src.services.model_service import ModelService
-from src.config import settings
-from src.auth import get_api_key
 
 router = APIRouter()
 logger = get_logger()
@@ -11,8 +12,9 @@ logger = get_logger()
 # Create a singleton instance of ModelService
 model_service = ModelService()
 
+
 @router.get("/v1/models", dependencies=[Depends(get_api_key)], response_model=ModelList)
-async def list_models():
+async def list_models() -> ModelList:
     """
     Retrieve a list of all available language models.
 
@@ -34,13 +36,16 @@ async def list_models():
         logger.debug(f"Allowed hosts: {settings.ALLOWED_HOSTS}")
         models = await model_service.get_all_models()
         logger.debug(f"Retrieved {len(models)} models")
-        return ModelList(data=models)
+        return ModelList(object="list", data=models)
     except Exception as e:
         logger.error(f"Error listing models: {str(e)}")
-        raise HTTPException(status_code=500, detail="Internal server error")
+        raise HTTPException(status_code=500, detail="Internal server error") from e
 
-@router.get("/v1/models/{model_id}", dependencies=[Depends(get_api_key)], response_model=Model)
-async def get_model(model_id: str):
+
+@router.get(
+    "/v1/models/{model_id}", dependencies=[Depends(get_api_key)], response_model=Model
+)
+async def get_model(model_id: str) -> Model:
     """
     Retrieve details of a specific language model.
 
@@ -63,4 +68,4 @@ async def get_model(model_id: str):
         raise
     except Exception as e:
         logger.error(f"Error retrieving model {model_id}: {str(e)}")
-        raise HTTPException(status_code=500, detail="Internal server error")
+        raise HTTPException(status_code=500, detail="Internal server error") from e

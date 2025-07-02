@@ -56,7 +56,7 @@ export function parseAndValidateYaml(yamlString: string): ParsedWorkflowYaml {
           `Invalid YAML: Step "${stepObj.name}" has non-string value in 'depends_on'.`
         );
       }
-      
+
       // Ensure depends_on is initialized if it's missing
       if (stepObj.depends_on === undefined) {
         (stepObj as any).depends_on = [];

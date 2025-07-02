@@ -1,7 +1,11 @@
-from typing import List
-from src.services.chat_service import get_models
-from src.models.chat import Model
+from typing import TYPE_CHECKING, List
+
 from src.config import settings
+from src.services.chat_service import get_models
+
+if TYPE_CHECKING:
+    from src.models.chat import Model
+
 
 async def validate_model_availability(model_id: str) -> bool:
     """

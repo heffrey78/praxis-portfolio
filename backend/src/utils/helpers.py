@@ -1,5 +1,6 @@
 import time
-from typing import Dict, Any
+from typing import Any, Dict
+
 
 def get_current_timestamp() -> int:
     """
@@ -9,6 +10,7 @@ def get_current_timestamp() -> int:
         int: The current Unix timestamp.
     """
     return int(time.time())
+
 
 def format_error_response(status_code: int, detail: str) -> Dict[str, Any]:
     """
@@ -21,10 +23,4 @@ def format_error_response(status_code: int, detail: str) -> Dict[str, Any]:
     Returns:
         Dict[str, Any]: A formatted error response dictionary.
     """
-    return {
-        "error": {
-            "status_code": status_code,
-            "detail": detail
-        }
-    }
-
+    return {"error": {"status_code": status_code, "detail": detail}}
