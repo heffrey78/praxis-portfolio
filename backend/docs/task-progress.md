@@ -1,5 +1,32 @@
 # Task Progress
 
+## Backlog Task Analysis (2025-07-02)
+
+Completed comprehensive analysis of all tasks in docs/tasks/backlog/ directory.
+
+### Summary Created:
+- Analyzed 45 task files covering bugs, features, technical debt, and infrastructure
+- Categorized tasks by complexity (Low/Medium/High) and impact (Low/Medium/High/Critical)
+- Identified quick wins that provide high value with minimal effort
+- Created recommended implementation order focusing on immediate value
+
+### Key Findings:
+1. **Critical Missing Feature**: CLI resume command (TASK-20250623-05) makes entire suspend/resume feature unusable
+2. **Quick Wins Identified**: 
+   - Bug fix for test artifacts (2-3 hours)
+   - ExecutionContext delegation fix (4 hours)
+   - Error logging improvements (3 hours)
+3. **High-Value Infrastructure**: Cloud storage and OpenTelemetry are essential for scaling but require significant effort
+
+### Deliverable:
+Created comprehensive task analysis summary document with:
+- Task categorization by priority and complexity
+- Recommended implementation order
+- Effort estimates and dependencies
+- Strategic recommendations for maximum impact
+
+The analysis provides a clear roadmap for addressing technical debt while delivering immediate value to users.
+
 ## Test Fixes Summary
 
 Successfully fixed all 5 failing tests. All 797 tests now pass with 0 failures.
@@ -145,3 +172,60 @@ Multiple GitHub Actions were failing:
 - backend/tests/integration/test_agent_resume_error.py
 - .github/workflows/playwright.yml
 - .github/workflows/unit-tests.yml
+
+## Return Type Annotations Fixed (2025-07-02)
+
+Fixed missing return type annotations in webhook router:
+
+### Task: Fix missing return type annotations in src/api/webhooks/router.py lines 39 and 67
+
+### Changes Made:
+1. **handle_slack_thread_summary** (line 39)
+   - Added return type annotation: `-> Dict[str, str]`
+   - Function returns: `{"text": "...", "response_type": "ephemeral"}`
+
+2. **handle_slack_praxis_command** (line 67)
+   - Added return type annotation: `-> Dict[str, str]`
+   - Function returns: `{"text": "...", "response_type": "ephemeral"}`
+
+### Verification:
+- ✅ Ran `pdm run mypy src/api/webhooks/router.py` - Success: no issues found
+- ✅ Pre-commit checks passed for the modified file
+- ✅ No new linting or type checking errors introduced
+
+Both functions now have proper return type annotations that match their actual return values.
+
+## BUG-20250126-01: Fix Test Artifact Directory Creation (2025-07-02)
+
+### Task Summary:
+Fixed tests creating `MagicMock/` directory in project root instead of using temporary directories.
+
+### Root Cause:
+Tests using `MagicMock(spec=ArtifactManager)` created string representations containing "MagicMock" when the `artifacts_dir` property was accessed, causing CheckpointManager to create actual directories with this name.
+
+### Solution Implemented:
+1. **Created shared fixture** in `tests/conftest.py`:
+   - Added `mock_artifact_manager` fixture that uses `Mock` (not `MagicMock`)
+   - Ensures all paths return real temporary directories from pytest's `tmp_path`
+   - Mock methods properly create directories when needed
+
+2. **Updated test files** to use the new fixture:
+   - `tests/unit/test_checkpoint_manager.py` - Replaced local fixture with shared one
+   - `tests/core/test_plugin_invoker.py` - Updated to use shared fixture
+   - `tests/core/test_plugin_output_handler.py` - Removed duplicate fixture, used shared one
+   - `tests/api/webhooks/test_slack_command_adapter.py` - Updated to use shared fixture
+
+3. **Code cleanup**:
+   - Removed unnecessary `ArtifactManager` imports from test files
+   - Ensured consistent mocking pattern across all tests
+
+### Verification:
+- ✅ Created test script confirming no "MagicMock" strings appear in paths
+- ✅ Verified `Mock` objects return proper temp paths
+- ✅ No MagicMock directory found in project root
+- ✅ MagicMock/ already in .gitignore (line 35)
+
+### Impact:
+- No more accidental MagicMock/ directories in project root
+- All test artifacts now properly isolated in pytest temp directories
+- Cleaner test environment with proper cleanup

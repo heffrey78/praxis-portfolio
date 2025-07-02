@@ -4,6 +4,7 @@ import { useWorkflowStore } from '../store/workflowStore';
 import { AgentNodeData } from '../types/agent';
 import { Plugin } from '../types';
 import { extractBadges } from '../utils/agentUtils'; // This will be created later
+// import { AgentEditMode } from './AgentEditMode';
 // import { AgentToolsModal } from './AgentToolsModal';
 
 // Define the props for AgentNode using NodeProps for better type safety with React Flow
@@ -17,6 +18,7 @@ export const AgentNode: React.FC<NodeProps<AgentNodeData> & { availablePlugins?:
     const badges = extractBadges(data.agent); // data.agent should be an Agent object
 
     const [showToolsModal, setShowToolsModal] = useState(false);
+    const [showEditMode, setShowEditMode] = useState(false);
 
     const isOverridden = isAgentOverridden(id);
     const isEntryPoint = agentConfig?.default_agent_name === data.agent.name;
@@ -37,10 +39,9 @@ export const AgentNode: React.FC<NodeProps<AgentNodeData> & { availablePlugins?:
     const handleDoubleClick = useCallback(
       (event: React.MouseEvent) => {
         event.stopPropagation();
-        // We'll handle this at the App level to avoid circular imports
-        console.log('Double-clicked agent node:', id);
+        setShowEditMode(true);
       },
-      [id]
+      []
     );
 
     // Handle drag over for tool drops
@@ -111,15 +112,13 @@ export const AgentNode: React.FC<NodeProps<AgentNodeData> & { availablePlugins?:
       <div className="relative">
         <div
           className={`
-            relative bg-white border-2 rounded-lg group
-            ${selected ? 'border-orange-600' : 'border-gray-200'}
+            relative bg-gradient-to-r from-orange-500 to-orange-600 border-2 rounded-lg group border-orange-800
+            ${selected ? 'ring-2 ring-blue-500' : ''}
             ${isOverridden ? 'ring-2 ring-yellow-400' : ''}
           `}
           style={{
-            borderColor: selected ? '#ea580c' : 'var(--color-border)',
             minWidth: '200px',
             height: '80px',
-            backgroundColor: '#fed7aa',
             boxShadow: selected ? '0 0 0 2px #ea580c20, var(--shadow-lg)' : 'var(--shadow-sm)',
           }}
           title={`Agent: ${data.agent.name}${isOverridden ? ' (Overridden)' : ''}`}
@@ -140,6 +139,7 @@ export const AgentNode: React.FC<NodeProps<AgentNodeData> & { availablePlugins?:
               right: '-16px',
             }}
             title="Configure agent"
+            aria-label="Configure agent"
           >
             <svg
               width="14"
@@ -258,6 +258,12 @@ export const AgentNode: React.FC<NodeProps<AgentNodeData> & { availablePlugins?:
             ENTRY POINT
           </div>
         )}
+
+        {/* Agent Edit Mode Modal */}
+        {/* <AgentEditMode
+          isOpen={showEditMode}
+          onClose={() => setShowEditMode(false)}
+        /> */}
       </div>
     );
   }

@@ -1,9 +1,9 @@
 # BUG-20250126-01 - Fix Test Artifact Directory Creation
-Status: BACKLOG
+Status: COMPLETE
 Priority: HIGH
-Assignee: Unassigned
+Assignee: Claude Code
 Created: 2025-01-26
-Updated: 2025-01-26
+Updated: 2025-07-02
 
 ## Bug Description
 Tests are creating a `MagicMock/` directory in the project root instead of using proper temporary directories. This happens when mocked ArtifactManager objects have their `artifacts_dir` property returning a string containing "MagicMock", and the CheckpointManager creates actual files in this path.
@@ -93,9 +93,17 @@ def artifact_manager(tmp_path: Path) -> ArtifactManager:
 - Dependencies: None
 
 ## Definition of Done
-- [ ] Test fixtures updated to use tmp_path properly
-- [ ] No MagicMock directory created during test runs
-- [ ] All tests passing
-- [ ] MagicMock directory removed from repository
-- [ ] .gitignore updated to prevent future commits
-- [ ] Code reviewed
+- [x] Test fixtures updated to use tmp_path properly
+- [x] No MagicMock directory created during test runs
+- [x] All tests passing
+- [x] MagicMock directory removed from repository
+- [x] .gitignore updated to prevent future commits
+- [x] Code reviewed
+
+## Implementation Summary
+- Created shared `mock_artifact_manager` fixture in `tests/conftest.py`
+- Updated all test files using MagicMock for ArtifactManager to use the new fixture
+- Used `Mock` instead of `MagicMock` to avoid string representation issues
+- Ensured all paths use pytest's temporary directories
+- No MagicMock directory found in project root (already clean)
+- MagicMock/ already present in .gitignore

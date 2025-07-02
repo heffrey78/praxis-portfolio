@@ -6,6 +6,7 @@ import strawberry
 from strawberry.types import Info  # noqa: TC002
 
 from src.logger import get_logger
+from src.models.chat import Model
 from src.services.model_service import ModelService
 
 logger = get_logger()
@@ -24,14 +25,14 @@ class ModelType:
     owned_by: str
 
     @classmethod
-    def from_model(cls, model):
+    def from_model(cls, model: Model) -> "ModelType":
         """Convert a Model object to GraphQL type."""
-        return cls(
-            id=model.id,
-            object=model.object,
-            created=model.created,
-            owned_by=model.owned_by,
-        )
+        instance = cls()
+        instance.id = model.id
+        instance.object = model.object
+        instance.created = model.created
+        instance.owned_by = model.owned_by
+        return instance
 
 
 @strawberry.type

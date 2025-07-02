@@ -38,7 +38,7 @@ ADAPTERS: dict[str, WebhookAdapter] = {
 @router.post("/slack_thread_summary", summary="Webhook for Slack /analyze command")
 async def handle_slack_thread_summary(
     request: Request, background_tasks: BackgroundTasks
-):
+) -> Dict[str, str]:
     logger.info("Received request for /slack_thread_summary (for /analyze command)")
     adapter = SlackAdapter()
     params, meta = await adapter.parse(request)
@@ -66,7 +66,7 @@ async def handle_slack_thread_summary(
 @router.post("/slack_praxis_command", summary="Webhook for Slack /praxis-run command")
 async def handle_slack_praxis_command(
     request: Request, background_tasks: BackgroundTasks
-):
+) -> Dict[str, str]:
     logger.info("Received request for /slack_praxis_command")
     adapter = PraxisCommandAdapter()
     params, meta = await adapter.parse(request)

@@ -7,4 +7,9 @@ export default defineConfig({
   optimizeDeps: {
     exclude: ['lucide-react'],
   },
+  server: {
+    host: true, // Listen on all addresses, including LAN and public addresses
+    port: 5173,
+    strictPort: true, // Exit if port is already in use
+  },
 });
