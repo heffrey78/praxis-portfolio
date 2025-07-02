@@ -8,9 +8,9 @@ steps:
     config:
       agent_config:
         name: Data Collection Agent
-        default_agent_name: assistant
+        default_agent_name: default
         agents:
-          - name: assistant
+          - name: default
             prompt: |
               You are a data collection assistant. Your task is to collect the following information from the user:
               1. Their name
@@ -20,7 +20,7 @@ steps:
               Once you have collected all three pieces of information, call the resume_pipeline tool with the collected data.
 
               Be friendly and conversational while collecting this information.
-            model: gpt-4o-mini
+            model: gpt-4.1-nano
             tools: []  # resume_pipeline will be injected automatically
       mode: interactive
       initial_message: "Hello! I need to collect some basic information from you. What's your name?"
