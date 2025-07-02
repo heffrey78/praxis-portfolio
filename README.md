@@ -63,11 +63,8 @@ $ cd backend && pdm install
 
 | Task                       | Command                                           |
 | -------------------------- | ------------------------------------------------- |
-| Run a local video pipeline | `praxis pipeline run local_video_transcribe.yaml` |
-| Summarise a web URL        | `praxis pipeline run url_processor.yaml`          |
-
-* [Full list of plugins and pipelines available](backend/README.md)
-
+| Run a pipeline | `praxis pipeline run ...` |
+| list all available pieplines        | `praxis pipeline list`          |
 
 
 Get the **backend server** up and running (optional, required for the workbench or frontend to run) 
