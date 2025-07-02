@@ -1,7 +1,7 @@
 """REST API endpoints for agent information."""
 
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Set
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -84,6 +84,9 @@ class AgentInfo(BaseModel):
     )
 
 
+# Rebuild model to handle forward reference
+AgentInfo.model_rebuild()
+
 # Create router
 router = APIRouter(prefix="/agents")
 
@@ -110,7 +113,7 @@ def convert_mcp_config_to_api_model(
 
 
 def convert_to_api_model(
-    agent_info: ServiceAgentInfo, visited: Optional[set[str]] = None
+    agent_info: ServiceAgentInfo, visited: Optional[Set[str]] = None
 ) -> AgentInfo:
     """Convert a service AgentInfo to an API AgentInfo with circular reference protection."""
     if visited is None:
@@ -178,7 +181,7 @@ def convert_to_api_model(
 @router.get("/", response_model=List[AgentInfo])
 async def get_agents(
     agent_service: AgentInfoService = Depends(get_agent_info_service),
-) -> list[AgentInfo]:
+) -> List[AgentInfo]:
     """
     Get information about all available agents.
 
@@ -224,7 +227,7 @@ async def get_agent(
 @router.get("/entry-points/", response_model=List[AgentInfo])
 async def get_entry_point_agents(
     agent_service: AgentInfoService = Depends(get_agent_info_service),
-) -> list[AgentInfo]:
+) -> List[AgentInfo]:
     """
     Get all agents that are entry points for their configurations.
 
@@ -246,7 +249,7 @@ async def get_entry_point_agents(
 async def get_agents_by_configuration(
     configuration_name: str,
     agent_service: AgentInfoService = Depends(get_agent_info_service),
-) -> list[AgentInfo]:
+) -> List[AgentInfo]:
     """
     Get all agents belonging to a specific configuration.
 
@@ -272,7 +275,7 @@ async def get_agents_by_configuration(
 @router.get("/configurations/", response_model=List[str])
 async def get_configuration_names(
     agent_service: AgentInfoService = Depends(get_agent_info_service),
-) -> list[str]:
+) -> List[str]:
     """
     Get all available configuration names.
 
@@ -292,7 +295,7 @@ async def get_configuration_names(
 @router.post("/{agent_id}/refresh", response_model=dict)
 async def refresh_agent_cache(
     agent_id: str, agent_service: AgentInfoService = Depends(get_agent_info_service)
-) -> dict[str, str]:
+) -> Dict[str, str]:
     """
     Refresh the agent cache to pick up configuration changes.
 

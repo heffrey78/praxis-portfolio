@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 import uuid
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, List, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
 from openai import AsyncOpenAI
 
@@ -80,7 +80,7 @@ class AgentBuilder:
             logger.info("Added resume_pipeline tool for pipeline context")
 
         # Log final tool list
-        tool_names = [getattr(t, "name", "unknown") for t in final_tools]
+        tool_names: List[str] = [getattr(t, "name", "unknown") for t in final_tools]
         logger.info(f"Final tools for agent '{config.agent_name}': {tool_names}")
 
         # Create the agent ONCE with all tools
@@ -136,7 +136,7 @@ class AgentBuilder:
                     logger.info("Using direct agent data format")
 
             # Build instructions from agent data
-            instructions = ""
+            instructions: str = ""
             if agent_data:
                 logger.info(
                     f"Agent data keys: {list(agent_data.keys()) if isinstance(agent_data, dict) else 'not a dict'}"
@@ -167,12 +167,12 @@ class AgentBuilder:
                 instructions = instructions + pipeline_instructions
 
             # Get model from agent data or use default
-            model = "gpt-4o-mini"  # default
+            model: str = "gpt-4o-mini"  # default
             if agent_data:
                 model = agent_data.get("model", model)
 
             # Convert FunctionTool objects to OpenAI format
-            openai_tools = []
+            openai_tools: List[Dict[str, Any]] = []
             for tool in final_tools:
                 if hasattr(tool, "name") and hasattr(tool, "description"):
                     # This is a FunctionTool - convert to OpenAI format

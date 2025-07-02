@@ -29,10 +29,7 @@ async def run_agent_for_slack(
         # Create agent service for default agent
         agent_service = AgentService(agent_name="default")
 
-        # Initialize the agent service
-        await agent_service._ensure_initialized()
-
-        # Run conversation
+        # Run conversation (initialization happens automatically)
         response = await agent_service.run_conversation(
             session_id=f"slack_{hash(prompt)}", user_message=prompt, stream=False
         )

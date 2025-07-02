@@ -232,7 +232,7 @@ async def handle_slack_interactivity(
             )
             pipeline_registry = container.get_pipeline_registry()
             pipelines = pipeline_registry.get_all()
-            options = []
+            options: List[Dict[str, Any]] = []
             for p_id, p_def in pipelines.items():
                 options.append(
                     {
@@ -248,7 +248,7 @@ async def handle_slack_interactivity(
             if len(options) > 100:
                 options = options[:100]
 
-            initial_modal_view_blocks = [
+            initial_modal_view_blocks: List[Dict[str, Any]] = [
                 {
                     "type": "section",
                     "text": {
@@ -273,7 +273,7 @@ async def handle_slack_interactivity(
                 },
             ]
 
-            initial_modal_view = {
+            initial_modal_view: Dict[str, Any] = {
                 "type": "modal",
                 "callback_id": "praxis_pipeline_select_modal",
                 "title": {"type": "plain_text", "text": "Select a Pipeline"},
@@ -313,9 +313,9 @@ async def handle_slack_interactivity(
             )
             plugin_service: PluginService = container.get_plugin_service()
             plugins: List[PluginInfo] = plugin_service.get_all_plugin_info()
-            options = []
+            plugin_options: List[Dict[str, Any]] = []
             for plugin in plugins:
-                options.append(
+                plugin_options.append(
                     {
                         "text": {
                             "type": "plain_text",
@@ -326,9 +326,9 @@ async def handle_slack_interactivity(
                         "value": plugin.id,
                     }
                 )
-            if len(options) > 100:
-                options = options[:100]
-            initial_modal_view = {
+            if len(plugin_options) > 100:
+                plugin_options = plugin_options[:100]
+            plugin_modal_view: Dict[str, Any] = {
                 "type": "modal",
                 "callback_id": "praxis_plugin_select_modal",
                 "title": {"type": "plain_text", "text": "Select a Plugin"},
@@ -344,7 +344,7 @@ async def handle_slack_interactivity(
                                 "type": "plain_text",
                                 "text": "Select a plugin",
                             },
-                            "options": options,
+                            "options": plugin_options,
                         },
                     }
                 ],
@@ -366,7 +366,7 @@ async def handle_slack_interactivity(
                 if not trigger_id:
                     logger.error("trigger_id is missing for /praxis-plugin modal.")
                     return None
-                await client.views_open(trigger_id=trigger_id, view=initial_modal_view)
+                await client.views_open(trigger_id=trigger_id, view=plugin_modal_view)
                 logger.info(
                     f"Opened plugin selection modal for /praxis-plugin, trigger_id: {trigger_id}"
                 )
@@ -669,7 +669,7 @@ async def handle_slack_interactivity(
             updated_private_metadata["flow_type"] = "plugin_parameter_submission"
             updated_private_metadata["plugin_id"] = selected_plugin_id
 
-            parameter_modal_view = {
+            plugin_config_modal_view: Dict[str, Any] = {
                 "type": "modal",
                 "callback_id": "praxis_plugin_params_modal",
                 "title": {
@@ -685,7 +685,9 @@ async def handle_slack_interactivity(
             try:
                 if not settings.SLACK_BOT_TOKEN:
                     return None
-                await client.views_update(view_id=view_id, view=parameter_modal_view)
+                await client.views_update(
+                    view_id=view_id, view=plugin_config_modal_view
+                )
                 logger.info(
                     f"Updated modal with parameters for plugin: {selected_plugin_id}"
                 )
@@ -878,7 +880,7 @@ async def handle_slack_interactivity(
             if "user_id" not in updated_private_metadata:
                 updated_private_metadata["user_id"] = payload.get("user", {}).get("id")
 
-            parameter_modal_view = {
+            pipeline_parameter_modal_view: Dict[str, Any] = {
                 "type": "modal",
                 "callback_id": "praxis_pipeline_params_modal",  # New callback_id for the parameter modal
                 "title": {
@@ -891,11 +893,11 @@ async def handle_slack_interactivity(
             }
 
             logger.info(
-                f"Prepared parameter modal view for pipeline {selected_pipeline_id}: {json.dumps(parameter_modal_view, indent=2)}"
+                f"Prepared parameter modal view for pipeline {selected_pipeline_id}: {json.dumps(pipeline_parameter_modal_view, indent=2)}"
             )
 
             # For view_submission, we respond with an action, like updating the view.
-            return {"response_action": "update", "view": parameter_modal_view}
+            return {"response_action": "update", "view": pipeline_parameter_modal_view}
 
         if (
             view_callback_id == "praxis_plugin_select_modal"
@@ -1060,7 +1062,7 @@ async def handle_slack_interactivity(
             updated_private_metadata["flow_type"] = "plugin_parameter_submission"
             updated_private_metadata["plugin_id"] = selected_plugin_id
 
-            parameter_modal_view = {
+            plugin_parameter_modal_view: Dict[str, Any] = {
                 "type": "modal",
                 "callback_id": "praxis_plugin_params_modal",  # New callback_id for this modal
                 "title": {
@@ -1073,10 +1075,10 @@ async def handle_slack_interactivity(
             }
 
             logger.info(
-                f"Prepared parameter modal view for plugin {selected_plugin_id}: {json.dumps(parameter_modal_view, indent=2)}"
+                f"Prepared parameter modal view for plugin {selected_plugin_id}: {json.dumps(plugin_parameter_modal_view, indent=2)}"
             )
 
-            return {"response_action": "update", "view": parameter_modal_view}
+            return {"response_action": "update", "view": plugin_parameter_modal_view}
 
         if (
             flow_type == "pipeline_parameter_submission"
@@ -1197,7 +1199,7 @@ async def handle_slack_interactivity(
 
             execution_params = {"params": parsed_params}
 
-            adapter_meta = {
+            adapter_meta: Dict[str, Any] = {
                 "action_type": "RUN_PIPELINE",
                 "target_id": pipeline_id,
                 "execution_params": execution_params,
@@ -1371,7 +1373,7 @@ async def handle_slack_interactivity(
                 "inputs": parsed_inputs,
                 "config": parsed_config if parsed_config is not None else {},
             }
-            adapter_meta = {
+            plugin_adapter_meta: Dict[str, Any] = {
                 "action_type": "RUN_PLUGIN",
                 "target_id": plugin_id,
                 "execution_params": execution_params,
@@ -1399,19 +1401,21 @@ async def handle_slack_interactivity(
             # MODIFICATION START: Create a wrapper to call run_pipeline_async (for plugin) then respond
             async def run_plugin_and_then_respond() -> None:
                 logger.info(
-                    f"BG Task (Plugin): Calling run_pipeline_async. Params: {json.dumps(execution_params)}, Meta: {json.dumps(adapter_meta)}"
+                    f"BG Task (Plugin): Calling run_pipeline_async. Params: {json.dumps(execution_params)}, Meta: {json.dumps(plugin_adapter_meta)}"
                 )
                 task_run_result = await praxis_command_adapter.run_pipeline_async(
-                    execution_params, adapter_meta
+                    execution_params, plugin_adapter_meta
                 )
                 logger.info(
                     f"BG Task (Plugin): run_pipeline_async completed. Result: {json.dumps(task_run_result)}"
                 )
                 if task_run_result and task_run_result.get("task_id"):
                     logger.info(
-                        f"BG Task (Plugin): Scheduling respond for task {task_run_result.get('task_id')}. Meta: {json.dumps(adapter_meta)}"
+                        f"BG Task (Plugin): Scheduling respond for task {task_run_result.get('task_id')}. Meta: {json.dumps(plugin_adapter_meta)}"
                     )
-                    await praxis_command_adapter.respond(task_run_result, adapter_meta)
+                    await praxis_command_adapter.respond(
+                        task_run_result, plugin_adapter_meta
+                    )
                 else:
                     logger.warning(
                         f"BG Task (Plugin): Not scheduling respond as task_id was not in run_pipeline_async result: {json.dumps(task_run_result)}"

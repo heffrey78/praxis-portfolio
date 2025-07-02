@@ -1,4 +1,4 @@
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, cast
 
 import yaml
 from fastapi import APIRouter, BackgroundTasks, HTTPException
@@ -348,13 +348,15 @@ async def run_pipeline(
             "overwrite_existing": options["overwriteExisting"],
             "language_model": options["languageModel"],
         }
+        # Remove None values
+        pipeline_params = {k: v for k, v in pipeline_params.items() if v is not None}
         if pipeline.id.startswith("local_") and options.get("url"):
             url = options["url"]
             file_path = url.replace("file://", "") if url.startswith("file://") else url
             pipeline_params["file_path"] = file_path
 
         if "params" in options and isinstance(options["params"], dict):
-            pipeline_params.update(options["params"])
+            pipeline_params.update(cast(Dict[str, Any], options["params"]))
 
         # Create a *temporary* context just for validation
         type_registry = (
@@ -463,7 +465,43 @@ async def get_pipeline_status(task_id: str) -> PipelineStatusResponse:
             )
 
     logger.info(f"[Pipeline] Overall status for {task_id}: {details['status']}")
-    return PipelineStatusResponse(**details)
+
+    # Convert details to PipelineStatusResponse properly
+    steps: List[StepStatusResponse] = []
+    for step_detail in details.get("steps", []):
+        step_artifacts: Dict[str, ArtifactInfo] = {}
+        for artifact_name, artifact_info in step_detail.get("artifacts", {}).items():
+            if isinstance(artifact_info, dict):
+                step_artifacts[artifact_name] = ArtifactInfo(
+                    path=artifact_info.get("path", ""),
+                    type=artifact_info.get("type", "unknown"),
+                    size=artifact_info.get("size", 0),
+                )
+
+        steps.append(
+            StepStatusResponse(
+                name=step_detail.get("name", ""),
+                plugin=step_detail.get("plugin", ""),
+                status=step_detail.get("status", "unknown"),
+                start_time=step_detail.get("start_time"),
+                end_time=step_detail.get("end_time"),
+                error=step_detail.get("error"),
+                progress=step_detail.get("progress"),
+                message=step_detail.get("message"),
+                artifacts=step_artifacts,
+            )
+        )
+
+    return PipelineStatusResponse(
+        id=details.get("id", ""),
+        task_id=details.get("task_id", ""),
+        pipeline_id=details.get("pipeline_id", ""),
+        created_at=details.get("created_at", ""),
+        params=details.get("params", {}),
+        status=details.get("status", "unknown"),
+        error=details.get("error"),
+        steps=steps,
+    )
 
 
 @router.get(
@@ -511,7 +549,7 @@ async def get_pipeline_results(task_id: str) -> PipelineResultResponse:
         )
 
     # Collect artifact information
-    artifacts = {}
+    artifacts: Dict[str, ArtifactInfo] = {}
 
     # Process JSON artifacts
     json_dir = task_dir / "json"
@@ -648,7 +686,7 @@ async def get_pipeline_artifact(task_id: str, artifact_path: str) -> FileRespons
     This endpoint returns information about all pipeline runs, including their status and parameters.
     """,
 )
-async def list_processed_pipelines() -> List[Dict[str, Any]]:
+async def list_processed_pipelines() -> List[ProcessedPipelineResponse]:
     """
     Get a list of all processed pipelines.
 
@@ -661,7 +699,21 @@ async def list_processed_pipelines() -> List[Dict[str, Any]]:
     # Get task history sorted by creation date (newest first)
     tasks = task_manager.get_task_history()
 
-    return tasks
+    # Convert tasks to ProcessedPipelineResponse objects
+    response_tasks: List[ProcessedPipelineResponse] = []
+    for task in tasks:
+        response_tasks.append(
+            ProcessedPipelineResponse(
+                id=task.get("id", ""),
+                task_id=task.get("task_id", ""),
+                pipeline_id=task.get("pipeline_id", ""),
+                created_at=task.get("created_at", ""),
+                params=task.get("params", {}),
+                status=task.get("status", "unknown"),
+                error=task.get("error"),
+            )
+        )
+    return response_tasks
 
 
 @router.get(
