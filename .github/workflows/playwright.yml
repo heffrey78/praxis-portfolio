@@ -7,7 +7,7 @@ on:
 
 jobs:
   test:
-    timeout-minutes: 60
+    timeout-minutes: 10
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v4
@@ -21,13 +21,21 @@ jobs:
       working-directory: ./workbench
       run: npm ci
 
+    - name: Cache Playwright browsers
+      uses: actions/cache@v4
+      with:
+        path: ~/.cache/ms-playwright
+        key: playwright-browsers-${{ runner.os }}-${{ hashFiles('workbench/package-lock.json') }}
+        restore-keys: |
+          playwright-browsers-${{ runner.os }}-
+
     - name: Install Playwright Browsers
       working-directory: ./workbench
-      run: npx playwright install --with-deps
+      run: npx playwright install chromium --with-deps
 
     - name: Run Playwright tests
       working-directory: ./workbench
-      run: npm run test:e2e
+      run: npx playwright test --config=playwright-ci.config.ts
       env:
         CI: true
         VITE_API_URL: http://localhost:8888

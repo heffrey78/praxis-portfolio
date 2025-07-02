@@ -1,4 +1,5 @@
 import json
+from typing import TYPE_CHECKING
 
 import openai
 from fastapi import HTTPException
@@ -8,6 +9,9 @@ from src.config import settings
 from src.logger import get_logger
 from src.models.evaluation import EvaluationRequest, EvaluationResponse
 from src.utils.input_validation import validate_input
+
+if TYPE_CHECKING:
+    from openai.types.chat import ChatCompletionMessageParam
 
 logger = get_logger()
 
@@ -80,7 +84,7 @@ class EvaluationService:
             raise HTTPException(status_code=400, detail=detail)
 
         # 2. Construct Messages for OpenAI
-        messages = [
+        messages: list[ChatCompletionMessageParam] = [
             {"role": "system", "content": SYSTEM_PROMPT},
             {
                 "role": "user",
@@ -101,7 +105,7 @@ Evaluate the answer and return ONLY the JSON object as specified in the system p
             logger.info(f"Sending evaluation request to model {self.model_id}")
             response = self.client.chat.completions.create(
                 model=self.model_id,
-                messages=messages,  # type: ignore[arg-type]
+                messages=messages,
                 temperature=self.temperature,
                 response_format={"type": "json_object"},
             )
