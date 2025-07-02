@@ -12,6 +12,7 @@ from src.core.orchestrator import PipelineOrchestrator
 logger = logging.getLogger(__name__)
 
 
+@pytest.mark.integration()
 @pytest.mark.asyncio()
 async def test_agent_resume_pipeline_error():
     """Test agent pipeline suspend and resume flow."""
@@ -55,6 +56,7 @@ async def test_agent_resume_pipeline_error():
     logger.info(f"Suspend info: {suspend_info}")
 
 
+@pytest.mark.integration()
 @pytest.mark.asyncio()
 async def test_agent_resume_fix_validation():
     """Test that validates the fix for agent resume."""

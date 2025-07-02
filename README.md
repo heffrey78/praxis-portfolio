@@ -3,8 +3,9 @@
 </h1>
 
 <p align="center">
-  <img alt="Unit Tests" src="https://github.com/praxis-ai-toolkit/praxis/actions/workflows/unit-tests.yml/badge.svg">
+  <img alt="Workbench Unit Tests" src="https://github.com/praxis-ai-toolkit/praxis/actions/workflows/unit-tests.yml/badge.svg">
   <img alt="Backend Tests" src="https://github.com/praxis-ai-toolkit/praxis/actions/workflows/backend-tests.yml/badge.svg">
+  <img alt="Playwright Tests" src="https://github.com/praxis-ai-toolkit/praxis/actions/workflows/playwright.yml/badge.svg">
 </p>
 
 > **Praxis** is an open source toolkit for composing deterministic AI and data workflows from small, reusable building blocks. Plugins act like Lego bricks that you snap into pipelines or agents. Our core plugins allow you to do a ton and building your own is a breeze .

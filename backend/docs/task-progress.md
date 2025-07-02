@@ -97,3 +97,51 @@ Fixed multiple pyright type warnings across the codebase:
 - src/core/agent_builder.py
 
 While there are still many pyright warnings remaining (788), the most critical ones in the API layer have been addressed. The remaining warnings are mostly in CLI commands and services layer which would require more extensive refactoring to fully resolve.
+
+## GitHub Actions Workflow Fixes (2025-07-02)
+
+Fixed failing GitHub Actions workflows across the repository:
+
+### Problem Summary:
+Multiple GitHub Actions were failing:
+1. Backend tests failing due to integration tests running without valid OpenAI API key
+2. Playwright and Unit tests workflows configured for non-existent `frontend` directory
+
+### Changes Made:
+
+#### 1. Fixed Backend Test Failures
+- **File**: `tests/integration/test_agent_resume_error.py`
+- **Issue**: Integration tests were missing `@pytest.mark.integration` markers
+- **Fix**: Added `@pytest.mark.integration()` decorator to both test functions
+- **Result**: Tests are now properly skipped in CI with `-m "not integration"` flag
+
+#### 2. Updated Playwright Tests Workflow
+- **File**: `.github/workflows/playwright.yml`
+- **Issue**: Workflow was looking for tests in non-existent `frontend` directory
+- **Fix**: Updated all paths from `frontend` to `workbench` where tests actually exist
+- **Changes**:
+  - Updated cache-dependency-path to `workbench/package-lock.json`
+  - Changed all working-directory references from `./frontend` to `./workbench`
+  - Updated artifact path to `workbench/playwright-report/`
+
+#### 3. Updated Unit Tests Workflow
+- **File**: `.github/workflows/unit-tests.yml`
+- **Issue**: Workflow was targeting non-existent `frontend` directory
+- **Fix**: Updated to use `workbench` directory and renamed workflow
+- **Changes**:
+  - Renamed workflow from "Unit Tests" to "Workbench Unit Tests"
+  - Updated cache-dependency-path to `workbench/package-lock.json`
+  - Changed all working-directory references from `./frontend` to `./workbench`
+  - Updated artifact path to `workbench/coverage/`
+  - Changed test command to `npm run test:run` (matching workbench package.json)
+
+### Verification:
+- Confirmed integration tests are properly deselected with pytest marker filtering
+- All workflow files now point to existing directories
+- Test commands match those defined in workbench package.json
+- Ruff linter automatically fixed the decorator parentheses formatting
+
+### Files Modified:
+- backend/tests/integration/test_agent_resume_error.py
+- .github/workflows/playwright.yml
+- .github/workflows/unit-tests.yml
