@@ -140,3 +140,53 @@ def reset_plugin_base_shutdown_flag():
     # Optional: Reset again after test if needed, though usually not necessary
     if hasattr(PluginBase, "_is_shutting_down"):
         PluginBase._is_shutting_down = False
+
+
+@pytest.fixture()
+def mock_artifact_manager(tmp_path: Path):
+    """Create a properly mocked ArtifactManager that uses tmp_path for all file operations.
+
+    This fixture ensures that test artifacts are created in pytest's temporary directory
+    instead of the project root, preventing accidental creation of MagicMock/ directories.
+    """
+    from unittest.mock import Mock
+
+    from src.core.artifact_manager import ArtifactManager
+
+    artifacts_dir = tmp_path / "artifacts"
+    artifacts_dir.mkdir(exist_ok=True)
+
+    # Use Mock (not MagicMock) to avoid unexpected string representations
+    manager = Mock(spec=ArtifactManager)
+
+    # Set up attributes that return real paths
+    manager.artifacts_dir = str(artifacts_dir)
+    manager.base_dir = str(artifacts_dir)
+
+    # Mock get_artifacts_dir to return real paths
+    def get_artifacts_dir(task_id: str) -> str:
+        task_dir = artifacts_dir / task_id
+        task_dir.mkdir(parents=True, exist_ok=True)
+        return str(task_dir)
+
+    manager.get_artifacts_dir = Mock(side_effect=get_artifacts_dir)
+
+    # Mock get_task_dir to return Path objects
+    def get_task_dir(task_id: str) -> Path:
+        task_dir = artifacts_dir / task_id
+        task_dir.mkdir(parents=True, exist_ok=True)
+        return task_dir
+
+    manager.get_task_dir = Mock(side_effect=get_task_dir)
+
+    # Mock async methods for path operations
+    async def mock_path_exists(path: str) -> bool:
+        return Path(path).exists()
+
+    async def mock_makedirs(path: str, exist_ok: bool = True) -> None:
+        Path(path).mkdir(parents=True, exist_ok=exist_ok)
+
+    manager.path_exists = Mock(side_effect=mock_path_exists)
+    manager.makedirs = Mock(side_effect=mock_makedirs)
+
+    return manager

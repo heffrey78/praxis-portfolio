@@ -70,12 +70,7 @@ def mock_step_config() -> StepConfig:
 
 
 @pytest.fixture()
-def mock_artifact_manager() -> MagicMock:
-    return MagicMock(spec=ArtifactManager)
-
-
-@pytest.fixture()
-def mock_enhanced_context(mock_artifact_manager: MagicMock) -> EnhancedContext:
+def mock_enhanced_context(mock_artifact_manager) -> EnhancedContext:
     ctx = EnhancedContext(
         task_id="test_task", connection_map={}, artifact_manager=mock_artifact_manager
     )

@@ -1,5 +1,5 @@
 import json
-from typing import AsyncGenerator
+from typing import AsyncGenerator, Union
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -17,10 +17,12 @@ router = APIRouter()
 logger = get_logger()
 
 
-@router.post("/v1/chat/completions", dependencies=[Depends(get_api_key)])
+@router.post(
+    "/v1/chat/completions", dependencies=[Depends(get_api_key)], response_model=None
+)
 async def create_chat_completion(
     request: ChatCompletionRequest, api_key: str = Depends(get_api_key)
-):
+) -> Union[JSONResponse, StreamingResponse]:
     """
     Generate a chat completion based on the provided messages and model.
 
@@ -96,10 +98,14 @@ async def create_chat_completion(
         raise HTTPException(status_code=500, detail="Internal server error") from e
 
 
-@router.post("/v1/chat/completions/{task_id}", dependencies=[Depends(get_api_key)])
+@router.post(
+    "/v1/chat/completions/{task_id}",
+    dependencies=[Depends(get_api_key)],
+    response_model=None,
+)
 async def create_chat_completion_with_task(
     task_id: str, request: ChatCompletionRequest, api_key: str = Depends(get_api_key)
-):
+) -> Union[JSONResponse, StreamingResponse]:
     """
     Generate a chat completion with knowledge from a specific task's vector store.
 

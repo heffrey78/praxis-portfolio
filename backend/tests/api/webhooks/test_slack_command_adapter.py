@@ -5,7 +5,6 @@ import pytest
 
 from src.api.webhooks.slack_command_adapter import PraxisCommandAdapter
 from src.config import Settings  # For SLACK_BOT_TOKEN
-from src.core.artifact_manager import ArtifactManager
 from src.core.dependency_container import DependencyContainer
 from src.core.task_manager import TaskManager
 
@@ -30,12 +29,13 @@ def mock_settings(monkeypatch):
 
 @pytest.fixture()
 def mock_task_manager_for_adapter(
-    mock_settings,
+    mock_settings, mock_artifact_manager
 ):  # Ensure settings are patched if TM uses them
     tm = MagicMock(spec=TaskManager)
     tm.get_task_details = MagicMock()
-    tm.artifact_manager = MagicMock(spec=ArtifactManager)
-    tm.artifact_manager.read_artifact = MagicMock()
+    tm.artifact_manager = mock_artifact_manager
+    # Add read_artifact method to the mock if needed
+    mock_artifact_manager.read_artifact = MagicMock()
     # If TaskManager constructor needs base_dir from settings, it should pick up the patched one
     return tm
 

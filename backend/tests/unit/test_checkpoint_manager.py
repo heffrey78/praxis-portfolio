@@ -7,40 +7,25 @@ import json
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from unittest.mock import MagicMock, Mock, patch
 
 import pytest
 
-from src.core.artifact_manager import ArtifactManager
 from src.core.checkpoint_manager import LARGE_OBJECT_THRESHOLD, CheckpointManager
 from src.core.context import PipelineContext
 from src.core.dag_executor import StepStatus
 from src.core.dag_state import DAGState, StepState
 from src.core.step_config import StepConfig
 
+if TYPE_CHECKING:
+    from src.core.artifact_manager import ArtifactManager
+
 
 @pytest.fixture()
-def artifact_manager(tmp_path: Path) -> ArtifactManager:
-    """Create artifact manager for testing."""
-    artifacts_dir = tmp_path / "artifacts"
-    artifacts_dir.mkdir(exist_ok=True)
-
-    manager = MagicMock(spec=ArtifactManager)
-    manager.artifacts_dir = str(artifacts_dir)
-    manager.base_dir = str(artifacts_dir)  # Add base_dir attribute
-    manager.get_artifacts_dir = Mock(
-        side_effect=lambda task_id: str(artifacts_dir / task_id)
-    )
-
-    # Add get_task_dir method that returns a Path object
-    def get_task_dir_impl(task_id: str) -> Path:
-        task_dir = artifacts_dir / task_id
-        task_dir.mkdir(parents=True, exist_ok=True)
-        return task_dir
-
-    manager.get_task_dir = Mock(side_effect=get_task_dir_impl)
-    return manager
+def artifact_manager(mock_artifact_manager) -> ArtifactManager:
+    """Use the shared mock_artifact_manager fixture for testing."""
+    return mock_artifact_manager
 
 
 @pytest.fixture()

@@ -1,9 +1,6 @@
-from unittest.mock import MagicMock
-
 import pytest
 from pydantic import BaseModel
 
-from src.core.artifact_manager import ArtifactManager  # For PipelineContext
 from src.core.context import PipelineContext
 from src.core.plugin_invoker import PluginInvoker
 from src.plugins.plugin_base import PluginBase
@@ -63,12 +60,10 @@ def invoker() -> PluginInvoker:
 
 
 @pytest.fixture()
-def mock_context(tmp_path) -> PipelineContext:
-    artifact_manager_mock = MagicMock(spec=ArtifactManager)
-    # Configure get_task_dir to return a valid path for any task_id if needed by context internal ops
-    artifact_manager_mock.get_task_dir.return_value = tmp_path
+def mock_context(mock_artifact_manager) -> PipelineContext:
+    # Use the shared mock_artifact_manager fixture
     return PipelineContext(
-        task_id="test_task_invoker", artifact_manager=artifact_manager_mock
+        task_id="test_task_invoker", artifact_manager=mock_artifact_manager
     )
 
 
