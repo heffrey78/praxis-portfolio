@@ -1,90 +1,89 @@
-# Task Progress
+# Task Progress: Understanding Parameter Flow from CLI to Plugins
 
-## Agent Plugin Architecture Analysis for Automated Testing
+## Analysis Summary
 
-### Date: 2025-07-02
+I've analyzed how parameters flow from the CLI to plugins in the Praxis system. Here's what I found:
 
-#### Key Findings
+## 1. CLI Parameter Handling
 
-I've analyzed the agent plugin architecture to understand how to implement automated testing with dialogue files. Here are the key components and findings:
+### Pipeline Run Command
+- Located in `/src/cli/pipeline.py`, the `run_pipeline` command accepts parameters via `-p/--param` options
+- Parameters are parsed in `parse_parameters()` function (line 943) which splits `key=value` pairs
+- The `@` file syntax is **NOT** handled at the CLI level for pipeline commands
 
-### 1. **Agent Plugin Core Implementation** (`src/plugins/core/agent/plugin.py`)
+### Plugin Run Command
+- Located in `/src/cli/plugin.py`, the `run_plugin` command also accepts `-p/--param` options
+- Parameters are parsed similarly as `key=value` pairs
+- The `@` file syntax is handled later in the PluginExecutor
 
-The AgentPlugin class handles two modes:
-- **Interactive mode**: Suspends pipeline execution for user interaction
-- **Single turn mode**: Executes one conversation turn programmatically
+## 2. PluginInputResolver Analysis
 
-Key insights:
-- In interactive mode, the plugin raises `PluginSuspendedException` with suspension info
-- The suspension info includes `executor_id`, `agent_name`, `session_id`, and flags like `use_unified_executor`
-- The plugin uses `AgentBuilder` to build agents with tools and `AgentExecutor` to execute turns
-- The executor is stored in `ExecutorRegistry` for later retrieval during resume
+The `PluginInputResolver` (in `/src/core/plugin_input_resolver.py`) is responsible for:
+- Resolving inputs for plugins based on their Pydantic InputModel
+- Checking multiple sources for input values:
+  1. Step-specific data in context (e.g., `context[step_config.name]`)
+  2. Direct fields in context matching InputModel fields
+  3. Context extras (for resolved connection inputs)
+  4. Fallback to context fields using aliases
 
-### 2. **Agent Executor** (`src/core/agent_executor.py`)
+Key features:
+- Supports models with `extra="allow"` to accept additional fields
+- Handles connection inputs (fields starting with `prev_`, `previous_`, `input_`, `source_`)
+- Validates inputs using Pydantic models
 
-The AgentExecutor is the core execution engine:
-- `execute_turn(message: str)` - Executes one conversation turn
-- Handles tool calls including the special `resume_pipeline` tool
-- Maintains conversation history and thread state
-- Returns `AgentResponse` with content, tool calls, and pipeline resume status
+## 3. Pipeline Context Flow
 
-Key insight: The executor processes messages sequentially and can be reused across suspension/resume cycles.
+### Parameter Storage
+When a pipeline is executed:
+1. CLI parameters are parsed into a dictionary
+2. Parameters are added to the execution context (lines 410-413 in pipeline.py):
+   ```python
+   for key, value in params.items():
+       context[key] = value
+   ```
+3. The context is passed to plugins during execution
 
-### 3. **Interactive Pipeline Executor** (`src/cli/interactive_pipeline_executor.py`)
+### File Parameter Handling
+The `@` syntax for file parameters is handled in `PluginExecutor._process_parameters()`:
+- If a parameter value starts with `@`, the file path is extracted
+- For text-like parameters (`text`, `transcript`, `content`, `file_content`), the file content is loaded
+- For other parameters, a Path object is created
 
-This is where user input is actually requested and processed:
+## Key Findings for Dialogue/Prompt Parameters
 
-**User Input Flow:**
-1. Pipeline suspension is caught in `_run_with_suspension_handling`
-2. `_handle_unified_executor_suspension` is called for the new unified executor model
-3. User input is requested via `CLIPipelineEventHandler.wait_for_user_input`
-4. The input is passed to `executor.execute_turn(user_input)`
-5. The cycle continues until pipeline resume is triggered
+1. **CLI Level**: Parameters must be passed as `-p dialogue=value` or `-p prompt=value`
+2. **File Support**: You can use `-p dialogue=@dialogue.txt` to load from a file
+3. **Context Access**: Parameters are available in the pipeline context as `context["dialogue"]` or `context["prompt"]`
+4. **Plugin Access**: The PluginInputResolver will make these available to plugins if:
+   - The plugin's InputModel has a `dialogue` or `prompt` field
+   - The model has `extra="allow"` configured
 
-**Key methods for interception:**
-- `wait_for_user_input()` - This is where we can inject dialogue responses
-- `_handle_unified_executor_suspension()` - Main conversation loop
+## Recommendations for Implementation
 
-### 4. **CLI Event Handler** (`src/cli/pipeline_event_handler.py`)
+To properly support dialogue and prompt parameters:
 
-The actual user input collection happens here:
-- `wait_for_user_input()` calls `SimpleMultilineInput.get_input()`
-- `SimpleMultilineInput` uses Python's `input()` function to get user input
+1. **No special handling needed** - The existing parameter flow supports these parameters
+2. **Plugins should define fields** in their InputModel:
+   ```python
+   class InputModel(BaseModel):
+       dialogue: Optional[str] = None
+       prompt: Optional[str] = None
+       # ... other fields
+   ```
+3. **CLI usage examples**:
+   ```bash
+   # Direct value
+   praxis pipeline run my_pipeline -p dialogue="User: Hello\nAssistant: Hi there!"
+   
+   # From file
+   praxis pipeline run my_pipeline -p dialogue=@conversation.txt
+   ```
 
-### Implementation Strategy for Automated Testing
+## Current Implementation Status
 
-To implement automated testing with dialogue files, we can:
+✅ CLI parameter parsing works correctly
+✅ File loading with @ syntax is implemented (but only in PluginExecutor, not pipeline CLI)
+✅ PluginInputResolver correctly resolves parameters to plugin inputs
+✅ Context properly stores and retrieves parameters
 
-1. **Create a DialogueFileReader** that parses dialogue files with user/assistant exchanges
-2. **Mock or override `SimpleMultilineInput.get_input()`** to return scripted responses
-3. **Alternative: Create a test-specific event handler** that returns dialogue responses
-4. **Track conversation state** to know which dialogue response to return next
-
-### Key Injection Points
-
-1. **At the CLI level**: Override `SimpleMultilineInput.get_input()` with a dialogue provider
-2. **At the event handler level**: Create a `TestPipelineEventHandler` that returns scripted responses
-3. **At the executor level**: Create a test harness that calls `executor.execute_turn()` directly
-
-### Example Dialogue File Format
-
-```yaml
-dialogue:
-  - user: "Hello, I need help collecting some data"
-  - assistant: "Hi! I'd be happy to help you collect data. I need to gather three pieces of information from you..."
-  - user: "My name is John Doe"
-  - assistant: "Great! Thank you, John. Now, could you please provide your email address?"
-  - user: "john.doe@example.com"
-  - assistant: "Perfect! And finally, what's your favorite programming language?"
-  - user: "Python"
-  - assistant: "Excellent! I've collected all the required information..."
-```
-
-### Next Steps
-
-1. Implement a `DialogueFileReader` class to parse dialogue YAML files
-2. Create a `TestableInteractivePipelineExecutor` that can use dialogue files
-3. Implement a `MockMultilineInput` that returns scripted responses
-4. Add integration tests that verify agent behavior with dialogue files
-
-This architecture analysis provides the foundation for implementing automated agent testing with dialogue files.
+⚠️ Note: The @ file syntax only works when running plugins directly (`praxis plugin run`), not in pipeline runs. For pipelines, users would need to read the file content and pass it as a string parameter.
