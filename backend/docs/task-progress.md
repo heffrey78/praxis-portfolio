@@ -30,10 +30,20 @@ Successfully fixed all 5 failing tests. All 797 tests now pass with 0 failures.
    - Fix: Added validation in `__post_init__` method to raise ValueError
    - Files modified: src/core/execution_context.py
 
+### Type Annotation Fix:
+
+6. **ExecutionContext type error in execution_context.py**
+   - Issue: Pyright error - "Condition will always evaluate to False since the types 'PipelineContext' and 'None' have no overlap"
+   - Root cause: _pipeline_context was typed as non-optional but code was checking if it's None
+   - Fix: Changed type annotation to `Optional["PipelineContext"]` and added validation in `__post_init__`
+   - Added type assertions throughout methods to satisfy type checker
+   - Files modified: src/core/execution_context.py, src/core/plugin_invoker.py
+   - Commit: 5e3f208
+
 ### Verification:
 - All pre-commit checks pass (ruff, mypy, pyright, bandit)
 - All 797 tests pass with 0 failures
 - 2 skipped, 1 xfailed, 2 xpassed (expected)
 - 131 warnings (mostly deprecation warnings from dependencies)
 
-The codebase is now in a clean state with all tests passing.
+The codebase is now in a clean state with all tests passing and type errors resolved.
