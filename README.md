@@ -104,15 +104,6 @@ $ npm install && npm run dev
 
 
 
-Get the **frontend** up and running
-
-```
-# in a new terminal
-$ cd ../frontend
-$ npm install && npm run dev
-```
-
-
 
 **Docker Compose**
 
@@ -131,13 +122,11 @@ $ docker compose up -d
 
 ```text
 backend/   – Praxis pipeline & plugin engine, MCP Server
-frontend/  – Demonstrating custom UI for a specific pipeline
 workbench/ – Visual pipeline/workflow builder
 ```
 
 See each projects readme for more details:
 - [backend](backend/README.md)
-- [frontend](frontend/README.md)
 - [workbench](workbench/README.md)
 
 ---
