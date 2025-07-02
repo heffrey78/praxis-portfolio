@@ -70,7 +70,7 @@ class ExecutionContext:
     """
 
     # The wrapped context that handles pipeline operations
-    _pipeline_context: "PipelineContext"
+    _pipeline_context: Optional["PipelineContext"]
 
     # Execution-specific data not in PipelineContext
     checkpoint_id: Optional[str] = None
@@ -91,7 +91,11 @@ class ExecutionContext:
 
     def __post_init__(self) -> None:
         """Validate that we have a pipeline context to wrap."""
-        # _pipeline_context is a required field, so no need to check for None
+        if self._pipeline_context is None:
+            raise ValueError("ExecutionContext requires a PipelineContext to wrap")
+        # After this point, _pipeline_context is guaranteed to be non-None
+        # Type assertion for type checker
+        assert self._pipeline_context is not None
 
     def spawn_child(self, **overrides: Any) -> "ExecutionContext":
         """Create a child context with selective overrides.
@@ -153,6 +157,7 @@ class ExecutionContext:
             return self.extras[name]
 
         # Then delegate to wrapped pipeline context
+        assert self._pipeline_context is not None  # Validated in __post_init__
         if hasattr(self._pipeline_context, name):
             attr = getattr(self._pipeline_context, name)
             # If it's a method, we return it directly since bound methods
@@ -185,21 +190,25 @@ class ExecutionContext:
     @property
     def task_id(self) -> str:
         """Get task ID from wrapped context."""
+        assert self._pipeline_context is not None  # Validated in __post_init__
         return self._pipeline_context.task_id
 
     @property
     def artifact_manager(self) -> "ArtifactManager":
         """Get artifact manager from wrapped context."""
+        assert self._pipeline_context is not None  # Validated in __post_init__
         return self._pipeline_context.artifact_manager
 
     @property
     def artifacts_dir(self) -> Any:
         """Get artifacts directory from wrapped context."""
+        assert self._pipeline_context is not None  # Validated in __post_init__
         return self._pipeline_context.artifacts_dir
 
     @property
     def has_provider(self) -> bool:
         """Check if a provider is configured in wrapped context."""
+        assert self._pipeline_context is not None  # Validated in __post_init__
         return self._pipeline_context.has_provider
 
     # Dict-like interface for backward compatibility
@@ -213,6 +222,7 @@ class ExecutionContext:
         if key in self.extras:
             return self.extras[key]
         # Finally delegate to pipeline context
+        assert self._pipeline_context is not None  # Validated in __post_init__
         return self._pipeline_context[key]
 
     def __setitem__(self, key: str, value: Any) -> None:
@@ -222,6 +232,7 @@ class ExecutionContext:
             setattr(self, key, value)
         else:
             # Delegate to pipeline context for storage
+            assert self._pipeline_context is not None  # Validated in __post_init__
             self._pipeline_context[key] = value
 
     def __contains__(self, key: str) -> bool:
@@ -233,6 +244,7 @@ class ExecutionContext:
         if key in self.extras:
             return True
         # Delegate to pipeline context
+        assert self._pipeline_context is not None  # Validated in __post_init__
         return key in self._pipeline_context
 
     def get(self, key: str, default: Any = None) -> Any:
@@ -249,6 +261,7 @@ class ExecutionContext:
             return self.extras[key]
 
         # Delegate to pipeline context (most common case)
+        assert self._pipeline_context is not None  # Validated in __post_init__
         return self._pipeline_context.get(key, default)
 
     # Execution-specific methods (not delegated)
@@ -283,6 +296,7 @@ class ExecutionContext:
         """
         # Access the private attribute of pipeline context
         # This is one of the few cases where we need to access internals
+        assert self._pipeline_context is not None  # Validated in __post_init__
         return getattr(self._pipeline_context, "_container", None)
 
 

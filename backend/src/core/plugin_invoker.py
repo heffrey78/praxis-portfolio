@@ -71,6 +71,8 @@ class PluginInvoker:
 
         pipeline_context: PipelineContext
         if isinstance(context, EC):
+            # ExecutionContext validates _pipeline_context is not None in __post_init__
+            assert context._pipeline_context is not None
             pipeline_context = context._pipeline_context
         else:
             pipeline_context = context

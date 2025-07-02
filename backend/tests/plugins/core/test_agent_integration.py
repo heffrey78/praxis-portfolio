@@ -66,8 +66,10 @@ def mock_openai_client():
 
     # Mock message list
     message = MagicMock()
-    message.content = [MagicMock()]
-    message.content[0].text.value = "Test response"
+    content_block = MagicMock()
+    content_block.type = "text"
+    content_block.text.value = "Test response"
+    message.content = [content_block]
     messages = MagicMock()
     messages.data = [message]
     client.beta.threads.messages.list = AsyncMock(return_value=messages)
@@ -107,8 +109,10 @@ class TestAgentPlugin:
 
         # Mock OpenAI response
         message = MagicMock()
-        message.content = [MagicMock()]
-        message.content[0].text.value = "2+2 equals 4"
+        content_block = MagicMock()
+        content_block.type = "text"  # Add the type attribute
+        content_block.text.value = "2+2 equals 4"
+        message.content = [content_block]
         messages = MagicMock()
         messages.data = [message]
         mock_openai_client.beta.threads.messages.list = AsyncMock(return_value=messages)

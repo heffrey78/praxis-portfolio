@@ -494,7 +494,13 @@ class CheckpointManager:
         # Handle both PipelineContext and ExecutionContext
         # ExecutionContext delegates to PipelineContext, so we can use dict-like interface
         for key, value in checkpoint_data.items():
-            context[key] = value
+            # Check if value is a pickled object
+            if isinstance(value, dict) and "_pickle" in value:
+                # Decode base64-encoded pickle
+                pickled_data = base64.b64decode(value["_pickle"])
+                context[key] = pickle.loads(pickled_data)  # nosec B301 - Safe: only loads checkpoint data created by the same application
+            else:
+                context[key] = value
 
         # Restore large objects
         for key, path in checkpoint.large_objects.items():
