@@ -185,3 +185,9 @@ You MUST inform the user how to view your work using `git checkout <branch_name>
 - Always make sure to run `pdm run pre-commit run --hook-stage manual --all-files` after changes to make sure you haven't introduced any new linting, type checking, or ruff errors.
 - Always run `pdm run pytest -vv -s` after changes to make sure you haven't introduced any new test failures.
 - Make sure to document your progress along the way after each set of changes in @docs/task-progress.md.
+
+
+## OPENAI MODELS
+
+- gpt-4.1-nano should be the default model for all tasks.
+- you can always run the curl command to get the latest available models: `curl -H "Authorization: Bearer $OPENAI_API_KEY" https://api.openai.com/v1/models | jq '.data[] | select(.id | contains("gpt-4")) | .id' | sort`
