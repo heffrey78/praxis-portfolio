@@ -5,7 +5,7 @@ import json
 import logging
 import traceback
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any, Dict, List, Optional, Tuple
 
 from openai.types.beta.threads import TextContentBlock
 
@@ -708,67 +708,35 @@ class InteractivePipelineExecutor:
         session_id = suspend_info.get("session_id", f"session-{task_id}")
         agent_name = suspend_info.get("agent_name", "assistant")
 
-        # Check for dialogue parameter in context for automated testing
-        dialogue_provider: Optional[Union[Any, "LLMDialogueProvider"]] = None
-        if hasattr(context, "get") and "dialogue" in context:
-            from src.cli.dialogue_provider import DialogueProvider
-
-            dialogue_value = context["dialogue"]
-            logger.info(f"Detected dialogue parameter: {dialogue_value}")
-            try:
-                # Parse the dialogue parameter
-                dialogue_responses = DialogueProvider.parse_dialogue_parameter(
-                    dialogue_value
-                )
-                # Create the dialogue provider
-                from rich.console import Console
-
-                dialogue_provider = DialogueProvider(
-                    dialogue_responses, console=Console()
-                )
-                logger.info(
-                    f"Created dialogue provider with {dialogue_provider.total_count()} responses"
-                )
-            except Exception as e:
-                logger.warning(f"Failed to create dialogue provider: {e}")
-                # Continue without dialogue provider on error
-
-        # Check for LLM mode parameters
-        elif hasattr(context, "get") and (
-            context.get("dialogue_mode") == "llm" or "prompt" in context
-        ):
+        # Use factory to create dialogue provider for automated testing
+        dialogue_provider: Optional[Any] = None
+        if hasattr(context, "get"):
             from rich.console import Console
 
-            from src.cli.llm_dialogue_provider import LLMDialogueProvider
+            from src.core.dialogue_factory import DialogueProviderFactory
 
-            # Get prompt from context
-            prompt = context.get(
-                "prompt",
-                "You are a helpful user responding to an AI assistant's questions. Provide clear, concise answers based on the context of the conversation.",
-            )
-            model = context.get("model")  # Optional model override
-            temperature = float(context.get("temperature", "0.7"))
-
-            logger.info(f"Detected LLM dialogue mode with prompt: {prompt[:100]}...")
+            # Convert context to dict if needed
+            params = dict(context) if hasattr(context, "__iter__") else {}
 
             try:
-                # Get service registry from container
-                service_registry = self.container.get_service_registry()
+                # Get dependencies from container
                 artifact_manager = self.container.get_artifact_manager()
+                service_registry = self.container.get_service_registry()
 
-                dialogue_provider = LLMDialogueProvider(
-                    prompt=prompt,
-                    model=model,
-                    temperature=temperature,
+                # Create dialogue provider using factory
+                dialogue_provider = DialogueProviderFactory.create_from_parameters(
+                    params,
                     console=Console(),
                     artifact_manager=artifact_manager,
                     provider_manager=service_registry,
                 )
-                logger.info(
-                    f"Created LLM dialogue provider with model: {model or 'default'}"
-                )
+
+                if dialogue_provider:
+                    logger.info(
+                        f"Created dialogue provider with {dialogue_provider.total_count()} responses"
+                    )
             except Exception as e:
-                logger.warning(f"Failed to create LLM dialogue provider: {e}")
+                logger.warning(f"Failed to create dialogue provider: {e}")
                 # Continue without dialogue provider on error
 
         logger.info(
