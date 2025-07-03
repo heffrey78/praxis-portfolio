@@ -9,9 +9,10 @@ from __future__ import annotations
 import logging
 import uuid
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING, Any, List, Optional, Tuple, cast
 
 from openai import AsyncOpenAI
+from openai.types.beta import FunctionToolParam
 
 from src.core.agent_context import AgentContext
 from src.plugins.core.agent.plugin_tool_adapter import PipelineResumeToolAdapter
@@ -172,7 +173,7 @@ class AgentBuilder:
                 model = agent_data.get("model", model)
 
             # Convert FunctionTool objects to OpenAI format
-            openai_tools: List[Dict[str, Any]] = []
+            openai_tools: List[FunctionToolParam] = []
             for tool in final_tools:
                 if hasattr(tool, "name") and hasattr(tool, "description"):
                     # This is a FunctionTool - convert to OpenAI format
@@ -183,18 +184,18 @@ class AgentBuilder:
                         {"type": "object", "properties": {}, "required": []},
                     )
 
-                    tool_spec = {
-                        "type": "function",
-                        "function": {
+                    tool_spec = FunctionToolParam(
+                        type="function",
+                        function={
                             "name": tool.name,
                             "description": tool.description,
                             "parameters": params,
                         },
-                    }
+                    )
                     openai_tools.append(tool_spec)
                 else:
-                    # Already in OpenAI format
-                    openai_tools.append(tool)
+                    # Already in OpenAI format - cast it
+                    openai_tools.append(cast(FunctionToolParam, tool))
 
             # Create the agent
             agent = await client.beta.assistants.create(
