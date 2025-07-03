@@ -2,7 +2,9 @@
 
 import asyncio
 from datetime import datetime, timezone
-from typing import Any, Dict, Optional
+
+# Type imports for dialogue providers
+from typing import Any, Dict, Optional, Protocol
 
 from rich.console import Console
 from rich.panel import Panel
@@ -15,6 +17,23 @@ from src.core.pipeline_events import (
     PipelineEventHandler,
 )
 from src.services.agent_service import AgentService
+
+
+class DialogueProviderProtocol(Protocol):
+    """Protocol for dialogue providers."""
+
+    def get_next_response(self) -> str:
+        """Get the next response."""
+        ...
+
+    def has_responses(self) -> bool:
+        """Check if more responses are available."""
+        ...
+
+    def update_conversation(self, message: Dict[str, str]) -> None:
+        """Update conversation history (optional method)."""
+        ...
+
 
 console = Console()
 
@@ -29,6 +48,7 @@ class CLIPipelineEventHandler(PipelineEventHandler):
         self._input_event = asyncio.Event()
         self._user_input: Optional[str] = None
         self._multiline_input = SimpleMultilineInput(console)
+        self._dialogue_provider: Optional[DialogueProviderProtocol] = None
 
     async def handle_event(self, event: PipelineEvent) -> Optional[Any]:
         """Handle pipeline events with rich terminal output."""
@@ -96,7 +116,11 @@ class CLIPipelineEventHandler(PipelineEventHandler):
 
     async def wait_for_user_input(self, event: AgentInteractionEvent) -> str:
         """Interactive input collection for agent conversations."""
-        # Use simple multiline input handler
+        # If dialogue provider is set, use automated responses
+        if self._dialogue_provider and self._dialogue_provider.has_responses():
+            return self._dialogue_provider.get_next_response()
+
+        # Otherwise, use simple multiline input handler
         user_input = self._multiline_input.get_input()
 
         if user_input is None:
@@ -104,6 +128,24 @@ class CLIPipelineEventHandler(PipelineEventHandler):
             return "/cancel"
 
         return user_input
+
+    def set_dialogue_provider(
+        self, provider: Optional[DialogueProviderProtocol]
+    ) -> None:
+        """Set the dialogue provider for automated responses.
+
+        Args:
+            provider: DialogueProvider instance or None to disable
+        """
+        self._dialogue_provider = provider
+
+    def get_dialogue_provider(self) -> Optional[DialogueProviderProtocol]:
+        """Get the current dialogue provider.
+
+        Returns:
+            Current dialogue provider or None
+        """
+        return self._dialogue_provider
 
     def _show_step_progress(
         self, step_name: str, status: str, color: str, duration: Optional[float] = None
@@ -127,6 +169,13 @@ class CLIPipelineEventHandler(PipelineEventHandler):
     async def _handle_agent_message(self, event: AgentInteractionEvent) -> None:
         """Handle agent message display."""
         if event.message:
+            # Update LLM dialogue provider if it exists
+            if self._dialogue_provider and hasattr(
+                self._dialogue_provider, "update_conversation"
+            ):
+                self._dialogue_provider.update_conversation(
+                    {"role": "assistant", "content": event.message}
+                )
             # Check if it's the initial greeting
             if event.metadata and event.metadata.get("is_greeting"):
                 # Display beautiful agent session panel
