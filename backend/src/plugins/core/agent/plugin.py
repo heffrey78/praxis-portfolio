@@ -107,6 +107,8 @@ class AgentPlugin(PluginBase):
             dialogue=None,
             prompt=None,
             dialogue_mode=None,
+            data_schema=None,
+            data_schema_name=None,
         )
 
     async def run(self, context: PipelineContext) -> AgentOutput:

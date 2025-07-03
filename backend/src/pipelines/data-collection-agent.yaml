@@ -13,11 +13,12 @@ steps:
           - name: default
             prompt: |
               You are a data collection assistant. Your task is to collect the following information from the user:
+
               1. Their name
               2. Their email address
               3. Their favorite programming language
 
-              Once you have collected all three pieces of information, call the resume_pipeline tool with the collected data.
+              Once you have collected all three pieces of information, call the resume_pipeline tool with the collected data. Please only ask 1 questions at a time.
 
               Be friendly and conversational while collecting this information.
             model: gpt-4.1-nano
@@ -25,6 +26,20 @@ steps:
       mode: interactive
       initial_message: "Hello! I need to collect some basic information from you. What's your name?"
       max_turns: 20
+      # Define the expected data structure
+      data_schema:
+        type: object
+        properties:
+          name:
+            type: string
+            description: "User's full name"
+          email:
+            type: string
+            description: "User's email address"
+          favorite_language:
+            type: string
+            description: "User's favorite programming language"
+        required: ["name", "email", "favorite_language"]
 
   - name: process_data
     plugin: shell_command

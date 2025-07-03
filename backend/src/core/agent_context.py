@@ -7,9 +7,11 @@ ensuring that tools and configuration are never lost during execution.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Type
 
 if TYPE_CHECKING:
+    from pydantic import BaseModel
+
     from src.core.context import PipelineContext
 
 
@@ -54,6 +56,9 @@ class AgentContext:
 
     # Additional metadata
     metadata: Dict[str, Any] = field(default_factory=dict)
+
+    # Data collection schema (optional)
+    data_schema: Optional[Type[BaseModel]] = None
 
     def add_message(self, role: str, content: str) -> None:
         """Add a message to the conversation history.

@@ -15,6 +15,10 @@ from openai import AsyncOpenAI
 from openai.types.beta import FunctionToolParam
 
 from src.core.agent_context import AgentContext
+from src.plugins.core.agent.data_schema import (
+    create_data_schema_from_dict,
+    get_schema_by_name,
+)
 from src.plugins.core.agent.plugin_tool_adapter import PipelineResumeToolAdapter
 
 if TYPE_CHECKING:
@@ -73,10 +77,33 @@ class AgentBuilder:
             final_tools.extend(configured_tools)
             logger.info(f"Added {len(configured_tools)} configured tools")
 
+        # Create context early so we can use it for resume tool configuration
+        # Get the data schema if one was configured
+        data_schema = None
+        if config.data_schema_name:
+            data_schema = get_schema_by_name(config.data_schema_name)
+            logger.info(f"Got schema by name: {data_schema}")
+        elif config.data_schema:
+            data_schema = create_data_schema_from_dict(
+                config.data_schema, name="DataCollectionSchema"
+            )
+            logger.info(f"Created schema from dict: {data_schema}")
+
+        # Create a temporary context for tool configuration
+        temp_context = AgentContext(
+            agent_id="temp",  # Will be replaced
+            agent_name=config.agent_name or "Assistant",
+            session_id=str(uuid.uuid4()),
+            tools=[],  # Will be updated
+            pipeline_context=pipeline_context,
+            is_pipeline=pipeline_context is not None,
+            data_schema=data_schema,
+        )
+
         # Add pipeline tools if in pipeline context
         if pipeline_context:
-            # Create resume tool using the adapter
-            resume_tool = PipelineResumeToolAdapter.create_resume_tool()
+            # Create resume tool using the adapter with context
+            resume_tool = PipelineResumeToolAdapter.create_resume_tool(temp_context)
             final_tools.append(resume_tool)
             logger.info("Added resume_pipeline tool for pipeline context")
 
@@ -165,6 +192,26 @@ class AgentBuilder:
                     "Once you have collected all required information from the user, "
                     "you MUST call this tool to continue the pipeline execution."
                 )
+
+                # Add schema-specific instructions if data schema is configured
+                if data_schema:
+                    schema_info = data_schema.model_json_schema()
+                    required_fields = schema_info.get("required", [])
+                    properties = schema_info.get("properties", {})
+
+                    pipeline_instructions += f"\n\nThe collected_data must include these fields: {', '.join(required_fields)}. "
+
+                    # Add field descriptions
+                    field_descriptions = []
+                    for field, info in properties.items():
+                        desc = info.get("description", field)
+                        field_descriptions.append(f"- {field}: {desc}")
+
+                    if field_descriptions:
+                        pipeline_instructions += (
+                            "\n\nField descriptions:\n" + "\n".join(field_descriptions)
+                        )
+
                 instructions = instructions + pipeline_instructions
 
             # Get model from agent data or use default
@@ -197,13 +244,23 @@ class AgentBuilder:
                     # Already in OpenAI format - cast it
                     openai_tools.append(cast(FunctionToolParam, tool))
 
+            # Note: We don't use response_format for structured outputs in this implementation
+            # The data schema is used to validate the resume_pipeline tool's collected_data parameter
+            response_format = None
+
             # Create the agent
-            agent = await client.beta.assistants.create(
-                name=config.agent_name or "Assistant",
-                instructions=instructions,
-                model=model,
-                tools=openai_tools,
-            )
+            create_params = {
+                "name": config.agent_name or "Assistant",
+                "instructions": instructions,
+                "model": model,
+                "tools": openai_tools,
+            }
+
+            # Only add response_format if configured
+            if response_format:
+                create_params["response_format"] = response_format
+
+            agent = await client.beta.assistants.create(**create_params)
 
             logger.info(
                 f"Successfully created agent '{agent.name}' (ID: {agent.id}) "
@@ -214,19 +271,20 @@ class AgentBuilder:
             logger.error(f"Failed to create agent: {e}")
             raise RuntimeError(f"Agent creation failed: {e}") from e
 
-        # Create context with all state
+        # Update the context with the actual agent ID
         # Ensure agent_name is always a string
-        # agent.name should always be a string since we created it with name=config.agent_name or "Assistant"
         agent_name: str = (
             config.agent_name if config.agent_name is not None else str(agent.name)
         )
+
         context = AgentContext(
             agent_id=agent.id,
             agent_name=agent_name,
-            session_id=str(uuid.uuid4()),
+            session_id=temp_context.session_id,  # Reuse the same session ID
             tools=final_tools,
             pipeline_context=pipeline_context,
             is_pipeline=pipeline_context is not None,
+            data_schema=data_schema,  # Already extracted above
         )
 
         logger.info(

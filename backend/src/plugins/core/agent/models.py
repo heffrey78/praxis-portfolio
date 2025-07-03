@@ -99,6 +99,17 @@ class AgentConfig(BaseModel):
         "'llm' generates contextual responses. Defaults to 'direct' unless prompt is provided.",
     )
 
+    # Data collection schema
+    data_schema: Optional[Dict[str, Any]] = Field(
+        None,
+        description="JSON schema for structured data collection. "
+        "Can be a schema dict or a registered schema name.",
+    )
+    data_schema_name: Optional[str] = Field(
+        None,
+        description="Name of a pre-registered data schema to use.",
+    )
+
 
 class AgentOutput(BaseModel):
     """Output from agent execution."""

@@ -372,3 +372,147 @@ This allows the agent to dynamically add properties to the collected_data object
 ### Verification
 - Ruff linting passed on the modified file
 - The fix enables the agent to properly structure the tool call with collected user data
+
+---
+
+## July 3, 2025 - Analysis of resume_pipeline Tool and Structured Outputs Opportunities
+
+### Current Implementation Analysis
+
+#### 1. **Tool Registration and Schema** (`src/plugins/core/agent/registered_tools.py`)
+- The `resume_pipeline` tool is registered with a JSON schema (lines 14-41)
+- Schema defines `collected_data` as an object with `additionalProperties: True`
+- The tool raises a `PipelineResumeException` with the collected data
+
+#### 2. **Agent Executor Handling** (`src/core/agent_executor.py`)
+- Tool calls are handled in `_handle_tool_calls()` method (lines 201-254)
+- Special handling for `resume_pipeline` at lines 233-240
+- The tool arguments are parsed from JSON and the exception is raised with collected_data
+
+#### 3. **Data Flow**
+- When `resume_pipeline` is called, the collected_data flows through:
+  1. Tool call arguments → JSON parse → PipelineResumeException
+  2. Exception caught in agent executor → Returns AgentResponse with collected_data
+  3. Plugin stores data in context: `context[f"{self.step_name}_collected_data"]` (line 206)
+  4. Interactive executor saves collected_data as artifact (lines 1016-1022)
+
+#### 4. **Current Structure**
+The collected_data is currently an unstructured dictionary that can contain any fields. This is flexible but lacks type safety and validation.
+
+### Opportunities for Structured Outputs
+
+#### 1. **OpenAI Structured Outputs Integration**
+OpenAI's structured outputs (introduced in 2024) could be used to ensure the agent always returns data in a specific format:
+- Use `response_format` with `type: "json_schema"` in agent responses
+- Define strict schemas for collected data per pipeline
+- Ensure type safety and validation at the LLM level
+
+#### 2. **Implementation Points**
+Key locations where structured outputs could be implemented:
+
+1. **Tool Definition Enhancement** (`registered_tools.py`):
+   - Enhance the `collected_data` schema to be pipeline-specific
+   - Could accept a schema parameter when registering the tool
+
+2. **Agent Builder** (`src/core/agent_builder.py`):
+   - Configure agents with structured output schemas
+   - Pass schema to OpenAI assistant creation
+
+3. **Pipeline Configuration**:
+   - Add `data_schema` field to pipeline definitions
+   - Use this schema for both tool validation and structured outputs
+
+#### 3. **Benefits**
+- **Type Safety**: Ensure collected data matches expected structure
+- **Validation**: Automatic validation at LLM level
+- **Better Prompting**: LLM understands expected output format
+- **Downstream Processing**: Easier to process structured data in subsequent steps
+
+#### 4. **Example Implementation Approach**
+```python
+# In pipeline definition
+data_schema = {
+    "type": "object",
+    "properties": {
+        "name": {"type": "string"},
+        "email": {"type": "string", "format": "email"},
+        "favorite_language": {"type": "string"}
+    },
+    "required": ["name", "email", "favorite_language"]
+}
+
+# Pass to agent configuration
+# Use in resume_pipeline tool schema
+# Configure OpenAI assistant with response_format
+```
+
+This would ensure the agent always collects data in the expected format, making the pipeline more robust and type-safe.
+
+---
+
+## July 3, 2025 - Implemented Structured Data Collection for Agent Pipeline
+
+### Problem
+The data-collection-agent pipeline was failing with a JSON parsing error:
+```
+json.decoder.JSONDecodeError: Extra data: line 1 column 111 (char 110)
+```
+
+### Initial Fix Attempt
+First tried changing `additionalProperties` from `False` to `True` in the resume_pipeline tool schema. This didn't resolve the issue.
+
+### Final Solution
+Implemented a comprehensive structured data collection system based on user's suggestion to use OpenAI's structured outputs approach:
+
+#### 1. **Created Data Schema System** (`src/plugins/core/agent/data_schema.py`)
+- `create_data_schema_from_dict()` - Creates Pydantic models from JSON schema dictionaries
+- Pre-defined schemas: `BasicUserInfoSchema`, `DeveloperSurveySchema`
+- Schema registry for named schemas
+- Fixed ConfigDict implementation to use Pydantic v2 syntax
+
+#### 2. **Updated AgentConfig** (`src/plugins/core/agent/models.py`)
+- Added `data_schema` field for inline schema definitions
+- Added `data_schema_name` field for referencing pre-registered schemas
+
+#### 3. **Enhanced AgentBuilder** (`src/core/agent_builder.py`)
+- Creates data schema from configuration
+- Passes schema to AgentContext for tool configuration
+- Enhanced agent instructions with schema field descriptions
+
+#### 4. **Updated AgentContext** (`src/core/agent_context.py`)
+- Added `data_schema` field to store the Pydantic model class
+
+#### 5. **Enhanced PipelineResumeToolAdapter** (`src/plugins/core/agent/plugin_tool_adapter.py`)
+- Dynamically generates tool schema based on agent's data schema
+- Validates collected data against schema before resuming pipeline
+- Falls back gracefully if validation fails
+
+#### 6. **Updated Pipeline YAML** (`src/pipelines/data-collection-agent.yaml`)
+- Added data_schema configuration with required fields (name, email, favorite_language)
+
+### Key Technical Details
+- Fixed "'type' object is not iterable" error by properly using Pydantic's ConfigDict
+- Schema validation happens at tool execution time, not agent response time
+- Maintains backward compatibility for pipelines without schemas
+- Provides clear field requirements to the agent via updated instructions
+
+### Result
+The data-collection-agent pipeline now runs successfully without JSON parsing errors. The agent receives clear instructions about required fields and the collected data is validated against the schema before pipeline resumption.
+
+### Final Enhancement - LLM-Based Data Extraction
+
+Based on user feedback, we improved the implementation to use OpenAI's structured outputs for extracting data from conversations rather than relying on agents to format JSON correctly:
+
+#### Key Changes:
+1. **Simplified resume_pipeline tool** - When a data_schema is configured, the tool only requires a confirmation message
+2. **LLM-based extraction** - Added `_extract_data_with_schema()` method in AgentExecutor that uses `client.beta.chat.completions.parse()` 
+3. **Automatic data extraction** - When resume_pipeline is called, we extract data from the conversation history using the schema
+4. **Fallback handling** - If extraction fails, falls back to parsing tool arguments or using empty data
+
+#### Benefits:
+- More robust - No JSON parsing errors from malformed agent tool calls
+- Better UX - Agents just need to confirm data collection, not format JSON
+- Type-safe - Data is validated against Pydantic schema during extraction
+- Flexible - Works with any conversation pattern, not dependent on specific agent formatting
+
+The implementation successfully extracts structured data from agent conversations, making the data collection process more reliable and user-friendly.
