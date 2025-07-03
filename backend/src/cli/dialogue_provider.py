@@ -7,6 +7,7 @@ from typing import Any, Dict, List, Optional, Union
 from rich.console import Console
 
 from src.core.errors import PluginExecutionError
+from src.core.file_loader import DefaultFileLoader, FileLoaderProtocol
 
 
 class DialogueProvider:
@@ -17,17 +18,22 @@ class DialogueProvider:
     """
 
     def __init__(
-        self, responses: Union[str, List[str]], console: Optional[Console] = None
+        self,
+        responses: Union[str, List[str]],
+        console: Optional[Console] = None,
+        file_loader: Optional[FileLoaderProtocol] = None,
     ) -> None:
         """Initialize dialogue provider with responses.
 
         Args:
             responses: Either a file path or list of response strings
             console: Optional Rich console for output formatting
+            file_loader: Optional file loader (defaults to DefaultFileLoader)
         """
         self.console = console or Console()
         self._responses: List[str] = []
         self._current_index: int = 0
+        self._file_loader = file_loader or DefaultFileLoader()
         self._load_responses(responses)
 
     def _load_responses(self, responses: Union[str, List[str]]) -> None:
@@ -43,11 +49,10 @@ class DialogueProvider:
             # Handle file path
             try:
                 path = Path(responses)
-                if not path.exists():
-                    raise PluginExecutionError(f"Dialogue file not found: {responses}")
 
-                with path.open("r", encoding="utf-8") as f:
-                    lines = f.readlines()
+                # Load file contents using abstraction
+                content = self._file_loader.load_file(path)
+                lines = content.splitlines()
 
                 # Process lines: strip whitespace, skip empty and comments
                 self._responses = [
@@ -61,7 +66,11 @@ class DialogueProvider:
                         f"No valid responses found in file: {responses}"
                     )
 
-            except (IOError, OSError) as e:
+            except FileNotFoundError:
+                raise PluginExecutionError(
+                    f"Dialogue file not found: {responses}"
+                ) from None
+            except Exception as e:
                 raise PluginExecutionError(f"Failed to read dialogue file: {e}") from e
 
         elif isinstance(responses, list):  # pyright: ignore[reportUnnecessaryIsInstance]

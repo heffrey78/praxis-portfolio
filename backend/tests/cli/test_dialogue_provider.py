@@ -7,6 +7,7 @@ from rich.console import Console
 
 from src.cli.dialogue_provider import DialogueProvider
 from src.core.errors import PluginExecutionError
+from src.core.file_loader import InMemoryFileLoader
 
 
 class TestDialogueProvider:
@@ -89,20 +90,23 @@ class TestDialogueProvider:
         assert provider.remaining_count() == 2
         assert provider.get_next_response() == "first"
 
-    def test_load_from_file(self, tmp_path: Path) -> None:
+    def test_load_from_file(self) -> None:
         """Test loading responses from file."""
-        # Create test file
-        dialogue_file = tmp_path / "test_dialogue.txt"
-        dialogue_file.write_text("""
+        # Create in-memory file
+        file_loader = InMemoryFileLoader()
+        file_loader.add_file(
+            "/test/dialogue.txt",
+            """
 # This is a comment
 response1
   response2
 
 # Another comment
 response3
-""")
+""",
+        )
 
-        provider = DialogueProvider(str(dialogue_file))
+        provider = DialogueProvider("/test/dialogue.txt", file_loader=file_loader)
         assert provider.total_count() == 3
         assert provider.get_next_response() == "response1"
         assert provider.get_next_response() == "response2"
@@ -110,16 +114,18 @@ response3
 
     def test_load_from_nonexistent_file(self) -> None:
         """Test error handling for missing file."""
+        file_loader = InMemoryFileLoader()
+        # Don't add any file - so it doesn't exist
         with pytest.raises(PluginExecutionError, match="Dialogue file not found"):
-            DialogueProvider("/nonexistent/file.txt")
+            DialogueProvider("/nonexistent/file.txt", file_loader=file_loader)
 
-    def test_load_from_empty_file(self, tmp_path: Path) -> None:
+    def test_load_from_empty_file(self) -> None:
         """Test error handling for empty file."""
-        empty_file = tmp_path / "empty.txt"
-        empty_file.write_text("# Only comments\n\n   \n")
+        file_loader = InMemoryFileLoader()
+        file_loader.add_file("/test/empty.txt", "# Only comments\n\n   \n")
 
         with pytest.raises(PluginExecutionError, match="No valid responses found"):
-            DialogueProvider(str(empty_file))
+            DialogueProvider("/test/empty.txt", file_loader=file_loader)
 
     def test_parse_dialogue_parameter_file(self) -> None:
         """Test parsing @ prefix for file paths."""
@@ -163,23 +169,23 @@ response3
         assert provider.get_next_response() == "3.14"
         assert provider.get_next_response() == "True"
 
-    def test_multiline_responses_from_file(self, tmp_path: Path) -> None:
+    def test_multiline_responses_from_file(self) -> None:
         """Test that responses are read line by line from file."""
-        dialogue_file = tmp_path / "multiline.txt"
-        dialogue_file.write_text("line1\nline2\nline3")
+        file_loader = InMemoryFileLoader()
+        file_loader.add_file("/test/multiline.txt", "line1\nline2\nline3")
 
-        provider = DialogueProvider(str(dialogue_file))
+        provider = DialogueProvider("/test/multiline.txt", file_loader=file_loader)
         assert provider.total_count() == 3
         assert provider.get_next_response() == "line1"
         assert provider.get_next_response() == "line2"
         assert provider.get_next_response() == "line3"
 
-    def test_unicode_handling(self, tmp_path: Path) -> None:
+    def test_unicode_handling(self) -> None:
         """Test handling of unicode characters."""
-        dialogue_file = tmp_path / "unicode.txt"
-        dialogue_file.write_text("Hello 👋\n世界\n🚀 Rocket", encoding="utf-8")
+        file_loader = InMemoryFileLoader()
+        file_loader.add_file("/test/unicode.txt", "Hello 👋\n世界\n🚀 Rocket")
 
-        provider = DialogueProvider(str(dialogue_file))
+        provider = DialogueProvider("/test/unicode.txt", file_loader=file_loader)
         assert provider.get_next_response() == "Hello 👋"
         assert provider.get_next_response() == "世界"
         assert provider.get_next_response() == "🚀 Rocket"
@@ -189,11 +195,15 @@ response3
         with pytest.raises(PluginExecutionError, match="Invalid responses type"):
             DialogueProvider(123)  # type: ignore
 
-    def test_file_read_error(self, tmp_path: Path) -> None:
+    def test_file_read_error(self) -> None:
         """Test handling of file read errors."""
-        # Create a directory instead of file
-        bad_file = tmp_path / "actually_a_dir"
-        bad_file.mkdir()
+
+        # Create a custom file loader that raises an exception
+        class ErrorFileLoader(InMemoryFileLoader):
+            def load_file(self, path: Path) -> str:
+                raise ValueError("Simulated read error")
+
+        file_loader = ErrorFileLoader()
 
         with pytest.raises(PluginExecutionError, match="Failed to read dialogue file"):
-            DialogueProvider(str(bad_file))
+            DialogueProvider("/test/bad_file.txt", file_loader=file_loader)

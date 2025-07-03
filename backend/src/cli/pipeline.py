@@ -27,6 +27,7 @@ from src.core.dag_executor import StepProgress, StepStatus
 from src.core.dependency_container import DependencyContainer
 from src.core.errors import PipelineSuspendedException
 from src.core.execution_context import create_execution_context
+from src.core.file_loader import FileLoaderProtocol
 from src.core.logging import setup_logging
 from src.core.pipeline_definition import PipelineDefinition
 from src.core.pipeline_operations import execute_step_rerun
@@ -966,26 +967,33 @@ def parse_parameters(params: List[str]) -> Tuple[Dict[str, str], str]:
     return result, ""
 
 
-async def process_file_parameters(params: Dict[str, str]) -> Dict[str, str]:
+async def process_file_parameters(
+    params: Dict[str, str], file_loader: Optional[FileLoaderProtocol] = None
+) -> Dict[str, str]:
     """Process parameters with @ syntax to load file contents.
 
     Parameters starting with @ will have their file contents loaded.
     Examples:
         dialogue=@dialogue.json -> loads dialogue.json contents
         prompt=@prompt.txt -> loads prompt.txt contents
+
+    Args:
+        params: Parameter dictionary
+        file_loader: Optional file loader (defaults to DefaultFileLoader)
     """
+    from src.core.file_loader import DefaultFileLoader
+
+    loader = file_loader or DefaultFileLoader()
     processed = {}
+
     for key, value in params.items():
         if value.startswith("@"):
             file_path = value[1:]  # Remove @ prefix
             try:
                 file_path_obj = Path(file_path)
-                if not file_path_obj.exists():
-                    raise FileNotFoundError(f"File not found: {file_path}")
 
-                # Read file contents
-                with file_path_obj.open("r", encoding="utf-8") as f:
-                    content = f.read()
+                # Load file contents using abstraction
+                content = loader.load_file(file_path_obj)
 
                 # For dialogue parameter, validate it's valid JSON array
                 if key == "dialogue":
@@ -998,6 +1006,10 @@ async def process_file_parameters(params: Dict[str, str]) -> Dict[str, str]:
 
                 processed[key] = content
                 logger.debug(f"Loaded parameter '{key}' from file: {file_path}")
+            except FileNotFoundError as e:
+                raise ValueError(
+                    f"File not found for parameter '{key}': {file_path}"
+                ) from e
             except Exception as e:
                 raise ValueError(
                     f"Failed to load file for parameter '{key}': {e}"
@@ -1008,14 +1020,21 @@ async def process_file_parameters(params: Dict[str, str]) -> Dict[str, str]:
     return processed
 
 
-def process_file_parameters_sync(params: Dict[str, str]) -> Dict[str, str]:
+def process_file_parameters_sync(
+    params: Dict[str, str], file_loader: Optional[FileLoaderProtocol] = None
+) -> Dict[str, str]:
     """Synchronous wrapper for process_file_parameters.
 
     This is needed because the pipeline run command is synchronous.
+
+    Args:
+        params: Parameter dictionary
+        file_loader: Optional file loader (defaults to DefaultFileLoader)
     """
+
     loop = asyncio.new_event_loop()
     try:
-        return loop.run_until_complete(process_file_parameters(params))
+        return loop.run_until_complete(process_file_parameters(params, file_loader))
     finally:
         loop.close()
 
