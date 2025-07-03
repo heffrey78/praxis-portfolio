@@ -794,7 +794,6 @@ class InteractivePipelineExecutor:
             agent_name=agent_name,
             step_name=step_name,
             data={"reason": "Interactive agent session (unified executor)"},
-            agent_model=agent_model,
         )
 
         # Get initial greeting from suspend_info
@@ -904,7 +903,6 @@ class InteractivePipelineExecutor:
                         step_name=step_name,
                         message=response.content,
                         data={},
-                        agent_model=agent_model,
                     )
                     await self.event_bus.publish(message_event)
 
