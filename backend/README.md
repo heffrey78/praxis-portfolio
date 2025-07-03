@@ -426,7 +426,7 @@ Praxis can be integrated with Slack to run pipelines using slash commands.
             /praxis-run plugin web_scrape url=https://example.com/another_article
             ```
             ```
-            /praxis-run plugin content_summarize text="This is a long text to summarize." config='{"model": "gpt-4o-mini", "max_themes": 3}'
+            /praxis-run plugin content_summarize text="This is a long text to summarize." config='{"model": "gpt-4.1-nano", "max_themes": 3}'
             ```
             ```
             /praxis-run plugin data_extractor content="The ticket is P1 and assigned to Bob." config='{"extraction_schema": {"type": "object", "properties": {"priority": {"type": "string"}, "assignee": {"type": "string"}}}}'

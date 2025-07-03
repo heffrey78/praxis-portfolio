@@ -42,7 +42,7 @@ class PipelineRunOptions(BaseModel):
         False, description="Overwrite existing artifacts if they exist"
     )
     languageModel: str = Field(
-        "gpt-4o-mini", description="Language model to use for analysis"
+        "gpt-4.1-nano", description="Language model to use for analysis"
     )
 
     model_config = ConfigDict(
@@ -54,7 +54,7 @@ class PipelineRunOptions(BaseModel):
                 "sections": True,
                 "contentSummary": True,
                 "overwriteExisting": False,
-                "languageModel": "gpt-4o-mini",
+                "languageModel": "gpt-4.1-nano",
             }
         }
     )

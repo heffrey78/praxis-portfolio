@@ -26,7 +26,7 @@ class Settings:
     ENVIRONMENT: str = os.getenv("ENVIRONMENT", "development")
 
     # Evaluation settings
-    EVALUATION_MODEL_ID: str = os.getenv("EVALUATION_MODEL_ID", "gpt-4o-mini")
+    EVALUATION_MODEL_ID: str = os.getenv("EVALUATION_MODEL_ID", "gpt-4.1-nano")
     EVALUATION_TEMPERATURE: float = float(os.getenv("EVALUATION_TEMPERATURE", 0.3))
 
     # OpenAI API configuration

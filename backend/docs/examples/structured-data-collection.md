@@ -28,7 +28,7 @@ steps:
               5. Years of experience
               
               Be conversational and friendly while collecting this data.
-            model: gpt-4o-mini
+            model: gpt-4.1-nano
       mode: interactive
       initial_message: "Hi! I'd like to ask you a few questions for our developer survey."
       
