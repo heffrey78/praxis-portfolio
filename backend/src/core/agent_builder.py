@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from src.core.context import PipelineContext
     from src.plugins.core.agent.models import AgentConfig
 
+
 logger = logging.getLogger(__name__)
 
 
@@ -115,6 +116,25 @@ class AgentBuilder:
         try:
             # Load agent config from file if specified
             agent_data = None
+
+            # If agent_name is specified but not agent_config_file, construct the path
+            # Only do this if we have a valid agent_configs_path (not in test mode)
+            if (
+                config.agent_name
+                and not config.agent_config_file
+                and not config.agent_config
+                and agent_configs_path
+            ):
+                # Check if the agent directory actually exists before setting the path
+                potential_path = (
+                    agent_configs_path / config.agent_name / "agent_config.yaml"
+                )
+                if potential_path.exists():
+                    config.agent_config_file = f"{config.agent_name}/agent_config.yaml"
+                    logger.info(
+                        f"Using agent_name to construct config path: {config.agent_config_file}"
+                    )
+
             if config.agent_config_file:
                 # Load from YAML file
                 config_path = Path(config.agent_config_file)
@@ -139,6 +159,8 @@ class AgentBuilder:
                             agent_data = agents[0]
 
                     logger.info(f"Loaded agent config from {config_path}")
+                else:
+                    raise FileNotFoundError(f"Agent config not found: {config_path}")
             elif config.agent_config:
                 # Handle inline config which has agents array
                 logger.info(
@@ -169,11 +191,71 @@ class AgentBuilder:
                 logger.info(
                     f"Agent data keys: {list(agent_data.keys()) if isinstance(agent_data, dict) else 'not a dict'}"
                 )
-                instructions = agent_data.get("prompt", "") or agent_data.get(
+                prompt_value = agent_data.get("prompt", "") or agent_data.get(
                     "instructions", ""
                 )
+                logger.debug(f"Prompt value from agent data: {prompt_value}")
+                logger.debug(f"Agent name: {config.agent_name}")
+                logger.debug(f"Agent config file: {config.agent_config_file}")
+                logger.debug(f"Agent configs path: {agent_configs_path}")
+
+                # Check if prompt_value is a filename (ends with .yaml or .yml)
+                if prompt_value and prompt_value.endswith((".yaml", ".yml")):
+                    # Load prompt from file
+                    # Try to find the prompt file relative to the agent config
+                    if config.agent_name and agent_configs_path:
+                        # Use agent_name to find the agent directory
+                        prompt_path = (
+                            agent_configs_path
+                            / config.agent_name
+                            / "prompts"
+                            / prompt_value
+                        )
+                    elif config.agent_config_file:
+                        # Use the directory from agent_config_file
+                        config_file_path = Path(config.agent_config_file)
+                        if config_file_path.is_absolute():
+                            prompt_path = (
+                                config_file_path.parent / "prompts" / prompt_value
+                            )
+                        else:
+                            if agent_configs_path:
+                                prompt_path = (
+                                    agent_configs_path
+                                    / config_file_path.parent
+                                    / "prompts"
+                                    / prompt_value
+                                )
+                            else:
+                                prompt_path = (
+                                    config_file_path.parent / "prompts" / prompt_value
+                                )
+                    else:
+                        # Fallback
+                        if agent_configs_path:
+                            prompt_path = agent_configs_path / "prompts" / prompt_value
+                        else:
+                            prompt_path = Path("prompts") / prompt_value
+                    if prompt_path.exists():
+                        logger.info(f"Loading prompt from file: {prompt_path}")
+                        with prompt_path.open() as f:
+                            prompt_data = yaml.safe_load(f)
+                            if (
+                                isinstance(prompt_data, dict)
+                                and "prompt" in prompt_data
+                            ):
+                                instructions = prompt_data["prompt"]
+                            else:
+                                instructions = str(prompt_data)
+                    else:
+                        logger.warning(f"Prompt file not found: {prompt_path}")
+                        instructions = prompt_value
+                else:
+                    # Use inline prompt
+                    instructions = prompt_value
+
                 logger.info(
-                    f"Instructions found: {instructions[:100]}..."
+                    f"Instructions loaded: {instructions[:100]}..."
                     if instructions
                     else "No instructions found"
                 )
@@ -187,19 +269,22 @@ class AgentBuilder:
 
             # Add pipeline-specific instructions if needed
             if pipeline_context and "resume_pipeline" in tool_names:
-                pipeline_instructions = (
-                    "\n\nIMPORTANT: You have access to the 'resume_pipeline' tool. "
-                    "Once you have collected all required information from the user, "
-                    "you MUST call this tool to continue the pipeline execution."
+                # Import the function to inject resume instructions
+                from src.plugins.core.agent.pipeline_utils import (
+                    inject_resume_instructions,
                 )
 
-                # Add schema-specific instructions if data schema is configured
+                # Get task ID from pipeline context
+                task_id = getattr(pipeline_context, "task_id", "unknown")
+
+                # Start with schema-specific instructions if data schema is configured
+                custom_postfix = None
                 if data_schema:
                     schema_info = data_schema.model_json_schema()
                     required_fields = schema_info.get("required", [])
                     properties = schema_info.get("properties", {})
 
-                    pipeline_instructions += f"\n\nThe collected_data must include these fields: {', '.join(required_fields)}. "
+                    custom_postfix = f"\n\nThe collected_data must include these fields: {', '.join(required_fields)}. "
 
                     # Add field descriptions
                     field_descriptions = []
@@ -208,14 +293,17 @@ class AgentBuilder:
                         field_descriptions.append(f"- {field}: {desc}")
 
                     if field_descriptions:
-                        pipeline_instructions += (
-                            "\n\nField descriptions:\n" + "\n".join(field_descriptions)
+                        custom_postfix += "\n\nField descriptions:\n" + "\n".join(
+                            field_descriptions
                         )
 
-                instructions = instructions + pipeline_instructions
+                # Use inject_resume_instructions to add proper pipeline instructions
+                instructions = inject_resume_instructions(
+                    instructions, task_id, custom_postfix
+                )
 
             # Get model from agent data or use default
-            model: str = "gpt-4o-mini"  # default
+            model: str = "gpt-4.1-nano"  # default
             if agent_data:
                 model = agent_data.get("model", model)
 
@@ -264,8 +352,29 @@ class AgentBuilder:
 
             logger.info(
                 f"Successfully created agent '{agent.name}' (ID: {agent.id}) "
-                f"with {len(final_tools)} tools"
+                f"model: {agent.model} with {len(final_tools)} tools"
             )
+
+            # Debug logging for full agent configuration
+            if logger.isEnabledFor(logging.DEBUG):
+                logger.debug("=" * 80)
+                logger.debug("AGENT CONFIGURATION DETAILS:")
+                logger.debug("=" * 80)
+                logger.debug(f"Agent Name: {agent.name}")
+                logger.debug(f"Agent ID: {agent.id}")
+                logger.debug(f"Model: {agent.model}")
+                logger.debug(f"Instructions (first 500 chars):\n{instructions[:500]}")
+                logger.debug(f"Number of tools: {len(final_tools)}")
+                logger.debug("Tools:")
+                for tool in final_tools:
+                    tool_name = getattr(tool, "name", "unknown")
+                    tool_desc = getattr(tool, "description", "no description")[:100]
+                    logger.debug(f"  - {tool_name}: {tool_desc}")
+                if data_schema:
+                    logger.debug(f"Data Schema: {data_schema.model_json_schema()}")
+                else:
+                    logger.debug("Data Schema: None")
+                logger.debug("=" * 80)
 
         except Exception as e:
             logger.error(f"Failed to create agent: {e}")

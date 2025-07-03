@@ -190,7 +190,7 @@ class AgentChatSession:
 [bold]Chat Session Status:[/bold]
 
 CLI Agent Provider: {self.provider}
-CLI Agent Model: {self.model or os.environ.get('MODEL', 'gpt-4o-mini')}
+CLI Agent Model: {self.model or os.environ.get('MODEL', 'gpt-4.1-nano')}
 MCP Server URL: {self.mcp_url}
 MCP Transport: {self.mcp_transport}
 Session ID: {self.session_id}

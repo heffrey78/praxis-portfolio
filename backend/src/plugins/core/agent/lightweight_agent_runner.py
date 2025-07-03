@@ -73,7 +73,7 @@ class LightweightAgentRunner:
         self.agent = Agent(
             name=agent_config.get("name", "Assistant"),
             instructions=prompt,
-            model=agent_config.get("model", "gpt-4o-mini"),
+            model=agent_config.get("model", "gpt-4.1-nano"),
             tools=cast(List[Tool], tools),
         )
 

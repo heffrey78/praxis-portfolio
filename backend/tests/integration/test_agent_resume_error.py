@@ -1,6 +1,7 @@
 """Integration test to reproduce the agent resume error."""
 
 import logging
+from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 
@@ -36,8 +37,30 @@ async def test_agent_resume_pipeline_error():
     # Create orchestrator
     orchestrator = PipelineOrchestrator(container)
 
-    # First execution - agent suspends
-    with pytest.raises(PipelineSuspendedException) as exc_info:
+    # Mock OpenAI client to avoid timeout
+    mock_client = AsyncMock()
+
+    # Mock assistant creation
+    assistant = Mock()
+    assistant.id = "asst_test123"
+    assistant.name = "Data Collection Agent"
+    assistant.tools = []
+    assistant.model = "gpt-4.1-nano"
+    assistant.instructions = "Test agent"
+    assistant.temperature = None
+    assistant.metadata = {}
+    mock_client.beta.assistants.create = AsyncMock(return_value=assistant)
+
+    # Mock thread creation
+    thread = Mock()
+    thread.id = "thread_test123"
+    mock_client.beta.threads.create = AsyncMock(return_value=thread)
+
+    with (
+        patch("src.core.agent_builder.AsyncOpenAI", return_value=mock_client),
+        pytest.raises(PipelineSuspendedException) as exc_info,
+    ):
+        # First execution - agent suspends
         await orchestrator.run_pipeline(pipeline_name, context)
 
     # Get suspension info

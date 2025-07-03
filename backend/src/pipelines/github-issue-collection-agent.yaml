@@ -1,0 +1,176 @@
+id: github-issue-collection-agent
+name: github-issue-collection-agent
+description: Agent that collects information about a github issue and passes it to the next step
+
+steps:
+  - name: collect_data
+    plugin: agent
+    config:
+      agent_name: 'github-issue'
+      mode: interactive
+      initial_message: "Hi! I'm here to help ensure we build exactly what you and your users need. I'll be asking detailed questions - some might seem obvious, but they help prevent expensive misunderstandings later. Think of me as your advocate who wants to deeply understand your vision. Let's start with what brought you here today. What problem are you hoping to solve?"
+      max_turns: 30
+      # Define the expected data structure
+      data_schema:
+        type: object
+        properties:
+          feature_name:
+            type: string
+            description: "Name of the feature or task"
+          current_situation:
+            type: string
+            description: "What's happening now that's problematic"
+          desired_outcome:
+            type: string
+            description: "What we want to achieve"
+          impact_of_not_solving:
+            type: string
+            description: "Consequences of inaction"
+          primary_user_role:
+            type: string
+            description: "Primary user's role (e.g., Developer, End User, Admin)"
+          primary_user_technical_level:
+            type: string
+            description: "Technical level (Novice/Intermediate/Expert)"
+          primary_user_frequency:
+            type: string
+            description: "Use frequency (Daily/Weekly/Occasional)"
+          primary_user_pain_points:
+            type: string
+            description: "Specific frustrations of primary user"
+          secondary_users:
+            type: string
+            description: "Other users affected"
+          strategic_alignment:
+            type: string
+            description: "How this supports company goals"
+          quantitative_metrics:
+            type: string
+            description: "Quantitative success metrics (e.g., 20% reduction in support tickets)"
+          qualitative_metrics:
+            type: string
+            description: "Qualitative success metrics (e.g., improved user satisfaction)"
+          roi_justification:
+            type: string
+            description: "Expected return/benefit"
+          core_functionality:
+            type: array
+            items:
+              type: string
+            description: "List of primary feature requirements"
+          integration_points:
+            type: string
+            description: "Systems/APIs this touches"
+          data_requirements:
+            type: string
+            description: "What data is needed/generated"
+          performance_expectations:
+            type: string
+            description: "Load time, response time expectations"
+          security_requirements:
+            type: string
+            description: "Auth, data protection needs"
+          technical_constraints:
+            type: string
+            description: "Platform limitations, tech stack"
+          timeline:
+            type: string
+            description: "Deadline and milestones"
+          dependencies:
+            type: string
+            description: "Other tasks/teams/systems dependencies"
+          resource_constraints:
+            type: string
+            description: "Team availability, budget constraints"
+          must_have_criteria:
+            type: array
+            items:
+              type: string
+            description: "Critical requirements that must be met"
+          should_have_criteria:
+            type: array
+            items:
+              type: string
+            description: "Important but not critical requirements"
+          could_have_criteria:
+            type: array
+            items:
+              type: string
+            description: "Nice to have if time permits"
+          technical_risks:
+            type: string
+            description: "What could go wrong technically"
+          user_risks:
+            type: string
+            description: "Negative user impact possibilities"
+          mitigation_strategies:
+            type: string
+            description: "How to prevent/handle risks"
+          open_questions:
+            type: array
+            items:
+              type: string
+            description: "Unresolved questions that need follow-up"
+        required: [
+          "feature_name",
+          "current_situation",
+          "desired_outcome",
+          "primary_user_role",
+          "strategic_alignment",
+          "core_functionality",
+          "must_have_criteria",
+        ]
+
+  - name: process_data
+    plugin: shell_command
+    depends_on: [collect_data]
+    config:
+      command: |
+        echo "=== Requirements Collection Complete ==="
+        echo ""
+        echo "Feature Name: {{ collect_data.metadata.collected_data.feature_name }}"
+        echo "Current Situation: {{ collect_data.metadata.collected_data.current_situation }}"
+        echo "Desired Outcome: {{ collect_data.metadata.collected_data.desired_outcome }}"
+        echo "Primary User Role: {{ collect_data.metadata.collected_data.primary_user_role }}"
+        echo "Strategic Alignment: {{ collect_data.metadata.collected_data.strategic_alignment }}"
+        echo ""
+        echo "Core Functionality:"
+        {% for item in collect_data.metadata.collected_data.core_functionality %}
+        echo "  - {{ item }}"
+        {% endfor %}
+        echo ""
+        echo "Must Have Criteria:"
+        {% for item in collect_data.metadata.collected_data.must_have_criteria %}
+        echo "  - {{ item }}"
+        {% endfor %}
+        echo ""
+        echo "Technical Details:"
+        echo "  Integration Points: {{ collect_data.metadata.collected_data.integration_points }}"
+        echo "  Performance Expectations: {{ collect_data.metadata.collected_data.performance_expectations }}"
+        echo "  Security Requirements: {{ collect_data.metadata.collected_data.security_requirements }}"
+        echo "  Technical Constraints: {{ collect_data.metadata.collected_data.technical_constraints }}"
+        echo ""
+        echo "Project Details:"
+        echo "  Timeline: {{ collect_data.metadata.collected_data.timeline }}"
+        echo "  Dependencies: {{ collect_data.metadata.collected_data.dependencies }}"
+        echo "  Resource Constraints: {{ collect_data.metadata.collected_data.resource_constraints }}"
+        echo ""
+        echo "Success Metrics:"
+        echo "  Quantitative: {{ collect_data.metadata.collected_data.quantitative_metrics }}"
+        echo "  Qualitative: {{ collect_data.metadata.collected_data.qualitative_metrics }}"
+        echo "  ROI Justification: {{ collect_data.metadata.collected_data.roi_justification }}"
+        echo ""
+        echo "Risk Assessment:"
+        echo "  Technical Risks: {{ collect_data.metadata.collected_data.technical_risks }}"
+        echo "  User Risks: {{ collect_data.metadata.collected_data.user_risks }}"
+        echo "  Mitigation Strategies: {{ collect_data.metadata.collected_data.mitigation_strategies }}"
+        echo ""
+        if [ -n "{{ collect_data.metadata.collected_data.open_questions }}" ]; then
+          echo "Open Questions:"
+          {% for question in collect_data.metadata.collected_data.open_questions %}
+          echo "  - {{ question }}"
+          {% endfor %}
+          echo ""
+        fi
+        echo "Session ID: {{ collect_data.session_id }}"
+        echo "Total conversation turns: {{ collect_data.conversation_history | length }}"

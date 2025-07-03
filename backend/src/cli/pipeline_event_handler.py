@@ -179,11 +179,16 @@ class CLIPipelineEventHandler(PipelineEventHandler):
             # Check if it's the initial greeting
             if event.metadata and event.metadata.get("is_greeting"):
                 # Display beautiful agent session panel
+                model_text = (
+                    f"Model: [cyan]{event.agent_model}[/cyan]\n"
+                    if event.agent_model
+                    else ""
+                )
                 welcome_text = f"""
 [bold]Interactive Agent Session[/bold]
 
 Agent: [cyan]{event.agent_name}[/cyan]
-Session: [cyan]{event.session_id}[/cyan]
+{model_text}Session: [cyan]{event.session_id}[/cyan]
 Step: [cyan]{event.step_name}[/cyan]
 
 Chat with the agent to complete the required task.
@@ -232,15 +237,21 @@ Commands:
                 message=initial_greeting,
                 metadata={"is_greeting": True},
                 data={},
+                agent_model=event.agent_model,
             )
             await self.handle_event(greeting_event)
         else:
             # No greeting - just show the session panel
+            model_text = (
+                f"Model: [cyan]{event.agent_model}[/cyan]\n"
+                if event.agent_model
+                else ""
+            )
             welcome_text = f"""
 [bold]Interactive Agent Session[/bold]
 
 Agent: [cyan]{event.agent_name}[/cyan]
-Session: [cyan]{event.session_id}[/cyan]
+{model_text}Session: [cyan]{event.session_id}[/cyan]
 Step: [cyan]{event.step_name}[/cyan]
 
 Chat with the agent to complete the required task.

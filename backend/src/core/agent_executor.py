@@ -329,7 +329,7 @@ Extract all the information that matches the required schema and return it as st
                 raise RuntimeError("OpenAI client not set on executor")
 
             response = await self._client.beta.chat.completions.parse(
-                model="gpt-4o-mini",  # Use a model that supports structured outputs
+                model="gpt-4.1-nano",  # Use a model that supports structured outputs
                 messages=[
                     {
                         "role": "system",

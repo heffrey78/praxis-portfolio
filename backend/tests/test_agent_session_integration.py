@@ -32,7 +32,7 @@ async def agent_service(tmp_path):
             {
                 "name": "assistant",
                 "prompt": "You are a helpful test assistant.",
-                "model": "gpt-4o-mini",
+                "model": "gpt-4.1-nano",
             }
         ],
     }

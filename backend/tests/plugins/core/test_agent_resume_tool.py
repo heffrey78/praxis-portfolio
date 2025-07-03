@@ -71,7 +71,7 @@ class TestAgentResumeTools:
                         {
                             "name": "assistant",
                             "prompt": "You are a helpful assistant.",
-                            "model": "gpt-4o-mini",
+                            "model": "gpt-4.1-nano",
                         }
                     ],
                 },
@@ -141,7 +141,7 @@ class TestAgentResumeTools:
                         {
                             "name": "assistant",
                             "prompt": "You are a helpful assistant.",
-                            "model": "gpt-4o-mini",
+                            "model": "gpt-4.1-nano",
                         }
                     ],
                 },
@@ -430,4 +430,4 @@ class TestAgentResumeTools:
             assert captured_instructions is not None
             assert "Original prompt." in captured_instructions
             assert "resume_pipeline" in captured_instructions
-            assert "you MUST call this tool" in captured_instructions
+            assert "You MUST actually invoke these tools" in captured_instructions

@@ -1,12 +1,18 @@
 """LLM-based dialogue provider for automated agent pipeline testing."""
 
+import asyncio
 import logging
+import os
+import tempfile
 from typing import Any, Dict, List, Optional
 
 from rich.console import Console
 
+from src.core.artifact_manager import ArtifactManager
+from src.core.context import PipelineContext
 from src.core.dialogue_config import DialogueConfiguration, DialogueMode
 from src.core.errors import PluginExecutionError
+from src.core.type_registry import create_type_registry
 from src.plugins.core.llm.models import LLMInput
 from src.plugins.core.llm.plugin import LLMPlugin
 
@@ -18,6 +24,13 @@ class LLMDialogueProvider:
 
     Uses the LLM plugin to generate contextually appropriate responses
     based on the conversation history and a provided prompt.
+
+    This class provides both synchronous and asynchronous interfaces:
+    - get_next_response(): For synchronous contexts (will raise if called from async)
+    - get_next_response_async(): For asynchronous contexts
+
+    This design avoids complex async/sync boundary workarounds and follows
+    Python best practices for libraries that need to support both paradigms.
     """
 
     def __init__(
@@ -25,6 +38,7 @@ class LLMDialogueProvider:
         prompt: str,
         model: Optional[str] = None,
         temperature: float = 0.7,
+        max_tokens: Optional[int] = None,
         console: Optional[Console] = None,
         artifact_manager: Optional[Any] = None,
         provider_manager: Optional[Any] = None,
@@ -41,12 +55,16 @@ class LLMDialogueProvider:
         """
         self.console = console or Console()
         self.prompt = prompt
+        self.model = model
+        self.temperature = temperature
+        self.max_tokens = max_tokens
         self.conversation_history: List[Dict[str, str]] = []
 
         # Initialize LLM plugin with config
         config_dict = {
             "model": model,
             "temperature": temperature,
+            "max_tokens": max_tokens,
             "timeout": 60,  # Shorter timeout for interactive use
             "retry_count": 1,  # Fewer retries for responsiveness
         }
@@ -63,8 +81,8 @@ class LLMDialogueProvider:
             f"Initialized LLM dialogue provider with model: {model or 'default'}"
         )
 
-    def get_next_response(self) -> str:
-        """Get the next response from the LLM.
+    async def _get_next_response_async(self) -> str:
+        """Async implementation of get_next_response.
 
         Returns:
             The generated response string
@@ -83,15 +101,7 @@ class LLMDialogueProvider:
 
         # Generate response using LLM
         try:
-            # Create a mock context since we're outside the pipeline
-            import os
-            import tempfile
-
             # Create minimal pipeline context
-            from src.core.artifact_manager import ArtifactManager
-            from src.core.context import PipelineContext
-            from src.core.type_registry import create_type_registry
-
             artifact_manager = getattr(
                 self.llm_plugin, "_artifact_manager", None
             ) or ArtifactManager(
@@ -103,21 +113,15 @@ class LLMDialogueProvider:
                 type_registry=create_type_registry(),
             )
 
-            # Run the LLM plugin
-            import asyncio
-
-            loop = asyncio.get_event_loop()
-            llm_input = LLMInput(messages=messages, system_prompt=self.prompt)
-
             # Set up context for LLM plugin
+            llm_input = LLMInput(messages=messages, system_prompt=self.prompt)
             context["llm"] = {
                 "messages": llm_input.messages,
                 "system_prompt": llm_input.system_prompt,
             }
 
-            # Run async method in sync context
-            result = loop.run_until_complete(self.llm_plugin.run(context))
-
+            # Run the LLM plugin (always async)
+            result = await self.llm_plugin.run(context)
             response = result.response
 
             # Add user response to history
@@ -133,6 +137,47 @@ class LLMDialogueProvider:
         except Exception as e:
             logger.error(f"Failed to generate LLM response: {e}")
             raise PluginExecutionError(f"LLM generation failed: {str(e)}") from e
+
+    def get_next_response(self) -> str:
+        """Get the next response from the LLM (synchronous).
+
+        This method should only be called from synchronous contexts.
+        For async contexts, use get_next_response_async() instead.
+
+        Returns:
+            The generated response string
+
+        Raises:
+            PluginExecutionError: If LLM generation fails
+            RuntimeError: If called from an async context
+        """
+        try:
+            # Check if we're in an async context
+            asyncio.get_running_loop()
+            # If we get here, we're in an async context
+            raise RuntimeError(
+                "get_next_response() cannot be called from async context. "
+                "Use await get_next_response_async() instead."
+            )
+        except RuntimeError as e:
+            if "no running event loop" in str(e):
+                # No running loop - we're in sync context, safe to proceed
+                return asyncio.run(self._get_next_response_async())
+            # Re-raise the error about being in async context
+            raise
+
+    async def get_next_response_async(self) -> str:
+        """Get the next response from the LLM (asynchronous).
+
+        This is the async version of get_next_response() for use in async contexts.
+
+        Returns:
+            The generated response string
+
+        Raises:
+            PluginExecutionError: If LLM generation fails
+        """
+        return await self._get_next_response_async()
 
     def has_responses(self) -> bool:
         """Check if more responses are available.
@@ -214,6 +259,7 @@ class LLMDialogueProvider:
             prompt=config.system_prompt,
             model=config.model,
             temperature=config.temperature,
+            max_tokens=config.max_tokens,
             console=console,
             artifact_manager=artifact_manager,
             provider_manager=provider_manager,

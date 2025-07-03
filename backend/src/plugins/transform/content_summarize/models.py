@@ -54,5 +54,5 @@ class ContentSummarizeConfig(BaseModel):
     )
     model: Optional[str] = Field(
         None,
-        description="The specific LLM model to use (e.g., 'gpt-4o-mini', 'claude-3-opus-20240229'). If None, uses a default model for the task.",
+        description="The specific LLM model to use (e.g., 'gpt-4.1-nano', 'claude-3-opus-20240229'). If None, uses a default model for the task.",
     )

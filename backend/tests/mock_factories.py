@@ -7,6 +7,7 @@ components like pipeline executors, plugin systems, and agent interactions.
 from typing import Any, Dict, List, Optional
 from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
+from src.core.errors import PipelineSuspendedException
 from src.core.pipeline_config import PipelineConfiguration, StepConfiguration
 from src.core.plugin_manifest import PluginManifest
 
@@ -29,7 +30,12 @@ class PipelineExecutorMockFactory:
             async def execute_with_suspension(*args: Any, **kwargs: Any) -> Any:
                 step_name = kwargs.get("step_name", "")
                 if step_name == suspend_on_step:
-                    raise SuspendExecution({"reason": f"Suspended at {step_name}"})
+                    raise PipelineSuspendedException(
+                        message=f"Suspended at {step_name}",
+                        checkpoint_id="test-checkpoint",
+                        suspended_steps=[step_name],
+                        suspend_info={"reason": f"Suspended at {step_name}"},
+                    )
                 return execute_result
 
             executor.execute = AsyncMock(side_effect=execute_with_suspension)
@@ -161,6 +167,14 @@ class DialogueMockFactory:
         handler.display_message = MagicMock()
         handler.display_error = MagicMock()
 
+        # Add the async wait_for_user_input method
+        async def wait_for_user_input(event: Any = None) -> str:
+            return get_input()
+
+        handler.wait_for_user_input = AsyncMock(side_effect=wait_for_user_input)
+        handler.start_interactive_session = AsyncMock()
+        handler.set_dialogue_provider = MagicMock()
+
         return handler
 
     @staticmethod
@@ -194,36 +208,73 @@ class AgentMockFactory:
     """Factory for agent-related mocks."""
 
     @staticmethod
-    def create_agent_runner(
-        run_result: Any = None,
+    def create_agent_service(
+        agent_name: str = "test-agent",
+        responses: Optional[List[str]] = None,
     ) -> Mock:
-        """Create a mock agent runner."""
-        if run_result is None:
-            run_result = {"status": "completed", "output": "agent result"}
-        runner = AsyncMock()
-        runner.run = AsyncMock(return_value=run_result)
-        runner.initialize = AsyncMock()
-        runner.cleanup = AsyncMock()
-        runner.get_status = MagicMock(return_value="ready")
+        """Create a mock agent service."""
+        if responses is None:
+            responses = ["I understand.", "Processing...", "Complete."]
 
-        return runner
+        service = AsyncMock()
+        service.agent_name = agent_name
+        service.responses = responses.copy()
+        service.response_index = 0
+
+        async def run_conversation(
+            session_id: str, user_message: str, stream: bool = False
+        ) -> Dict[str, Any]:
+            if service.response_index < len(service.responses):
+                response = service.responses[service.response_index]
+                service.response_index += 1
+                return {"content": response, "metadata": {}}
+            return {"content": "No more responses", "metadata": {}}
+
+        service.run_conversation = AsyncMock(side_effect=run_conversation)
+        service.cleanup = AsyncMock()
+
+        return service
 
     @staticmethod
-    def create_agent_spec(
-        agent_id: str = "test-agent",
-        model: str = "gpt-4",
-        system_prompt: str = "You are a test agent.",
+    def create_agent_executor(
+        executor_id: str = "test-executor",
+        agent_name: str = "test-agent",  # noqa: ARG004
+        tools: Optional[List[Any]] = None,
     ) -> Mock:
-        """Create a mock agent specification."""
-        spec = MagicMock()
-        spec.id = agent_id
-        spec.model = model
-        spec.system_prompt = system_prompt
-        spec.temperature = 0.7
-        spec.max_tokens = 1000
-        spec.tools = []
+        """Create a mock agent executor for unified executor mode."""
+        from src.core.agent_executor import AgentResponse
 
-        return spec
+        executor = MagicMock()
+        executor.context = MagicMock()
+        executor.context.tools = tools or []
+        executor.context.agent_id = f"agent-{executor_id}"
+
+        # Mock conversation history
+        executor.get_conversation_history = MagicMock(
+            return_value=[
+                {"role": "user", "content": "Hello"},
+                {"role": "assistant", "content": "Hi there!"},
+            ]
+        )
+
+        # Mock execute_turn
+        async def execute_turn(user_input: str) -> AgentResponse:
+            # Check for exit commands
+            if user_input.lower() in ["/exit", "/bye"]:
+                return AgentResponse(
+                    content="Goodbye!",
+                    pipeline_resumed=True,
+                    collected_data={"status": "completed"},
+                )
+            return AgentResponse(
+                content=f"Response to: {user_input}",
+                pipeline_resumed=False,
+                collected_data={},
+            )
+
+        executor.execute_turn = AsyncMock(side_effect=execute_turn)
+
+        return executor
 
 
 class AsyncContextManagerMock:
@@ -388,17 +439,30 @@ class MockSubsystem:
 
     def _mock_agent_system(self) -> Dict[str, Mock]:
         """Mock the entire agent system."""
-        runner = AgentMockFactory.create_agent_runner()
-        spec = AgentMockFactory.create_agent_spec()
+        # Create mocks for agent-related components
+        agent_service = AsyncMock()
+        agent_service.run_conversation = AsyncMock(
+            return_value={"content": "test response"}
+        )
+        agent_service.cleanup = AsyncMock()
+
+        agent_factory = MagicMock()
+        agent_factory.create_agent = AsyncMock()
 
         self.patches.extend(
             [
-                patch("src.services.agent_runner.AgentRunner", return_value=runner),
-                patch("src.core.agent_spec.AgentSpec", return_value=spec),
+                patch(
+                    "src.services.agent_service.AgentService",
+                    return_value=agent_service,
+                ),
+                patch(
+                    "src.services.agent_factory.AgentFactory",
+                    return_value=agent_factory,
+                ),
             ]
         )
 
         for p in self.patches:
             p.start()
 
-        return {"runner": runner, "spec": spec}
+        return {"agent_service": agent_service, "agent_factory": agent_factory}

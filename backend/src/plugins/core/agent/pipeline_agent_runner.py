@@ -51,7 +51,7 @@ class PipelineAgentRunner:
         # Extract agent details
         name = agent_config.get("name", "Assistant")
         prompt = agent_config.get("prompt", "You are a helpful assistant")
-        model = agent_config.get("model", "gpt-4o-mini")
+        model = agent_config.get("model", "gpt-4.1-nano")
 
         # Collect all tools
         tools: List[FunctionTool] = []

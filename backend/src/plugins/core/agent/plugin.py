@@ -131,6 +131,7 @@ class AgentPlugin(PluginBase):
         config = self.get_typed_config()
 
         logger.info(f"Agent config: mode={config.mode}, agent_name={config.agent_name}")
+        logger.info(f"Agent config_file: {config.agent_config_file}")
         logger.info(f"Agent config user_message: {config.user_message}")
 
         # Prepare configured tools if any
@@ -162,6 +163,7 @@ class AgentPlugin(PluginBase):
             # Store executor in registry for suspension
             executor_id = ExecutorRegistry.store(executor)
             logger.info(f"Stored executor with ID: {executor_id}")
+            logger.info(f"Agent model: {agent.model}")
 
             # Use configured initial message if provided
             initial_greeting = config.initial_message
@@ -172,6 +174,7 @@ class AgentPlugin(PluginBase):
                 suspend_info={
                     "executor_id": executor_id,
                     "agent_name": config.agent_name,
+                    "agent_model": agent.model,  # Include model information
                     "session_id": agent_context.session_id,
                     "step_name": self.step_name,
                     "use_unified_executor": True,  # Flag for interactive executor
