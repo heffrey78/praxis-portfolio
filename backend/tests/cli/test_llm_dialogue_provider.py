@@ -51,18 +51,22 @@ class TestLLMDialogueProvider:
 
         assert "Expected last message to be from assistant" in str(exc_info.value)
 
-    @patch("asyncio.get_event_loop")
-    def test_get_next_response_success(self, mock_loop, provider, mock_llm_plugin):
+    def test_get_next_response_success(self, provider, mock_llm_plugin):
         """Test successful response generation."""
         # Set up conversation history
         provider.update_conversation(
             {"role": "assistant", "content": "What is your name?"}
         )
 
-        # Mock the LLM response
+        # Mock the LLM response - make run method return async result
         mock_result = Mock()
         mock_result.response = "My name is Test User."
-        mock_loop.return_value.run_until_complete.return_value = mock_result
+
+        # Create async mock for the run method
+        async def mock_run(context):
+            return mock_result
+
+        mock_llm_plugin.run = mock_run
 
         # Get response
         response = provider.get_next_response()
@@ -72,8 +76,7 @@ class TestLLMDialogueProvider:
         assert provider.conversation_history[1]["role"] == "user"
         assert provider.conversation_history[1]["content"] == "My name is Test User."
 
-    @patch("asyncio.get_event_loop")
-    def test_get_next_response_failure(self, mock_loop, provider, mock_llm_plugin):
+    def test_get_next_response_failure(self, provider, mock_llm_plugin):
         """Test response generation failure."""
         # Set up conversation history
         provider.update_conversation(
@@ -81,9 +84,10 @@ class TestLLMDialogueProvider:
         )
 
         # Mock the LLM to raise an error
-        mock_loop.return_value.run_until_complete.side_effect = Exception(
-            "LLM API error"
-        )
+        async def mock_run_error(context):
+            raise Exception("LLM API error")
+
+        mock_llm_plugin.run = mock_run_error
 
         # Get response should raise PluginExecutionError
         with pytest.raises(PluginExecutionError) as exc_info:

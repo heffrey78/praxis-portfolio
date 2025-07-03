@@ -516,3 +516,71 @@ Based on user feedback, we improved the implementation to use OpenAI's structure
 - Flexible - Works with any conversation pattern, not dependent on specific agent formatting
 
 The implementation successfully extracts structured data from agent conversations, making the data collection process more reliable and user-friendly.
+
+---
+
+## December 17, 2024 - Fixed Failing Tests and Pre-commit Hooks
+
+### Summary
+Successfully fixed two failing tests and resolved all pre-commit hook issues to ensure code quality.
+
+### Tests Fixed
+
+#### 1. **test_get_next_response_success** (`tests/cli/test_llm_dialogue_provider.py`)
+- **Problem**: Mock wasn't configured for async LLM plugin - "object Mock can't be used in 'await' expression"
+- **Solution**: Created async mock function that returns the expected result
+- **Changes**:
+  ```python
+  # Before: mock_loop patches and complex setup
+  # After: Simple async mock
+  async def mock_run(context):
+      return mock_result
+  mock_llm_plugin.run = mock_run
+  ```
+
+#### 2. **test_agent_resume_pipeline_error** (`tests/integration/test_agent_resume_error.py`)
+- **Problem**: OpenAI client timeout in integration test
+- **Solution**: Mock the AsyncOpenAI client at the module level with proper assistant and thread mocks
+- **Changes**:
+  - Patched `src.core.agent_builder.AsyncOpenAI` to return mock client
+  - Created mock assistant with all required attributes
+  - Mocked thread creation to avoid real API calls
+  - Fixed nested with statements for Ruff linter
+
+### Pre-commit Hook Issues Fixed
+
+#### 1. **Ruff Linter (SIM117)**
+- **Issue**: Nested with statements
+- **Fix**: Combined with statements using parentheses
+  ```python
+  with (
+      patch("src.core.agent_builder.AsyncOpenAI", return_value=mock_client),
+      pytest.raises(PipelineSuspendedException) as exc_info,
+  ):
+  ```
+
+#### 2. **MyPy Type Errors**
+- **fixtures.py**: Type assignment issues with DialogueMode - added type annotation
+  ```python
+  config_params: Dict[str, Any] = {"mode": mode_or_config}
+  ```
+- **agent_builder.py**: Missing yaml import - moved import after TYPE_CHECKING block
+- **agent_builder.py**: Path operations with Optional types - added proper None checks
+- **interactive_pipeline_executor.py**: ExecutionContext iteration issues - added type handling for different context types
+- **pipeline.py**: Union type attribute access - refactored to use isinstance checks directly
+
+#### 3. **Import Organization**
+- **Issue**: yaml import was being removed by ruff formatter
+- **Fix**: Moved yaml import after TYPE_CHECKING block with noqa comment
+
+### Key Learnings
+- Always mock external API calls in integration tests
+- The LLM plugin run method is always async, even when called from sync context
+- Use module-level patches for OpenAI client to avoid serialization issues
+- Type guards with isinstance are more reliable than separate boolean flags for MyPy
+- Import order matters when dealing with ruff formatter rules
+
+### Final Status
+✅ All tests passing
+✅ All pre-commit hooks passing (Ruff, MyPy, Pyright, Bandit, etc.)
+✅ Code quality maintained with proper type safety

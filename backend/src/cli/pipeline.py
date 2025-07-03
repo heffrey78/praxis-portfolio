@@ -637,10 +637,6 @@ Type [cyan]/cancel[/cyan] to cancel the pipeline.
     def _resolve_agent_config_name(self, agent_name: str) -> str:
         """Resolve agent name to config directory."""
         name_lower = agent_name.lower()
-        if "pii" in name_lower:
-            return "pii-qa"
-        if "hello" in name_lower:
-            return "hello-world"
         return name_lower.replace(" ", "-")
 
 
@@ -974,9 +970,9 @@ async def process_file_parameters(
     from src.core.file_loader import DefaultFileLoader
 
     # Handle both dict and PipelineParameters
-    is_pipeline_params = isinstance(params, PipelineParameters)
-    if is_pipeline_params:
-        loader = file_loader or params.file_loader or DefaultFileLoader()  # type: ignore[union-attr]
+    if isinstance(params, PipelineParameters):
+        # Type guard ensures params is PipelineParameters here
+        loader = file_loader or params.file_loader or DefaultFileLoader()
         items = params.items()
     else:
         loader = file_loader or DefaultFileLoader()
@@ -1006,8 +1002,9 @@ async def process_file_parameters(
                 logger.debug(f"Loaded parameter '{key}' from file: {file_path}")
 
                 # Mark as file parameter if using PipelineParameters
-                if is_pipeline_params:
-                    params.mark_as_file_parameter(key)  # type: ignore[union-attr]
+                if isinstance(params, PipelineParameters):
+                    # Type guard: params is PipelineParameters here
+                    params.mark_as_file_parameter(key)
 
             except FileNotFoundError as e:
                 raise ValueError(
@@ -1021,8 +1018,7 @@ async def process_file_parameters(
             processed[key] = value
 
     # Return same type as input
-    if is_pipeline_params:
-        assert isinstance(params, PipelineParameters)  # Type narrowing
+    if isinstance(params, PipelineParameters):
         result = params.copy()
         result.values = processed
         return result

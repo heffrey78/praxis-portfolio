@@ -729,6 +729,7 @@ class InteractivePipelineExecutor:
         # Extract session details
         session_id = suspend_info.get("session_id", f"session-{task_id}")
         agent_name = suspend_info.get("agent_name", "assistant")
+        agent_model = suspend_info.get("agent_model", "unknown")
 
         # Use factory to create dialogue provider for automated testing
         dialogue_provider: Optional[Any] = None
@@ -738,15 +739,16 @@ class InteractivePipelineExecutor:
             from src.core.dialogue_factory import DialogueProviderFactory
 
             # Extract parameters based on context type
+            params: Dict[str, Any] = {}
             if (
                 hasattr(context, "pipeline_configuration")
                 and context.pipeline_configuration
             ):
                 # Use structured configuration if available
                 params = context.pipeline_configuration.parameters
-            elif hasattr(context, "__iter__"):
+            elif hasattr(context, "__iter__") and not isinstance(context, str):
                 # Regular dict context
-                params = dict(context)
+                params = dict(context)  # type: ignore[arg-type]
             elif hasattr(context, "get"):
                 # ExecutionContext with dict-like interface but no __iter__
                 # Extract dialogue parameter manually
@@ -755,8 +757,6 @@ class InteractivePipelineExecutor:
                     if "dialogue" in context
                     else {}
                 )
-            else:
-                params = {}
 
             try:
                 # Get dependencies from container
@@ -794,6 +794,7 @@ class InteractivePipelineExecutor:
             agent_name=agent_name,
             step_name=step_name,
             data={"reason": "Interactive agent session (unified executor)"},
+            agent_model=agent_model,
         )
 
         # Get initial greeting from suspend_info
@@ -903,6 +904,7 @@ class InteractivePipelineExecutor:
                         step_name=step_name,
                         message=response.content,
                         data={},
+                        agent_model=agent_model,
                     )
                     await self.event_bus.publish(message_event)
 

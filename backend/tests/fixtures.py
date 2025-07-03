@@ -5,7 +5,7 @@ and eliminate repetitive boilerplate code across the test suite.
 """
 
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, List, Optional, Set, Union
 from unittest.mock import AsyncMock, MagicMock, Mock
 
 from src.core.dialogue_config import DialogueConfiguration, DialogueMode
@@ -131,13 +131,28 @@ class PipelineBuilder:
 
     def with_dialogue(
         self,
-        mode: DialogueMode = DialogueMode.DIRECT,
+        mode_or_config: Union[
+            DialogueMode, DialogueConfiguration
+        ] = DialogueMode.DIRECT,
         responses: Optional[List[str]] = None,
+        **kwargs: Any,
     ) -> "PipelineBuilder":
-        """Add dialogue configuration."""
-        self._dialogue_config = DialogueConfiguration(
-            mode=mode, responses=responses or ["Yes", "No", "/exit"]
-        )
+        """Add dialogue configuration.
+
+        Can accept either:
+        - A DialogueConfiguration object directly
+        - DialogueMode and other parameters to construct one
+        """
+        if isinstance(mode_or_config, DialogueConfiguration):
+            self._dialogue_config = mode_or_config
+        else:
+            # Construct DialogueConfiguration from parameters
+            config_params: Dict[str, Any] = {"mode": mode_or_config}
+            if responses is not None:
+                config_params["responses"] = responses
+            # Add any additional keyword arguments
+            config_params.update(kwargs)
+            self._dialogue_config = DialogueConfiguration(**config_params)
         return self
 
     def with_resume(
