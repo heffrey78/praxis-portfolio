@@ -44,9 +44,20 @@ def async_test(timeout: float = 30.0) -> Callable[[F], F]:
                 pytest.fail(f"Test timed out after {timeout} seconds")
             finally:
                 # Clean up any pending tasks
-                tasks = [t for t in asyncio.all_tasks() if not t.done()]
-                if tasks:
-                    await asyncio.gather(*tasks, return_exceptions=True)
+                try:
+                    loop = asyncio.get_running_loop()
+                    tasks = [
+                        t
+                        for t in asyncio.all_tasks(loop)
+                        if not t.done() and t != asyncio.current_task()
+                    ]
+                    if tasks:
+                        for task in tasks:
+                            task.cancel()
+                        await asyncio.gather(*tasks, return_exceptions=True)
+                except Exception:
+                    # Ignore cleanup errors
+                    pass
 
         return wrapper  # type: ignore[return-value]
 
