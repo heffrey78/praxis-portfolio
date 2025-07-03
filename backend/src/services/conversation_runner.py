@@ -271,26 +271,28 @@ class ConversationRunner:
 
             # Log tool calls for debugging
             logger.info(f"Response items count: {len(updated_history_items)}")
-            for idx, item in enumerate(updated_history_items):
+            for idx, response_item in enumerate(updated_history_items):
                 # Use helper functions to extract role and type safely
-                role = get_role_from_response_item(item) or "unknown"
+                role = get_role_from_response_item(response_item) or "unknown"
                 # Check for type if item has a get method
                 item_type = "unknown"
-                if hasattr(item, "get"):
-                    type_val = item.get("type")
+                if hasattr(response_item, "get"):
+                    type_val = response_item.get("type")
                     item_type = str(type_val) if type_val is not None else "unknown"
 
                 if item_type == "function_call" or role == "tool_call":
-                    logger.info(f"🔧 TOOL CALL DETECTED at index {idx}: {item}")
+                    logger.info(
+                        f"🔧 TOOL CALL DETECTED at index {idx}: {response_item}"
+                    )
                 elif item_type == "function_call_output" or role == "tool_output":
-                    logger.info(f"📤 TOOL OUTPUT at index {idx}: {item}")
+                    logger.info(f"📤 TOOL OUTPUT at index {idx}: {response_item}")
 
             # Convert TResponseInputItem list to Dict[str, Any] list for history manager
             history_items: List[Dict[str, Any]] = []
-            for item in updated_history_items:
+            for response_item in updated_history_items:
                 # Convert each item to a simple dict
-                item_role = get_role_from_response_item(item)
-                item_content = extract_content_from_response_item(item)
+                item_role = get_role_from_response_item(response_item)
+                item_content = extract_content_from_response_item(response_item)
                 if item_role is not None and item_content is not None:
                     history_items.append({"role": item_role, "content": item_content})
 
@@ -305,9 +307,9 @@ class ConversationRunner:
             # Extract the final output from the response
             # The last assistant message in the list is the response
             final_output = ""
-            for item in reversed(updated_history_items):
-                role_value = get_role_from_response_item(item)
-                content = extract_content_from_response_item(item)
+            for response_item in reversed(updated_history_items):
+                role_value = get_role_from_response_item(response_item)
+                content = extract_content_from_response_item(response_item)
 
                 if role_value == "assistant" and content:
                     # Handle structured content format from OpenAI agents

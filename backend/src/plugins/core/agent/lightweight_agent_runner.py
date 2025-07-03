@@ -2,11 +2,15 @@
 
 import logging
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, cast
 
 import yaml
 from agents import Agent, Runner
-from agents.tool import FunctionTool
+from agents.tool import FunctionTool, Tool
+from openai.types.responses import EasyInputMessageParam
+
+if TYPE_CHECKING:
+    from agents import TResponseInputItem
 
 from src.plugins.core.agent.pipeline_tools import PipelineResumeException
 
@@ -27,7 +31,7 @@ class LightweightAgentRunner:
         """
         self.agent_config_path = agent_config_path
         self.pipeline_tools = pipeline_tools or {}
-        self.agent = None
+        self.agent: Optional[Agent[Any]] = None
 
     def load_config(self) -> Dict[str, Any]:
         """Load agent configuration from file."""
@@ -36,7 +40,8 @@ class LightweightAgentRunner:
             raise FileNotFoundError(f"Agent config not found: {config_file}")
 
         with Path(config_file).open() as f:
-            return yaml.safe_load(f)
+            result = yaml.safe_load(f)
+            return cast(Dict[str, Any], result)
 
     def create_agent(self) -> Agent:
         """Create agent with pipeline tools."""
@@ -64,11 +69,12 @@ class LightweightAgentRunner:
         prompt = agent_config.get("prompt", "You are a helpful assistant")
 
         # Create agent
+        # Cast to the broader Tool type to satisfy mypy
         self.agent = Agent(
             name=agent_config.get("name", "Assistant"),
             instructions=prompt,
             model=agent_config.get("model", "gpt-4o-mini"),
-            tools=tools,
+            tools=cast(List[Tool], tools),
         )
 
         assert self.agent is not None
@@ -96,10 +102,17 @@ class LightweightAgentRunner:
 
         try:
             # Convert messages to the format expected by Runner
-            input_items = []
+            input_items: List[TResponseInputItem] = []
             for msg in messages:
+                role = msg.get("role", "user")
+                # Ensure role is one of the valid literal types
+                if role not in ["user", "assistant", "system", "developer"]:
+                    role = "user"  # Default to user if invalid role
                 input_items.append(
-                    {"role": msg.get("role", "user"), "content": msg.get("content", "")}
+                    EasyInputMessageParam(
+                        role=cast(Any, role),  # Cast to satisfy literal type
+                        content=msg.get("content", ""),
+                    )
                 )
 
             # Run the agent

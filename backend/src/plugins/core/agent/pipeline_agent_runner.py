@@ -2,11 +2,15 @@
 
 import logging
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import TYPE_CHECKING, Any, Dict, List, cast
 
 import yaml
 from agents import Agent, Runner
-from agents.tool import FunctionTool
+from agents.tool import FunctionTool, Tool
+from openai.types.responses import EasyInputMessageParam
+
+if TYPE_CHECKING:
+    from agents import TResponseInputItem
 
 from src.plugins.core.agent.pipeline_tools import PipelineResumeException
 
@@ -50,7 +54,7 @@ class PipelineAgentRunner:
         model = agent_config.get("model", "gpt-4o-mini")
 
         # Collect all tools
-        tools = []
+        tools: List[FunctionTool] = []
 
         # Add pipeline tools first (they take precedence)
         tool_names = agent_config.get("tools", [])
@@ -75,7 +79,10 @@ class PipelineAgentRunner:
                 logger.warning(f"Tool '{tool_name}' not found in pipeline tools")
 
         # Create the agent
-        agent = Agent(name=name, instructions=prompt, model=model, tools=tools)
+        # Cast to the broader Tool type to satisfy mypy
+        agent = Agent(
+            name=name, instructions=prompt, model=model, tools=cast(List[Tool], tools)
+        )
 
         logger.info(f"Created agent '{name}' with {len(tools)} tools")
         print(
@@ -198,15 +205,22 @@ class PipelineAgentRunner:
             f"[DEBUG] About to run agent with tools: {[t.name if hasattr(t, 'name') else str(t) for t in agent.tools]}"
         )
 
-        # Prepare input items
-        input_items = []
+        # Prepare input items as TResponseInputItem
+        input_items: List[TResponseInputItem] = []
         for msg in history:
+            role = msg.get("role", "user")
+            # Ensure role is one of the valid literal types
+            if role not in ["user", "assistant", "system", "developer"]:
+                role = "user"  # Default to user if invalid role
             input_items.append(
-                {"role": msg.get("role", "user"), "content": msg.get("content", "")}
+                EasyInputMessageParam(
+                    role=cast(Any, role),  # Cast to satisfy literal type
+                    content=msg.get("content", ""),
+                )
             )
 
         # Add new message
-        input_items.append({"role": "user", "content": user_message})
+        input_items.append(EasyInputMessageParam(role="user", content=user_message))
 
         try:
             result = await Runner.run(agent, input_items)
