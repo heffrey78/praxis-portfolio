@@ -21,6 +21,6 @@ agents:
       - Help users understand how to use Praxis
 
       Be helpful, concise, and provide practical examples when appropriate.
-    model: "${MODEL:-gpt-4o-mini}"
+    model: "${MODEL:-gpt-4.1-nano}"
     tools: []
     mcp_server_names: ["praxis"]
