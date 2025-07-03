@@ -5,6 +5,7 @@ from typing import Any, Dict, List, Optional
 
 from rich.console import Console
 
+from src.core.dialogue_config import DialogueConfiguration, DialogueMode
 from src.core.errors import PluginExecutionError
 from src.plugins.core.llm.models import LLMInput
 from src.plugins.core.llm.plugin import LLMPlugin
@@ -178,3 +179,42 @@ class LLMDialogueProvider:
         """
         self.conversation_history.append(message)
         logger.debug(f"Added {message['role']} message to conversation history")
+
+    @classmethod
+    def from_config(
+        cls,
+        config: DialogueConfiguration,
+        console: Optional[Console] = None,
+        artifact_manager: Optional[Any] = None,
+        provider_manager: Optional[Any] = None,
+    ) -> "LLMDialogueProvider":
+        """Create LLM dialogue provider from configuration.
+
+        Args:
+            config: Dialogue configuration
+            console: Optional Rich console
+            artifact_manager: Manager for saving/loading artifacts
+            provider_manager: Provider manager for AI services
+
+        Returns:
+            Configured LLM dialogue provider
+
+        Raises:
+            ValueError: If configuration is invalid for LLM mode
+        """
+        if config.mode != DialogueMode.LLM:
+            raise ValueError(
+                f"LLMDialogueProvider requires LLM mode, got {config.mode}"
+            )
+
+        if config.system_prompt is None:
+            raise ValueError("Configuration missing required 'system_prompt' parameter")
+
+        return cls(
+            prompt=config.system_prompt,
+            model=config.model,
+            temperature=config.temperature,
+            console=console,
+            artifact_manager=artifact_manager,
+            provider_manager=provider_manager,
+        )

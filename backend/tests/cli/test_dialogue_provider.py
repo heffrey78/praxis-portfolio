@@ -6,6 +6,7 @@ import pytest
 from rich.console import Console
 
 from src.cli.dialogue_provider import DialogueProvider
+from src.core.dialogue_config import DialogueConfiguration, DialogueMode
 from src.core.errors import PluginExecutionError
 from src.core.file_loader import InMemoryFileLoader
 
@@ -207,3 +208,57 @@ response3
 
         with pytest.raises(PluginExecutionError, match="Failed to read dialogue file"):
             DialogueProvider("/test/bad_file.txt", file_loader=file_loader)
+
+    def test_from_config_direct_mode(self) -> None:
+        """Test creating provider from DialogueConfiguration."""
+        config = DialogueConfiguration(
+            mode=DialogueMode.DIRECT, responses=["resp1", "resp2", "resp3"]
+        )
+
+        provider = DialogueProvider.from_config(config)
+
+        assert provider.total_count() == 3
+        assert provider.get_next_response() == "resp1"
+        assert provider.get_next_response() == "resp2"
+        assert provider.get_next_response() == "resp3"
+
+    def test_from_config_with_file_loader(self) -> None:
+        """Test from_config with custom file loader."""
+        file_loader = InMemoryFileLoader()
+        file_loader.add_file("/test/responses.txt", "line1\nline2")
+
+        config = DialogueConfiguration(
+            mode=DialogueMode.DIRECT, responses="/test/responses.txt"
+        )
+
+        provider = DialogueProvider.from_config(config, file_loader=file_loader)
+
+        assert provider.total_count() == 2
+        assert provider.get_next_response() == "line1"
+        assert provider.get_next_response() == "line2"
+
+    def test_from_config_invalid_mode(self) -> None:
+        """Test from_config rejects non-DIRECT mode."""
+        config = DialogueConfiguration(
+            mode=DialogueMode.LLM,
+            model="gpt-4",
+            system_prompt="Test prompt",
+        )
+
+        with pytest.raises(
+            ValueError, match="DialogueProvider only supports DIRECT mode"
+        ):
+            DialogueProvider.from_config(config)
+
+    def test_from_config_missing_responses(self) -> None:
+        """Test from_config validates responses parameter."""
+        # Create a config manually to bypass validation
+        config = DialogueConfiguration.__new__(DialogueConfiguration)
+        object.__setattr__(config, "mode", DialogueMode.DIRECT)
+        object.__setattr__(config, "responses", None)
+        object.__setattr__(config, "context", {})
+
+        with pytest.raises(
+            ValueError, match="Configuration missing required 'responses'"
+        ):
+            DialogueProvider.from_config(config)

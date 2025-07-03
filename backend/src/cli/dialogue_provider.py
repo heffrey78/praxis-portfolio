@@ -6,6 +6,7 @@ from typing import Any, Dict, List, Optional, Union
 
 from rich.console import Console
 
+from src.core.dialogue_config import DialogueConfiguration, DialogueMode
 from src.core.errors import PluginExecutionError
 from src.core.file_loader import DefaultFileLoader, FileLoaderProtocol
 
@@ -157,6 +158,36 @@ class DialogueProvider:
             LLMDialogueProvider overrides this to track conversation.
         """
         # This is a no-op for the basic DialogueProvider
+
+    @classmethod
+    def from_config(
+        cls,
+        config: DialogueConfiguration,
+        console: Optional[Console] = None,
+        file_loader: Optional[FileLoaderProtocol] = None,
+    ) -> "DialogueProvider":
+        """Create dialogue provider from configuration.
+
+        Args:
+            config: Dialogue configuration
+            console: Optional Rich console
+            file_loader: Optional file loader
+
+        Returns:
+            Configured dialogue provider
+
+        Raises:
+            ValueError: If configuration is invalid for direct mode
+        """
+        if config.mode != DialogueMode.DIRECT:
+            raise ValueError(
+                f"DialogueProvider only supports DIRECT mode, got {config.mode}"
+            )
+
+        if config.responses is None:
+            raise ValueError("Configuration missing required 'responses' parameter")
+
+        return cls(responses=config.responses, console=console, file_loader=file_loader)
 
     @staticmethod
     def parse_dialogue_parameter(value: str) -> Union[str, List[str]]:

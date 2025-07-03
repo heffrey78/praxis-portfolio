@@ -8,6 +8,7 @@ from typer.testing import CliRunner
 
 from src.cli.main import app
 from src.cli.pipeline import parse_parameters, process_file_parameters_sync
+from src.core.pipeline_params import PipelineParameters
 
 
 class TestFileSyntaxParsing:
@@ -83,6 +84,36 @@ class TestFileSyntaxParsing:
         """Test processing empty parameters."""
         result = process_file_parameters_sync({})
         assert result == {}
+
+    def test_process_file_parameters_with_pipeline_params(self, tmp_path):
+        """Test processing with PipelineParameters object."""
+        # Create test files
+        dialogue_file = tmp_path / "dialogue.json"
+        dialogue_file.write_text('["response1", "response2"]')
+
+        other_file = tmp_path / "data.txt"
+        other_file.write_text("file content")
+
+        # Create PipelineParameters
+        params = PipelineParameters.from_cli_params(
+            {
+                "dialogue": f"@{dialogue_file}",
+                "prompt": f"@{other_file}",
+                "regular": "not a file",
+            }
+        )
+
+        # Process parameters
+        result = process_file_parameters_sync(params)
+
+        # Check result is also PipelineParameters
+        assert isinstance(result, PipelineParameters)
+        assert result["dialogue"] == '["response1", "response2"]'
+        assert result["prompt"] == "file content"
+        assert result["regular"] == "not a file"
+        assert result.is_file_parameter("dialogue")
+        assert result.is_file_parameter("prompt")
+        assert not result.is_file_parameter("regular")
 
 
 class TestPipelineRunWithFileSyntax:
