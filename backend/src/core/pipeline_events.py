@@ -47,6 +47,7 @@ class AgentInteractionEvent(PipelineEvent):
     step_name: str
     message: Optional[str] = None
     metadata: Optional[Dict[str, Any]] = None
+    agent_model: Optional[str] = None
 
 
 class PipelineEventHandler(ABC):
