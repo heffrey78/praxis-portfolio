@@ -252,11 +252,14 @@ class PipelineResumeToolAdapter:
     """
 
     @staticmethod
-    def create_resume_tool() -> FunctionTool:
+    def create_resume_tool(agent_context: Optional[Any] = None) -> FunctionTool:
         """Create a tool that signals pipeline resumption.
 
         This tool is the bridge between agent conversations and pipeline execution.
         It's automatically available to all agents in pipeline contexts.
+
+        Args:
+            agent_context: Optional agent context containing data schema
         """
 
         async def resume_pipeline(
@@ -300,7 +303,25 @@ class PipelineResumeToolAdapter:
                 params = {}
 
             collected_data = params.get("collected_data", {})
-            params.get("message", "Pipeline resuming with collected data")
+
+            # Validate against schema if available
+            if (
+                agent_context
+                and hasattr(agent_context, "data_schema")
+                and agent_context.data_schema
+            ):
+                try:
+                    # Validate the collected data against the schema
+                    validated_data = agent_context.data_schema(**collected_data)
+                    # Convert back to dict for pipeline usage
+                    collected_data = validated_data.model_dump()
+                    logger.info(
+                        f"Validated collected data against schema: {collected_data}"
+                    )
+                except Exception as e:
+                    logger.error(f"Data validation failed: {e}")
+                    # Still continue with unvalidated data but log the error
+                    logger.warning("Continuing with unvalidated data")
 
             # Import here to avoid circular imports
             from src.plugins.core.agent.pipeline_tools import PipelineResumeException
@@ -310,22 +331,59 @@ class PipelineResumeToolAdapter:
             # Raise the exception to signal pipeline resumption
             raise PipelineResumeException(collected_data=collected_data, complete=True)
 
-        return FunctionTool(
-            name="resume_pipeline",
-            description=(
-                "Resume the suspended pipeline with collected data. "
-                "Call this when you have gathered all required information "
-                "and want to continue the pipeline execution."
-            ),
-            params_json_schema={
+        # Build the collected_data schema based on the agent's data schema
+        collected_data_schema = {
+            "type": "object",
+            "description": "Data collected during the conversation",
+            "properties": {},
+            "additionalProperties": True,
+        }
+
+        # If we have a data schema, use it to define the structure
+        if (
+            agent_context
+            and hasattr(agent_context, "data_schema")
+            and agent_context.data_schema
+        ):
+            try:
+                # Get the JSON schema from the Pydantic model
+                schema_json = agent_context.data_schema.model_json_schema()
+                if "properties" in schema_json:
+                    collected_data_schema["properties"] = schema_json["properties"]
+                    collected_data_schema["required"] = schema_json.get("required", [])
+                    # Be more strict when we have a schema
+                    collected_data_schema["additionalProperties"] = False
+            except Exception as e:
+                logger.warning(f"Could not extract schema properties: {e}")
+
+        # Simplify the tool schema when we have structured data extraction
+        if (
+            agent_context
+            and hasattr(agent_context, "data_schema")
+            and agent_context.data_schema
+        ):
+            # When we have a schema, we'll extract data automatically
+            params_schema = {
                 "type": "object",
                 "properties": {
-                    "collected_data": {
-                        "type": "object",
-                        "description": "Data collected during the conversation",
-                        "properties": {},
-                        "additionalProperties": False,
+                    "message": {
+                        "type": "string",
+                        "description": "Confirmation message that all required data has been collected",
                     },
+                },
+                "required": ["message"],
+                "additionalProperties": False,
+            }
+            description = (
+                "Signal that you have collected all required information from the user. "
+                "The data will be automatically extracted from the conversation."
+            )
+        else:
+            # Legacy mode - agent must provide the data
+            params_schema = {
+                "type": "object",
+                "properties": {
+                    "collected_data": collected_data_schema,
                     "message": {
                         "type": "string",
                         "description": "Optional message about the resumption",
@@ -333,7 +391,17 @@ class PipelineResumeToolAdapter:
                 },
                 "required": ["collected_data", "message"],
                 "additionalProperties": False,
-            },
+            }
+            description = (
+                "Resume the suspended pipeline with collected data. "
+                "Call this when you have gathered all required information "
+                "and want to continue the pipeline execution."
+            )
+
+        return FunctionTool(
+            name="resume_pipeline",
+            description=description,
+            params_json_schema=params_schema,
             on_invoke_tool=resume_pipeline_wrapper,
             strict_json_schema=True,
         )

@@ -26,10 +26,13 @@ from src.core.context import PipelineContext
 from src.core.dag_executor import StepProgress, StepStatus
 from src.core.dependency_container import DependencyContainer
 from src.core.errors import PipelineSuspendedException
+from src.core.event_loop_manager import get_loop_manager
 from src.core.execution_context import create_execution_context
+from src.core.file_loader import FileLoaderProtocol
 from src.core.logging import setup_logging
 from src.core.pipeline_definition import PipelineDefinition
 from src.core.pipeline_operations import execute_step_rerun
+from src.core.pipeline_params import PipelineParameters
 from src.plugins.plugin_base import PluginBase
 
 if TYPE_CHECKING:
@@ -99,28 +102,9 @@ def pipeline_callback(ctx: typer.Context) -> None:
             raise typer.Exit(1) from None
 
 
-# Thread-local storage for event loops
-_thread_local = threading.local()
-
-
 def get_event_loop() -> asyncio.AbstractEventLoop:
     """Get or create an event loop for the current thread."""
-    try:
-        # First try to get a running loop
-        return asyncio.get_running_loop()
-    except RuntimeError:
-        # No running loop, check thread-local storage
-        try:
-            loop = _thread_local.loop
-            if loop.is_closed():
-                raise AttributeError("Loop is closed")
-            return loop
-        except AttributeError:
-            # Create new loop for this thread
-            loop = asyncio.new_event_loop()
-            asyncio.set_event_loop(loop)
-            _thread_local.loop = loop
-            return loop
+    return get_loop_manager().get_event_loop()
 
 
 class PipelineExecutor:
@@ -137,6 +121,9 @@ class PipelineExecutor:
         self.service_registry = container.get_service_registry()
         self._tasks: Set[asyncio.Task[None]] = set()
         self._loop: Optional[asyncio.AbstractEventLoop] = None
+
+        # Register with event loop manager
+        get_loop_manager().register_executor(self)
 
         # Register this instance
         with PipelineExecutor._cleanup_lock:
@@ -941,7 +928,12 @@ class RunConfig:
 
 
 def parse_parameters(params: List[str]) -> Tuple[Dict[str, str], str]:
-    """Parse parameter strings into dictionary."""
+    """Parse parameter strings into dictionary.
+
+    Supports @ syntax for loading file contents:
+    - dialogue=@dialogue.json
+    - prompt=@prompt.txt
+    """
     if not params:
         return {}, ""
 
@@ -949,7 +941,9 @@ def parse_parameters(params: List[str]) -> Tuple[Dict[str, str], str]:
     for p in params:
         try:
             key, value = p.split("=", 1)
-            result[key] = value.strip("\"'")
+            # Strip quotes but preserve @ prefix for file loading
+            cleaned_value = value.strip("\"'")
+            result[key] = cleaned_value
         except ValueError:
             return (
                 {},
@@ -957,6 +951,105 @@ def parse_parameters(params: List[str]) -> Tuple[Dict[str, str], str]:
             )
 
     return result, ""
+
+
+async def process_file_parameters(
+    params: Union[Dict[str, str], PipelineParameters],
+    file_loader: Optional[FileLoaderProtocol] = None,
+) -> Union[Dict[str, str], PipelineParameters]:
+    """Process parameters with @ syntax to load file contents.
+
+    Parameters starting with @ will have their file contents loaded.
+    Examples:
+        dialogue=@dialogue.json -> loads dialogue.json contents
+        prompt=@prompt.txt -> loads prompt.txt contents
+
+    Args:
+        params: Parameter dictionary or PipelineParameters
+        file_loader: Optional file loader (defaults to DefaultFileLoader)
+
+    Returns:
+        Same type as input with file contents loaded
+    """
+    from src.core.file_loader import DefaultFileLoader
+
+    # Handle both dict and PipelineParameters
+    is_pipeline_params = isinstance(params, PipelineParameters)
+    if is_pipeline_params:
+        loader = file_loader or params.file_loader or DefaultFileLoader()  # type: ignore[union-attr]
+        items = params.items()
+    else:
+        loader = file_loader or DefaultFileLoader()
+        items = params.items()
+
+    processed = {}
+
+    for key, value in items:
+        if value.startswith("@"):
+            file_path = value[1:]  # Remove @ prefix
+            try:
+                file_path_obj = Path(file_path)
+
+                # Load file contents using abstraction
+                content = loader.load_file(file_path_obj)
+
+                # For dialogue parameter, validate it's valid JSON array
+                if key == "dialogue":
+                    try:
+                        json.loads(content)  # Validate JSON
+                    except json.JSONDecodeError as e:
+                        raise ValueError(
+                            f"Invalid JSON in dialogue file {file_path}: {e}"
+                        ) from e
+
+                processed[key] = content
+                logger.debug(f"Loaded parameter '{key}' from file: {file_path}")
+
+                # Mark as file parameter if using PipelineParameters
+                if is_pipeline_params:
+                    params.mark_as_file_parameter(key)  # type: ignore[union-attr]
+
+            except FileNotFoundError as e:
+                raise ValueError(
+                    f"File not found for parameter '{key}': {file_path}"
+                ) from e
+            except Exception as e:
+                raise ValueError(
+                    f"Failed to load file for parameter '{key}': {e}"
+                ) from e
+        else:
+            processed[key] = value
+
+    # Return same type as input
+    if is_pipeline_params:
+        assert isinstance(params, PipelineParameters)  # Type narrowing
+        result = params.copy()
+        result.values = processed
+        return result
+    return processed
+
+
+def process_file_parameters_sync(
+    params: Union[Dict[str, str], PipelineParameters],
+    file_loader: Optional[FileLoaderProtocol] = None,
+) -> Union[Dict[str, str], PipelineParameters]:
+    """Synchronous wrapper for process_file_parameters.
+
+    This is needed because the pipeline run command is synchronous.
+
+    Args:
+        params: Parameter dictionary or PipelineParameters
+        file_loader: Optional file loader (defaults to DefaultFileLoader)
+
+    Returns:
+        Same type as input with file contents loaded
+    """
+
+    loop = asyncio.new_event_loop()
+    try:
+        return loop.run_until_complete(process_file_parameters(params, file_loader))
+    finally:
+        loop.close()
 
 
 def validate_parameters(pipeline: PipelineDefinition, params: Dict[str, str]) -> str:
@@ -987,6 +1080,11 @@ def collect_interactive_params(pipeline: PipelineDefinition) -> Dict[str, str]:
             prompt += f" [default: {default}]"
         if not p.required:
             prompt += " (optional)"
+
+        # Add hint about @ syntax for certain parameter types
+        if p.name in ("dialogue", "prompt", "text", "content"):
+            prompt += " (use @file to load from file)"
+
         prompt += ": "
 
         # Use path completion only for transcript_path
@@ -1003,6 +1101,16 @@ def collect_interactive_params(pipeline: PipelineDefinition) -> Dict[str, str]:
 
         if value:
             params[p.name] = value
+
+    # Process @ syntax after collection
+    if params:
+        try:
+            result = process_file_parameters_sync(params)
+            # Convert back to dict if needed
+            params = result if isinstance(result, dict) else result.to_dict()
+        except ValueError as e:
+            console.print(f"[red]Error processing file parameters:[/red] {str(e)}")
+            raise typer.Exit(1) from None
 
     return params
 
@@ -1102,6 +1210,11 @@ def _collect_missing_params(
                 prompt += f" ({param.description})"
             if default:
                 prompt += f" [default: {default}]"
+
+            # Add hint about @ syntax for certain parameter types
+            if param.name in ("dialogue", "prompt", "text", "content"):
+                prompt += " (use @file to load from file)"
+
             prompt += ": "
 
             if param.required:
@@ -1139,6 +1252,16 @@ def _collect_missing_params(
                             str(value) if isinstance(value, bool) else value
                         )
 
+    # Process @ syntax after collection
+    if params:
+        try:
+            result = process_file_parameters_sync(params)
+            # Convert back to dict if needed
+            params = result if isinstance(result, dict) else result.to_dict()
+        except ValueError as e:
+            console.print(f"[red]Error processing file parameters:[/red] {str(e)}")
+            raise typer.Exit(1) from None
+
     return params
 
 
@@ -1152,7 +1275,7 @@ def run_pipeline(
         None,
         "--param",
         "-p",
-        help="Set a parameter value (format: name=value). Example: --param url=https://example.com",
+        help="Set a parameter value (format: name=value). Use @file to load from file. Examples: --param url=https://example.com --param dialogue=@dialogue.json",
     ),
     interactive: bool = typer.Option(
         True,
@@ -1204,6 +1327,15 @@ def run_pipeline(
         params, error = parse_parameters(param)
         if error:
             console.print(f"[red]Error:[/red] {error}")
+            raise typer.Exit(1) from None
+
+        # Process @ syntax for file loading
+        try:
+            result = process_file_parameters_sync(params)
+            # Convert back to dict if needed
+            params = result if isinstance(result, dict) else result.to_dict()
+        except ValueError as e:
+            console.print(f"[red]Error:[/red] {str(e)}")
             raise typer.Exit(1) from None
 
     # Validate parameters

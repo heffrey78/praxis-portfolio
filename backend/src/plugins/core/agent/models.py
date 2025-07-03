@@ -82,6 +82,34 @@ class AgentConfig(BaseModel):
         "Includes tool_based and criteria_based settings.",
     )
 
+    # Dialogue automation parameters
+    dialogue: Optional[List[str]] = Field(
+        None,
+        description="Pre-scripted dialogue responses for automated testing. "
+        "Can be a list of strings or loaded from file.",
+    )
+    prompt: Optional[str] = Field(
+        None,
+        description="System prompt for LLM-based dialogue generation. "
+        "Activates LLM mode when provided with dialogue.",
+    )
+    dialogue_mode: Optional[Literal["direct", "llm"]] = Field(
+        None,
+        description="Response mode: 'direct' uses dialogue verbatim, "
+        "'llm' generates contextual responses. Defaults to 'direct' unless prompt is provided.",
+    )
+
+    # Data collection schema
+    data_schema: Optional[Dict[str, Any]] = Field(
+        None,
+        description="JSON schema for structured data collection. "
+        "Can be a schema dict or a registered schema name.",
+    )
+    data_schema_name: Optional[str] = Field(
+        None,
+        description="Name of a pre-registered data schema to use.",
+    )
+
 
 class AgentOutput(BaseModel):
     """Output from agent execution."""

@@ -167,8 +167,7 @@ def test_pipeline_run_quiet_mode(mock_container):
         assert "⚡" not in result.stdout
 
 
-@pytest.mark.asyncio()
-async def test_pipeline_progress_reporting(mock_container):
+def test_pipeline_progress_reporting(mock_container):
     """Test that progress reporting works during pipeline execution."""
     with (
         patch("src.cli.pipeline.DependencyContainer", return_value=mock_container),
@@ -181,14 +180,19 @@ async def test_pipeline_progress_reporting(mock_container):
 
         result = runner.invoke(
             pipeline_app,
-            ["run", "test_pipeline", "--param", "input_url=https://example.com"],
+            [
+                "run",
+                "test_pipeline",
+                "--param",
+                "input_url=https://example.com",
+                "--no-interactive",
+            ],
         )
         assert result.exit_code == 0
         assert "Pipeline completed successfully!" in result.stdout
 
 
-@pytest.mark.asyncio()
-async def test_pipeline_progress_with_failure(mock_container):
+def test_pipeline_progress_with_failure(mock_container):
     """Test that progress reporting works when a step fails."""
     with (
         patch("src.cli.pipeline.DependencyContainer", return_value=mock_container),
@@ -201,7 +205,13 @@ async def test_pipeline_progress_with_failure(mock_container):
 
         result = runner.invoke(
             pipeline_app,
-            ["run", "test_pipeline", "--param", "input_url=https://example.com"],
+            [
+                "run",
+                "test_pipeline",
+                "--param",
+                "input_url=https://example.com",
+                "--no-interactive",
+            ],
         )
         assert result.exit_code == 1
         assert "Error:" in result.stdout

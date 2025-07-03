@@ -5,13 +5,15 @@ import json
 import logging
 import traceback
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
 from openai.types.beta.threads import TextContentBlock
 
 from src.cli.pipeline_event_handler import CLIPipelineEventHandler
+from src.core.async_context import async_context
 from src.core.dependency_container import DependencyContainer
 from src.core.errors import PipelineSuspendedException
+from src.core.event_loop_manager import AsyncTaskManager
 from src.core.execution_context import ExecutionContext, create_execution_context
 from src.core.pipeline_definition import PipelineDefinition
 from src.core.pipeline_events import (
@@ -22,6 +24,9 @@ from src.core.pipeline_events import (
 )
 from src.plugins.core.agent.conversation_state import ConversationManager
 from src.services.agent_service import AgentService
+
+if TYPE_CHECKING:
+    from src.core.async_context import AsyncExecutionContext
 
 logger = logging.getLogger(__name__)
 
@@ -49,6 +54,8 @@ class InteractivePipelineExecutor:
         self.event_bus = PipelineEventBus()
         self.cli_handler = CLIPipelineEventHandler()
         self.event_bus.register_handler("cli", self.cli_handler)
+        self._task_manager = AsyncTaskManager()
+        self._async_context: Optional["AsyncExecutionContext"] = None
 
         # Configure logging for interactive execution
         _configure_interactive_logging()
@@ -61,80 +68,95 @@ class InteractivePipelineExecutor:
         verbose: bool = False,
     ) -> Tuple[bool, str]:
         """Execute pipeline with interactive support."""
-        orchestrator = self.container.get_orchestrator()
-        task_manager = self.container.get_task_manager()
-        self.container.get_artifact_manager()
+        async with async_context(f"Pipeline-{pipeline.id}") as ctx:
+            self._async_context = ctx
 
-        # Create task
-        task_id = task_manager.create_task(pipeline.id, params)
+            # Register error handler
+            ctx.add_error_handler(self._handle_pipeline_error)
 
-        # Create context
-        context = create_execution_context(
-            task_id=task_id,
-            container=self.container,
-        )
-        # Add params to extras
-        for key, value in params.items():
-            context[key] = value
+            orchestrator = self.container.get_orchestrator()
+            task_manager = self.container.get_task_manager()
+            artifact_manager = self.container.get_artifact_manager()
 
-        # Set up event handling for DAG executor if available
-        # Note: DAGExecutor doesn't have event_bus attribute currently
-        # This code is kept for potential future compatibility
-        # if hasattr(orchestrator, "_dag_executor") and hasattr(
-        #     orchestrator._dag_executor, "event_bus"
-        # ):
-        #     orchestrator._dag_executor.event_bus = self.event_bus
+            # Register resources for cleanup
+            await ctx.register_resource(orchestrator)
+            await ctx.register_resource(artifact_manager)
 
-        # Send pipeline started event
-        await self.event_bus.publish(
-            PipelineEvent(
-                type=EventType.PIPELINE_STARTED,
-                pipeline_id=pipeline.id,
+            # Create task
+            task_id = task_manager.create_task(pipeline.id, params)
+
+            # Create context
+            context = create_execution_context(
                 task_id=task_id,
-                timestamp=datetime.now(timezone.utc).timestamp(),
-                data={"pipeline_name": pipeline.name},
+                container=self.container,
             )
-        )
+            # Add params to extras
+            for key, value in params.items():
+                context[key] = value
 
-        try:
-            # Run pipeline
-            await self._run_with_suspension_handling(
-                orchestrator, pipeline, context, task_id
-            )
-
-            # Success
+            # Send pipeline started event
             await self.event_bus.publish(
                 PipelineEvent(
-                    type=EventType.PIPELINE_COMPLETED,
+                    type=EventType.PIPELINE_STARTED,
                     pipeline_id=pipeline.id,
                     task_id=task_id,
                     timestamp=datetime.now(timezone.utc).timestamp(),
-                    data={"artifacts": []},  # TODO: collect artifacts
+                    data={"pipeline_name": pipeline.name},
                 )
             )
-            return True, ""
 
-        except Exception as e:
-            # Failure - include full traceback in debug mode
-            error_message = str(e)
-            error_data = {"error": error_message}
-
-            # Add full traceback if debug logging is enabled
-            if logger.isEnabledFor(logging.DEBUG):
-                tb = traceback.format_exc()
-                error_data["traceback"] = tb
-                logger.debug(f"Full traceback:\n{tb}")
-
-            await self.event_bus.publish(
-                PipelineEvent(
-                    type=EventType.PIPELINE_FAILED,
-                    pipeline_id=pipeline.id,
-                    task_id=task_id,
-                    timestamp=datetime.now(timezone.utc).timestamp(),
-                    data=error_data,
+            try:
+                # Run pipeline with suspension handling
+                await self._run_with_suspension_handling(
+                    orchestrator, pipeline, context, task_id
                 )
-            )
-            return False, error_message
+
+                # Success
+                await self.event_bus.publish(
+                    PipelineEvent(
+                        type=EventType.PIPELINE_COMPLETED,
+                        pipeline_id=pipeline.id,
+                        task_id=task_id,
+                        timestamp=datetime.now(timezone.utc).timestamp(),
+                        data={"artifacts": []},  # TODO: collect artifacts
+                    )
+                )
+                return True, ""
+
+            except Exception as e:
+                # Failure - include full traceback in debug mode
+                error_message = str(e)
+                error_data = {"error": error_message}
+
+                # Add full traceback if debug logging is enabled
+                if logger.isEnabledFor(logging.DEBUG):
+                    tb = traceback.format_exc()
+                    error_data["traceback"] = tb
+                    logger.debug(f"Full traceback:\n{tb}")
+
+                await self.event_bus.publish(
+                    PipelineEvent(
+                        type=EventType.PIPELINE_FAILED,
+                        pipeline_id=pipeline.id,
+                        task_id=task_id,
+                        timestamp=datetime.now(timezone.utc).timestamp(),
+                        data=error_data,
+                    )
+                )
+                return False, error_message
+            finally:
+                self._async_context = None
+
+    async def _handle_pipeline_error(self, error: Exception) -> None:
+        """Handle pipeline errors with proper logging.
+
+        Args:
+            error: The exception that occurred
+        """
+        logger.error(f"Pipeline error: {error}", exc_info=error)
+
+        # Additional error handling could go here
+        # For example, sending error events, cleanup, etc.
 
     async def _run_with_suspension_handling(
         self,
@@ -708,6 +730,55 @@ class InteractivePipelineExecutor:
         session_id = suspend_info.get("session_id", f"session-{task_id}")
         agent_name = suspend_info.get("agent_name", "assistant")
 
+        # Use factory to create dialogue provider for automated testing
+        dialogue_provider: Optional[Any] = None
+        if hasattr(context, "get"):
+            from rich.console import Console
+
+            from src.core.dialogue_factory import DialogueProviderFactory
+
+            # Extract parameters based on context type
+            if (
+                hasattr(context, "pipeline_configuration")
+                and context.pipeline_configuration
+            ):
+                # Use structured configuration if available
+                params = context.pipeline_configuration.parameters
+            elif hasattr(context, "__iter__"):
+                # Regular dict context
+                params = dict(context)
+            elif hasattr(context, "get"):
+                # ExecutionContext with dict-like interface but no __iter__
+                # Extract dialogue parameter manually
+                params = (
+                    {"dialogue": context.get("dialogue")}
+                    if "dialogue" in context
+                    else {}
+                )
+            else:
+                params = {}
+
+            try:
+                # Get dependencies from container
+                artifact_manager = self.container.get_artifact_manager()
+                service_registry = self.container.get_service_registry()
+
+                # Create dialogue provider using factory
+                dialogue_provider = DialogueProviderFactory.create_from_parameters(
+                    params,
+                    console=Console(),
+                    artifact_manager=artifact_manager,
+                    provider_manager=service_registry,
+                )
+
+                if dialogue_provider:
+                    logger.info(
+                        f"Created dialogue provider with {dialogue_provider.total_count()} responses"
+                    )
+            except Exception as e:
+                logger.warning(f"Failed to create dialogue provider: {e}")
+                # Continue without dialogue provider on error
+
         logger.info(
             f"Resuming unified executor for agent '{agent_name}' "
             f"with {len(executor.context.tools)} tools"
@@ -737,6 +808,10 @@ class InteractivePipelineExecutor:
             history_storage="memory",
             enable_mlflow=False,
         )
+        # Set dialogue provider if available
+        if dialogue_provider:
+            self.cli_handler.set_dialogue_provider(dialogue_provider)
+
         await self.cli_handler.start_interactive_session(
             event, minimal_agent_service, initial_greeting
         )
@@ -891,6 +966,9 @@ class InteractivePipelineExecutor:
             logger.error(f"Error in unified executor session: {e}")
             ExecutorRegistry.remove(executor_id)
             raise
+        finally:
+            # Always reset dialogue provider
+            self.cli_handler.set_dialogue_provider(None)
 
     async def _save_agent_artifacts(
         self,

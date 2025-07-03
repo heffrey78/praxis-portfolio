@@ -9,7 +9,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, cast
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Type, cast
 
 from openai import AsyncOpenAI
 
@@ -18,6 +18,7 @@ from src.plugins.core.agent.pipeline_tools import PipelineResumeException
 if TYPE_CHECKING:
     from openai.types.beta.threads import Run
     from openai.types.beta.threads.run_submit_tool_outputs_params import ToolOutput
+    from pydantic import BaseModel
 
     from src.core.agent_context import AgentContext
 
@@ -231,13 +232,41 @@ class AgentExecutor:
 
             # Special handling for resume_pipeline
             if tool_call.function.name == "resume_pipeline":
-                args = json.loads(tool_call.function.arguments)
-                logger.info(f"resume_pipeline called with: {args}")
+                logger.info(
+                    "resume_pipeline tool called - extracting data from conversation"
+                )
+
+                # Extract collected data using structured outputs if schema is available
+                collected_data = {}
+                if self.context.data_schema:
+                    try:
+                        # Use structured outputs to extract data from conversation history
+                        collected_data = await self._extract_data_with_schema(
+                            self.context.data_schema
+                        )
+                        logger.info(f"Extracted structured data: {collected_data}")
+                    except Exception as e:
+                        logger.error(f"Failed to extract structured data: {e}")
+                        # Try to parse arguments as fallback
+                        try:
+                            args = json.loads(tool_call.function.arguments)
+                            collected_data = args.get("collected_data", {})
+                        except json.JSONDecodeError:
+                            logger.warning(
+                                "Could not parse tool arguments, using empty data"
+                            )
+                else:
+                    # No schema, try to parse the arguments
+                    try:
+                        args = json.loads(tool_call.function.arguments)
+                        collected_data = args.get("collected_data", {})
+                    except json.JSONDecodeError as e:
+                        logger.error(f"Failed to parse tool arguments: {e}")
+                        logger.error(f"Raw arguments: {tool_call.function.arguments}")
+                        collected_data = {}
 
                 # This exception will bubble up and trigger pipeline resume
-                raise PipelineResumeException(
-                    collected_data=args.get("collected_data", {})
-                )
+                raise PipelineResumeException(collected_data=collected_data)
 
             # For other tools, execute them
             # TODO: Implement general tool execution
@@ -260,3 +289,69 @@ class AgentExecutor:
             List of messages with role and content
         """
         return self.context.messages.copy()
+
+    async def _extract_data_with_schema(
+        self, schema_class: Type[BaseModel]
+    ) -> Dict[str, Any]:
+        """Extract structured data from conversation using the provided schema.
+
+        Uses OpenAI's structured outputs to extract data that matches the
+        pipeline's data schema from the conversation history.
+
+        Args:
+            schema_class: Pydantic model class defining the expected data structure
+
+        Returns:
+            Dictionary of extracted data matching the schema
+
+        Raises:
+            Exception: If data extraction fails
+        """
+        # Build extraction prompt with conversation history
+        conversation_text = "\n".join(
+            [
+                f"{msg['role'].upper()}: {msg['content']}"
+                for msg in self.context.messages
+            ]
+        )
+
+        extraction_prompt = f"""
+Based on the following conversation, extract the information that was collected:
+
+{conversation_text}
+
+Extract all the information that matches the required schema and return it as structured data.
+"""
+
+        # Use OpenAI's beta.chat.completions.parse for structured output
+        try:
+            if not self._client:
+                raise RuntimeError("OpenAI client not set on executor")
+
+            response = await self._client.beta.chat.completions.parse(
+                model="gpt-4o-mini",  # Use a model that supports structured outputs
+                messages=[
+                    {
+                        "role": "system",
+                        "content": "You are a data extraction assistant. Extract information from conversations and return it in the requested format.",
+                    },
+                    {"role": "user", "content": extraction_prompt},
+                ],
+                response_format=schema_class,
+            )
+
+            # Get the parsed data
+            if response.choices and response.choices[0].message.parsed:
+                extracted_data = response.choices[0].message.parsed
+                # Convert Pydantic model to dict
+                if hasattr(extracted_data, "model_dump"):
+                    return extracted_data.model_dump()
+                if hasattr(extracted_data, "dict"):
+                    return extracted_data.dict()
+                return dict(extracted_data)
+            logger.warning("No parsed data in response")
+            return {}
+
+        except Exception as e:
+            logger.error(f"Failed to extract data with schema: {e}")
+            raise
