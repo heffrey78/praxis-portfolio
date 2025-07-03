@@ -189,7 +189,7 @@ even if not in the exact format, consider it complete."""
         try:
             # Make LLM call for evaluation
             response = await self.llm_client.chat.completions.create(
-                model="gpt-4o-mini",
+                model="gpt-4.1-nano",
                 messages=[
                     {
                         "role": "system",

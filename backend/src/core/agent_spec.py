@@ -31,7 +31,7 @@ class ToolRef(BaseModel):
 class LLMConfig(BaseModel):
     """LLM configuration for the agent."""
 
-    model: str = Field(default="gpt-4o-mini", description="Model identifier")
+    model: str = Field(default="gpt-4.1-nano", description="Model identifier")
     temperature: float = Field(default=0.7, ge=0.0, le=2.0)
     max_tokens: Optional[int] = Field(default=None, ge=1)
     tool_choice: str = Field(default="auto", description="Tool choice strategy")
@@ -136,7 +136,7 @@ class AgentSpec(BaseModel):
                 "name": agent_data.get("name", "Agent"),
                 "prompt": agent_data.get("prompt", "You are a helpful assistant"),
                 "llm_config": {
-                    "model": agent_data.get("model", "gpt-4o-mini"),
+                    "model": agent_data.get("model", "gpt-4.1-nano"),
                     **agent_data.get("model_settings", {}),
                 },
                 "tool_refs": [

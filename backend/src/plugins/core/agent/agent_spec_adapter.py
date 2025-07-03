@@ -144,7 +144,7 @@ class AgentSpecAdapter:
                     name=agent_data.get("name", "Agent"),
                     prompt=agent_data.get("prompt", "You are a helpful assistant"),
                     llm_config=LLMConfig(
-                        model=agent_data.get("model", "gpt-4o-mini"),
+                        model=agent_data.get("model", "gpt-4.1-nano"),
                         **agent_data.get("model_settings", {}),
                     ),
                     tool_refs=[
