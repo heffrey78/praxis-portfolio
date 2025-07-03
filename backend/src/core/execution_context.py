@@ -133,6 +133,10 @@ class ExecutionContext:
             loop_iteration=overrides.get("loop_iteration", self.loop_iteration),
             step_name=overrides.get("step_name", self.step_name),
             pipeline_tools=overrides.get("pipeline_tools", self.pipeline_tools),
+            pipeline_configuration=overrides.get(
+                "pipeline_configuration", self.pipeline_configuration
+            ),
+            execution_config=overrides.get("execution_config", self.execution_config),
             pipeline_config=overrides.get("pipeline_config", self.pipeline_config),
             agent_spec=overrides.get("agent_spec", self.agent_spec),
             session_id=overrides.get("session_id", self.session_id),

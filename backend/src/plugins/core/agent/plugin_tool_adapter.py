@@ -324,7 +324,7 @@ class PipelineResumeToolAdapter:
                         "type": "object",
                         "description": "Data collected during the conversation",
                         "properties": {},
-                        "additionalProperties": False,
+                        "additionalProperties": True,
                     },
                     "message": {
                         "type": "string",

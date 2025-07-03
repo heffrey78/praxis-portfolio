@@ -98,6 +98,53 @@ CLI → PipelineExecutor → PipelineOrchestrator → DAGExecutor
 - Use `pytest.mark` for test categorization (unit, integration, api, e2e)
 - Mock external dependencies with appropriate fixtures
 
+## Writing Tests - MANDATORY: Use New Patterns
+
+**Use test fixtures instead of manual setup:**
+```python
+# ❌ DON'T: Manual mock setup
+container = MagicMock()
+task_manager = AsyncMock()
+container.get_task_manager.return_value = task_manager
+
+# ✅ DO: Use factories
+from tests.fixtures import MockFactory
+container = MockFactory.container()
+```
+
+**Use builders for configuration:**
+```python
+# ❌ DON'T: Dictionary configs
+config = {"pipeline_id": "test", "steps": [...]}
+
+# ✅ DO: Type-safe builders
+from tests.fixtures import PipelineBuilder, StepBuilder
+pipeline = (
+    PipelineBuilder("test")
+    .with_steps(
+        StepBuilder("step1", "plugin1").with_retry(3).build()
+    )
+    .build()
+)
+```
+
+**Use async helpers:**
+```python
+# ✅ DO: Simplified async tests
+from tests.async_helpers import async_test, AsyncTestContext
+
+@async_test()
+async def test_something():
+    async with AsyncTestContext() as ctx:
+        task = await ctx.create_task(operation())
+        # Automatic cleanup
+```
+
+**Available test helpers:**
+- `tests/fixtures.py` - Builders and factories for common objects
+- `tests/mock_factories.py` - Specialized mocks for complex components
+- `tests/async_helpers.py` - Async test utilities
+
 
 ### Development Patterns
 

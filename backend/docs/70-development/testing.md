@@ -2,6 +2,29 @@
 
 This guide provides best practices and a clear structure for testing Python applications—particularly those involving FastAPI, asynchronous operations, and modern Python tooling. It aligns with common **Arrange-Act-Assert (AAA)** patterns and encourages good documentation, readability, and maintainability.
 
+## Quick Start: New Test Patterns
+
+**Use the test fixtures and helpers to reduce boilerplate:**
+
+```python
+# Instead of complex manual setup:
+from tests.fixtures import PipelineBuilder, MockFactory, TestDataFactory
+from tests.async_helpers import async_test
+
+@async_test()
+async def test_pipeline_execution():
+    # Use builders for configuration
+    pipeline = PipelineBuilder().with_steps(...).build()
+    
+    # Use factories for mocks
+    container = MockFactory.container()
+    
+    # Use test data factory
+    context = TestDataFactory.execution_context(container=container)
+```
+
+See `tests/fixtures.py`, `tests/mock_factories.py`, and `tests/async_helpers.py` for available helpers.
+
 > **References**  
 > - [pytest documentation](https://docs.pytest.org/en/stable/)  
 > - [pytest-asyncio documentation](https://github.com/pytest-dev/pytest-asyncio)  
@@ -173,6 +196,84 @@ def test_read_root():
     # Assert: Check that response is correct
     assert response.status_code == 200
     assert response.json() == {"message": "Hello World"}
+```
+
+---
+
+## Modern Test Patterns
+
+### Configuration Builders
+Replace dictionary-based configuration with type-safe builders:
+
+```python
+# OLD: Error-prone dictionaries
+pipeline_config = {
+    "pipeline_id": "test",
+    "steps": [{"name": "step1", "plugin": "plugin1"}]
+}
+
+# NEW: Type-safe builders
+from tests.fixtures import PipelineBuilder, StepBuilder
+
+pipeline = (
+    PipelineBuilder("test-pipeline", "Test Pipeline")
+    .with_steps(
+        StepBuilder("step1", "plugin1").with_retry(3).build()
+    )
+    .build()
+)
+```
+
+### Mock Factories
+Use factories instead of manual mock setup:
+
+```python
+# OLD: Complex manual mocking
+container = MagicMock()
+task_manager = AsyncMock()
+task_manager.create_task = AsyncMock(return_value="task-123")
+container.get_task_manager.return_value = task_manager
+
+# NEW: Factory pattern
+from tests.fixtures import MockFactory
+
+container = MockFactory.container()  # All mocks pre-configured
+```
+
+### Async Test Helpers
+Simplify async test setup:
+
+```python
+# OLD: Manual async handling
+@pytest.mark.asyncio
+async def test_something():
+    # Manual cleanup required
+    pass
+
+# NEW: Automatic cleanup
+from tests.async_helpers import async_test, AsyncTestContext
+
+@async_test()
+async def test_something():
+    async with AsyncTestContext() as ctx:
+        task = await ctx.create_task(some_operation())
+        # Automatic cleanup on exit
+```
+
+### E2E Test Helpers
+Streamline E2E testing:
+
+```python
+# NEW: E2E helper pattern
+from tests.e2e.helpers import E2ETestHelper
+
+@async_test()
+async def test_pipeline_e2e(e2e_helper):
+    task_id = await e2e_helper.run_pipeline(
+        pipeline_name="example",
+        params={"input": "test.txt"},
+        expected_artifacts=["output.json"]
+    )
 ```
 
 ---
