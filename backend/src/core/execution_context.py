@@ -31,12 +31,15 @@ import logging
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Dict, Optional, TypeVar
 
+from src.core.pipeline_config import ExecutionConfiguration
+
 if TYPE_CHECKING:
     from src.core.agent_spec import AgentSpec
     from src.core.artifact_manager import ArtifactManager
     from src.core.checkpoint_manager import CheckpointManager
     from src.core.context import PipelineContext
     from src.core.dependency_container import DependencyContainer
+    from src.core.pipeline_config import PipelineConfiguration
 
 T = TypeVar("T")
 logger = logging.getLogger(__name__)
@@ -82,12 +85,18 @@ class ExecutionContext:
     loop_iteration: Optional[int] = None
     step_name: Optional[str] = None
     pipeline_tools: Optional[Dict[str, Any]] = None
-    pipeline_config: Optional[Dict[str, Any]] = None
+    pipeline_configuration: Optional[PipelineConfiguration] = None
+    execution_config: ExecutionConfiguration = field(
+        default_factory=ExecutionConfiguration
+    )
     agent_spec: Optional["AgentSpec"] = None
     session_id: Optional[str] = None
 
     # Extra attributes for extensibility
     extras: Dict[str, Any] = field(default_factory=dict)
+
+    # Legacy support - will be removed in future
+    pipeline_config: Optional[Dict[str, Any]] = None
 
     def __post_init__(self) -> None:
         """Validate that we have a pipeline context to wrap."""
@@ -299,6 +308,63 @@ class ExecutionContext:
         assert self._pipeline_context is not None  # Validated in __post_init__
         return getattr(self._pipeline_context, "_container", None)
 
+    # Configuration access methods
+    def get_pipeline_config(self) -> Optional[PipelineConfiguration]:
+        """Get the pipeline configuration object.
+
+        Returns:
+            Pipeline configuration if available
+        """
+        return self.pipeline_configuration
+
+    def get_execution_config(self) -> ExecutionConfiguration:
+        """Get the execution configuration object.
+
+        Returns:
+            Execution configuration (always available)
+        """
+        return self.execution_config
+
+    def get_config_parameter(self, key: str, default: Any = None) -> Any:
+        """Get parameter from pipeline configuration.
+
+        Args:
+            key: Parameter key
+            default: Default value if not found
+
+        Returns:
+            Parameter value or default
+        """
+        # Check pipeline configuration first
+        if self.pipeline_configuration and self.pipeline_configuration.has_parameter(
+            key
+        ):
+            return self.pipeline_configuration.get_parameter(key)
+
+        # Fall back to legacy pipeline_config dict
+        if self.pipeline_config and key in self.pipeline_config:
+            return self.pipeline_config[key]
+
+        # Fall back to wrapped context
+        if key in self:
+            return self[key]
+
+        # Return default if not found anywhere
+        return default
+
+    def set_config_parameter(self, key: str, value: Any) -> None:
+        """Set parameter in pipeline configuration.
+
+        Args:
+            key: Parameter key
+            value: Parameter value
+        """
+        if self.pipeline_configuration:
+            self.pipeline_configuration.set_parameter(key, value)
+        else:
+            # Fall back to setting in context
+            self[key] = value
+
 
 def create_execution_context(
     task_id: str,
@@ -356,9 +422,13 @@ def create_execution_context(
         "loop_iteration": kwargs.pop("loop_iteration", None),
         "step_name": kwargs.pop("step_name", None),
         "pipeline_tools": kwargs.pop("pipeline_tools", None),
-        "pipeline_config": kwargs.pop("pipeline_config", None),
+        "pipeline_configuration": kwargs.pop("pipeline_configuration", None),
+        "execution_config": kwargs.pop("execution_config", None)
+        or ExecutionConfiguration(),
         "agent_spec": kwargs.pop("agent_spec", None),
         "session_id": kwargs.pop("session_id", None),
+        # Legacy support
+        "pipeline_config": kwargs.pop("pipeline_config", None),
     }
 
     # Any remaining kwargs go into extras

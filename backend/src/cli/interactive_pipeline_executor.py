@@ -737,8 +737,26 @@ class InteractivePipelineExecutor:
 
             from src.core.dialogue_factory import DialogueProviderFactory
 
-            # Convert context to dict if needed
-            params = dict(context) if hasattr(context, "__iter__") else {}
+            # Extract parameters based on context type
+            if (
+                hasattr(context, "pipeline_configuration")
+                and context.pipeline_configuration
+            ):
+                # Use structured configuration if available
+                params = context.pipeline_configuration.parameters
+            elif hasattr(context, "__iter__"):
+                # Regular dict context
+                params = dict(context)
+            elif hasattr(context, "get"):
+                # ExecutionContext with dict-like interface but no __iter__
+                # Extract dialogue parameter manually
+                params = (
+                    {"dialogue": context.get("dialogue")}
+                    if "dialogue" in context
+                    else {}
+                )
+            else:
+                params = {}
 
             try:
                 # Get dependencies from container

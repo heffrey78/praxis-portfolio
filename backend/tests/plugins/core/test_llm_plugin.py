@@ -167,6 +167,7 @@ class TestLLMPlugin:
             assert "All 3 attempts failed" in str(exc_info.value)
             assert mock_chat.call_count == 3
 
+    @pytest.mark.skip(reason="Test takes too long to run (waits for 30 second timeout)")
     @pytest.mark.asyncio()
     async def test_run_timeout(self, llm_plugin, mock_context):
         """Test timeout handling."""

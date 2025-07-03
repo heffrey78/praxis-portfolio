@@ -93,18 +93,17 @@ async def test_dialogue_provider_detection_in_context(
 
     # Variable to track if dialogue provider was set
     dialogue_provider_was_set = False
+    dialogue_provider_responses_count = 0
 
-    # Patch wait_for_user_input to verify dialogue provider during execution
-    original_wait_for_user_input = executor.cli_handler.wait_for_user_input
+    # Create a wrapper to check if dialogue provider is set during execution
+    original_set_dialogue_provider = executor.cli_handler.set_dialogue_provider
 
-    async def patched_wait_for_user_input(event):
-        nonlocal dialogue_provider_was_set
-        provider = executor.cli_handler.get_dialogue_provider()
+    def mock_set_dialogue_provider(provider):
+        nonlocal dialogue_provider_was_set, dialogue_provider_responses_count
         if provider is not None:
             dialogue_provider_was_set = True
-            # Verify it has the expected number of responses
-            assert provider.total_count() == 3
-        return await original_wait_for_user_input(event)
+            dialogue_provider_responses_count = provider.total_count()
+        return original_set_dialogue_provider(provider)
 
     # Use patch to inject our executor with specific ID
     with (
@@ -114,8 +113,12 @@ async def test_dialogue_provider_detection_in_context(
         ) as mock_agent_service,
         patch.object(
             executor.cli_handler,
-            "wait_for_user_input",
-            side_effect=patched_wait_for_user_input,
+            "set_dialogue_provider",
+            side_effect=mock_set_dialogue_provider,
+        ),
+        # Mock the multiline input to prevent stdin access as a fallback
+        patch.object(
+            executor.cli_handler._multiline_input, "get_input", return_value="/exit"
         ),
     ):
         mock_service_instance = MagicMock()
@@ -132,6 +135,7 @@ async def test_dialogue_provider_detection_in_context(
 
         # Verify dialogue provider was set during execution
         assert dialogue_provider_was_set is True
+        assert dialogue_provider_responses_count == 3
 
         # Verify result
         assert result is not None
@@ -222,6 +226,10 @@ async def test_dialogue_provider_cleanup_on_exit(
     with (
         patch.dict(ExecutorRegistry._executors, {"test-executor-123": mock_executor}),
         patch("src.cli.interactive_pipeline_executor.AgentService"),
+        # Mock the multiline input to prevent stdin access
+        patch.object(
+            executor.cli_handler._multiline_input, "get_input", return_value="/exit"
+        ),
     ):
         # Execute
         await executor._handle_unified_executor_suspension(
