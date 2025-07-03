@@ -26,6 +26,7 @@ from src.core.context import PipelineContext
 from src.core.dag_executor import StepProgress, StepStatus
 from src.core.dependency_container import DependencyContainer
 from src.core.errors import PipelineSuspendedException
+from src.core.event_loop_manager import get_loop_manager
 from src.core.execution_context import create_execution_context
 from src.core.file_loader import FileLoaderProtocol
 from src.core.logging import setup_logging
@@ -101,28 +102,9 @@ def pipeline_callback(ctx: typer.Context) -> None:
             raise typer.Exit(1) from None
 
 
-# Thread-local storage for event loops
-_thread_local = threading.local()
-
-
 def get_event_loop() -> asyncio.AbstractEventLoop:
     """Get or create an event loop for the current thread."""
-    try:
-        # First try to get a running loop
-        return asyncio.get_running_loop()
-    except RuntimeError:
-        # No running loop, check thread-local storage
-        try:
-            loop = _thread_local.loop
-            if loop.is_closed():
-                raise AttributeError("Loop is closed")
-            return loop
-        except AttributeError:
-            # Create new loop for this thread
-            loop = asyncio.new_event_loop()
-            asyncio.set_event_loop(loop)
-            _thread_local.loop = loop
-            return loop
+    return get_loop_manager().get_event_loop()
 
 
 class PipelineExecutor:
@@ -139,6 +121,9 @@ class PipelineExecutor:
         self.service_registry = container.get_service_registry()
         self._tasks: Set[asyncio.Task[None]] = set()
         self._loop: Optional[asyncio.AbstractEventLoop] = None
+
+        # Register with event loop manager
+        get_loop_manager().register_executor(self)
 
         # Register this instance
         with PipelineExecutor._cleanup_lock:
