@@ -1,5 +1,6 @@
 """GraphQL resolvers for model-related queries."""
 
+from dataclasses import dataclass
 from typing import List, Optional
 
 import strawberry
@@ -15,6 +16,7 @@ logger = get_logger()
 model_service = ModelService()
 
 
+@dataclass
 @strawberry.type
 class ModelType:
     """GraphQL type for LLM models."""
@@ -27,12 +29,12 @@ class ModelType:
     @classmethod
     def from_model(cls, model: Model) -> "ModelType":
         """Convert a Model object to GraphQL type."""
-        instance = cls()
-        instance.id = model.id
-        instance.object = model.object
-        instance.created = model.created
-        instance.owned_by = model.owned_by
-        return instance
+        return cls(
+            id=model.id,
+            object=model.object,
+            created=model.created,
+            owned_by=model.owned_by,
+        )
 
 
 @strawberry.type

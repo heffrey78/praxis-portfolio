@@ -1,5 +1,6 @@
 """GraphQL resolvers for chat model-related queries."""
 
+from dataclasses import dataclass
 from typing import List, Optional
 
 import strawberry
@@ -15,6 +16,7 @@ logger = get_logger()
 chat_model_service = ChatModelService()
 
 
+@dataclass
 @strawberry.type
 class ChatModelType:
     """GraphQL type for chat models (LLMs + agents)."""
@@ -27,12 +29,12 @@ class ChatModelType:
     @classmethod
     def from_model(cls, model: Model) -> "ChatModelType":
         """Convert a Model object to GraphQL type."""
-        instance = cls()
-        instance.id = model.id
-        instance.object = model.object
-        instance.created = model.created
-        instance.owned_by = model.owned_by
-        return instance
+        return cls(
+            id=model.id,
+            object=model.object,
+            created=model.created,
+            owned_by=model.owned_by,
+        )
 
 
 @strawberry.type
