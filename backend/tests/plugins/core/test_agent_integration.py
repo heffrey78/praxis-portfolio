@@ -28,7 +28,7 @@ def agent_config():
         "agent_config": {
             "name": "Test Agent",
             "prompt": "You are a test assistant.",
-            "model": "gpt-4o-mini",
+            "model": "gpt-4.1-nano",
         },
         "mode": "interactive",
         "max_turns": 3,
@@ -102,7 +102,7 @@ class TestAgentPlugin:
                 "agent_config": {
                     "name": "Math Agent",
                     "prompt": "You are a calculator.",
-                    "model": "gpt-4o-mini",
+                    "model": "gpt-4.1-nano",
                 },
             }
         )
