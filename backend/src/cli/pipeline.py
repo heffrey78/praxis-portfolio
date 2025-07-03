@@ -941,7 +941,12 @@ class RunConfig:
 
 
 def parse_parameters(params: List[str]) -> Tuple[Dict[str, str], str]:
-    """Parse parameter strings into dictionary."""
+    """Parse parameter strings into dictionary.
+
+    Supports @ syntax for loading file contents:
+    - dialogue=@dialogue.json
+    - prompt=@prompt.txt
+    """
     if not params:
         return {}, ""
 
@@ -949,7 +954,9 @@ def parse_parameters(params: List[str]) -> Tuple[Dict[str, str], str]:
     for p in params:
         try:
             key, value = p.split("=", 1)
-            result[key] = value.strip("\"'")
+            # Strip quotes but preserve @ prefix for file loading
+            cleaned_value = value.strip("\"'")
+            result[key] = cleaned_value
         except ValueError:
             return (
                 {},
@@ -957,6 +964,60 @@ def parse_parameters(params: List[str]) -> Tuple[Dict[str, str], str]:
             )
 
     return result, ""
+
+
+async def process_file_parameters(params: Dict[str, str]) -> Dict[str, str]:
+    """Process parameters with @ syntax to load file contents.
+
+    Parameters starting with @ will have their file contents loaded.
+    Examples:
+        dialogue=@dialogue.json -> loads dialogue.json contents
+        prompt=@prompt.txt -> loads prompt.txt contents
+    """
+    processed = {}
+    for key, value in params.items():
+        if value.startswith("@"):
+            file_path = value[1:]  # Remove @ prefix
+            try:
+                file_path_obj = Path(file_path)
+                if not file_path_obj.exists():
+                    raise FileNotFoundError(f"File not found: {file_path}")
+
+                # Read file contents
+                with file_path_obj.open("r", encoding="utf-8") as f:
+                    content = f.read()
+
+                # For dialogue parameter, validate it's valid JSON array
+                if key == "dialogue":
+                    try:
+                        json.loads(content)  # Validate JSON
+                    except json.JSONDecodeError as e:
+                        raise ValueError(
+                            f"Invalid JSON in dialogue file {file_path}: {e}"
+                        ) from e
+
+                processed[key] = content
+                logger.debug(f"Loaded parameter '{key}' from file: {file_path}")
+            except Exception as e:
+                raise ValueError(
+                    f"Failed to load file for parameter '{key}': {e}"
+                ) from e
+        else:
+            processed[key] = value
+
+    return processed
+
+
+def process_file_parameters_sync(params: Dict[str, str]) -> Dict[str, str]:
+    """Synchronous wrapper for process_file_parameters.
+
+    This is needed because the pipeline run command is synchronous.
+    """
+    loop = asyncio.new_event_loop()
+    try:
+        return loop.run_until_complete(process_file_parameters(params))
+    finally:
+        loop.close()
 
 
 def validate_parameters(pipeline: PipelineDefinition, params: Dict[str, str]) -> str:
@@ -987,6 +1048,11 @@ def collect_interactive_params(pipeline: PipelineDefinition) -> Dict[str, str]:
             prompt += f" [default: {default}]"
         if not p.required:
             prompt += " (optional)"
+
+        # Add hint about @ syntax for certain parameter types
+        if p.name in ("dialogue", "prompt", "text", "content"):
+            prompt += " (use @file to load from file)"
+
         prompt += ": "
 
         # Use path completion only for transcript_path
@@ -1003,6 +1069,14 @@ def collect_interactive_params(pipeline: PipelineDefinition) -> Dict[str, str]:
 
         if value:
             params[p.name] = value
+
+    # Process @ syntax after collection
+    if params:
+        try:
+            params = process_file_parameters_sync(params)
+        except ValueError as e:
+            console.print(f"[red]Error processing file parameters:[/red] {str(e)}")
+            raise typer.Exit(1) from None
 
     return params
 
@@ -1102,6 +1176,11 @@ def _collect_missing_params(
                 prompt += f" ({param.description})"
             if default:
                 prompt += f" [default: {default}]"
+
+            # Add hint about @ syntax for certain parameter types
+            if param.name in ("dialogue", "prompt", "text", "content"):
+                prompt += " (use @file to load from file)"
+
             prompt += ": "
 
             if param.required:
@@ -1139,6 +1218,14 @@ def _collect_missing_params(
                             str(value) if isinstance(value, bool) else value
                         )
 
+    # Process @ syntax after collection
+    if params:
+        try:
+            params = process_file_parameters_sync(params)
+        except ValueError as e:
+            console.print(f"[red]Error processing file parameters:[/red] {str(e)}")
+            raise typer.Exit(1) from None
+
     return params
 
 
@@ -1152,7 +1239,7 @@ def run_pipeline(
         None,
         "--param",
         "-p",
-        help="Set a parameter value (format: name=value). Example: --param url=https://example.com",
+        help="Set a parameter value (format: name=value). Use @file to load from file. Examples: --param url=https://example.com --param dialogue=@dialogue.json",
     ),
     interactive: bool = typer.Option(
         True,
@@ -1204,6 +1291,13 @@ def run_pipeline(
         params, error = parse_parameters(param)
         if error:
             console.print(f"[red]Error:[/red] {error}")
+            raise typer.Exit(1) from None
+
+        # Process @ syntax for file loading
+        try:
+            params = process_file_parameters_sync(params)
+        except ValueError as e:
+            console.print(f"[red]Error:[/red] {str(e)}")
             raise typer.Exit(1) from None
 
     # Validate parameters
