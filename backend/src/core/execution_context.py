@@ -170,7 +170,11 @@ class ExecutionContext:
             return self.extras[name]
 
         # Then delegate to wrapped pipeline context
-        assert self._pipeline_context is not None  # Validated in __post_init__
+        if self._pipeline_context is None:
+            raise RuntimeError(
+                f"Cannot access attribute '{name}' - ExecutionContext pipeline context is None. "
+                "This indicates improper initialization or context corruption."
+            )
         if hasattr(self._pipeline_context, name):
             attr = getattr(self._pipeline_context, name)
             # If it's a method, we return it directly since bound methods
@@ -203,25 +207,41 @@ class ExecutionContext:
     @property
     def task_id(self) -> str:
         """Get task ID from wrapped context."""
-        assert self._pipeline_context is not None  # Validated in __post_init__
+        if self._pipeline_context is None:
+            raise RuntimeError(
+                "Cannot access task_id - ExecutionContext pipeline context is None. "
+                "This indicates improper initialization or context corruption."
+            )
         return self._pipeline_context.task_id
 
     @property
     def artifact_manager(self) -> "ArtifactManager":
         """Get artifact manager from wrapped context."""
-        assert self._pipeline_context is not None  # Validated in __post_init__
+        if self._pipeline_context is None:
+            raise RuntimeError(
+                "Cannot access artifact_manager - ExecutionContext pipeline context is None. "
+                "This indicates improper initialization or context corruption."
+            )
         return self._pipeline_context.artifact_manager
 
     @property
     def artifacts_dir(self) -> Any:
         """Get artifacts directory from wrapped context."""
-        assert self._pipeline_context is not None  # Validated in __post_init__
+        if self._pipeline_context is None:
+            raise RuntimeError(
+                "Cannot access artifacts_dir - ExecutionContext pipeline context is None. "
+                "This indicates improper initialization or context corruption."
+            )
         return self._pipeline_context.artifacts_dir
 
     @property
     def has_provider(self) -> bool:
         """Check if a provider is configured in wrapped context."""
-        assert self._pipeline_context is not None  # Validated in __post_init__
+        if self._pipeline_context is None:
+            raise RuntimeError(
+                "Cannot access has_provider - ExecutionContext pipeline context is None. "
+                "This indicates improper initialization or context corruption."
+            )
         return self._pipeline_context.has_provider
 
     # Dict-like interface for backward compatibility
@@ -235,7 +255,11 @@ class ExecutionContext:
         if key in self.extras:
             return self.extras[key]
         # Finally delegate to pipeline context
-        assert self._pipeline_context is not None  # Validated in __post_init__
+        if self._pipeline_context is None:
+            raise RuntimeError(
+                f"Cannot access key '{key}' - ExecutionContext pipeline context is None. "
+                "This indicates improper initialization or context corruption."
+            )
         return self._pipeline_context[key]
 
     def __setitem__(self, key: str, value: Any) -> None:
@@ -245,7 +269,11 @@ class ExecutionContext:
             setattr(self, key, value)
         else:
             # Delegate to pipeline context for storage
-            assert self._pipeline_context is not None  # Validated in __post_init__
+            if self._pipeline_context is None:
+                raise RuntimeError(
+                    f"Cannot set key '{key}' - ExecutionContext pipeline context is None. "
+                    "This indicates improper initialization or context corruption."
+                )
             self._pipeline_context[key] = value
 
     def __contains__(self, key: str) -> bool:
@@ -257,7 +285,11 @@ class ExecutionContext:
         if key in self.extras:
             return True
         # Delegate to pipeline context
-        assert self._pipeline_context is not None  # Validated in __post_init__
+        if self._pipeline_context is None:
+            raise RuntimeError(
+                f"Cannot check key '{key}' - ExecutionContext pipeline context is None. "
+                "This indicates improper initialization or context corruption."
+            )
         return key in self._pipeline_context
 
     def get(self, key: str, default: Any = None) -> Any:
@@ -274,7 +306,11 @@ class ExecutionContext:
             return self.extras[key]
 
         # Delegate to pipeline context (most common case)
-        assert self._pipeline_context is not None  # Validated in __post_init__
+        if self._pipeline_context is None:
+            raise RuntimeError(
+                f"Cannot get key '{key}' - ExecutionContext pipeline context is None. "
+                "This indicates improper initialization or context corruption."
+            )
         return self._pipeline_context.get(key, default)
 
     # Execution-specific methods (not delegated)
@@ -309,7 +345,11 @@ class ExecutionContext:
         """
         # Access the private attribute of pipeline context
         # This is one of the few cases where we need to access internals
-        assert self._pipeline_context is not None  # Validated in __post_init__
+        if self._pipeline_context is None:
+            raise RuntimeError(
+                "Cannot access container - ExecutionContext pipeline context is None. "
+                "This indicates improper initialization or context corruption."
+            )
         return getattr(self._pipeline_context, "_container", None)
 
     # Configuration access methods

@@ -130,7 +130,7 @@ class Test{plugin_class_name}(PluginTestCase):
         self.assert_output_schema(result, plugin.OutputModel)
 
         # Add specific assertions here
-        assert result is not None
+        assert result is not None, f"Plugin execution failed: expected valid output from {plugin_class_name}, but got None"
 
     @pytest.mark.asyncio()
     async def test_error_handling(self, plugin):
@@ -147,7 +147,7 @@ class Test{plugin_class_name}(PluginTestCase):
         result = await self.run_plugin(plugin, test_data, config)
 
         # Verify configuration was applied
-        assert plugin.cfg.example_field == "custom_value"
+        assert plugin.cfg.example_field == "custom_value", f"Plugin configuration not applied: expected 'custom_value' but got '{{plugin.cfg.example_field}}'"
 
     @pytest.mark.benchmark
     async def test_performance(self, plugin, test_data):
@@ -158,7 +158,7 @@ class Test{plugin_class_name}(PluginTestCase):
         results = await tester.benchmark(test_data, iterations=10)
 
         # Assert performance requirements
-        assert results["mean"] < 0.1  # 100ms max
+        assert results["mean"] < 0.1, f"Plugin performance test failed: mean execution time {{results['mean']:.3f}}s exceeds 100ms limit (0.1s)"
 '''
 
     @staticmethod

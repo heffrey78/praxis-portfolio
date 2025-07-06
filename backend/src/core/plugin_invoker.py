@@ -72,7 +72,13 @@ class PluginInvoker:
         pipeline_context: PipelineContext
         if isinstance(context, EC):
             # ExecutionContext validates _pipeline_context is not None in __post_init__
-            assert context._pipeline_context is not None
+            if context._pipeline_context is None:
+                raise RuntimeError(
+                    f"ExecutionContext._pipeline_context is None for step '{step_name}'. "
+                    "This indicates a context initialization failure - the ExecutionContext "
+                    "was not properly constructed with a valid PipelineContext instance. "
+                    "Check that the ExecutionContext was created with all required parameters."
+                )
             pipeline_context = context._pipeline_context
         else:
             pipeline_context = context
