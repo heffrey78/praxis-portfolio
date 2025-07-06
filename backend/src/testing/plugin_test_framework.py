@@ -91,9 +91,9 @@ class PluginTestCase:
         Raises:
             AssertionError: If output doesn't match expected model
         """
-        assert isinstance(
-            output, expected_model
-        ), f"Output type {type(output)} does not match expected {expected_model}"
+        assert isinstance(output, expected_model), (
+            f"Output type {type(output)} does not match expected {expected_model}"
+        )
         # Validate all fields are present
         output.model_dump()  # Will raise if invalid
 
@@ -306,21 +306,48 @@ def create_plugin_test_suite(
 
         async def test_plugin_initialization(self, plugin: PluginBase) -> None:
             """Test plugin can be initialized."""
-            assert plugin is not None
-            assert isinstance(plugin, PluginBase)
+            assert plugin is not None, (
+                f"Plugin {plugin_class.__name__} failed to initialize. "
+                "Check that the plugin class constructor is properly defined and "
+                "doesn't raise exceptions during initialization."
+            )
+            assert isinstance(plugin, PluginBase), (
+                f"Plugin {plugin_class.__name__} must inherit from PluginBase. "
+                f"Current inheritance: {type(plugin).__mro__}. "
+                "Ensure your plugin class inherits from PluginBase properly."
+            )
 
         async def test_plugin_models_defined(self, plugin: PluginBase) -> None:
             """Test all required models are defined."""
-            assert hasattr(plugin, "InputModel")
-            assert hasattr(plugin, "OutputModel")
-            assert hasattr(plugin, "ConfigModel")
+            assert hasattr(plugin, "InputModel"), (
+                f"Plugin {plugin_class.__name__} is missing required 'InputModel' class attribute. "
+                "Define InputModel as a Pydantic model that describes the expected input structure. "
+                "Example: class InputModel(BaseModel): text: str"
+            )
+            assert hasattr(plugin, "OutputModel"), (
+                f"Plugin {plugin_class.__name__} is missing required 'OutputModel' class attribute. "
+                "Define OutputModel as a Pydantic model that describes the plugin's output structure. "
+                "Example: class OutputModel(BaseModel): result: str"
+            )
+            assert hasattr(plugin, "ConfigModel"), (
+                f"Plugin {plugin_class.__name__} is missing required 'ConfigModel' class attribute. "
+                "Define ConfigModel as a Pydantic model that describes the plugin's configuration options. "
+                "Use an empty model if no configuration is needed: class ConfigModel(BaseModel): pass"
+            )
 
         async def test_plugin_run_method(
             self, plugin: PluginBase, mock_context: PipelineContext
         ) -> None:
             """Test plugin run method exists and is async."""
-            assert hasattr(plugin, "run")
-            assert asyncio.iscoroutinefunction(plugin.run)
+            assert hasattr(plugin, "run"), (
+                f"Plugin {plugin_class.__name__} is missing required 'run' method. "
+                "Implement an async run method that takes a PipelineContext parameter and returns the plugin output. "
+                "Example: async def run(self, context: PipelineContext) -> OutputModel:"
+            )
+            assert asyncio.iscoroutinefunction(plugin.run), (
+                f"Plugin {plugin_class.__name__} run method must be async (coroutine function). "
+                "Change 'def run(self, context):' to 'async def run(self, context):' and use 'await' for async operations."
+            )
 
         @pytest.mark.asyncio()
         async def test_plugin_execution(self, plugin: PluginBase) -> None:

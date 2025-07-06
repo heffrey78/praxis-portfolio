@@ -320,9 +320,12 @@ class PluginManager:
         if not result.success or not result.manifest:
             return result
 
-        assert (
-            self.dependency_isolator is not None
-        )  # Always true when this method is called
+        if self.dependency_isolator is None:
+            raise RuntimeError(
+                "Dependency isolator is not initialized. This indicates a programming error: "
+                "_apply_dependency_isolation should only be called when enable_dependency_isolation=True "
+                "and the dependency_isolator has been properly initialized in the constructor."
+            )
 
         try:
             # Create isolated environment
