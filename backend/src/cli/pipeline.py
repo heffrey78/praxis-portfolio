@@ -421,13 +421,22 @@ class PipelineExecutor:
         try:
             # Create and track the pipeline task
             # Extract PipelineContext from ExecutionContext
-            if hasattr(context, "get_pipeline_context"):
+            # Handle both ExecutionContext and PipelineContext
+            if hasattr(context, "_pipeline_context") and context._pipeline_context is not None:
+                # This is an ExecutionContext wrapping a PipelineContext
+                pipeline_context = context._pipeline_context
+            elif hasattr(context, "get_pipeline_context"):
+                # This has a method to get the pipeline context
                 pipeline_context = context.get_pipeline_context()
             else:
-                # context is already a PipelineContext
+                # Assume context is already a PipelineContext
                 from src.core.context import PipelineContext as PC
 
-                assert isinstance(context, PC)
+                if not isinstance(context, PC):
+                    raise RuntimeError(
+                        f"Expected context to be a PipelineContext, ExecutionContext, or have get_pipeline_context() method, "
+                        f"but got {type(context).__name__}. This indicates a context creation issue in the pipeline setup."
+                    )
                 pipeline_context = context
             task = asyncio.create_task(
                 orchestrator.run_pipeline(pipeline.id, pipeline_context)
@@ -444,13 +453,22 @@ class PipelineExecutor:
                 if await self._is_interactive_agent_suspension(e):
                     # Handle interactive agent session inline
                     # Extract PipelineContext from ExecutionContext
-                    if hasattr(context, "get_pipeline_context"):
+                    # Handle both ExecutionContext and PipelineContext during suspension
+                    if hasattr(context, "_pipeline_context") and context._pipeline_context is not None:
+                        # This is an ExecutionContext wrapping a PipelineContext
+                        pipeline_context = context._pipeline_context
+                    elif hasattr(context, "get_pipeline_context"):
+                        # This has a method to get the pipeline context
                         pipeline_context = context.get_pipeline_context()
                     else:
-                        # context is already a PipelineContext
+                        # Assume context is already a PipelineContext
                         from src.core.context import PipelineContext as PC
 
-                        assert isinstance(context, PC)
+                        if not isinstance(context, PC):
+                            raise RuntimeError(
+                                f"Expected context to be a PipelineContext, ExecutionContext, or have get_pipeline_context() method during pipeline suspension, "
+                                f"but got {type(context).__name__}. This indicates a context creation issue in the pipeline setup."
+                            )
                         pipeline_context = context
                     resume_data = await self._handle_interactive_agent(
                         e, task_id, pipeline_context
@@ -1490,8 +1508,7 @@ def select_task(task_manager: "TaskManager") -> Optional[str]:
 
         # Create choice display string
         display = (
-            f"Task {task['id']} ({task['pipeline_id']}) - "
-            f"Created: {task['created_at']}"
+            f"Task {task['id']} ({task['pipeline_id']}) - Created: {task['created_at']}"
         )
         if param_display != "none":
             display += f" - Params: {param_display}"

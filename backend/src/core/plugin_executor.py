@@ -528,7 +528,14 @@ class PluginExecutor:
                     f"Plugin {plugin_name} detected as modern with input model."
                 )
                 # is_modern_by_input_attr guarantees input_model_attr is not None
-                assert input_model_attr is not None
+                if input_model_attr is None:
+                    raise RuntimeError(
+                        f"Plugin {plugin_name} input model attribute is unexpectedly None. "
+                        f"This indicates a logic error in plugin detection - the plugin was "
+                        f"classified as modern (having an input model) but the input model "
+                        f"attribute could not be retrieved. Check that the plugin class has "
+                        f"either 'InputModel' or 'input' attribute that is a Pydantic BaseModel."
+                    )
                 InputModel = input_model_attr
                 try:
                     input_model_fields = get_model_fields(InputModel)
