@@ -92,8 +92,13 @@ class AgentExecutor:
 
         Raises:
             RuntimeError: If client not set
+            ValueError: If message is empty or whitespace-only
             PipelineResumeException: Propagated when resume_pipeline is called
         """
+        # Validate message content before processing
+        if not message or not message.strip():
+            raise ValueError("Message content must be non-empty")
+
         if not self._client:
             # Try to create one
             self._client = AsyncOpenAI()

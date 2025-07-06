@@ -120,14 +120,23 @@ class CLIPipelineEventHandler(PipelineEventHandler):
         if self._dialogue_provider and self._dialogue_provider.has_responses():
             return self._dialogue_provider.get_next_response()
 
-        # Otherwise, use simple multiline input handler
-        user_input = self._multiline_input.get_input()
+        # Otherwise, use simple multiline input handler with validation
+        while True:
+            user_input = self._multiline_input.get_input()
 
-        if user_input is None:
-            # User cancelled
-            return "/cancel"
+            if user_input is None:
+                # User cancelled
+                return "/cancel"
 
-        return user_input
+            # Validate input - check for empty or whitespace-only input
+            if user_input.strip():
+                return user_input
+
+            # Empty input - show helpful message and re-prompt
+            console.print(
+                "[yellow]Please enter a response (input cannot be empty)[/yellow]"
+            )
+            console.print()
 
     def set_dialogue_provider(
         self, provider: Optional[DialogueProviderProtocol]

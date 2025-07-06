@@ -64,7 +64,7 @@ def extract_content_from_response_item(
     # If content is a structured format with 'type' and 'text', extract the text
     if isinstance(content, dict):
         # Cast to Dict[str, Any] to satisfy type checker
-        content_dict = cast(Dict[str, Any], content)
+        content_dict = cast("Dict[str, Any]", content)
         if "type" in content_dict and content_dict["type"] == "output_text":
             return content_dict.get("text", "")
 
@@ -190,7 +190,14 @@ class ConversationRunner:
 
         Returns:
             Agent response (string or async generator if streaming)
+
+        Raises:
+            ValueError: If user_message is empty or whitespace-only
         """
+        # Validate user message content before processing
+        if not user_message or not user_message.strip():
+            raise ValueError("User message content must be non-empty")
+
         logger.info(f"\n--- Running conversation turn for session: {session_id} ---")
 
         # Load history
@@ -249,11 +256,11 @@ class ConversationRunner:
         for item in filtered_input_items:
             if item.get("role") and item.get("content"):
                 # Create a simple message item that conforms to EasyInputMessageParam
-                current_input_items.append(cast(TResponseInputItem, item))
+                current_input_items.append(cast("TResponseInputItem", item))
 
         # Add the user message
         current_input_items.append(
-            cast(TResponseInputItem, {"role": "user", "content": user_message})
+            cast("TResponseInputItem", {"role": "user", "content": user_message})
         )
 
         # Create run kwargs with context
